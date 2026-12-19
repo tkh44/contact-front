@@ -109,7 +109,7 @@ cd /home/tkh/Work/iron-crossing
 node src/game/runSimCli.js
 
 # Studio Design Monte-Carlo Balance Runner (5,000 abstract battles in ~255ms -> 0xE0DA2BA1)
-node --input-type=module -e "import('./src/headlessSim.js').then(m => console.log(m.runHeadlessBatch({ count: 5000 })))"
+node --input-type=module -e "$(cat src/headlessSim.js); console.log(runHeadlessBatch(5000, 2026));"
 ```
 
 #### 3. Push Live to Cloudflare Workers Edge (`contact-front.<subdomain>.workers.dev`)
