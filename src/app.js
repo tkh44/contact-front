@@ -98,6 +98,25 @@ lightboxEl.addEventListener('click', (e) => {
 // --- Tab Navigation ---
 const tabButtons = Array.from(document.querySelectorAll('.nav-tab[data-tab]'));
 const tabPanels = Array.from(document.querySelectorAll('.tab-panel[data-panel]'));
+const topbarEl = document.querySelector('.topbar');
+
+function syncTopbarHeightVar() {
+  if (!topbarEl) return;
+  const h = Math.ceil(topbarEl.getBoundingClientRect().height);
+  if (h > 0) {
+    document.documentElement.style.setProperty('--topbar-h', `${h}px`);
+  }
+}
+
+if (topbarEl && typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => {
+    syncTopbarHeightVar();
+    if (activeTab === 'play' && gameController) {
+      gameController.resize?.();
+    }
+  }).observe(topbarEl);
+}
+syncTopbarHeightVar();
 
 function switchTab(tabId, { updateHash = true } = {}) {
   const valid = tabPanels.some((p) => p.dataset.panel === tabId);
@@ -115,6 +134,7 @@ function switchTab(tabId, { updateHash = true } = {}) {
   });
 
   document.body.classList.toggle('is-play-mode', tabId === 'play');
+  syncTopbarHeightVar();
 
   if (updateHash && window.location.hash !== `#${tabId}`) {
     history.replaceState(null, '', `#${tabId}`);
@@ -125,6 +145,7 @@ function switchTab(tabId, { updateHash = true } = {}) {
   }
 
   if (tabId === 'play') {
+    window.scrollTo(0, 0);
     ensureGameController();
   }
 
@@ -803,7 +824,7 @@ function initStudioTabMarkup() {
 
       <aside class="studio-controls-col">
         <div class="panel-card">
-          <p class="eyebrow">ASSET SETS (6 MODULAR DIORAMAS)</p>
+          <p class="eyebrow">ASSET SETS (${STUDIO_ASSETS.length} MODULAR DIORAMAS)</p>
           <div class="asset-picker-grid" id="asset-picker-grid">
             ${STUDIO_ASSETS.map(
               (a) => `

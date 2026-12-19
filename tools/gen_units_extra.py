@@ -21,7 +21,7 @@ PREVIEW = HERE / 'units_extra_preview.png'
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import gen_infantry as inf
-from gen_infantry import (Frame, X, F, Z, M, loft, band, panel, tube, pad, axis,
+from gen_infantry import (Frame, Z, M, loft, band, panel, tube, pad,
                           segment, material)
 
 KINDS = ('officer_drone', 'breach', 'single_soldier', 'single_prone')
@@ -81,7 +81,7 @@ def palette():
     material('eo', 'Dichroic coating', '2379bb', .12, .46, .22)
     for side, c in zip(FACTIONS, ('ffbc05', 'ff182b')):
         material(side, side.title() + ' beacon', c, .23, .08, 2.2)
-    for k, opacity in [('wash', .104), ('tip', .19)]:
+    for k, opacity in [('wash', .052), ('tip', .11)]:
         mat = material(k, 'Rotor sweep ' + k, '657379', .42, .2)
         mat.use_backface_culling = False
         mat.surface_render_method = 'BLENDED'
@@ -93,10 +93,22 @@ class FieldMesh(inf.Surface):
     def __init__(self, lod):
         super().__init__()
         self.lod = lod
+        self.sleeves = []
+        self.tread = 0
 
     def loft(self, w, rows, mat, n=8, **kw):
+        sleeve = mat == 'cloth' and len(rows)==10 and rows[0][0]==-.067
+        if sleeve:
+            self.sleeves.append(w)
+        if self.lod == 1 and mat == 'tape' and n == 7:
+            # The recognition strip is on the outer ballistic shell instead.
+            return
         if self.lod:
             count = len(rows)
+            if self.lod == 2 and mat == 'sole' and kw.get('phase'):
+                self.tread += 1
+                if self.tread % 4 in (2,3):
+                    return
             if mat == 'cloth' and count >= 9:
                 if self.lod == 2:
                     keep = {9:(0,1,2,4,5,8), 10:(0,1,2,4,6,8,9),
@@ -105,17 +117,23 @@ class FieldMesh(inf.Surface):
                     kw['caps'] = False
                     n = 6 if n < 8 else 7
             if kw.get('bevel'):
-                if count <= 3 and isinstance(mat, str) and mat != 'sole':
+                if mat=='web' and not kw.get('caps',True) and rows[0][1]>.12:
+                    n = 8
+                elif count <= 3 and isinstance(mat, str) and mat != 'sole':
                     n = min(n, 4 if self.lod == 2 else 6)
-                elif self.lod == 2 and (mat == 'vest' or kw.get('hard')):
+                elif self.lod == 2 and (mat == 'vest' or kw.get('hard')) and count<6:
                     n = min(6, n)
             elif self.lod == 2:
-                if count == 2:
+                if count == 2 and n!=12:
                     n = min(n, 8 if n >= 10 else 6)
                 if count == 4 and isinstance(mat, str):
                     n = min(n, 5)
                 if mat in ('knit', 'flesh') and count == 7:
                     n = 8
+        if sleeve:
+            # A raised arm can expose the shoulder end of the reference loft.
+            mat = ['cloth']*(len(rows)-1)
+            kw['caps'] = True
         super().loft(w, rows, mat, n, **kw)
 
 
@@ -187,7 +205,7 @@ def binoculars(w):
         cylinder(eye.at(-.009,0,.009),.078,.079,.006,'glint',6)
 
 
-def officer(body, skull):
+def officer(body):
     # Hinge along the bottom of the chest mount. The map faces up and outward.
     tablet = body.at(0,.27,.384).pitch(-.57)
     panel(body.at(0,.178,.399),(.225,.049,.106),'black')
@@ -250,7 +268,7 @@ def operator(body):
         base = tip
     pad(Frame(base),.006,.006,.013,'edge')
     # Cross-pack sling lies outside the radio case, clear of the controls.
-    gun = Frame((-.251,-.244,1.034)).yaw(1.42).pitch(-.928)
+    gun = body.at(-.252,-.486,.562).yaw(pi/2).pitch(-.76)
     carbine(gun, sling=True)
     for x,y in [(-.149,.079),(.149,.539)]:
         tube(body(x,-.064,.529),gun(0,y,.04),.012,'web',6)
@@ -296,7 +314,7 @@ def carbine(w, sling=False):
 
 
 def thermobaric(body):
-    w = Frame(body(.235,.029,.629)).pitch(.027)
+    w = Frame(body(.235,.029,.609)).pitch(.018)
     shaft = w.pitch(-pi/2)
     # Moulded transit bumpers, raised sealing rings and a recessed muzzle cover.
     profile = [(-.422,.088),(-.411,.105),(-.366,.105),(-.353,.09),(-.327,.082),
@@ -339,13 +357,13 @@ def assault_kit(body, i):
     loft(apron,[(-.245,.068,.023),(-.216,.096,.034),(-.056,.132,.037),(.009,.119,.029)],
          ['web','vest','pad'],6,bevel=.42,crease=(1,2))
     panel(apron.at(0,.034,-.087),(.167,.014,.031),'web')
-    for s in (-1,1):
-        shoulder = body.at(s*.239,.019,.47)
-        shoulder = axis(shoulder.p,body.z-X*(.38*s)-body.y*.22)
-        loft(shoulder,[(-.115,.108,.131),(-.094,.117,.142),(-.053,.116,.14),
-                       (.027,.112,.133),(.077,.084,.108),(.09,.061,.074)],
-             ['web','tape','vest','pad','web'],8,bevel=.54,crease=(1,2,3))
-        panel(shoulder.at(s*.108,-.006,-.009),(.019,.119,.052),'web')
+    for s, sleeve in zip((-1,1),inf.B.sleeves,strict=True):
+        # Orient each cap to its posed humerus, down to the biceps.
+        shoulder = sleeve.at(.014*s,0,0)
+        loft(shoulder,[(-.092,.057,.063),(-.072,.093,.099),(-.012,.112,.126),
+                       (.08,.109,.119),(.132,.102,.112),(.149,.096,.107)],
+             ['web','pad','vest','tape','web'],8,bevel=.56,crease=(2,3,4))
+        panel(shoulder.at(s*.109,0,.034),(.015,.107,.046),'web')
     bag = body.at(0,-.296,.342)
     panel(bag,(.369,.164,.464),'vest',.32,True)
     for s in (-1,1):
@@ -397,11 +415,10 @@ def soldier(role, i, placement):
             tube(skull(-.113,0,-.033),skull(-.083,.107,-.081),.005,'black',5)
             tube(skull(-.083,.107,-.081),skull(-.039,.12,-.076),.009,'black',6)
         if role == 'officer':
-            officer(body,skull)
+            officer(body)
         elif role == 'operator':
             operator(body)
         else:
-            assault_kit(body,i)
             if i == 0:
                 hands = thermobaric(body)
             else:
@@ -409,6 +426,7 @@ def soldier(role, i, placement):
                 hands = carbine(gun)
             for s, hand in zip((-1,1),hands):
                 inf.arm(s,body(.205*s,0,.493),hand,False,s==-1)
+            assault_kit(body,i)
     bm = inf.B.bm
     if prone:
         # Centre the full firing silhouette, including the muzzle and boot heels.
@@ -417,7 +435,7 @@ def soldier(role, i, placement):
             v.co.y -= mid
             if v.co.z < .015:
                 v.co.z = max(0, v.co.z)**2/.015
-            v.co.z *= .932
+            v.co.z *= .90
     x,y,yaw = placement
     ob = inf.B.finish(('Point','Left','Right')[i],(x,y,0),yaw)
     ob.name = ob.data.name = ('Rifleman' if single else
@@ -511,13 +529,13 @@ def bind(faction):
 def assemble(kind):
     inf.clear_scene()
     if kind == 'officer_drone':
-        positions = [(.575,.215,.07),(-.575,-.273,-.18)]
+        positions = [(.621,.215,.07),(-.621,-.273,-.18)]
         for i, role in enumerate(('officer','operator')):
             soldier(role,i,positions[i])
         rings(positions)
         aircraft()
     elif kind == 'breach':
-        positions = [(0,.38,0),(-.938,-.302,-.235),(.938,-.416,.296)]
+        positions = [(-.115,.24,0),(-.948,-.276,-.176),(.948,-.248,.296)]
         for i, p in enumerate(positions):
             soldier(kind,i,p)
         rings(positions)
@@ -528,6 +546,7 @@ def assemble(kind):
 
 def export(path):
     # Both metallic and roughness read from a single packed JPEG sampler.
+    # Blender counts the two sockets as two nodes. Verify the shared source below.
     result = bpy.ops.export_scene.gltf(
         filepath=str(path), export_format='GLB', export_yup=True,
         export_texcoords=True, export_normals=True, export_tangents=True,
@@ -559,6 +578,17 @@ def audit(path, kind):
                              offset=a.get('byteOffset',0)).reshape((-1,width))
 
     assert len(g['images'])==9
+    for m in g['materials']:
+        if 'normalTexture' not in m:
+            continue
+        pbr = m['pbrMetallicRoughness']
+        for tex,suffix in [(pbr['baseColorTexture'],'BaseColor'),
+                           (m['normalTexture'],'Normal'),
+                           (pbr['metallicRoughnessTexture'],'ORM')]:
+            img = g['images'][g['textures'][tex['index']]['source']]
+            assert img['name']==m['name']+'_'+suffix
+            if suffix=='ORM' and m['name'] in inf.PACKED_MAPS:
+                assert view(img['bufferView'])==inf.PACKED_MAPS[m['name']]
     for img in g['images']:
         assert img['mimeType']=='image/jpeg'
         with Image.open(io.BytesIO(view(img['bufferView']))) as image:
@@ -647,8 +677,8 @@ def import_check(path, kind):
 
 
 VIEWS = [
-    ('officer_drone','orelia',-.47,.27,'COMMAND & RECON'),
-    ('breach','severia',-.475,.275,'URBAN BREACH'),
+    ('officer_drone','orelia',-.50,.33,'COMMAND & RECON'),
+    ('breach','severia',-.56,.38,'URBAN BREACH'),
     ('single_soldier','orelia',-.765,.19,'RIFLEMAN  /  STANDING'),
     ('single_prone','severia',-.925,.425,'RIFLEMAN  /  PRONE'),
 ]

@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 from PIL import Image, ImageDraw
 from mathutils import Vector as V, geometry
+from mathutils.bvhtree import BVHTree
 
 OUT = Path(__file__).resolve().parents[1] / 'assets' / 'models'
 X, Y, Z = V((1,0,0)), V((0,1,0)), V((0,0,1))
@@ -39,7 +40,7 @@ def texture(kind, n):
         # Wrapped bicubic samples avoid a hard edge at repeat boundaries.
         return np.asarray(Image.fromarray(np.pad(a,2,mode='wrap')).resize(
             (n,n), Image.Resampling.BICUBIC, box=(2,2,w+2,h+2)))
-    cloud, med, fine, grit = field(5),field(19),field(85),field(n)
+    cloud, med, fine, grit = field(5),field(19),field(85),field(min(n,612))
     fb = .47*cloud+.32*med+.18*fine+.11*grit
     def mix(a,b,w):
         return np.array(a,'f')+(np.array(b,'f')-np.array(a,'f'))*clip(w,0,1)[...,None]
@@ -102,7 +103,7 @@ def texture(kind, n):
             rgb=mix(rgb,(65,70,43),clip(stain+cloud*.4-.38,0,.68))
             ao=.73+.27*edge
             h=h*.74+edge*.97+.32*val
-            rough=.63+.1*fine if kind!='mud' else .87+.06*med
+            rough=.61+.071*med+.026*fine if kind!='mud' else .87+.06*med
         elif kind=='road':
             # One full front elevation, with sun-bleached stencil and rubber transfer.
             ends=(abs(x-.5)>.353)&(y>.073)&(y<.69)
@@ -181,7 +182,7 @@ def material(kind):
     bs=nodes.get('Principled BSDF')
     for suffix,data in zip(('Color','Normal','ORM'),texture(kind,resolution)):
         buf=io.BytesIO()
-        Image.fromarray(data).save(buf,'JPEG',quality=92 if suffix=='Normal' and resolution==512 else 88,subsampling=0 if suffix=='Normal' and resolution==512 else 2)
+        Image.fromarray(data).save(buf,'JPEG',optimize=True,quality=92 if suffix=='Normal' and resolution==512 else 88,subsampling=0 if suffix=='Normal' and resolution==512 else 2)
         raw=buf.getvalue()
         name=kind+'_'+suffix
         img=bpy.data.images.new(name,resolution,resolution,alpha=False)
@@ -265,6 +266,9 @@ def section(a,b,poly,mat,c=WHITE,u=None,cap=True):
         face([a+ring[i],a+ring[j],b+ring[j],b+ring[i]],mat,c)
     if cap:
         for tri in geometry.tessellate_polygon([[V((s,t,0)) for s,t in poly]]):
+            l,m,h=[V(poly[i]) for i in tri]
+            if abs((m-l).cross(h-l))<1e-9:
+                continue
             face([a+ring[i] for i in reversed(tri)],mat,c)
             face([b+ring[i] for i in tri],mat,c)
 
@@ -287,11 +291,33 @@ def box(p,size,mat,c=WHITE,bev=0,az=0):
     beam(p-Z*h/2,p+Z*h/2,w,d,mat,c,bev,(cos(az),sin(az),0))
 
 
-def girder(a,b,width,height,t,mat='oxide',c=WHITE,u=None):
+def i_profile(width,height,t):
     w,h=width/2,height/2
     shape=[(-w,-h),(w,-h),(w,-h+t),(t/2,-h+t),(t/2,h-t),(w,h-t),
            (w,h),(-w,h),(-w,h-t),(-t/2,h-t),(-t/2,-h+t),(-w,-h+t)]
-    section(a,b,shape,mat,c,u)
+    return shape
+
+
+def girder(a,b,width,height,t,mat='oxide',c=WHITE,u=None):
+    section(a,b,i_profile(width,height,t),mat,c,u)
+
+
+def twisted(path,shape,c):
+    # Continuous longitudinal webs, with mitred sections at changes of slope.
+    rows=[]
+    for j,p in enumerate(path):
+        w=(path[min(len(path)-1,j+1)]-path[max(0,j-1)]).normalized()
+        f=w.cross(X).normalized()
+        e=f.cross(w)
+        rows.append([p+e*x+f*y for x,y in shape])
+    for a,b in zip(rows,rows[1:]):
+        for j in range(len(shape)):
+            face([a[j-1],a[j],b[j],b[j-1]],'oxide',c)
+    for tri in geometry.tessellate_polygon([[V((s,t,0)) for s,t in shape]]):
+        a,b,d=[V(shape[i]) for i in tri]
+        if abs((b-a).cross(d-a))>1e-9:
+            face([rows[0][i] for i in reversed(tri)],'oxide',c)
+            face([rows[-1][i] for i in tri],'oxide',c)
 
 
 def lathe(a,axis,rings,mat,c=WHITE,n=10,smooth=True,caps=True,repeat=None):
@@ -302,6 +328,8 @@ def lathe(a,axis,rings,mat,c=WHITE,n=10,smooth=True,caps=True,repeat=None):
     rep=repeat or max(.1,tau*max(r for _,r in rings)/sc)
     for (z,r),(zz,rr) in zip(rings,rings[1:]):
         col=tint(c,.72) if mat=='cast' and rr>r+.01 and zz-z<.05 else c
+        if mat=='cast' and z<.8:
+            col=tint(c,.63)
         for i in range(n):
             j=(i+1)%n
             q,s=dirs[i],dirs[j]
@@ -310,7 +338,8 @@ def lathe(a,axis,rings,mat,c=WHITE,n=10,smooth=True,caps=True,repeat=None):
             face([a+w*z+q*r,a+w*z+s*r,a+w*zz+s*rr,a+w*zz+q*rr],mat,col,
                  [(l,z/sc),(h,z/sc),(h,zz/sc),(l,zz/sc)],nr)
     if caps:
-        for (z,r),order in [(rings[0],reversed(dirs)),(rings[-1],dirs)]:
+        ends=[(rings[0],reversed(dirs)),(rings[-1],dirs)]
+        for (z,r),order in (ends[1:] if caps=='top' else ends):
             face([a+w*z+d*r for d in order],mat,c)
 
 
@@ -413,7 +442,8 @@ def bag(p,length,width,height,az,c,lite=False):
         for j in range(n):
             k=(j+1)%n
             idx=[(i,j),(i,k),(i+1,k),(i+1,j)]
-            face([rows[q][l] for q,l in idx],'jute',c,
+            col=tint(c,.54) if not lite and i==6 else c
+            face([rows[q][l] for q,l in idx],'jute',col,
                  [((rings[q][0]+1)*.5,t/n) for (q,_),t in zip(idx,(j,j+1,j+1,j))],
                  [normals[q][l] for q,l in idx])
     face(rows[0][::-1],'jute',c)
@@ -455,7 +485,7 @@ def sandbags():
 def hedgehog():
     start('cover_hedgehog',45)
     # Three mutually perpendicular axes, with matching rolled sections at the feet.
-    half=1.012
+    half=.975
     arm=[]
     profile=[(-.07,-.065),(-.065,-.07),(.067,-.07),(.07,-.067),(.07,-.060),
              (.067,-.057),(-.047,-.057),(-.057,-.047),(-.057,.067),
@@ -468,13 +498,16 @@ def hedgehog():
         u=(e-f).normalized()
         v=w.cross(u)
         arm.append((u,v,w))
-    support=min((arm[0][0]*a+arm[0][1]*b).z for a,b in profile)
-    o=Z*(half/sqrt(3)-support+.017)
+    def shear(k):
+        return .049 if k in (2,3,4,5) else .029 if k in (8,9,10) else 0
+    support=min((arm[0][0]*a+arm[0][1]*b).z+shear(k)/sqrt(3)
+                for k,(a,b) in enumerate(profile))
+    o=Z*(half/sqrt(3)-support+.021)
     for j,(u,v,w) in enumerate(arm):
         p,q=o-w*half,o+w*half
         # Sheared corners and notches cut into both outstanding toes.
         def end(t,s,k):
-            inset=(.049 if k in (2,3,4,5) else .029 if k in (8,9,10) else 0)
+            inset=shear(k)
             return o+w*s*(half-inset)+u*t[0]+v*t[1]
         for s in (-1,1):
             ring=[end(t,s,k) for k,t in enumerate(profile)]
@@ -485,9 +518,17 @@ def hedgehog():
                  'steel',WHITE if k not in (3,5,9,11) else (1.72,1.57,1.38))
         foot=p-Z*p.z
         az=atan2(w.y,w.x)
-        shoe=[(-.113,-.104),(.117,-.104),(.117,-.024),(.089,0),(.117,.024),
-              (.117,.104),(-.113,.104),(-.113,.022),(-.087,0),(-.113,-.022)]
+        shoe=[(-.155,-.125),(.151,-.125),(.151,-.024),(.123,0),(.151,.024),
+              (.151,.125),(-.155,.125),(-.155,.022),(-.127,0),(-.155,-.022)]
+        shoe=[(x*1.28,y*1.36) for x,y in shoe]
         section(foot,foot+Z*.03,shoe,'oxide',u=(cos(az),sin(az),0))
+        radial=V((cos(az),sin(az),0))
+        perp=Z.cross(radial)
+        for side in (-1,1):
+            root=foot+perp*side*.037+Z*.028
+            section(root+perp*.008,root-perp*.008,
+                    [(-.066,0),(.124,0),(.069,.093),(-.031,.057)],'steel',u=radial)
+            pipe([root+radial*t+Z*.003 for t in (-.076,.048,.126)],.009,'oxide')
         for d,g in [(u,v),(v,u)]:
             # Cleat outside each flange. Bolts go through the cleat and the angle.
             mid=o-d*.084
@@ -504,16 +545,21 @@ def hedgehog():
             for d,g in ((u,v),(v,u)):
                 rod(o+w*t-d*.074+g*.01,o+w*t-d*.069+g*.01,.015,'oxide',DARK,8)
     u,v,w=arm[0]
-    center=o+w*.72-u*.166
+    center=o+w*.848-u*.177
     rod(center+u*.05,center+u*.13,.023,'oxide')
     pipe([center+.092*(w*cos(i*tau/22)+u*sin(i*tau/22)) for i in range(22)],.017,'oxide',closed=True)
     # Concertina snags on two rising arms. Short twisted barbs sit on the wire.
-    a,b=[o+q[2]*.77 for q in arm[:2]]
+    a,b=[o+q[2]*.861 for q in arm[:2]]
     e,f,h=basis(b-a)
     def coil(t):
-        r=.153+.025*sin(4*pi*t)
-        return a.lerp(b,t)+r*(e*cos(t*9*tau)+f*sin(t*9*tau))-Z*(.147*sin(pi*t))
+        r=.244+.152*math.exp(-((t-.13)/.165)**2)+.026*sin(4*pi*t)
+        return a.lerp(b,t)+r*(e*cos(t*9*tau)+f*sin(t*9*tau))-Z*(.131*sin(pi*t))
     pipe([coil(i/153) for i in range(154)],.005,'oxide',n=5)
+    for j,(u,v,w) in enumerate(arm[:2]):
+        anchor=o+w*.861
+        wrap=[anchor+.102*(u*cos(k*tau/14)+v*sin(k*tau/14))+w*(k-14)*.0022
+              for k in range(29)]
+        pipe(wrap+[coil(j)],.005,'oxide',n=5)
     for i in range(34):
         t=(i+.2)/34
         p=coil(t)
@@ -531,13 +577,21 @@ def jersey():
            (-.068,.945),(.068,.945),(.089,.915),(.1415,.33),(.3025,.10),(.32,.075),(.32,0)]
     columns=sorted(set([round(-1.6+i*.05,5) for i in range(65)]+[-1.04,-.68,.68,1.04]))
     rows=[]
-    for i,steps in enumerate([1,1,6,13,1,4,1,2,1,1,1]):
+    for i,steps in enumerate([1,1,8,17,1,4,1,2,1,1,1]):
         p,q=V(trace[i]),V(trace[i+1])
         for j in range(steps):
             rows.append((*p.lerp(q,j/steps),i))
     rows.append((*trace[-1],11))
     def point(x,row):
         y,z,i=rows[row]
+        # Break grid alignment without perturbing the F-profile or scupper edges.
+        if 2<=i<=5 and abs(x)<1.415 and rows[row-1][2]==i:
+            if abs(abs(x)-1.04)>.071 and abs(abs(x)-.68)>.055:
+                x+=rand(-.018,.018)
+            if i in (2,3):
+                dz=rand(-.011,.011)
+                z+=dz
+                y+=dz*(.7 if i==2 else .08974)
         t=0
         for cx,cz,w,h,depth in cuts:
             d=hypot((x-cx)/w,(z-cz)/h)
@@ -612,11 +666,46 @@ def read_glb(path):
     return json.loads(buf[20:20+jlen]),buf[20+jlen:]
 
 
+def contact_shading():
+    """Short-range, deterministic hemisphere occlusion baked into vertex colours."""
+    verts=[p for tris in batches.values() for tri,*_ in tris for p in tri]
+    tree=BVHTree.FromPolygons(verts,[(i,i+1,i+2) for i in range(0,len(verts),3)],all_triangles=True)
+    limit=.113 if resolution==512 else .38
+    cache={}
+    rays=[]
+    for i in range(12):
+        a=i*2.39996323
+        z=sqrt((i+.5)/12)
+        r=sqrt(1-z*z)
+        rays.append((r*cos(a),r*sin(a),z))
+    def sample(p,n):
+        key=(*p,*n)
+        if key not in cache:
+            e,f,g=basis(n)
+            source=p+g*.0015
+            occ=0
+            for x,y,z in rays:
+                dist=tree.ray_cast(source,e*x+f*y+g*z,limit)[3]
+                if dist is not None:
+                    occ+=1-dist/limit
+            cache[key]=1-.55*occ/len(rays)
+        return cache[key]
+    return sample
+
+
 def save():
     xyz=np.array([tuple(p) for tris in batches.values() for tri in tris for p in tri[0]])
     lo,hi=xyz.min(0),xyz.max(0)
     center=V(((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,lo[2]))
-    print(asset, {k:len(v) for k,v in batches.items()},'tris',len(xyz)//3,'span',hi-lo,flush=True)
+    # Fit overall envelopes including eaves, rubble, and coupling pins.
+    # Preserve the 640 mm barrier toe and the orthonormal hedgehog axes.
+    envelopes={'cover_jersey':(3.2,None,.96),'rural_house':(9.6,7.2,6.8),
+               'ruined_trestle':(6.2,15.5,5.4),'cover_sandbags':(3.6,1.35,.92)}
+    target=envelopes.get(asset,(None,None,None))
+    scale=V(tuple(length/span if length else 1 for length,span in zip(target,hi-lo)))
+    normal_scale=V(tuple(1/value for value in scale))
+    print(f'Building {asset} ({sum(map(len,batches.values())):,} triangles)',flush=True)
+    shade=contact_shading()
     for kind,tris in batches.items():
         index={}
         faces=[]
@@ -624,13 +713,14 @@ def save():
         normals=[]
         colors=[]
         for tri,tex,ns,c in tris:
-            faces.append([index.setdefault(tuple(p-center),len(index)) for p in tri])
+            faces.append([index.setdefault(tuple((p-center)*scale),len(index)) for p in tri])
             uv.extend(tex)
-            normals.extend(ns)
-            colors.extend([(*c,1.)]*3)
+            normals.extend((n*normal_scale).normalized() for n in ns)
+            colors.extend([(*tint(c,shade(p,n)),1.) for p,n in zip(tri,ns)])
         mesh=bpy.data.meshes.new(asset+'_'+kind)
         mesh.from_pydata(list(index),[],faces)
         mesh.update()
+        assert not mesh.validate(verbose=True), f'Invalid source geometry: {mesh.name}'
         mesh.uv_layers.new(name='UVMap').data.foreach_set('uv',np.asarray(uv,'f').ravel())
         attr=mesh.color_attributes.new(name='Weathering',type='BYTE_COLOR',domain='CORNER')
         attr.data.foreach_set('color',np.asarray(colors,'f').ravel())
@@ -683,6 +773,7 @@ def verify(name):
         for p in mesh['primitives']:
             a=p['attributes']
             assert 'COLOR_0' in a and 'NORMAL' in a
+            assert 'KHR_draco_mesh_compression' not in p.get('extensions',{})
             idx=array(p['indices']).reshape(-1,3)
             total+=len(idx)
             verts=array(a['POSITION'])
@@ -690,6 +781,7 @@ def verify(name):
             tang=array(a['TANGENT'])
             assert np.isfinite(tang).all() and np.linalg.norm(tang[:,:3],axis=1).min()>.9
             uv=array(a['TEXCOORD_0'])[idx].astype(float)
+            assert np.isfinite(uv).all()
             ab,ac=uv[:,1]-uv[:,0],uv[:,2]-uv[:,0]
             bad+=int((abs(ab[:,0]*ac[:,1]-ab[:,1]*ac[:,0])<1.e-10).sum())
             v=verts[idx].astype(float)
@@ -702,3 +794,556 @@ def verify(name):
     print(f'{path.name:23} {size:5.2f} {total:6d} {len(doc["images"]):5} {bad:5}   {fmt(lo)}  {fmt(hi)}',flush=True)
     low,high,mb=LIMITS[name]
     return .2<size<mb and low<=total<=high and bad==0
+
+
+def panel(o,e,d,w,h,depth,mat,c=WHITE,bev=0):
+    beam(V(o)-Z*h/2,V(o)+Z*h/2,w,depth,mat,c,bev,e)
+
+
+def pitched(x,y,z,length,run,rise,mat='roof',color=WHITE,seams=20):
+    for sign in (-1,1):
+        a=V((x,y+sign*run,z))
+        b=V((x,y,z+rise))
+        beam(a,b,length,.094,mat,color,u=X)
+        for i in range(seams+1):
+            off=X*(length*(i/seams-.5))+Z*.065
+            beam(a+off,b+off,.028,.049,mat,tint(color,.82),u=X)
+        box(a-Z*.072,(length+.05,.105,.195),'wood',(.54,.44,.36))
+        for s in (-1,1):
+            off=X*s*(length/2+.012)
+            beam(a+off-Z*.032,b+off-Z*.032,.085,.204,'wood',CREAM,u=X)
+    rod((x-length/2-.075,y,z+rise+.025),(x+length/2+.075,y,z+rise+.025),.098,mat,color,10)
+
+
+def house_window(p,e,d,w,h,shutter=True):
+    def trim(a,z,l,b,th,f,c=CREAM,mat='wood',bev=0):
+        panel(p+e*a+Z*z+d*f,e,d,l,b,th,mat,c,bev)
+    trim(0,0,w,h,.038,-.142 if shutter else -.026,WHITE,'glass')
+    for s in (-1,1):
+        trim(s*(w/2-.062),0,.118,h,.163,-.072,TEAL)
+        trim(0,s*(h/2-.053),w,.105,.155,-.074,TEAL)
+        trim(s*(w/2+.037),0,.10,h+.172,.07,.032,TEAL,bev=.012)
+        trim(s*(w/2+.04),0,.029,h+.16,.039,.077,CREAM)
+    trim(0,0,.078,h,.101,-.04 if shutter else .021)
+    for z in (-h*.142,h*.174):
+        trim(0,z,w,.042,.077,-.068 if shutter else .012)
+    trim(0,-h/2-.066,w+.36,.13,.31,.065,CREAM)
+    trim(0,-h/2+.006,w+.402,.027,.344,.069,(.84,.86,.79),'roof')
+    trim(0,h/2+.055,w+.29,.108,.172,.038,TEAL)
+    trim(0,h/2+.122,w+.37,.042,.213,.044)
+    if not shutter:
+        return
+    for i in range(12):
+        trim((i-5.5)*.113,h/2+.242,.107,.178,.057,.003,tint(WHITE,rand(.79,1.12)),'brick')
+    for s in (-1,1):
+        angle=rand(.12,.55)
+        side=e*s*cos(angle)+d*sin(angle)
+        normal=d*cos(angle)-e*s*sin(angle)
+        hinge=p+e*s*(w/2+.11)+d*.09
+        mid=hinge+side*w*.237
+        for i in range(4):
+            panel(mid+side*((i-1.5)*w*.118),side,normal,w*.114,h,.051,'wood',tint(TEAL,rand(.65,1.12)),.006)
+        for t in (-1,1):
+            panel(mid+Z*t*h*.345+normal*.036,side,normal,w*.47,.094,.049,'wood',TEAL)
+            panel(hinge+side*.095+Z*t*h*.345+normal*.068,side,normal,.223,.038,.023,'roof',DARK)
+            rod(hinge+Z*(t*h*.345-.076),hinge+Z*(t*h*.345+.076),.022,'roof',DARK,n=6)
+        beam(mid-side*w*.185-Z*.386+normal*.037,mid+side*w*.185+Z*.386+normal*.037,
+             .044,.087,'wood',tint(TEAL,.85),u=normal)
+
+
+def house_wall(d,dist,half,centers,door=False):
+    e=Z.cross(d)
+    def slab(a,b,low,high,mat='plaster',depth=.265):
+        if b-a>.0001 and high-low>.0001:
+            panel(d*(dist-depth/2)+e*((a+b)/2)+Z*((high+low)/2),e,d,b-a,high-low,depth,mat)
+    edge=-half
+    for x in centers:
+        entry=door and x==0
+        w,h,z=(1.23,2.43,.48) if entry else (1.16,1.53,1.12)
+        a,b=x-w/2,x+w/2
+        slab(edge,a,.48,3.82)
+        slab(a,b,.48,z)
+        slab(a,b,z+h,3.82)
+        if not entry:
+            house_window(d*dist+e*x+Z*(z+h/2),e,d,w,h)
+        edge=b
+    slab(edge,half,.48,3.82)
+    for z,h,th,mat in [(.58,.20,.10,'brick'),(.71,.061,.111,'cast'),(3.47,.17,.088,'brick'),(3.603,.081,.127,'wood')]:
+        panel(d*dist+Z*z,e,d,2*half+.13,h,th,mat)
+    for s in (-1,1):
+        for k in range(17):
+            w=.44 if (k+int(d.x!=0))%2 else .288
+            panel(d*(dist+.019)+Z*(.789+k*.16)+e*s*(half-w/2+.035),
+                  e,d,w,.151,.069,'brick',tint(WHITE,rand(.82,1.1)))
+    if abs(d.y):
+        for x in (-2.42,2.42):
+            p=e*x+d*dist+Z*.255
+            panel(p,e,d,.7,.264,.07,'roof',(.14,.12,.1))
+            for i in range(7):
+                panel(p+e*((i-3)*.089)+d*.05,e,d,.023,.267,.034,'roof')
+            panel(p+Z*.149,e,d,.805,.058,.122,'cast')
+
+
+def house():
+    start('rural_house',71)
+    box((0,0,.24),(7.98,5.43,.48),'cast',(.46,.43,.38),.064)
+    box((0,0,.468),(8.055,5.5,.086),'cast',(.74,.7,.67),.075)
+    for s in (-1,1):
+        house_wall(Y*s,2.63,3.91,[-2.42,0,2.42],s<0)
+        house_wall(X*s,3.91,2.63,[-1.255,1.255])
+        # Lapped horizontal gable cladding.
+        for i in range(16):
+            z=3.815+.146*i
+            run=(6.14-z)/.817
+            box((s*(3.922+.006*(i%2)),0,z),(.134,2*run,.155),'wood',tint(TEAL,rand(.72,1.06)))
+        for t in (-1,1):
+            beam((s*4.03,t*2.87,3.688),(s*4.03,0,6.06),.104,.148,'wood',CREAM,u=X)
+        house_window(V((s*4.02,0,4.735)),Y*s,X*s,.83,1.032,False)
+    pitched(0,0,3.592,8.54,3.07,2.548,seams=24)
+    for s in (-1,1):
+        for i in range(17):
+            x=(i-8)*.51
+            beam((x,s*2.49,3.906),(x,s*3.04,3.44),.113,.154,'wood',(.57,.45,.31),u=X)
+        y=s*3.156
+        arc=[(.096*cos(a*pi/10),-.096*sin(a*pi/10)) for a in range(10,-1,-1)]
+        arc += [(.078*cos(a*pi/10),-.078*sin(a*pi/10)) for a in range(11)]
+        section((-4.27,y,3.531),(4.27,y,3.531),arc,'roof',(.63,.69,.62),Y)
+        for i in range(11):
+            box(((i-5)*.792,y,3.463),(.042,.221,.03),'roof',DARK)
+        x=3.704*s
+        pipe([(x,y,3.50),(x,y,3.25),(x,s*2.79,2.989),(x,s*2.79,.353),(x,s*2.975,.19)],
+             .066,'roof',n=10)
+        for z in (.57,1.69,2.93):
+            rod((x,s*2.79,z),(x,s*2.79,z+.052),.081,'roof',DARK)
+    # Dormer cheeks are triangular where the main pitch intersects.
+    for s in (-1,1):
+        section((s*.833,-1.81,4.637),(s*.896,-1.81,4.637),[(0,0),(1.39,1.14),(0,1.14)],'wood',TEAL,Y)
+        a,b=V((s*.974,-1.19,5.714)),V((0,-1.19,6.246))
+        beam(a,b,1.832,.104,'roof',u=Y)
+        beam(a-Y*.932,b-Y*.932,.078,.141,'wood',CREAM,u=Y)
+        for j in range(1,4):
+            p=a.lerp(b,j/4)
+            beam(p-Y*.913+Z*.061,p+Y*.915+Z*.061,.032,.039,'roof')
+    section((0,-1.895,5.69),(0,-1.80,5.69),[(-.89,0),(0,.526),(.89,0)],'wood',TEAL,X)
+    box((0,-1.817,5.127),(1.743,.145,1.132),'wood',TEAL)
+    house_window(V((0,-2.002,5.126)),X,-Y,1.224,.94,False)
+    # Rain cap, lead flashing and corbelled chimney head.
+    box((2.54,.966,5.731),(.641,.625,1.735),'brick')
+    for z,w in [(6.29,.719),(6.391,.775),(6.521,.791)]:
+        box((2.54,.966,z),(w,w,.118),'brick',(.87,.81,.81),.022)
+    beam((2.54,.516,5.795),(2.54,1.424,5.051),.85,.093,'roof',DARK,u=X)
+    for a in (-1,1):
+        for b in (-1,1):
+            box((2.54+a*.267,.966+b*.267,6.685),(.046,.046,.252),'roof',DARK)
+        beam((2.54+a*.472,.966,6.775),(2.54,.966,6.893),.94,.046,'roof',u=Y)
+    # Porch on the south facade.
+    for j in range(3):
+        h=.48-.16*j
+        box((0,-3.23-.242*j,h/2),(2.97-j*.39,1.237+.013*j,h),'cast',(.8,.78,.73),.041)
+    box((0,-2.546,1.678),(1.214,.12,2.397),'wood',(.44,.30,.19))
+    for x in (-.643,.643):
+        box((x,-2.647,1.69),(.136,.21,2.46),'wood',TEAL,.017)
+    for x in (-.277,.277):
+        for z,h in [(1.044,.796),(2.128,1.112)]:
+            box((x,-2.621,z),(.475,.065,h),'wood',(.65,.44,.28),.019)
+            box((x,-2.663,z),(.375,.037,h-.102),'wood',(.41,.28,.155))
+    box((.41,-2.713,1.546),(.078,.043,.25),'roof',DARK)
+    rod((.426,-2.756,1.57),(.278,-2.756,1.57),.031,'roof')
+    for s in (-1,1):
+        x=s*1.302
+        lathe((x,-3.738,.48),Z,[(0,.131),(.189,.131),(.24,.101),(.73,.097),(.784,.12),
+            (.85,.099),(.91,.068),(1.12,.094),(1.31,.065),(1.947,.083),(2.04,.132),(2.295,.132)],'wood',CREAM,8,False)
+        for direction in (-X*s,Y):
+            p=V((x,-3.738,0))
+            beam(p+Z*2.75,p+direction*.576+Z*2.75,.124,.187,'wood',TEAL)
+            for t in (.29,.54):
+                beam(p+Z*(2.742-t),p+direction*t+Z*2.742,.065,.076,'wood',TEAL)
+            for z in (.615,1.353):
+                beam(p+Z*z,p+direction*(.73 if direction.x else .977)+Z*z,.092,.084,'wood',TEAL)
+            for i in range(1,6):
+                base=p+direction*((.12 if direction.x else .161)*i)+Z*.645
+                lathe(base,Z,[(0,.038),(.18,.037),(.3,.059),(.437,.026),(.65,.04)],'wood',CREAM,6,False)
+    box((0,-3.774,2.804),(3.13,.172,.205),'wood',TEAL)
+    for i in range(19):
+        x=(i-9)*.159
+        box((x,-3.831,2.676),(.109,.078,.13+.045*(i%2)),'wood',CREAM,.016)
+    corrugated((-1.655,-4.024,2.92),(1.655,-2.53,3.326),32,'roof')
+    for j in range(4):
+        box((-.9,-2.844,2.357+j*.073),(.236,.189,.019),'roof',DARK)
+    lathe((-.9,-2.819,2.277),Z,[(0,.087),(.053,.111),(.32,.111),(.363,.146)],'glass',(2,1.7,.95),10)
+    # Birch billets in a plank-sided lean-to.
+    for x in (4.072,5.216):
+        z=2.362-(x-4.072)*.38
+        for y in (.47,2.558):
+            box((x,y,z/2),(.107,.107,z),'wood',(.57,.42,.28))
+    for y in (.47,2.558):
+        for j in range(9):
+            box((4.654,y,.169+j*.178),(1.214,.073,.144),'wood',tint(WHITE,rand(.51,.78)))
+    beam((3.9,1.537,2.468),(5.436,1.537,1.902),2.521,.084,'roof',u=Y)
+    for i in range(8):
+        for j in range(10-i//4):
+            p=V((5.198+rand(-.066,.07),.637+.19*j+.078*(i%2),.11+.166*i+rand(-.014,.014)))
+            rad=rand(.077,.106)
+            rod(p-X*rand(.83,1.108),p,rad,'wood',tint(CREAM,rand(.64,.96)),8,False)
+            rod(p,p+X*.009,rad*.828,'wood',(1.2,.97,.74),7,False)
+
+
+def corrugated(low,high,count,mat='zinc'):
+    x,y,z=low
+    xx,yy,zz=high
+    for i in range(count*4):
+        a=x+(xx-x)*i/(count*4)
+        b=x+(xx-x)*(i+1)/(count*4)
+        f,g=[.044 if j%4 in (1,2) else 0 for j in (i,i+1)]
+        p=[(a,y,z+f),(b,y,z+g),(b,yy,zz+g),(a,yy,zz+f)]
+        c=tint(WHITE,.86 if i%4==3 else 1.)
+        face(p,mat,c)
+        face([V(pt)-Z*.014 for pt in reversed(p)],mat,tint(c,.59))
+        for j,k in ((1,0),(3,2)):
+            face([p[j],p[k],V(p[k])-Z*.014,V(p[j])-Z*.014],mat,c)
+
+
+def industrial_window(p,d,w,h,cols,rows):
+    e=Z.cross(d)
+    p=V(p)
+    panel(p,e,d,w,h,.05,'glass')
+    for i in range(cols+1):
+        edge=i in (0,cols)
+        panel(p+e*w*(i/cols-.5)+d*.041,e,d,.092 if edge else .04,
+              h+.09,.115 if edge else .053,'zinc',DARK)
+    for j in range(rows+1):
+        edge=j in (0,rows)
+        panel(p+Z*h*(j/rows-.5)+d*.046,e,d,w,.089 if edge else .04,
+              .114 if edge else .063,'zinc',DARK)
+
+
+def railing(a,b,n,skip_first=False):
+    a,b=V(a),V(b)
+    for j in range(int(skip_first),n+1):
+        p=a.lerp(b,j/n)
+        beam(p,p+Z*.92,.043,.043,'zinc',DARK)
+    for z in (.45,.895):
+        beam(a+Z*z,b+Z*z,.047,.047,'zinc',(.65,.47,.22))
+
+
+def silo():
+    start('grain_silo',104)
+    # Jointed apron and elevated dispatch bay.
+    box((0,0,.117),(14.5,10.5,.234),'cast',(.56,.53,.47),.106)
+    for i in range(6):
+        for j in range(4):
+            box(((i-2.5)*2.412,(j-1.5)*2.62,.261),(2.393,2.6,.072),'cast',tint(WHITE,rand(.66,.92)))
+    box((-3.881,-.051,.456),(6.37,8.99,.388),'cast',(.66,.65,.61),.066)
+    for x in (-6.32,-4.81,-3.25,-1.53):
+        box((x,-4.564,.517),(.32,.088,.23),'zinc',DARK,.022)
+    section((-.732,-2.729,.295),(-.732,-4.475,.295),
+            [(0,0),(3.102,0),(0,.356)],'cast',(.79,.77,.74),X)
+    for x in (3.04,4.935,6.326):
+        box((x,-4.464,.403),(.93,.244,.23),'cast',(.88,.82,.64),.065)
+        for s in (-1,1):
+            box((x+s*.268,-4.464,.524),(.108,.201,.02),'zinc',DARK)
+    for x in (1.29,4.94):
+        for y in (-.806,2.862):
+            p=V((x,y,0))
+            rings=[(.295,1.758),(.775,1.758),(.855,1.70)]
+            for z in (2.24,4.48,6.72,8.96,11.12):
+                rings.extend([(z-.048,1.70),(z,1.676),(z+.043,1.70)])
+            rings.append((11.256,1.70))
+            lathe(p,Z,rings,'cast',tint(WHITE,rand(.88,1)),36,repeat=3)
+            for j in range(8):
+                v=V((cos(j*pi/4),sin(j*pi/4),0))
+                beam(p+v*1.705+Z*.82,p+v*1.705+Z*11.262,.071,.046,'zinc',(.39,.39,.36),u=Z.cross(v))
+            lathe(p,Z,[(11.221,1.749),(11.361,1.749),(12.015,.284)],'zinc',(.79,.8,.79),36)
+            for j in range(12):
+                v=V((cos(j*pi/6),sin(j*pi/6),0))
+                beam(p+v*1.744+Z*11.373,p+v*.231+Z*12.059,.038,.048,'zinc')
+            lathe(p,Z,[(11.953,.257),(12.225,.257),(12.267,.347),(12.413,.066)],'zinc',DARK,12)
+    # Access landing between the last ladder rung and the service walk.
+    box((4.56,-2.22,11.852),(1.286,1.088,.114),'zinc',(.54,.52,.47))
+    for x in (4.062,5.085):
+        beam((x,-2.653,11.817),(x,-2.181,10.898),.087,.092,'zinc',DARK)
+    railing((3.969,-2.717,11.91),(3.969,-1.702,11.91),2)
+    railing((5.145,-2.717,11.91),(5.145,-1.702,11.91),2)
+    # Fixed ladder and rolled flat-bar cage on the leading silo.
+    x,y=4.94,-2.703
+    for s in (-1,1):
+        box((x+s*.303,y,6.11),(.049,.065,11.61),'zinc',(.53,.44,.33))
+        for j in range(6):
+            box((x+s*.303,y+.151,1.086+j*1.889),(.052,.347,.053),'zinc',DARK)
+    for j in range(38):
+        box((x,y,.615+j*.298),(.633,.042,.044),'zinc',(.63,.58,.48))
+    def cage(a,z):
+        return (x+.429*cos(a),y-.459*sin(a),z)
+    for j in range(9):
+        pipe([cage(pi*i/12,2.94+j*1.091) for i in range(13)],.025,'zinc',(.59,.42,.23),4)
+    for j in range(7):
+        beam(cage(pi*j/6,2.93),cage(pi*j/6,11.70),.031,.038,'zinc',(.62,.52,.35))
+    # Interconnecting steelwork, covered conveyor and lateral service bridges.
+    for s in (-1,1):
+        y=1.03+s*.676
+        girder((-3.8,y,11.526),(6.65,y,11.526),.19,.377,.042,'zinc',DARK)
+        for j in range(13):
+            x=-3.783+.798*j
+            beam((x,y,11.415),(x+.79,y,10.715 if j<6 else 11.714),.054,.053,'zinc',DARK)
+        girder((-3.767,y,10.671),(1.346,y,10.671),.13,.146,.026,'zinc',DARK)
+        for j in range(6):
+            x=-3.776+.8*j
+            beam((x,y,10.693),(x+.793,y,11.446),.055,.052,'zinc',DARK)
+        for j in range(6):
+            industrial_window((-2.921+1.568*j,y+s*.057,12.624),Y*s,1.306,.689,3,2)
+        for x in (-3.652,-2.341):
+            girder((x,y,7.907),(x,y,11.594),.151,.15,.03,'zinc',DARK)
+    box((1.428,1.03,11.798),(10.588,1.49,.181),'zinc',(.48,.48,.43))
+    box((1.428,1.03,12.602),(10.52,1.349,1.582),'zinc',(.58,.69,.70))
+    for j in range(66):
+        x=-3.783+j*.16
+        for y in (.33,1.73):
+            box((x,y,12.048),(.044,.072,.411),'zinc',(.63,.69,.68))
+    for s in (-1,1):
+        beam((1.42,1.03+s*.903,13.334),(1.42,1.03,13.739),10.96,.099,'zinc',(.64,.65,.61),u=X)
+    for x in (1.29,4.94):
+        for s in (-1,1):
+            p=V((x,1.03,0))
+            a=p+Y*s*.554+Z*12.46
+            b=p+Y*s*1.687+Z*11.884
+            rod(a,b,.159,'zinc',n=12)
+            for t in (.146,.865):
+                rod(a.lerp(b,t),a.lerp(b,t+.05),.202,'zinc',DARK)
+            box((x-.612,1.03+s*1.738,12.066),(.639,2.207,.116),'zinc')
+            railing((x-.912,1.03+s*.676,12.12),(x-.912,1.03+s*2.836,12.12),3)
+            for k in range(3):
+                beam((x-.818,1.03+s*(.72+k*.686),12.049),
+                     (x-.818,1.03+s*(1.383+k*.686),11.556),.071,.077,'zinc',DARK)
+    # Brick mill block with inset window bays framed by piers and cast spandrels.
+    box((-4.281,1.651,4.274),(5.149,4.708,7.251),'brick')
+    for s in (-1,1):
+        for d,dist,half in [(Y*s,2.354,2.574),(X*s,2.574,2.354)]:
+            e=Z.cross(d)
+            origin=V((-4.281,1.651,0))+d*dist
+            for j in (-1,0,1):
+                panel(origin+e*j*half+Z*4.239+d*.06,e,d,.248,7.215,.258,'brick')
+            for z in (2.68,5.967):
+                if d.y<0 and z<4:
+                    continue
+                for j in (-1,1):
+                    p=origin+e*j*(half*.5)+Z*z
+                    industrial_window(p+d*.041,d,1.76,1.946,4,3)
+                    for t in (-1,1):
+                        panel(p+Z*t*1.068+d*.093,e,d,2.023,.154,.263,'cast')
+    for z in (4.106,7.912):
+        box((-4.281,1.651,z),(5.687,5.222,.212),'cast',(.76,.76,.73),.061)
+    box((-4.28,1.65,8.071),(5.472,5.01,.119),'zinc',DARK)
+    railing((-6.954,-.821,8.131),(-6.954,4.141,8.131),5)
+    railing((-6.954,-.821,8.131),(-1.6,-.821,8.131),6,True)
+    # Shutter slats and channel tracks.
+    box((-4.269,-.905,2.263),(3.61,.13,3.211),'zinc',(.44,.5,.49))
+    for j in range(21):
+        box((-4.269,-.999,.738+.148*j),(3.626,.054,.055),'zinc',(.29,.33,.33))
+    for s in (-1,1):
+        box((-4.269+s*1.856,-.994,2.309),(.132,.168,3.292),'zinc',DARK)
+    # Cyclone separator and return duct beside the loading door.
+    p=V((-1.305,-1.597,0))
+    lathe(p,Z,[(2.215,.115),(2.538,.115),(3.91,.596),(5.734,.596),(5.967,.233)],'zinc',(.68,.71,.70),18)
+    for z in (3.91,5.657):
+        rod(p+Z*z,p+Z*(z+.091),.625,'zinc',DARK,16)
+    pipe([p+Z*5.957,p+Z*6.421,p+Z*6.638-X*.232,(-2.487,-1.597,6.638),
+          (-2.703,-1.36,6.638),(-2.703,-.561,6.638)],.192,'zinc',n=12)
+    pipe([p+X*.33+Z*4.906,(-.976,-.141,4.906),(-1.238,.156,4.906),(-1.81,.156,4.906)],.204,'zinc',n=10)
+    for s in (-1,1):
+        beam(p+X*s*.5+Z*.65,p+X*s*.5+Z*4.005,.078,.078,'zinc',DARK)
+    # Open-web canopy, fascia and retractable truck spout.
+    corrugated((-7.162,-4.507,3.874),(-1.863,-.847,4.452),31)
+    for x in (-6.843,-2.152):
+        girder((x,-4.179,.654),(x,-4.179,3.884),.202,.19,.036,'zinc',DARK)
+        box((x,-4.179,.708),(.347,.336,.115),'cast')
+        beam((x,-4.394,3.86),(x,-.834,4.386),.103,.116,'zinc',DARK)
+        beam((x,-4.304,3.472),(x,-.794,3.974),.077,.08,'zinc',DARK)
+        for i in range(8):
+            beam((x,-4.307+i*.43,3.47+.066*i+.37*(i%2)),
+                 (x,-4.307+(i+1)*.43,3.536+.066*i+.37*((i+1)%2)),.064,.064,'zinc',DARK)
+    for j in range(4):
+        box((-4.491,-4.309+j*1.104,3.829+j*.172),(5.245,.075,.098),'zinc',DARK)
+    lathe((-4.495,-2.561,0),Z,[(2.608,.224),(3.204,.224),(3.837,.586),(4.082,.586)],'zinc',(.51,.49,.41),14)
+    for j in range(4):
+        rod((-4.495,-2.561,2.658+j*.13),(-4.495,-2.561,2.705+j*.13),.252,'zinc',DARK)
+    for j in range(3):
+        for i in range(4-j%2):
+            bag((-6.487+i*.569+.254*(j%2),-4.026,.771+j*.197),.661,.43,.269,rand(-.081,.081),tint(WHITE,rand(.65,.88)),True)
+
+
+def pier(y,broken):
+    # Battered courses follow a polygonal cutwater on the upstream (west) end.
+    outline=[(-2.85,0),(-1.689,-.923),(1.645,-.923),(2.109,-.62),
+             (2.224,0),(2.109,.62),(1.645,.923),(-1.689,.923)]
+    courses=7 if broken else 11
+    for j in range(courses):
+        z=.068+.378*j
+        scale=1.013-j*.021
+        base=[V((x*scale,y+dy*scale,z)) for x,dy in outline]
+        top=[V((x*(scale-.021),y+dy*(scale-.021),z+.378)) for x,dy in outline]
+        color=[(.34,.38,.265),(.51,.555,.39),(.71,.72,.59)][j] if j<3 else tint(WHITE,rand(.82,1))
+        if broken and j>=5:
+            color=tint(color,.66 if j==5 else .48)
+        for i in range(len(outline)):
+            a,b=base[i-1],base[i]
+            c,d=top[i-1],top[i]
+            pieces=5 if (a-b).length>2 else 2
+            for l in range(pieces):
+                low,hi=l/pieces,(l+1)/pieces
+                v,w=a.lerp(b,low),a.lerp(b,hi)
+                r,s=c.lerp(d,low),c.lerp(d,hi)
+                if broken and j==6:
+                    r+=Z*rand(-.295,.255)
+                    s+=Z*rand(-.295,.255)
+                off=(w-v).cross(Z).normalized()*rand(.013,.046)
+                poly=[v+off+Z*.01,w+off+Z*.01,s+off-Z*.009,r+off-Z*.009]
+                col=tint(color,rand(.78,1.15))
+                face(poly,'stone',col)
+                for t in range(4):
+                    face([poly[t],poly[t-1],(v,w,s,r)[t-1],(v,w,s,r)[t]],'stone',tint(col,.64))
+                if j==courses-1:
+                    face([r,s,(0,y,z+.31)],'stone',col)
+    if broken:
+        for _ in range(19):
+            x=rand(-1.844,1.71)
+            p=(x,y+rand(-.585,.585),2.324)
+            rock(p,(rand(.198,.491),rand(.177,.351),rand(.377,.704)),'stone',tint(WHITE,rand(.32,.78)))
+        for i in range(11):
+            x=rand(-1.61,1.464)
+            p=V((x,y+rand(-.697,.619),2.404))
+            v=p+Z*rand(.517,1.164)+X*rand(-.242,.293)
+            rod(p,v,.033,'oxide',n=6)
+            rod(v-Z*.083,v,.069,'oxide',n=6,smooth=False)
+    else:
+        section((0,y,4.192),(0,y,4.474),[(x*.886,t*.933) for x,t in outline],'stone',(.86,.84,.78),X)
+        for x in (-1.276,1.276):
+            box((x,y,4.521),(.673,1.048,.149),'oxide',DARK,.071)
+            for dy in (-.272,.272):
+                rod((x-.256,y+dy,4.627),(x+.256,y+dy,4.627),.095,'oxide',n=10)
+
+
+def deck(broken):
+    # Local coordinates along the railway, with progressive lateral buckling.
+    begin,end,div=(.552,7.395,10) if broken else (-7.605,-2.557,8)
+    def xyz(x,k,h):
+        y=begin+k*(end-begin)
+        if broken:
+            z=3.328-.483*(y-begin)+.054*sin(4*pi*k)
+            return V((x+.216*sin(pi*k)+.19*k,y,z+h+.091*x*sin(k*6.31)))
+        return V((x,y,4.621+h-.082*max(0,(k-.757)*4)**2))
+    for side in (-1,1):
+        x=side*1.276
+        twisted([xyz(x,i/div,.245) for i in range(div+1)],i_profile(.31,.509,.047),WHITE)
+        for z in (.064,.431):
+            twisted([xyz(x+side*.134,i/div,z) for i in range(div+1)],rect(.055,.093),(.77,.73,.68))
+        for i in range(div):
+            a,b=i/div,(i+1)/div
+            # Wide flanges and stiffener pairs flanking the girder web.
+            for s in (-1,1):
+                beam(xyz(x+s*.07,a,.033),xyz(x+s*.07,a,.472),.123,.051,'oxide',u=X)
+            for j in range(3):
+                for h in (.064,.431):
+                    v=xyz(x+side*.161,a+(j+.39)/(div*3),h)
+                    lathe(v-X*side*.036,X*side,[(0,.025),(.055,.021)],'oxide',(.8,.78,.7),5,caps='top')
+            # Remnant of a pony truss. The near chord has folded into the ford.
+            if broken:
+                def node(k):
+                    sag=(.30 if side<0 else .93)*k*k
+                    return xyz(side*(1.472+.215*k*k),k,.62+1.084*(1-k*.389)-sag+.119*sin(13*k+side))
+                apex=node(a)
+                base=xyz(side*1.472,a,.413)
+                if not (i==6 and side>0):
+                    girder(apex,node(b),.164,.177,.032,'oxide',u=X)
+                if i%2==0:
+                    beam(base,apex,.121,.092,'oxide',u=X)
+                beam(base if i%2==0 else apex,node(b) if i%2==0 else xyz(side*1.472,b,.413),
+                     .089,.071,'oxide',u=X)
+                poly=[(-.146,-.065),(-.041,-.187),(.13,-.082),(.148,.078),(-.132,.096)]
+                section(apex-X*.077,apex+X*.077,poly,'oxide',(.71,.64,.56),Y)
+                for t in (-.064,.064):
+                    u=apex+Y*t+X*side*.079
+                    rod(u,u+X*side*.022,.024,'oxide',n=6)
+            elif i<5:
+                p=xyz(x+side*.341,a,.48)
+                beam(p,p+Z*.417,.042,.043,'oxide')
+                beam(p+Z*.417,xyz(x+side*.341,b,.897),.042,.037,'oxide')
+                beam(xyz(x,a,.4),p,.094,.088,'oxide')
+        for h in (0,.461):
+            k=0 if broken else 1
+            p=xyz(x,k,h)
+            for j in range(4):
+                a=p+X*(j-2)*.074
+                b=a+X*.072
+                d=V((rand(-.08,.11),(-1 if broken else 1)*rand(.109,.45),rand(-.215,.101)))
+                face([a,b,b+d,a+d*.58],'oxide')
+                face([pt-Z*.009 for pt in (a+d*.58,b+d,b,a)],'oxide',(.6,.59,.57))
+    for j in range(div):
+        a,b=j/div,(j+1)/div
+        girder(xyz(-1.27,a,.281),xyz(1.27,a,.281),.148,.232,.031,'oxide',u=Y)
+        for s in (-1,1):
+            beam(xyz(-1.25*s,a,.163),xyz(1.25*s,b,.163),.091,.065,'oxide')
+    # Uneven axe-hewn sleepers. Gaps near the shear reveal the cross-bracing.
+    count=13 if broken else 10
+    for j in range(count):
+        if broken and j in (1,8):
+            continue
+        k=(j+.28)/count
+        skew=rand(-.021,.027) if broken else rand(-.008,.008)
+        shift=rand(-.139,.161) if broken else 0
+        a,b=xyz(-1.561+shift,k+skew,.574),xyz(1.561+shift,k-skew,.574)
+        beam(a,b,.236,.156,'wood',tint((.41,.329,.265),rand(.72,1.18)),.022)
+        for side in (-1,1):
+            p=xyz(.763*side,k-skew*.48*side,.657)
+            box(p,(.318,.206,.034),'oxide',DARK)
+            for t in (-1,1):
+                rod(p+X*t*.123,p+X*t*.123+Z*.065,.025,'oxide',n=6)
+    for side in (-1,1):
+        x=side*.763
+        path=[xyz(x,i/div,.738) for i in range(div+1)]
+        if broken:
+            p=path[0]
+            path=[p+V((side*.386,-1.048,-.256)),p+V((side*.198,-.596,.131))]+path
+        else:
+            p=path[-1]
+            path.extend(p+V((side*.317*t*t,t*(1.423 if side<0 else 1.846),-1.447*t*t-.167*t))
+                        for t in (.203,.424,.661,.86,1))
+        twisted(path,i_profile(.132,.161,.035),(.84,.82,.76))
+        twisted([p+Z*.083 for p in path],rect(.082,.026),(1.36,1.42,1.49))
+
+
+def trestle():
+    start('ruined_trestle',911)
+    skirt(3.086,7.735,.175,'gravel',76)
+    for _ in range(105):
+        y=rand(-7.41,7.41)
+        x=rand(-2.972,2.972)*(1-abs(y/7.753)**3)**.334
+        r=rand(.064,.269)
+        rock((x,y,.042),(r,r*rand(.54,1.05),r*rand(.55,1.198)),'gravel',
+             tint(WHITE,rand(.59,1.265)),n=5)
+    pier(-4.8,False)
+    pier(1.788,True)
+    for _ in range(34):
+        a=rand(0,tau)
+        x,y=2.337*cos(a),1.607+rand(1.153,2.672)*sin(a)
+        box((x,y,.225),(rand(.31,.643),rand(.265,.475),rand(.267,.411)),
+            'stone',tint(WHITE,rand(.49,.876)),.063,rand(-.86,.9))
+    for j in range(5):
+        x=rand(-2.25,2.25)
+        beam((x,-1.647,.199),(x+rand(-.843,.371),rand(-.075,.711),.252),
+             .178,.159,'wood',(.36,.266,.193),.024)
+    deck(False)
+    deck(True)
+
+
+def main():
+    for build in (silo,house,trestle,sandbags,jersey,hedgehog):
+        build()
+        save()
+    print('\nGLB                     MB    Tris  Maps BadUV   Min (X, Y, Z) metres       Max (X, Y, Z) metres')
+    results=[verify(name) for name in LIMITS]
+    assert all(results), 'Asset outside budget or invalid UVs'
+    print('Verified six centered Y-up landmarks with embedded JPEG PBR maps.')
+
+
+if __name__=='__main__':
+    main()

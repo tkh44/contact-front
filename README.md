@@ -58,13 +58,15 @@ contact-front/
 │       ├── combatAudio.js      # Pure WebAudio procedural combat soundscape synthesizer
 │       └── gameController.js   # Requisition shop, deployment phase, QWER hotkeys, minimap & lockstep client
 ├── assets/
-│   ├── models/                 # Procedural 1K PBR .glb miniatures (infantry, MBTs, IFVs, bridge, apartments)
+│   ├── models/                 # 38 procedural 1K PBR .glb assets (<10 MiB each: infantry, armor, bridge, flats, landmarks)
+│   ├── textures/terrain/       # 18 seamless 1024×1024 top-down PBR maps (asphalt, mudroad, cobblestone, forest, rubble, river)
 │   └── previews/               # Concept & orthographic reference sheets
 ├── tools/
-│   └── gen_*.py                # Codex Astra 6.3 + headless Blender 4.5 procedural 1K PBR .glb generators
+│   └── gen_*.py                # Codex Astra 6.3 + headless Blender 4.5 procedural 1K PBR .glb & terrain generators
 ├── scripts/                    # Static distribution bundler & GLB embedded-texture size optimizer (<10 MiB)
 ├── worker/                     # Cloudflare Worker + MatchRoom SQLite Durable Object (WebSocket Hibernation)
-└── cloudflare.config.ts        # Cloudflare Workers Static Assets + Durable Objects deployment configuration
+├── cloudflare.config.ts        # Cloudflare Workers Static Assets + Durable Objects deployment configuration
+└── wrangler.config.ts          # Wrangler static asset bundle & build hook configuration
 ```
 
 ### Key Subsystems
@@ -72,9 +74,9 @@ contact-front/
 1. **Pure Deterministic Simulation (`src/game/simCore.js`)**
    Zero imports from Three.js, WebGL, Audio, or DOM. Simulates individual squad members, directional hull/turret armor (`Front 60° / Side 120° / Rear 60°`) with reactive `ERA` brick detonations, multi-story building garrisoning & progressive HE rubbling (`intact → cutaway2 → rubbled`), fog-of-war line-of-sight blocked by dynamic smoke clouds, and compact command-log replay serialization.
 2. **WebGL2 PBR + Custom GLSL Combat Shaders (`src/game/battleRenderer.js`, `src/studio3d.js`)**
-   Combines `GLTFLoader` asynchronous model pooling, `PMREMGenerator` + `RoomEnvironment` image-based lighting, camera-tracking directional shadow maps, `EffectComposer` + `UnrealBloomPass` HDR emissive transients, view-space 4-octave FBM volumetric fireballs and billowing soot plumes, dynamic point-light wall bounce, automatic roof cutaways, and forest `Canopy_*` alpha fading.
+   Combines `GLTFLoader` asynchronous model pooling across all 38 `.glb` assets, 18 baked 1K seamless multi-biome PBR terrain textures (`asphalt`, `mudroad`, `cobblestone`, `forest`, `rubble`, `river`), sculpted 3D blast craters & persistent vehicle track ruts, `PMREMGenerator` + `RoomEnvironment` image-based lighting, camera-tracking `PCFShadowMap` sun shadows, `EffectComposer` + `UnrealBloomPass` HDR emissive transients, view-space 4-octave FBM volumetric fireballs and billowing soot plumes, dynamic point-light wall bounce, automatic roof cutaways, and forest `Canopy_*` alpha fading.
 3. **Procedural Blender 4.5 PBR Asset Pipeline (`tools/gen_*.py`)**
-   Headless Python scripts driving Blender 4.5 LTS (`export_yup=True`, ground contact `Y = 0`) with procedurally synthesized 1024×1024 `BaseColor`, tangent-space `Normal`, and `ORM` (Occlusion/Roughness/Metallic) maps, articulated `"Turret"` nodes, `"Drone_Body"` rotors, `"bridge-deck"` impact surfaces, and `"Canopy_*"` foliage groups.
+   Headless Python scripts driving Blender 4.5 LTS (`export_yup=True`, ground contact `Y = 0`) generating 38 `.glb` tactical models (10 posed infantry fireteams, 4 fast-instancing single soldiers, 2 command & recon quad-drone sections with `"Drone_Body"` rotors, 2 thermobaric breach teams, 6 armored vehicles [`tank_*`, `ifv_*`, `btr_*`] with articulated `"Turret"` nodes, 4 Khrushchyovka apartment cutaway/rubble states, Siversk `"bridge-deck"` Pratt truss bridge, `"Canopy_*"` birch/pine forest, concrete grain silo, brick townhouse, collapsed rail trestle, and 5 roadblock/cover props) plus 18 baked top-down 1K PBR terrain maps.
 4. **Cloudflare Edge & Local Lockstep Multiplayer (`server.js`, `worker/`)**
    Identical JSON room & deterministic tick-command relay (`CREATE_ROOM`, `JOIN_ROOM`, `TICK_CMDS` + FNV-1a state checksums) supported locally via Node's built-in `http` upgrade socket and globally on Cloudflare Workers Static Assets + `MatchRoom` Durable Objects with WebSocket Hibernation.
 
@@ -98,10 +100,10 @@ Open **`http://127.0.0.1:4173`** in a WebGL2-capable browser to launch **Play Si
 Execute batch AI-vs-AI battles directly in Node.js with zero browser/GPU dependencies and verify bit-identical seed determinism:
 
 ```bash
-node --input-type=module src/game/runSimCli.js
+node src/game/runSimCli.js
 ```
 
-*(Or `node src/game/runSimCli.js` when invoked directly as an ES module script.)*
+*(Runs 100 full AI-vs-AI Map 01 battles at ~54,000+ ticks/sec in Node.js, verifying bit-identical FNV-1a state & replay determinism [`seed 2026 -> 0x7DB65BE7`] and zero terrain/water pathing violations.)*
 
 ### 3. Build & Deploy to Cloudflare Workers
 

@@ -46,11 +46,33 @@ function getVls(state) {
 }
 
 function getSupportCharges(state, faction) {
-  const sup = state?.support?.[faction] || state?.offmap?.[faction] || state?.factions?.[faction] || {};
+  const om = state?.factions?.[faction]?.offmap || state?.support?.[faction] || state?.offmap?.[faction] || {};
   return {
-    he: sup.he ?? sup.heCharges ?? sup.mortarHe ?? 0,
-    smoke: sup.smoke ?? sup.smokeCharges ?? sup.mortarSmoke ?? 0
+    he: om.he ?? om.heCharges ?? 0,
+    smoke: om.smoke ?? om.smokeCharges ?? 0,
+    heCooldown: om.heCooldown ?? 0,
+    smokeCooldown: om.smokeCooldown ?? 0
   };
+}
+
+function formatCatalogSummary(u) {
+  if (!u) return '';
+  if (u.category === 'support') {
+    const kind = u.supportKind === 'he' ? 'Heavy HE Salvo' : 'Smoke Screen';
+    return `+${u.charges || 2}× ${kind} Missions`;
+  }
+  if (u.isVehicle) {
+    const arm = u.armor ? `F${u.armor.front}/S${u.armor.side}/R${u.armor.rear}mm` : 'Armored';
+    const era = u.eraBlocks ? ` · ${u.eraBlocks} ERA` : '';
+    return `${arm}${era} · ${u.mobility}`;
+  }
+  const bits = [`${u.squadSize || 1}-man`];
+  if (u.atgmAmmo) bits.push(`${u.atgmAmmo} ATGM`);
+  if (u.breachCharges) bits.push(`${u.breachCharges} Thermo`);
+  if (u.hasReconDrone) bits.push('Recon Drone');
+  if (u.isOfficer) bits.push('Officer Aura');
+  if (u.smokeCharges) bits.push(`${u.smokeCharges} Smoke`);
+  return bits.join(' · ');
 }
 
 function getUnitCatalogEntry(faction, typeId) {
@@ -192,10 +214,10 @@ export function initPlayableGame(rootEl) {
               <span class="cmd-key">S</span><span>Smoke</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="OFFMAP_SMOKE" title="Off-Map Smoke Barrage [W]">
-              <span class="cmd-key">W</span><span id="cmd-label-smoke">OM Smoke</span>
+              <span class="cmd-key">W</span><span id="cmd-label-smoke">Smoke (0)</span>
             </button>
             <button type="button" class="cmd-btn is-danger" data-cmd="OFFMAP_HE" title="Off-Map HE Mortar Barrage [E]">
-              <span class="cmd-key">E</span><span id="cmd-label-he">HE Mortar</span>
+              <span class="cmd-key">E</span><span id="cmd-label-he">Mortar (0)</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="FALLBACK" title="Reverse / Tactical Fallback [R]">
               <span class="cmd-key">R</span><span>Fallback</span>
@@ -449,25 +471,47 @@ export function initPlayableGame(rootEl) {
             return;
           }
 
-          let orderType = 'MOVE';
-          if (buildingId) {
-            orderType = 'GARRISON';
-          } else if (targetUnitId) {
-            orderType = 'ATTACK_MOVE';
-          }
+          const infIds = ownUnits.filter((u) => !u.isVehicle).map((u) => u.id);
+          const vehIds = ownUnits.filter((u) => u.isVehicle).map((u) => u.id);
 
-          enqueueCommand({
-            cmd: 'ORDER_UNITS',
-            faction: playerFaction,
-            unitIds: ownUnits.map((u) => u.id),
-            orderType,
-            x,
-            z,
-            facingYaw: typeof facingYaw === 'number' ? facingYaw : undefined,
-            targetUnitId: targetUnitId || null,
-            buildingId: buildingId || null,
-            queue: Boolean(queue)
-          });
+          if (buildingId && infIds.length > 0) {
+            enqueueCommand({
+              cmd: 'ORDER_UNITS',
+              faction: playerFaction,
+              unitIds: infIds,
+              orderType: 'GARRISON',
+              x,
+              z,
+              facingYaw: typeof facingYaw === 'number' ? facingYaw : undefined,
+              buildingId,
+              queue: Boolean(queue)
+            });
+            if (vehIds.length > 0) {
+              enqueueCommand({
+                cmd: 'ORDER_UNITS',
+                faction: playerFaction,
+                unitIds: vehIds,
+                orderType: 'MOVE',
+                x,
+                z,
+                facingYaw: typeof facingYaw === 'number' ? facingYaw : undefined,
+                queue: Boolean(queue)
+              });
+            }
+          } else {
+            enqueueCommand({
+              cmd: 'ORDER_UNITS',
+              faction: playerFaction,
+              unitIds: ownUnits.map((u) => u.id),
+              orderType: targetUnitId ? 'ATTACK_MOVE' : 'MOVE',
+              x,
+              z,
+              facingYaw: typeof facingYaw === 'number' ? facingYaw : undefined,
+              targetUnitId: targetUnitId || null,
+              buildingId: null,
+              queue: Boolean(queue)
+            });
+          }
           audio.playRadioClick?.('order');
         },
         onHoverWorld: ({ x, z }) => {
@@ -593,15 +637,9 @@ export function initPlayableGame(rootEl) {
     if (mode === 'replay' && activeReplay) {
       if (typeof stepReplayPlayback === 'function') {
         const nextTick = (state.tick || 0) + 1;
-        const stepRes = stepReplayPlayback(activeReplay, nextTick, state);
-        if (stepRes && stepRes.state) {
-          state = stepRes.state;
-        } else if (Array.isArray(stepRes)) {
-          state = stepGameState(state, stepRes);
-        } else {
-          // Fallback: pull recorded commands for this tick
-          const recCmds = activeReplay.commandsByTick?.[nextTick] || activeReplay.ticks?.[nextTick] || [];
-          state = stepGameState(state, recCmds);
+        const nextState = stepReplayPlayback(activeReplay, nextTick, state);
+        if (nextState) {
+          state = nextState.state || nextState;
         }
       } else {
         state = stepGameState(state, []);
@@ -637,22 +675,19 @@ export function initPlayableGame(rootEl) {
       cmds = [...localCmds, ...remoteCmds];
 
       if (replayRecorder && cmds.length && typeof replayRecorder.record === 'function') {
-        replayRecorder.record(curTick + 1, cmds);
+        replayRecorder.record(curTick, cmds);
       }
       state = stepGameState(state, cmds);
     } else {
       // 1v1 vs Tactical AI
+      const curTick = state.tick || 0;
       const aiFaction = playerFaction === 'orelia' ? 'severia' : 'orelia';
       const aiCmds = state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
       cmds = [...pendingLocalCmds, ...aiCmds];
       pendingLocalCmds = [];
 
-      if (replayRecorder && cmds.length) {
-        if (typeof replayRecorder.record === 'function') {
-          replayRecorder.record((state.tick || 0) + 1, cmds);
-        } else if (Array.isArray(replayRecorder.log)) {
-          replayRecorder.log.push({ tick: (state.tick || 0) + 1, cmds });
-        }
+      if (replayRecorder && cmds.length && typeof replayRecorder.record === 'function') {
+        replayRecorder.record(curTick, cmds);
       }
       state = stepGameState(state, cmds);
     }
@@ -797,8 +832,8 @@ export function initPlayableGame(rootEl) {
                 : 'LIVE BATTLE';
     phaseBadgeEl.textContent = phaseLabel;
 
-    const oScore = Math.round(state.scores?.orelia ?? state.score?.orelia ?? 0);
-    const sScore = Math.round(state.scores?.severia ?? state.score?.severia ?? 0);
+    const oScore = Math.round(state.factions?.orelia?.score ?? state.scores?.orelia ?? 0);
+    const sScore = Math.round(state.factions?.severia?.score ?? state.scores?.severia ?? 0);
     const total = Math.max(1, oScore + sScore);
     const oPct = oScore === 0 && sScore === 0 ? 50 : Math.round((oScore / total) * 100);
     scoreOreliaEl.textContent = `OTF ${oScore}`;
@@ -875,7 +910,7 @@ export function initPlayableGame(rootEl) {
       )
     );
     const stamina = primary.staminaState || (primary.stamina > 60 ? 'Rested' : primary.stamina > 30 ? 'Winded' : 'Fatigued');
-    const isVehicle = primary.isVehicle || primary.category === 'vehicle' || Boolean(primary.armorFront);
+    const isVehicle = primary.isVehicle || primary.category === 'vehicle';
 
     const multiStrip =
       selUnits.length > 1
@@ -894,11 +929,12 @@ export function initPlayableGame(rootEl) {
 
     let bodyDetail = '';
     if (isVehicle) {
+      const arm = primary.armor || {};
       const eraTotal = primary.maxEraBlocks ?? primary.eraBlocks ?? 0;
       const eraCur = primary.eraBlocks ?? 0;
       bodyDetail = `
         <div class="card-meta" style="font-family: var(--font-mono);">
-          <span>ARMOR F/S/R: <strong>${primary.armorFront ?? '—'}/${primary.armorSide ?? '—'}/${primary.armorRear ?? '—'}mm</strong></span>
+          <span>ARMOR F/S/R: <strong>${arm.front ?? '—'}/${arm.side ?? '—'}/${arm.rear ?? '—'}mm</strong></span>
           ${
             eraTotal > 0
               ? `<span>ERA: ${Array.from({ length: eraTotal }, (_, i) => `<span class="era-pip ${i >= eraCur ? 'is-spent' : ''}"></span>`).join(' ')}</span>`
@@ -909,9 +945,10 @@ export function initPlayableGame(rootEl) {
     } else {
       const soldiers = primary.soldiers || [];
       const aliveCount = soldiers.filter((s) => s.alive).length;
+      const coverLabel = String(primary.coverQuality || 'open').toUpperCase();
       bodyDetail = `
         <div class="card-meta">
-          <span class="muted">SQUAD (${aliveCount}/${soldiers.length}) · ${primary.inCover || primary.coverQuality || 'Open'}</span>
+          <span class="muted">SQUAD (${aliveCount}/${soldiers.length}) · COVER: ${coverLabel}</span>
           <span class="muted">${stamina}</span>
         </div>
         <div class="soldier-pip-row" aria-label="Individual soldier health">
@@ -931,7 +968,7 @@ export function initPlayableGame(rootEl) {
         <div>
           <strong style="font-size: var(--text-sm);">${primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
-            ${primary.orderType || 'HOLD'}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonedBuildingId ? ' · GARRISONED' : ''}
+            ${primary.order || 'IDLE'}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${primary.inOfficerAura ? ' · OFFICER AURA' : ''}
           </div>
         </div>
         <span class="badge" style="border-color: ${moraleColor}; color: ${moraleColor};">${moraleName.toUpperCase()}</span>
@@ -975,8 +1012,8 @@ export function initPlayableGame(rootEl) {
 
     const smokeLabel = cmdBarEl.querySelector('#cmd-label-smoke');
     const heLabel = cmdBarEl.querySelector('#cmd-label-he');
-    if (smokeLabel) smokeLabel.textContent = `OM Smoke (${charges.smoke})`;
-    if (heLabel) heLabel.textContent = `HE Mortar (${charges.he})`;
+    if (smokeLabel) smokeLabel.textContent = `Smoke (${charges.smoke})`;
+    if (heLabel) heLabel.textContent = `Mortar (${charges.he})`;
 
     cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
       const cmd = btn.dataset.cmd;
@@ -1539,7 +1576,7 @@ export function initPlayableGame(rootEl) {
                       </div>
                       <p class="muted" style="font-size: 0.72rem;">${u.role || u.description || u.category || ''}</p>
                       <div class="card-meta">
-                        <span class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">${u.weapons || u.summary || ''}</span>
+                        <span class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">${formatCatalogSummary(u)}</span>
                         <button
                           type="button"
                           class="hud-mini-btn ${canAfford ? 'is-active' : ''}"
@@ -1697,7 +1734,9 @@ export function initPlayableGame(rootEl) {
     const oVls = vls.filter((v) => v.owner === 'orelia').length;
     const sVls = vls.filter((v) => v.owner === 'severia').length;
     const duration = formatClock((state.tick || 0) / SIM_TICK_RATE);
-    const stats = state.stats || {};
+    const oStats = state.factions?.orelia?.stats || {};
+    const sStats = state.factions?.severia?.stats || {};
+    const totalExplosions = (oStats.explosionsCaused ?? 0) + (sStats.explosionsCaused ?? 0);
 
     aarModalEl.innerHTML = `
       <div class="game-modal-card" style="max-inline-size: 46rem;" role="dialog" aria-modal="true" aria-label="After-Action Report">
@@ -1717,15 +1756,15 @@ export function initPlayableGame(rootEl) {
           </div>
           <div class="metric-box">
             <span>INFANTRY CASUALTIES</span>
-            <strong>OTF ${stats.oreliaCasualties ?? 0} · SGA ${stats.severiaCasualties ?? 0}</strong>
+            <strong>OTF ${oStats.soldiersLost ?? 0} · SGA ${sStats.soldiersLost ?? 0}</strong>
           </div>
           <div class="metric-box">
             <span>ARMOR DESTROYED</span>
-            <strong>OTF ${stats.oreliaArmorLost ?? 0} · SGA ${stats.severiaArmorLost ?? 0}</strong>
+            <strong>OTF ${oStats.vehiclesLost ?? 0} · SGA ${sStats.vehiclesLost ?? 0}</strong>
           </div>
           <div class="metric-box">
             <span>EXPLOSIONS / DURATION</span>
-            <strong>${stats.explosions ?? 0} · ${duration}</strong>
+            <strong>${totalExplosions} · ${duration}</strong>
           </div>
         </div>
 

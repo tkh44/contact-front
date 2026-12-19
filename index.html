@@ -84,6 +84,32 @@
         align-items: center;
       }
 
+      /* Keep all 7 nav tabs (Play + 6 Studio tabs) on a crisp single row at desktop width */
+      .topbar {
+        padding-block: 0.55rem;
+      }
+      .topbar-inner {
+        grid-column: breakout;
+        gap: 0.65rem;
+      }
+      @media (min-width: 72rem) {
+        .topbar-inner {
+          flex-wrap: nowrap;
+        }
+        .nav-tabs {
+          flex-wrap: nowrap;
+        }
+      }
+      .nav-tabs {
+        gap: 0.28rem;
+      }
+      .nav-tab {
+        padding-inline: 0.56rem;
+        padding-block: 0.4rem;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+
       /* Flagship PLAY SIVERSK BRIDGE topbar button */
       .nav-tab-play {
         background: linear-gradient(135deg, color-mix(in oklch, var(--accent) 26%, var(--surface)), color-mix(in oklch, var(--accent) 12%, var(--surface-deep)));
@@ -101,10 +127,18 @@
       }
 
       /* Full-viewport Play Game Mode layout override */
+      body.is-play-mode {
+        overflow: hidden;
+        block-size: 100dvh;
+        min-block-size: 100dvh;
+        grid-template-rows: auto 1fr;
+      }
       body.is-play-mode .dashboard-main {
         grid-column: full-width;
         padding-block: 0;
         row-gap: 0;
+        block-size: calc(100dvh - var(--topbar-h, 4rem));
+        overflow: hidden;
       }
       body.is-play-mode .dashboard-footer {
         display: none;
@@ -112,13 +146,14 @@
 
       .tab-panel-play {
         gap: 0;
+        block-size: 100%;
       }
 
       .game-shell {
         position: relative;
         inline-size: 100%;
-        block-size: calc(100dvh - 4.2rem);
-        min-block-size: 35rem;
+        block-size: 100%;
+        min-block-size: 0;
         overflow: hidden;
         background: oklch(0.105 0 none);
         user-select: none;
@@ -290,15 +325,15 @@
         position: absolute;
         inset-block-end: 0.7rem;
         inset-inline-start: 0.7rem;
-        inline-size: clamp(16.5rem, 22vw, 21.5rem);
+        inline-size: clamp(16rem, 20vw, 19.5rem);
         background: oklch(0.115 0 none / 0.88);
         backdrop-filter: blur(10px);
         border: 1px solid var(--border);
         border-radius: var(--radius-m);
-        padding: 0.7rem 0.8rem;
+        padding: 0.65rem 0.75rem;
         display: flex;
         flex-direction: column;
-        gap: 0.45rem;
+        gap: 0.42rem;
         font-size: var(--text-xs);
       }
 
@@ -376,7 +411,7 @@
         flex-direction: column;
         align-items: center;
         gap: 0.35rem;
-        max-inline-size: calc(100% - 37rem);
+        max-inline-size: calc(100% - 37.5rem);
       }
 
       .targeting-banner {
@@ -395,14 +430,14 @@
 
       .game-hud-cmdbar {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         justify-content: center;
-        gap: 0.32rem;
+        gap: 0.25rem;
         background: oklch(0.115 0 none / 0.88);
         backdrop-filter: blur(10px);
         border: 1px solid var(--border);
         border-radius: var(--radius-m);
-        padding: 0.4rem;
+        padding: 0.32rem;
       }
 
       .cmd-btn {
@@ -410,16 +445,17 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 0.12rem;
-        min-inline-size: 4.35rem;
-        padding: 0.36rem 0.48rem;
+        gap: 0.1rem;
+        min-inline-size: 3.7rem;
+        padding: 0.3rem 0.38rem;
         border-radius: var(--radius-s);
         border: 1px solid var(--border-subtle);
         background: var(--surface-deep);
         color: var(--fg);
-        font-size: 0.7rem;
+        font-size: 0.67rem;
         font-weight: 700;
         line-height: 1.15;
+        white-space: nowrap;
       }
       .cmd-btn .cmd-key {
         font-family: var(--font-mono);
@@ -524,6 +560,9 @@
           max-inline-size: calc(100% - 1.4rem);
           inset-block-end: 12.2rem;
         }
+        .game-hud-cmdbar {
+          flex-wrap: wrap;
+        }
       }
     </style>
     <script type="importmap">
@@ -542,7 +581,7 @@
           <div class="brand-mark" aria-hidden="true">CF</div>
           <div>
             <div class="brand-title">CONTACT FRONT</div>
-            <div class="brand-sub">THE LAST SPAN · PLAYABLE RTT &amp; DESIGN STUDIO</div>
+            <div class="brand-sub">THE LAST SPAN · RTT STUDIO</div>
           </div>
         </div>
 

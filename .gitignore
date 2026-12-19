@@ -3,6 +3,7 @@ tools/blender/
 tools/*.png
 dist/
 .cf/
+.cloudflare/
 .wrangler/
 .DS_Store
 *.log

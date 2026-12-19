@@ -4,11 +4,23 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "start": "node server.js",
+    "build:dist": "node ./scripts/build_dist.mjs",
+    "cf:build": "cf build",
+    "cf:deploy": "cf deploy",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
   "type": "commonjs",
+  "allowScripts": {
+    "workerd": true,
+    "esbuild": true
+  },
   "dependencies": {
     "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "cf": "^1.2.0",
+    "wrangler": "^4.176.0"
   }
 }

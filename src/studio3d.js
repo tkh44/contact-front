@@ -63,11 +63,77 @@ export const STUDIO_ASSETS = [
     id: 'forest',
     name: 'Autumn Birch & Pine Forest Set',
     category: 'Foliage & Concealment',
-    polyBudget: '~16,000 tris · 1K PBR GLB',
+    polyBudget: '~43,900 tris · 1K PBR GLB',
     scale: '12m × 12m tactical grove',
     description:
       'Multi-branch white-barked golden autumn birch and dark evergreen pines with mossy boulders and concealed ATGM ambush team below. Toggle Canopy Fade to test visibility.',
     hasCanopyFade: true
+  },
+  {
+    id: 'btr',
+    name: 'BTR-V4 "Korsar" 8×8 IFV',
+    category: 'Wheeled Armor',
+    polyBudget: '~29,700 tris · 1K PBR GLB',
+    scale: '7.4m × 3.0m × 3.6m',
+    description:
+      'High-speed 8×8 amphibious wheeled IFV with chevron mud-tread tires, armored ballistic shutters, twin ATGM pods, and rotating unmanned 30mm autocannon turret.',
+    hasFaction: true
+  },
+  {
+    id: 'officer_drone',
+    name: 'Command Section & Recon Quad-Drone',
+    category: 'Command & ISR',
+    polyBudget: '~15,600 tris · PBR GLB',
+    scale: '1.8m squad · 2.4m ISR hover',
+    description:
+      'Platoon officer with chest tablet & command morale aura (+35%), radio operator with whip antenna, and hovering 4-rotor tactical ISR quad-drone extending battlefield spotting.',
+    hasFaction: true
+  },
+  {
+    id: 'breach',
+    name: 'Urban Breach & Thermobaric Team',
+    category: 'Assault Infantry',
+    polyBudget: '~17,300 tris · PBR GLB',
+    scale: '1.8m height · 3-man CQB',
+    description:
+      'Heavy-vest urban assault breachers equipped with shoulder-fired thermobaric rocket launcher and suppressed CQB carbines for clearing Khrushchyovka strongpoints.',
+    hasFaction: true
+  },
+  {
+    id: 'grain_silo',
+    name: 'Riverside Concrete Grain Silo',
+    category: 'Map 01 VL4 Fortress',
+    polyBudget: '1K PBR Landmark GLB',
+    scale: '4-tower silo & mill complex',
+    description:
+      'Commanding south-bank reinforced concrete grain silo complex with overhead steel conveyor catwalk and brick mill house anchoring Map 01 Victory Location 4.'
+  },
+  {
+    id: 'rural_house',
+    name: 'Eastern European Brick Townhouse',
+    category: 'Residential Cover',
+    polyBudget: '1K PBR Architecture GLB',
+    scale: 'Multi-room brick house',
+    description:
+      'Weathered masonry and timber Eastern European townhouse populating the residential approaches around Siversk Town Square for infantry ambush positions.'
+  },
+  {
+    id: 'ruined_trestle',
+    name: 'Collapsed Steel Rail Trestle',
+    category: 'Map 01 VL6 Western Ford',
+    polyBudget: '1K PBR Landmark GLB',
+    scale: 'Twisted girders & stone piers',
+    description:
+      'Shattered steel railway trestle girders dropping into the shallow western river ford — passable by infantry and amphibious BMP-9s while blocking heavy main battle tanks.'
+  },
+  {
+    id: 'wreck_truck',
+    name: 'Roadblock Wreck & Tactical Cover Kit',
+    category: 'Battlefield Props & Cover',
+    polyBudget: '~39,000+ tris · 5 PBR GLBs',
+    scale: 'Burned truck, ammo & barriers',
+    description:
+      'Composite bridge checkpoint barricade pairing the burned-out military cargo truck wreck, sandbagged 120mm munitions cache, chipped Jersey barrier, and steel Czech hedgehog.'
   }
 ];
 
@@ -1273,7 +1339,7 @@ export class Studio3D {
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.minDistance = 3.2;
-    this.controls.maxDistance = 32;
+    this.controls.maxDistance = 44;
 
     // HDR Post-Processing (EffectComposer + UnrealBloomPass + OutputPass) for glowing explosions, sparks & tracers
     this.composer = null;
@@ -1291,6 +1357,8 @@ export class Studio3D {
     this._loadToken = 0;
     this._activeTurret = null;
     this._turretBaseY = 0;
+    this._activeDrone = null;
+    this._droneBaseY = 2.4;
     this._activeBridgeDeck = null;
     this._bridgeDeckY = 2.02;
     this._activeCanopyMeshes = [];
@@ -1796,11 +1864,15 @@ export class Studio3D {
   _pickDefaultBlastOrigin() {
     switch (this.state.asset) {
       case 'apartment':
+      case 'rural_house':
         return new THREE.Vector3((Math.random() - 0.5) * 4.4, 0, 2.95 + Math.random() * 1.15);
+      case 'grain_silo':
+        return new THREE.Vector3((Math.random() - 0.5) * 4.8, 0, 3.8 + Math.random() * 1.4);
       case 'bridge':
         return new THREE.Vector3((Math.random() - 0.5) * 2.4, this._bridgeDeckY || 2.02, (Math.random() - 0.5) * 5.6);
       case 'tank':
-      case 'ifv': {
+      case 'ifv':
+      case 'btr': {
         const ang = Math.random() * Math.PI * 2;
         const rad = 2.6 + Math.random() * 1.3;
         return new THREE.Vector3(Math.cos(ang) * rad, 0, Math.sin(ang) * rad);
@@ -1836,7 +1908,8 @@ export class Studio3D {
       : this._pickDefaultBlastOrigin();
 
     const baseY = groundPos.y;
-    const vfxScale = this.state.asset === 'infantry' ? 0.62 : 1.0;
+    const isSmallSquad = this.state.asset === 'infantry' || this.state.asset === 'officer_drone' || this.state.asset === 'breach';
+    const vfxScale = isSmallSquad ? 0.62 : 1.0;
     const pos = new THREE.Vector3(groundPos.x, baseY + 0.35 * vfxScale, groundPos.z);
     const seed = Math.random() * 100.0;
     const sunDir = this.sun ? this.sun.position.clone().normalize() : new THREE.Vector3(0.5, 0.8, 0.4).normalize();
@@ -2214,10 +2287,27 @@ export class Studio3D {
       }
       case 'tank':
       case 'ifv':
+      case 'btr':
         return {
           muzzle: new THREE.Vector3(side * -5.6, 1.4, 4.4),
           targetCenter: new THREE.Vector3(0, 1.25, 0.2),
           spread: new THREE.Vector3(1.4, 0.55, 2.1),
+          groundY: 0
+        };
+      case 'grain_silo':
+      case 'rural_house':
+      case 'ruined_trestle':
+        return {
+          muzzle: new THREE.Vector3(side * -6.2, 1.5, 5.8),
+          targetCenter: new THREE.Vector3(side * 0.4, 2.4, 0.8),
+          spread: new THREE.Vector3(2.8, 1.8, 1.8),
+          groundY: 0
+        };
+      case 'wreck_truck':
+        return {
+          muzzle: new THREE.Vector3(side * -5.4, 1.3, 4.4),
+          targetCenter: new THREE.Vector3(0.2, 1.05, 0.4),
+          spread: new THREE.Vector3(2.4, 0.75, 2.0),
           groundY: 0
         };
       case 'forest':
@@ -2665,7 +2755,14 @@ export class Studio3D {
     this.perspCamera.aspect = aspect;
     this.perspCamera.updateProjectionMatrix();
 
-    const frustum = this.state.asset === 'infantry' ? 6.2 : 12.2;
+    const isSmallAsset = this.state.asset === 'infantry' || this.state.asset === 'officer_drone' || this.state.asset === 'breach';
+    const frustum = isSmallAsset
+      ? 6.2
+      : this.state.asset === 'grain_silo'
+        ? 19.5
+        : this.state.asset === 'bridge' || this.state.asset === 'apartment'
+          ? 15.0
+          : 12.2;
     this.orthoCamera.left = (-frustum * aspect) / 2;
     this.orthoCamera.right = (frustum * aspect) / 2;
     this.orthoCamera.top = frustum / 2;
@@ -2751,14 +2848,32 @@ export class Studio3D {
     this.state.cameraPreset = presetKey;
     const scaleMap = {
       infantry: 0.52,
+      officer_drone: 0.58,
+      breach: 0.54,
       tank: 0.96,
       ifv: 0.94,
+      btr: 1.0,
       apartment: 1.38,
       bridge: 1.44,
-      forest: 1.34
+      forest: 1.34,
+      grain_silo: 2.18,
+      rural_house: 1.24,
+      ruined_trestle: 1.44,
+      wreck_truck: 1.12
     };
     const scale = scaleMap[this.state.asset] || 1.05;
-    const targetY = this.state.asset === 'apartment' ? 2.1 : this.state.asset === 'bridge' ? 1.8 : p.target[1];
+    const targetY =
+      this.state.asset === 'apartment'
+        ? 2.1
+        : this.state.asset === 'grain_silo'
+          ? 5.2
+          : this.state.asset === 'bridge' || this.state.asset === 'ruined_trestle'
+            ? 1.8
+            : this.state.asset === 'rural_house'
+              ? 1.6
+              : this.state.asset === 'officer_drone'
+                ? 1.25
+                : p.target[1];
     this.orthoCamera.zoom = 1;
     this.orthoCamera.updateProjectionMatrix();
     this.activeCamera.position.set(p.pos[0] * scale, p.pos[1] * scale, p.pos[2] * scale);
@@ -2800,12 +2915,26 @@ export class Studio3D {
         return `./assets/models/tank_${this.state.faction}.glb`;
       case 'ifv':
         return `./assets/models/ifv_${this.state.faction}.glb`;
+      case 'btr':
+        return `./assets/models/btr_${this.state.faction}.glb`;
+      case 'officer_drone':
+        return `./assets/models/officer_drone_${this.state.faction}.glb`;
+      case 'breach':
+        return `./assets/models/breach_${this.state.faction}.glb`;
       case 'apartment':
         return `./assets/models/apartment_${this.state.buildingState}.glb`;
       case 'bridge':
         return './assets/models/bridge.glb';
       case 'forest':
         return './assets/models/forest.glb';
+      case 'grain_silo':
+        return './assets/models/grain_silo.glb';
+      case 'rural_house':
+        return './assets/models/rural_house.glb';
+      case 'ruined_trestle':
+        return './assets/models/ruined_trestle.glb';
+      case 'wreck_truck':
+        return './assets/models/wreck_truck.glb';
       default:
         return `./assets/models/infantry_${this.state.pose}_${this.state.faction}.glb`;
     }
@@ -2852,12 +2981,16 @@ export class Studio3D {
     const maxAniso = this.isWebGL ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4) : 1;
     const canopyMeshes = [];
     let turretObj = null;
+    let droneObj = null;
     let bridgeDeckObj = null;
 
     root.traverse((obj) => {
       const nameLow = (obj.name || '').toLowerCase();
       if (!turretObj && (obj.name === 'Turret' || obj.name === 'animated-turret' || nameLow === 'turret')) {
         turretObj = obj;
+      }
+      if (!droneObj && (obj.name === 'Drone_Body' || nameLow === 'drone_body')) {
+        droneObj = obj;
       }
       if (!bridgeDeckObj && assetId === 'bridge' && (obj.name === 'bridge-deck' || nameLow.includes('bridge-deck') || nameLow.includes('bridge_deck'))) {
         bridgeDeckObj = obj;
@@ -2909,7 +3042,7 @@ export class Studio3D {
       if (Number.isFinite(deckBox.max.y)) bridgeDeckY = deckBox.max.y;
     }
 
-    return { turretObj, bridgeDeckObj, bridgeDeckY, canopyMeshes };
+    return { turretObj, droneObj, bridgeDeckObj, bridgeDeckY, canopyMeshes };
   }
 
   _clearAssetGroup() {
@@ -2919,6 +3052,7 @@ export class Studio3D {
       this._disposeObjectTree(child, { keepSharedAssets: !!child.userData?.isGltfInstance });
     }
     this._activeTurret = null;
+    this._activeDrone = null;
     this._activeBridgeDeck = null;
     this._activeCanopyMeshes = [];
   }
@@ -2953,8 +3087,18 @@ export class Studio3D {
         ? this._loadGltfCached('./assets/models/infantry_atgm_orelia.glb').catch(() => null)
         : Promise.resolve(null);
 
-    Promise.all([loadPromise, extraForestInfantry])
-      .then(([gltf, forestTeamGltf]) => {
+    const extraCoverKit =
+      assetId === 'wreck_truck'
+        ? Promise.all([
+            this._loadGltfCached('./assets/models/crates_ammo.glb').catch(() => null),
+            this._loadGltfCached('./assets/models/cover_sandbags.glb').catch(() => null),
+            this._loadGltfCached('./assets/models/cover_jersey.glb').catch(() => null),
+            this._loadGltfCached('./assets/models/cover_hedgehog.glb').catch(() => null)
+          ])
+        : Promise.resolve(null);
+
+    Promise.all([loadPromise, extraForestInfantry, extraCoverKit])
+      .then(([gltf, forestTeamGltf, coverKitGltfs]) => {
         if (this._disposed || token !== this._loadToken) return;
 
         const container = new THREE.Group();
@@ -2962,7 +3106,7 @@ export class Studio3D {
         const cloned = SkeletonUtils.clone(gltf.scene);
         container.add(cloned);
 
-        const { turretObj, bridgeDeckObj, bridgeDeckY, canopyMeshes } = this._prepareLoadedScene(cloned, assetId);
+        const { turretObj, droneObj, bridgeDeckObj, bridgeDeckY, canopyMeshes } = this._prepareLoadedScene(cloned, assetId);
 
         if (assetId === 'forest' && forestTeamGltf) {
           let hasSoldier = false;
@@ -2979,10 +3123,32 @@ export class Studio3D {
           }
         }
 
+        // Compose Roadblock Wreck & Tactical Cover Kit diorama cleanly around the burned-out truck
+        if (assetId === 'wreck_truck' && Array.isArray(coverKitGltfs)) {
+          cloned.position.set(-0.6, 0, -0.3);
+          cloned.rotation.y = 0.28;
+          const placements = [
+            { gltf: coverKitGltfs[0], pos: [2.75, 0, -1.15], rotY: -0.45 }, // crates_ammo
+            { gltf: coverKitGltfs[1], pos: [2.3, 0, 2.25], rotY: 0.35 },    // cover_sandbags
+            { gltf: coverKitGltfs[2], pos: [-2.15, 0, 2.7], rotY: -0.25 },  // cover_jersey
+            { gltf: coverKitGltfs[3], pos: [0.35, 0, 3.2], rotY: 0.55 }     // cover_hedgehog
+          ];
+          for (const p of placements) {
+            if (!p.gltf) continue;
+            const part = SkeletonUtils.clone(p.gltf.scene);
+            this._prepareLoadedScene(part, 'prop');
+            part.position.set(p.pos[0], p.pos[1], p.pos[2]);
+            part.rotation.y = p.rotY;
+            container.add(part);
+          }
+        }
+
         this._clearAssetGroup();
         this.assetGroup.add(container);
         this._activeTurret = turretObj;
         this._turretBaseY = turretObj ? turretObj.rotation.y : 0;
+        this._activeDrone = droneObj;
+        this._droneBaseY = droneObj ? droneObj.position.y : 2.4;
         this._activeBridgeDeck = bridgeDeckObj;
         this._bridgeDeckY = bridgeDeckY;
         this._activeCanopyMeshes = canopyMeshes;
@@ -2998,6 +3164,7 @@ export class Studio3D {
         this.assetGroup.add(fallback);
         this._activeTurret = fallback.getObjectByName('animated-turret') || null;
         this._turretBaseY = 0;
+        this._activeDrone = null;
         this._activeBridgeDeck = fallback.getObjectByName('bridge-deck') || null;
         this._bridgeDeckY = 2.02;
         this._renderOnce();
@@ -3060,6 +3227,13 @@ export class Studio3D {
     const turret = this._activeTurret || this.assetGroup.getObjectByName('Turret') || this.assetGroup.getObjectByName('animated-turret');
     if (turret) {
       turret.rotation.y = (this._turretBaseY || 0) + Math.sin(t * 0.65) * 0.42;
+    }
+
+    const drone = this._activeDrone || this.assetGroup.getObjectByName('Drone_Body');
+    if (drone) {
+      drone.position.y = (this._droneBaseY || 2.4) + Math.sin(t * 3.2) * 0.14;
+      drone.rotation.y += dt * 0.9;
+      drone.rotation.z = Math.sin(t * 2.1) * 0.06;
     }
 
     // Pulse dynamic blast light with a primary blinding flash + quick secondary ember flicker pulse off walls & steel

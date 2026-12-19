@@ -165,7 +165,7 @@ def material(faction,color,normal,mr):
         img.pack(data=buf.getvalue(),data_len=buf.tell())
         assert img.size[:]==(1024,1024)
         images.append(img)
-    mat=bpy.data.materials.new(faction.title()+' | Weathered armour')
+    mat=bpy.data.materials.new(faction.replace('_',' ').title()+' | Field PBR')
     mat.use_nodes=True
     nodes=mat.node_tree.nodes
     link=mat.node_tree.links.new
@@ -207,6 +207,12 @@ class Assembly:
     def finish(self,parent,mat):
         bm=self.bm
         bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        # Flattening the footprint deforms some of the tread quads enough
+        # that their two halves need different projection planes.
+        if self.name=='Blown_Wheels':
+            split=bmesh.ops.triangulate(bm,faces=list(bm.faces))
+            for tri,original in split['face_map'].items():
+                self.zones[tri]=self.zones[original]
         bm.normal_update()
         uv=bm.loops.layers.uv.new('Atlas')
         for f in bm.faces:
@@ -355,10 +361,6 @@ def slope(angle):
 def rect_section(y,coords):
     return [(x,y,z) for x,z in coords]+[(-x,y,z) for x,z in reversed(coords)]
 
-def ellipse(c,rx,ry,n=32,power=1):
-    def f(a): return math.copysign(abs(a)**power,a)
-    return [V(c)+X*rx*f(cos(i*TAU/n))+Y*ry*f(sin(i*TAU/n)) for i in range(n)]
-
 def grill(c,w,h,count,angle=0):
     u,v,n=slope(angle)
     c=V(c)
@@ -504,7 +506,7 @@ def studio():
     return cam
 
 def render(name,objects,cam):
-    for obj in objects: obj.hide_render=False
+
     # Fit the actual projected silhouette, allowing headroom for both aerial tips.
     view=V({'btr_orelia':(-10,-9.3,6.6),'btr_severia':(10,-8.7,5.35),
             'wreck_truck':(10,-8.7,6.4),'crates_ammo':(6,-10,8)}[name]).normalized()
@@ -525,9 +527,13 @@ def render(name,objects,cam):
     cam.data.ortho_scale=max(size[0],size[1]*4/3)*1.106
     path=PREVIEW/(name+'.png')
     bpy.context.scene.render.filepath=str(path)
-    bpy.ops.render.render(write_still=True)
-    with Image.open(path) as im: assert im.size==(800,600)
-    for obj in objects: obj.hide_render=True
+    result=bpy.ops.render.render(write_still=True)
+    assert result=={'FINISHED'}
+    with Image.open(path) as im:
+        assert im.format=='PNG' and im.size==(800,600)
+        assert np.asarray(im).std()>12
+    print('Verified studio preview',path,flush=True)
+
 
 SIGNS=(-1,1)
 FRONT=(X,Z,-Y)
@@ -591,8 +597,7 @@ def bogies():
                                [(h-.067,-w),(h,-w*.8),(h,w*.8),(h-.067,w)]]))
                     for a,b in zip(rows,rows[1:]):
                         for j in (1,2,3): part.face([a[j-1],a[j],b[j],b[j-1]],'tyre')
-                    for row in rows: 
-                        if row!=rows[1]: part.face(row,'tyre')
+                    for row in (rows[0],rows[-1]): part.face(row,'tyre')
             lathe(p,d,[(.09,.29),(.196,.306),(.21,.293),(.202,.267),(.107,.232),
                        (.095,.203),(.142,.165),(.169,.147),(.174,.103)],
                   [M,'rim',S,M,S,M,A,A],16)
@@ -665,10 +670,11 @@ def hull():
         lamp((s*1.065,-3.144,1.426))
         plate((s*1.061,-3.117,1.326),(.352,.317,.068),A,.044)
         shackle((s*.839,-3.452,.973),-1)
-        badge((s*1.061,-3.283,1.319),X,Z,.306,.066,'stripe')
+        plate((s*1.061,-3.293,1.264),(.349,.153,.032),A,.014,axes=FRONT)
+        badge((s*1.061,-3.311,1.264),X,Z,.325,.141,'stripe')
         # Split door between axle pairs. Capture the incline of the sponson.
-        plate((s*1.459,-.27,.953),(.496,.653,.051),S,.049,axes=side(s))
-        plate((s*1.49,-.27,.957),(.456,.606,.029),M,.042,axes=side(s))
+        plate((s*1.435,-.27,.953),(.496,.653,.051),S,.049,axes=side(s))
+        plate((s*1.47,-.27,.957),(.456,.606,.029),M,.042,axes=side(s))
         v=V((-s*.262,0,.674)).normalized()
         n=(s*Y).cross(v)
         c=V((s*1.337,-.27,1.566))
@@ -677,8 +683,8 @@ def hull():
         port_front=c+n*.072+v*.074
         lathe(port_front,n,[(0,.112),(.019,.104),(.023,.08),(.032,.068)], [S,A,S],10)
         for y in (-.476,-.086):
-            rod((s*1.514,y-.053,1.26),(s*1.514,y+.053,1.26),.026,S,6)
-        handle((s*1.511,-.27,1.124),Y,d,.229,.054)
+            rod((s*1.484,y-.053,1.26),(s*1.484,y+.053,1.26),.026,S,6)
+        handle((s*1.483,-.27,1.124),Y,d,.229,.031)
         handle((s*1.356,-.27,.603),Y,d-Z,.347,.142,.021)
         handle(c+n*.058-v*.148,Y,n,.226,.057)
         for y in (.475,1.216,1.955):
@@ -769,6 +775,13 @@ def korsar():
             beam(p+line*t-Z*.137,p-X*s*.314-Z*.31,.077,.075,A)
         plate(p-Z*.147,(.241,1.27,.054),A,.035,axes=slope(-.082))
         rod(p-X*s*.42-Z*.211,p-Z*.211,.079,S,10)
+        # Outboard splash shields double as recognition plates, clear of the tubes.
+        q=p+X*s*.105-Z*.211+Y*.11
+        plate(q,(.52,.196,.035),A,.024,axes=side(s))
+        badge(q+X*s*.019,s*Y,Z,.321,.183,'stripe')
+        for j in SIGNS: stud(q+Y*j*.209+X*s*.018,s*X,.018)
+        rod(p+line*.744,p+line*.756,.057,S,10)
+    badge((.024,-.228,2.632),X,Y,.327,.343,'iff')
     group('Turret_Optics_Smoke')
     for s in SIGNS:
         smoke(s,(s*.696,-.785,2.191),3)
@@ -817,11 +830,23 @@ def verify(path):
             assert png.size==(1024,1024) and png.format=='PNG'
             arr=np.asarray(png,dtype='f')[:,:,:3]
             assert arr.std(axis=(0,1)).max()>1
+            # Blender 4.5 counts both sockets of the packed MR map in its
+            # sampler warning. Check the actual channels against the source.
+            if key=='MetallicRoughness':
+                packed=bpy.data.images[img['name']].packed_file.data
+                with Image.open(io.BytesIO(packed)) as src:
+                    assert np.array_equal(arr[:,:,1:3],np.asarray(src)[:,:,1:3])
             if key=='Normal':
                 assert np.allclose(np.linalg.norm(arr/127.5-1,axis=-1),1,atol=.008)
     btr=path.stem.startswith('btr')
     nodes=doc['nodes']
     roots=doc['scenes'][doc.get('scene',0)]['nodes']
+    expected={
+        'wreck_truck':{'Chassis_Axles','Cab_Wreck','Flatbed_Cargo','Blown_Wheels','Ground_Debris'},
+        'crates_ammo':{'Sandbag_Parapet','Pallets_Crates','Munitions_Cases_Cans','Camo_Netting'}
+    }
+    names=expected.get(path.stem,TURRET_PARTS|{'Turret','Hull_Details','Hull_Armor','Wheels_8x8'})
+    assert len(nodes)==len(names) and {node['name'] for node in nodes}==names
     if btr:
         pivot,=[a for a in nodes if a['name']=='Turret']
         assert 'mesh' not in pivot and nodes.index(pivot) in roots
@@ -847,11 +872,26 @@ def verify(path):
             assert uv.min()>=0 and uv.max()<=1 and np.isfinite(read(attrs['TANGENT'])).all()
             idx=read(prim['indices']).reshape(-1,3)
             assert idx.max()<len(p)
+            a,b,c=p[idx].transpose(1,0,2)
+            assert (np.linalg.norm(np.cross(b-a,c-a),axis=1)>1e-9).all(),node['name']
+            a,b,c=uv[idx].transpose(1,0,2)
+            area=(b[:,0]-a[:,0])*(c[:,1]-a[:,1])-(b[:,1]-a[:,1])*(c[:,0]-a[:,0])
+            assert (np.abs(area)>1e-12).all(),node['name']
+            assert np.allclose(np.linalg.norm(read(attrs['NORMAL']),axis=1),1,atol=.001)
+            windows=(WRECK_UV if path.stem=='wreck_truck' else CACHE_UV if not btr else tiles)
+            valid=np.zeros(len(idx),dtype=bool)
+            px,py=uv[:,0]*1024,(1-uv[:,1])*1024
+            for x,y,u,v in windows.values():
+                valid|=((px>=x)&(px<=u)&(py>=y)&(py<=v))[idx].all(axis=1)
+            assert valid.all(),node['name']
             tris+=len(idx)
     p=np.concatenate(points)
     print(path.name, tris,'triangles,',length,'bytes. glTF bounds:',p.min(0).round(4),p.max(0).round(4),flush=True)
     assert 500000<length<8500000 and np.isfinite(p).all() and abs(p[:,1].min())<=.006
     assert (20000<=tris<=30000 if btr else 10000<=tris<=22000),tris
+    if path.stem=='crates_ammo': assert tris<=18000
+    assert length<7500000
+    assert np.max(np.abs((p.max(0)+p.min(0))[[0,2]]/2))<.03
 
 def build(name):
     global groups
@@ -870,8 +910,9 @@ def build(name):
     objects=[g.finish(turret if g.name in TURRET_PARTS else None,mat) for g in groups]
     bpy.context.view_layer.update()
     path=OUT/(name+'.glb')
-    bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB',export_yup=True,export_apply=True,
+    result=bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB',export_yup=True,export_apply=True,
                               export_tangents=True,export_animations=False,export_image_format='AUTO')
+    assert result=={'FINISHED'}
     verify(path)
     render(name,objects,studio())
 
@@ -1148,8 +1189,8 @@ def tube():
 def netting():
     group('Camo_Netting')
     # Cloth passes over the rear stack and turns down onto the revetment.
-    path=[(.232,1.101),(.302,1.216),(.407,1.252),(.654,1.248),(.814,1.226),
-          (.884,1.136),(.915,.952),(.976,.719),(1.046,.523),(1.196,.489),(1.273,.392)]
+    path=[(.158,1.109),(.23,1.267),(.407,1.287),(.654,1.288),(.814,1.237),
+          (.884,1.136),(.915,.952),(.976,.719),(1.037,.571),(1.192,.541),(1.302,.447)]
     rows=[]
     for i,(y,z) in enumerate(path):
         row=[]
@@ -1160,7 +1201,15 @@ def netting():
             folds=.033*sin(21*t-3*u)+.019*sin(t*42+4*u)+.021*cos(51*t+4*u)
             drop=max(0,(-.932-x)*1.71,(x+.064)*1.54)
             h=z+folds-min(.619,drop)*(1-u**3)+.016*sin(2*i+j)
-            row.append((x,y+.052*sin(11*t+i*.29)+folds*.53,max(.441,h)))
+            py=y+.039*sin(11*t+i*.29)+folds*.46
+            # Keep the folded edge above the upper course, then let the
+            # free hem hang past the back of the parapet.
+            support=.509-.72*max(0,py-1.187)
+            if i in (1,2,3,4) and -.979<x<.012:
+                support=max(support,1.235+.012*cos(t*23))
+            if -.044<x<.322 and py<.452:
+                support=max(support,1.117)
+            row.append((x,py,max(support+.011*sin(t*34),h)))
         rows.append(part.ring(row))
     for i in range(len(rows)-1):
         for j in range(16):
@@ -1168,6 +1217,8 @@ def netting():
             coords=[rows[a][b] for a,b in ((i,j),(i,j+1),(i+1,j+1),(i+1,j))]
             part.face(coords,{p:((550+462*c/16)/1024,(12+515*r/10)/1024)
                 for p,(r,c) in zip(coords,((i,j),(i,j+1),(i+1,j+1),(i+1,j)))},True)
+    for i in (0,len(rows)-1):
+        pipe([p.co.copy() for p in rows[i]],.007,'green',4)
     for j,s in ((0,-1),(16,1)):
         pipe([row[j].co.copy() for row in rows],.008,'green',5)
         p=V((-1.467 if s<0 else .654,.733,.005))
@@ -1194,3 +1245,373 @@ def cache():
     for i,(x,y,a) in enumerate(((.251,-.724,-.039),(.648,-.695,.071),(.281,-.451,.088),(.673,-.421,-.062))):
         with local((x,y,.139),a): jerry('steel' if i!=2 else 'green','clip')
     netting()
+
+# Wreck. A continuous bank and pitch shift the sprung mass. Wheel centres and
+# broken rubber are solved separately so all six contact patches bear weight.
+TRUCK_AXLES=(-2.041,1.046,2.138)
+def bank():
+    for v in part.created:
+        x,y,z=v.co
+        v.co.z+=.033*y-.068*x-.037*cos(y*1.762)
+        v.co.x+=(z-.57)*.042
+
+def chassis():
+    group('Chassis_Axles')
+    for s in SIGNS:
+        # Open C section with a pair of kinked stations either side of impact.
+        profile=[(-.084,-.112),(.062,-.112),(.062,.112),(-.084,.112),
+                 (-.084,.086),(.041,.086),(.041,-.086),(-.084,-.086)]
+        loft([[(s*(.438+x)+dx,y,.723+z+dz) for x,z in profile] for y,dx,dz in
+              [(-2.879,.033,-.053),(-1.786,0,0),(.335,0,0),(1.074,-.079,-.052),
+               (2.219,.021,.008),(2.9,.038,.046)]],'iron')
+        for y in TRUCK_AXLES:
+            for i in range(4):
+                w=.627-i*.068
+                loft([[(s*.657+dx,y+t*w,.488+.11*t*t+.026*i+dz)
+                       for dx,dz in outline(.089,.021,0)] for t in (-1,-.55,0,.55,1)],'iron')
+            for a in SIGNS:
+                rod((s*.441,y+.612*a,.632),(s*.739,y+.612*a,.632),.051,'iron')
+                rod((s*.636,y+.115*a,.333),(s*.636,y+.115*a,.691),.016,'wire',5)
+            rod((s*.605,y-.059,.367),(s*.51,y+.33,.782),.042,'rust')
+            rod((s*.605,y-.059,.367),(s*.557,y+.149,.58),.061,'iron')
+        # Running boards, tank straps and broken filler.
+        for z in (.542,.763):
+            plate((1.008*s,-.69,z),(.343,.814,.057),'iron',.03)
+            for j in range(4):
+                plate((s*(.919+.058*j),-.69,z+.032),(.024,.746,.018),'rust')
+        for y in (-1.012,-.366):
+            beam((s*.797,y,.899),(s*1.13,y,.509),.043,.038,'iron')
+    for y in (-2.595,-1.537,-.312,.659,1.519,2.651):
+        plate((0,y,.736),(1.073,.124,.143),'iron')
+    for y in TRUCK_AXLES:
+        c=V((0,y,.416))
+        lathe(c,X,[(-1.117,.093),(-.302,.092),(-.213,.143),(-.116,.211),
+                   (.103,.213),(.2,.153),(.304,.087),(1.12,.096)],'iron',12)
+        rod(c-Y*.19,c+Y*.19,.151,'rust',10)
+        rod(c+Y*.18,c+Y*.251,.091,'iron')
+    for a,b in zip(TRUCK_AXLES,TRUCK_AXLES[1:]):
+        rod((0,a,.426),(0,b,.426),.069,'iron',10)
+        for y in (a+.297,b-.307): rod((0,y,.426),(0,y+.091,.426),.096,'rust')
+    # Torn saddle tank. Split lips and recessed black cavity.
+    for s in SIGNS:
+        c=V((s*.815,.211,.646))
+        lathe(c,Y,[(-.413,.205),(-.367,.248),(.33,.248),(.391,.214)],'burn',12)
+        for y in (-.253,.236): rod(c+Y*y,c+Y*(y+.049),.258,'iron',12)
+        rod(c+Z*.19,c+Z*.283+s*X*.093,.057,'rust')
+        q=c+s*X*.251
+        ring=[]
+        for j in range(14):
+            t=j*TAU/14
+            ring.append(q+Y*(.174*cos(t))+Z*(.111*sin(t)))
+        part.face(part.ring(ring),'soot')
+        for j,p in enumerate(ring):
+            tip=(ring[j-1]+p)*.5+X*s*(.065+.044*sin(5*j))+(p-q)*(.44+.39*cos(7*j))
+            part.face(part.ring([ring[j-1],p,tip]),'rust')
+    bank()
+
+def blown_wheels():
+    group('Blown_Wheels')
+    for j,y in enumerate(TRUCK_AXLES):
+        for s in SIGNS:
+            broken=(j==0 and s==1)
+            canted=(j==0 and s==-1)
+            bare=(j==2 and s==-1)
+            z=.282 if broken else (.355 if bare else .442-.046*s+.013*(j-1))
+            x=1.008*s
+            rotate=Matrix.Rotation(.235 if canted else -.063 if broken else 0,3,'Z')
+            rotate=rotate@Matrix.Rotation(.234 if canted else -.105 if broken else .04*s,3,'Y')
+            first=len(part.created)
+            with local((x,y,z),rotation=rotate):
+                d=s*X
+                if not broken and not bare:
+                    lathe((0,0,0),d,[(-.126,.25),(-.159,.353),(-.161,.438),(-.117,.493),
+                         (.114,.493),(.167,.431),(.183,.352),(.125,.248)],'rubber',24,loop=True)
+                    for i in range(24):
+                        t=TAU*i/24
+                        v=Y*cos(t)+Z*sin(t)
+                        u=v.cross(X)
+                        if (i*7+j*5+s)%11==0: continue
+                        for a in SIGNS:
+                            plate(v*.492+X*a*.08,(.175,.072,.046),'rubber',
+                                  axes=(X*.939+u*.343*a,u*.939-X*.343*a,v))
+                else:
+                    for i in range(4):
+                        r=.285+i*.022
+                        lathe((0,0,0),X,[(-.14+.08*i,r),(-.126+.08*i,r+.011),
+                              (-.105+.08*i,r)],'wire' if bare else 'rubber',20,loop=True)
+                    for i in range(15):
+                        t=i*TAU/15
+                        out=Y*cos(t)+Z*sin(t)
+                        tangent=Z*cos(t)-Y*sin(t)
+                        root=out*.26
+                        q=out*(.407+.052*sin(i*7))+tangent*.13
+                        tip=q+out*(.067+.063*sin(i*3))+tangent*.054-X*(.083*sin(i*4))
+                        if broken and i in (0,2,5,6,7,9): continue
+                        loft([[p+X*dx+out*dz for dx,dz in outline(w,.045,0)]
+                              for p,w in ((root,.252),(q,.211),(tip,.086))],'rubber')
+                lathe((0,0,0),d,[(-.166,.256),(.154,.27),(.19,.283),(.199,.253),
+                      (.171,.221),(.056,.198),(.061,.156),(.157,.135),(.183,.107)],
+                      ['iron','rust','wire','rust','iron','soot','rust','iron'],16)
+                rod(d*.178,d*.216,.083,'rust',10,.069)
+                for i in range(8):
+                    t=TAU*i/8
+                    stud(d*.17+(Z*cos(t)+Y*sin(t))*.116,d,.017,'wire')
+            for v in part.created[first:]:
+                if v.co.z<.097:
+                    v.co.x+=(v.co.x-x)*min(.6,(.097-v.co.z)*1.77)
+                    v.co.z=max(0,v.co.z)
+    for i in range(6):
+        a=i*.41
+        with local((1.027+.036*cos(a),-2.06+.36*sin(i*4),0),a-.926):
+            loft([[(x+dx,y,z+dz) for dx,dz in outline(.124,.039,0)]
+                  for x,y,z in [(0,-.22,.021),(.049,0,.023),(.13,.137,.125),(.254,.16,.057)]],'rubber')
+
+def diesel():
+    # Exposed V8, two banks of heads, intake, cracked headers, pulleys and fan.
+    plate((0,-2.084,1.109),(.671,1.141,.497),'iron',.083,.04)
+    for s in SIGNS:
+        with local((s*.239,-2.091,1.375),rotation=Matrix.Rotation(.319*s,3,'Y')):
+            plate((0,0,0),(.301,1.002,.189),'rust',.049,.018)
+            for i in range(4):
+                y=-.364+i*.243
+                plate((0,y,.099),(.266,.216,.071),'iron',.029,.016)
+                rod((0,y,.115),(0,y,.202),.031,'copper',7)
+                pipe([(0,y,.177),(-.114*s,y-.035,.243),(-.219*s,y,.189)],.012,'wire',5)
+        for i in range(4):
+            y=-2.455+.22*i
+            pipe([(s*.241,y,1.343),(s*.409,y,1.308),(s*.476,y+.064,1.125),
+                  (s*.456,y+.179,1.091)],.041,'copper',7)
+        rod((s*.46,-2.377,1.096),(s*.46,-1.407,1.063),.062,'rust')
+    rod((0,-2.589,1.434),(0,-1.663,1.444),.093,'iron',12)
+    for x,z,r in ((0,1.143,.128),(-.226,1.317,.083),(.186,1.298,.079)):
+        rod((x,-2.566,z),(x,-2.688,z),r,'iron',10)
+        rod((x,-2.682,z),(x,-2.704,z),r*.62,'wire',10)
+    for j in range(7):
+        t=TAU*j/7
+        d=X*cos(t)+Z*sin(t)
+        beam(V((0,-2.717,1.162))+d*.034,V((0,-2.709,1.162))+d*.258+Y*.043,.068,.033,'iron')
+    rod((0,-2.659,1.162),(0,-2.761,1.162),.069,'rust')
+    pipe([(.331,-1.704,1.286),(.49,-1.589,1.49),(.411,-1.599,1.586),
+          (.197,-1.737,1.631),(.117,-2.168,1.477)],.044,'rubber',8)
+    # Twisted core and two torn banks of narrow cooling fins.
+    for i in range(26):
+        x=-.483+i*.0386
+        z=1.525-.148*math.exp(-((x-.172)*7)**2)
+        if i in (10,11,12,13,14,15): continue
+        beam((x,-2.802,.822),(x+.031*sin(i),-2.785+.018*cos(i),z),.013,.031,'copper')
+    for i in range(12):
+        z=.879+.047*i
+        for s in SIGNS:
+            end=.16+.094*sin(3*i) if 3<i<10 else 0
+            beam((s*.502,-2.827,z),(s*end,-2.837+.042*sin(i),z+.034*cos(i)),.016,.018,'iron')
+    for s in SIGNS:
+        beam((s*.546,-2.825,.774),(s*.521,-2.803,1.553-.056*s),.066,.064,'burn')
+    pipe([(-.541,-2.828,1.599),(-.203,-2.809,1.57),(.112,-2.873,1.453),
+          (.52,-2.827,1.492)],.044,'rust',6)
+    # The peeled back bonnet remains on a single hinge along the firewall.
+    loft([[(x,y+dy,z+dz) for x,dy,dz in [(-.597,.021,-.152),(-.551,0,0),(-.377,-.017,.044),
+            (.101,.047,.027),(.491,.024,-.084),(.563,.001,-.143),(.549,0,-.174),
+            (.449,.012,-.101),(.092,.052,-.005),(-.37,-.012,.017),(-.531,0,-.011),(-.574,.031,-.158)]]
+           for y,z in [(-1.478,1.594),(-1.881,1.791),(-2.13,1.836),(-2.452,2.051)]],'burn')
+    for x in (-.332,.031):
+        pipe([(x,-1.522,1.622),(x,-1.873,1.837),(x,-2.13,1.882),(x,-2.452,2.095)],.017,'rust',5)
+
+def cab():
+    group('Cab_Wreck')
+    diesel()
+    plate((0,-.856,.942),(2.021,1.306,.139),'rust',.073,.022)
+    plate((0,-1.469,1.282),(1.987,.144,.693),'burn',.051,.022)
+    plate((0,-.246,1.386),(1.967,.112,.868),'burn',.043)
+    for s in SIGNS:
+        plate((s*.763,-.244,2.098),(.424,.114,.586),'burn',.024)
+        plate((s*.983,-.353,1.652),(.103,.235,1.455),'burn',.043)
+        beam((s*.93,-1.46,1.572),(s*.866,-1.354,2.029),.078,.076,'burn')
+        beam((s*.866,-1.354,2.029),(s*.919,-1.344+.035*s,2.365-.06*s),.064,.087,'rust')
+        # Hollow seat frames with springs and torn cushion remnants.
+        x=s*.512
+        for a in SIGNS:
+            pipe([(x+a*.252,-1.132,.999),(x+a*.252,-1.14,1.261),
+                  (x+a*.252,-.596,1.286),(x+a*.246,-.56,1.729),
+                  (x+a*.221,-.511,1.855)],.021,'iron',6)
+        for j in range(6):
+            z=1.31+j*.097
+            pipe([(x-.251,-.556,z),(x-.109,-.503,z-.028),(x+.08,-.604,z+.019),
+                  (x+.249,-.55,z)],.011,'wire',5)
+        plate((x,-.85,1.253),(.532,.481,.107),'soot',.066,.032)
+        # Open wheel arches, torn wing and lamp buckets.
+        path=[(-2.861,.834),(-2.781,1.146),(-2.536,1.281),(-1.76,1.267),(-1.401,.982),(-1.337,.745)]
+        loft([[(s*x,y,z+dz+(.062*sin(i*4) if s>0 else 0)) for x,dz in
+               [(.486,0),(1.133,.012),(1.186,-.043),(1.182,-.115),(1.145,-.121),(1.126,-.027),(.486,-.044)]]
+              for i,(y,z) in enumerate(path)],'burn')
+        p=V((s*.879,-2.815,1.084))
+        lathe(p,-Y,[(-.157,.144),(.039,.132),(.06,.111),(.039,.092),(-.021,.074)],
+              ['rust','iron','wire','soot'],14)
+        for dx in (-.071,0,.071):
+            beam(p+X*dx-Z*.136-Y*.074,p+X*dx+Z*.157-Y*.095,.013,.014,'rust')
+        beam(p-X*.164-Y*.099,p+X*.164-Y*.106,.017,.018,'iron')
+        for a in (-.151,.121):
+            rod(p+X*a-Z*.162,p+X*a+Z*.177-Y*.079,.011,'iron',5)
+    plate((0,-.239,2.336),(1.783,.126,.152),'rust',.029)
+    beam((0,-1.477,1.623),(-.083,-1.365,2.367),.041,.04,'iron')
+    plate((0,-1.305,1.514),(1.74,.267,.215),'soot',.037,.019)
+    # Several irregular triangular fragments still trapped under the seal.
+    for x in (-.852,-.783,-.718,-.17,.136,.721,.808):
+        part.face(part.ring([(x,-1.476,1.597),(x+.071,-1.472,1.599),
+                  (x+.048,-1.438,1.671+.069*cos(29*x))]),'wire')
+    wheel=V((.486,-1.065,1.728))
+    axis=V((.061,.639,.769)).normalized()
+    rod((.466,-1.411,1.324),wheel,.033,'iron')
+    lathe(wheel,axis,[(-.019,.197),(.002,.215),(.019,.196),(0,.181)],'rubber',18,loop=True)
+    for j in range(3):
+        t=j*TAU/3
+        rod(wheel,wheel+(X*cos(t)+axis.cross(X)*sin(t))*.19,.014,'wire',5)
+    for s in SIGNS:
+        with local((s*.983,-1.447,1.586),rotation=Matrix.Rotation(-.401 if s>0 else .04,3,'Z')@
+                   Matrix.Rotation(-.119 if s>0 else 0,3,'X')):
+            section((0,0,0),Y,Z,[(0,-.627),(.96,-.627),(1.023,-.472),(1.011,.014),
+                                 (.031,.041)],.079,'burn')
+            plate((s*.041,.538,-.279),(.754,.393,.021),'burn',.051,axes=side(s))
+            for a,b in [((.025,0),(.12,.716)),((.12,.716),(.573,.771)),
+                        ((.573,.771),(1.018,.707)),((1.018,.707),(1.005,-.013)),
+                        ((.244,.007),(.273,.728))]:
+                beam((0,*a),(0,*b),.041,.049,'rust')
+            handle((s*.046,.807,-.098),Y,X*s,.158,.048,.015,'wire')
+            for z in (-.482,-.074): rod((s*.051,0,z),(s*.051,0,z+.096),.027,'iron')
+            pipe([(s*.058,.147,.059),(s*.253,.122,.244),(s*.268,.063,.427)],.014,'iron',5)
+            plate((s*.268,.063,.406),(.162,.043,.247),'rust',.021,.008)
+    # Double-skinned buckled cab roof with a bowl-shaped blast dent.
+    rows=[]
+    for i in range(8):
+        y=-1.412+i*.178
+        row=[]
+        for j in range(11):
+            x=(j-5)*.204
+            dent=.315*math.exp(-((x-.25)**2+(y+.69)**2)*5.68)
+            z=2.48-.102*x*x-.069*(y+.76)**2-dent+.037*sin(i*3+j*5)
+            row.append((x,y,z))
+        rows.append(row)
+    loft([[*row,*[(x,y,z-.048) for x,y,z in reversed(row)]] for row in rows],'burn')
+    for s in SIGNS:
+        pipe([(s*1.026,row[0][1],row[-1 if s>0 else 0][2]-.031) for row in rows],.024,'rust',5)
+    loft([[(x,y+dy,z+dz) for dy,dz in [(-.064,-.117),(-.073,.082),(.057,.11),(.077,-.088)]]
+          for x,y,z in [(-1.192,-2.843,.572),(-.846,-2.898,.636),(-.529,-2.867,.649),
+                        (.082,-2.911,.635),(.437,-2.793,.588),(.959,-2.933,.505),(1.183,-2.82,.476)]],'rust')
+    for s in SIGNS:
+        handle((s*.519,-2.926,.626),X,-Y,.184,.126,.027,'iron')
+    bank()
+
+def cargo():
+    group('Flatbed_Cargo')
+    rng=np.random.default_rng(577)
+    for y in (.024,.457,.917,1.591,2.143,2.836):
+        plate((0,y,.919),(2.328,.119,.151),'iron',.014)
+    for s in SIGNS:
+        plate((s*1.097,1.428,.971),(.124,2.972,.137),'rust')
+        for y in (.046,.821,1.935,2.877):
+            pipe([(s*1.148,y,.881),(s*1.15,y,1.244),
+                  (s*(1.168+.078*sin(y*5)),y+.055*cos(y*8),1.781-.11*sin(y*2))],.042,'iron',5)
+            for z in (1.031,1.248): stud((s*1.19,y,z),s*X,.023,'wire')
+        for j in range(4):
+            z=1.135+j*.165
+            gap=s==1 and j>0
+            pieces=[(-.021,1.067-.118*j),(1.541+.063*j,2.901)] if gap else [(-.021,2.903)]
+            for a,b in pieces:
+                rows=[]
+                for y in (a,.56*a+.44*b,b):
+                    split=gap and (.12<y<2.79) and y in (a,b)
+                    rows.append([(s*(1.112+.045*sin(y*3+j*.25))+dx,
+                                 y+(rng.uniform(-.177,.171) if split else 0),
+                                 z+dz+(.084*sin(17*y+j) if split else .016*cos(3*y+j)))
+                                for dx,dz in outline(.059,.146,0)])
+                loft(rows,'char')
+        # Bent rear mudguards and torn flaps.
+        plate((s*.991,2.697,.704),(.442,.037,.647),'rubber',axes=slope(.146))
+    # Longitudinal boards splinter radially away from the shell perforation.
+    for j in range(13):
+        x=(j-6)*.167
+        if abs(x)>.599:
+            plate((x,1.426,1.036),(.157,2.931,.075),'char')
+            continue
+        for s in SIGNS:
+            y0=1.42+s*1.47
+            y1=1.34+s*(rng.uniform(.224,.742)-.31*abs(x))
+            dz=rng.uniform(.029,.491)
+            rows=[]
+            for t in (0,.679,.89,1):
+                f=max(0,(t-.679)/.321)
+                rows.append([(x+dx+f*.054*sin(47*x),y0+t*(y1-y0)+(rng.uniform(-.124,.119) if t==1 else 0),
+                             1.036+z+dz*f**1.65) for dx,z in outline(.157,.073,0)])
+            loft(rows,'char')
+            for q in rows[-1][:2]:
+                beam(q,V(q)+V((.017,-s*.156,.124)),.027,.012,'char')
+    for s in SIGNS:
+        for j in range(4):
+            y=.011 if s<0 else 2.881
+            z=1.121+.166*j
+            loft([[(x,y+dy+.047*cos(x*5+j)+(.037*j if s>0 else 0),z+dz+.045*sin(x*3+j*.26))
+                   for dy,dz in outline(.058,.151,0)] for x in (-1.11,-.473,.298,1.097)],'char')
+        for x in (-.914,0,.914):
+            beam((x,y,.962),(x+.031,y+(.129 if s>0 else 0),1.773),.052,.055,'rust')
+    # Three differently buckled hoops still attached to the steel sockets.
+    for i,(y,shape) in enumerate([
+        (.113,[(-1.136,1.48),(-1.142,2.114),(-.943,2.362),(-.565,2.446),(.281,2.407),
+               (.997,2.18),(1.13,1.975),(1.123,1.47)]),
+        (1.547,[(-1.169,1.35),(-1.284,1.796),(-.831,2.109),(-.537,1.906),(.303,1.432),
+                (.795,1.641),(1.214,1.872),(1.142,1.321)]),
+        (2.798,[(-1.143,1.418),(-1.192,1.992),(-.841,2.18),(-.399,2.123),(.203,2.217),
+                (.874,2.34),(1.16,2.143),(1.118,1.445)])]):
+        pipe([(x,y+sin(j*3+i)*(.225 if i==1 else .079),z) for j,(x,z) in enumerate(shape)],.029,'rust',7)
+    bank()
+
+def debris():
+    group('Ground_Debris')
+    rng=np.random.default_rng(607)
+    for s in SIGNS:
+        with local((s*1.225,.62 if s>0 else -1.31,0),.288*s):
+            for x in (-.121,0,.121):
+                plate((x,0,.021),(.117,.481,.042),'char')
+            for x in (-.148,.148):
+                for z in (.089,.19):
+                    plate((x,0,z),(.042,.479,.091),'char')
+                for y in (-.169,.169): plate((x,y,.135),(.071,.041,.269),'rust')
+            plate((0,.218,.128),(.292,.047,.226),'char')
+            plate((0,-.221,.093),(.292,.044,.125),'char')
+            plate((-.074,0,.265),(.158,.488,.046),'char',axes=slope(.115))
+        for i in range(17):
+            x=s*rng.uniform(1.025,1.316)
+            y=rng.uniform(-2.708,2.64)
+            r=rng.uniform(.024,.123)
+            with local((x,y,0),rng.uniform(-pi,pi)):
+                if i%4:
+                    lathe((0,0,0),Z,[(0,r),(.216*r,r*.959),(.698*r,r*.448)],'ash',5)
+                else:
+                    loft([[(dx*r,y*r,z*r) for y,z in [(-.774,0),(.065,.152),(.721,.084),
+                                (.708,.172),(.061,.239),(-.776,.121)]] for dx in (-1.838,1.791)],'rust')
+    for i in range(12):
+        x=rng.uniform(-.733,.739)
+        y=rng.uniform(-2.981,-2.503)
+        with local((x,y,0),rng.uniform(-pi,pi)):
+            plate((0,0,.014),(.111,.067,.028),'iron',.013)
+    pipe([(1.057,.046,.508),(1.229,-.043,.176),(1.354,.007,.025),
+          (1.376,.224,.023),(1.442,.35,.043)],.013,'copper',6)
+
+def wreck():
+    chassis()
+    blown_wheels()
+    cab()
+    cargo()
+    debris()
+    # The door, loose flaps and debris project beyond the rigid hull.
+    # Centre the complete field prop, including the open door and tailgate.
+    verts=[v for g in groups for v in g.created]
+    for axis,span in ((0,2.8),(1,5.99)):
+        coords=[v.co[axis] for v in verts]
+        lo,hi=min(coords),max(coords)
+        for v in verts:
+            v.co[axis]=(v.co[axis]-(lo+hi)/2)*span/(hi-lo)
+
+
+if __name__=='__main__':
+    for asset in ('btr_orelia','btr_severia','wreck_truck','crates_ammo'):
+        build(asset)
+    print('All four GLBs and Cycles previews verified.',flush=True)

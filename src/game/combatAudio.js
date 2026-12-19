@@ -583,6 +583,7 @@ export class CombatAudio {
           break;
         }
         case 'OFFMAP_INCOMING':
+        case 'OFFMAP_CALLED':
         case 'VL_CAPTURED':
           this.playRadioClick('alert');
           break;
