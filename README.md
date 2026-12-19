@@ -1,6 +1,8 @@
 # CONTACT FRONT: THE LAST SPAN
 
 > **Modern Real-Time Tactical Wargame & 3D Design Studio — Spiritual Successor to *Close Combat: A Bridge Too Far***
+>
+> 📖 **[Read the Complete Studio Handoff Bible (`HANDOFF.md`)](./HANDOFF.md)** — *All GitHub/local/Cloudflare links, full 38-model & 18-texture technical inventory, our engineering trials & tribulations, and the future roadmap.*
 
 ![Contact Front Diorama](./assets/previews/hero-diorama.jpg)
 
