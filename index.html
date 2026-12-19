@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>CONTACT FRONT: THE LAST SPAN — Playable Wargame &amp; Design Studio</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23d8a33a'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='monospace' font-weight='800' font-size='30' fill='%2316181b'%3ECF%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <style>
+      /* Keep hero scrim and typography painted above filtered .hero-bg stacking context */
+      .hero-bg {
+        position: relative;
+        z-index: 0;
+      }
+      .hero-scrim {
+        position: relative;
+        z-index: 1;
+      }
+      .hero-content {
+        position: relative;
+        z-index: 2;
+      }
+
+      /* Prevent edge-positioned Map 01 VL pins from clipping at left/right borders */
+      .vl-pin[data-vl="vl6"] {
+        transform: translate(-34%, -50%);
+      }
+      .vl-pin[data-vl="vl5"] {
+        transform: translate(-80%, -50%);
+      }
+
+      /* Prevent mid-word dt wrapping in Roads & Forests texture cards */
+      #texture-cards-grid {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 31rem), 1fr));
+      }
+      .texture-preview-row .stat-list dt {
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      /* Lock 3D studio canvas to .viewport-frame box so block-size:auto / HiDPI attributes never collapse or loop */
+      .viewport-frame {
+        display: block;
+        inline-size: 100%;
+        aspect-ratio: 16 / 10;
+        min-block-size: 24rem;
+      }
+      .viewport-frame canvas {
+        position: absolute;
+        inset: 0;
+        inline-size: 100% !important;
+        block-size: 100% !important;
+        display: block;
+      }
+      .viewport-hud-top {
+        z-index: 2;
+      }
+      .viewport-error-banner {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        display: grid;
+        place-items: center;
+        padding: var(--space-l);
+        background: oklch(0.12 0 none / 0.94);
+        text-align: center;
+      }
+      .viewport-error-banner[hidden] {
+        display: none;
+      }
+      .viewport-error-card {
+        max-inline-size: 32rem;
+        background: var(--surface);
+        border: 1px solid var(--signal-danger);
+        border-radius: var(--radius-m);
+        padding: var(--space-m);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-s);
+        align-items: center;
+      }
+
+      /* Flagship PLAY SIVERSK BRIDGE topbar button */
+      .nav-tab-play {
+        background: linear-gradient(135deg, color-mix(in oklch, var(--accent) 26%, var(--surface)), color-mix(in oklch, var(--accent) 12%, var(--surface-deep)));
+        border-color: var(--accent);
+        color: var(--fg);
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 30%, transparent);
+      }
+      .nav-tab-play.is-active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: oklch(0.13 0 none);
+        box-shadow: 0 0 18px color-mix(in oklch, var(--accent) 45%, transparent);
+      }
+
+      /* Full-viewport Play Game Mode layout override */
+      body.is-play-mode .dashboard-main {
+        grid-column: full-width;
+        padding-block: 0;
+        row-gap: 0;
+      }
+      body.is-play-mode .dashboard-footer {
+        display: none;
+      }
+
+      .tab-panel-play {
+        gap: 0;
+      }
+
+      .game-shell {
+        position: relative;
+        inline-size: 100%;
+        block-size: calc(100dvh - 4.2rem);
+        min-block-size: 35rem;
+        overflow: hidden;
+        background: oklch(0.105 0 none);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .game-canvas-host {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+      }
+
+      .game-canvas-host canvas {
+        position: absolute;
+        inset: 0;
+        inline-size: 100% !important;
+        block-size: 100% !important;
+        display: block;
+      }
+
+      .game-hud-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+      }
+
+      .game-hud-layer .hud-interactive {
+        pointer-events: auto;
+      }
+
+      /* Top Tactical HUD Bar */
+      .game-hud-top {
+        position: absolute;
+        inset-block-start: 0.6rem;
+        inset-inline: 0.7rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      .hud-cluster {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        background: oklch(0.115 0 none / 0.86);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-s);
+        padding: 0.32rem 0.55rem;
+      }
+
+      .hud-score-bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .hud-tug-track {
+        inline-size: 6.5rem;
+        block-size: 0.45rem;
+        border-radius: 999px;
+        background: var(--surface-raised);
+        overflow: clip;
+        display: flex;
+      }
+
+      .hud-vl-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.2rem 0.45rem;
+        border-radius: 0.3rem;
+        border: 1px solid var(--border-subtle);
+        background: var(--surface-deep);
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--fg-muted);
+      }
+      .hud-vl-pill.owner-orelia {
+        border-color: var(--faction-orelia);
+        color: var(--faction-orelia);
+        background: color-mix(in oklch, var(--faction-orelia) 14%, var(--surface-deep));
+      }
+      .hud-vl-pill.owner-severia {
+        border-color: var(--faction-severia);
+        color: oklch(0.84 0.14 25);
+        background: color-mix(in oklch, var(--faction-severia) 18%, var(--surface-deep));
+      }
+      .hud-vl-dot {
+        inline-size: 0.45rem;
+        block-size: 0.45rem;
+        border-radius: 999px;
+        background: currentColor;
+      }
+
+      .hud-mini-btn {
+        border: 1px solid var(--border-subtle);
+        background: var(--surface);
+        color: var(--fg-muted);
+        padding: 0.24rem 0.5rem;
+        border-radius: 0.3rem;
+        font-family: var(--font-mono);
+        font-size: 0.74rem;
+        font-weight: 700;
+      }
+      .hud-mini-btn.is-active {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+        color: var(--fg);
+      }
+
+      /* Deploy Phase Banner */
+      .game-deploy-bar {
+        position: absolute;
+        inset-block-start: 3.6rem;
+        inset-inline-start: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.5rem 0.85rem;
+        border-radius: var(--radius-m);
+        background: oklch(0.13 0 none / 0.92);
+        border: 1px solid var(--accent);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 8px 28px oklch(0 0 none / 0.6);
+        max-inline-size: calc(100% - 1.5rem);
+      }
+      .game-deploy-bar[hidden] {
+        display: none;
+      }
+
+      /* Tactical Radio Feed */
+      .game-radio-feed {
+        position: absolute;
+        inset-block-start: 4rem;
+        inset-inline-start: 0.75rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        max-inline-size: 21rem;
+      }
+      .radio-line {
+        background: oklch(0.11 0 none / 0.78);
+        border-inline-start: 3px solid var(--accent);
+        padding: 0.25rem 0.55rem;
+        border-radius: 0.25rem;
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        color: var(--fg);
+      }
+      .radio-line.tone-danger {
+        border-inline-start-color: var(--signal-danger);
+      }
+      .radio-line.tone-good {
+        border-inline-start-color: var(--signal-good);
+      }
+
+      /* Bottom-Left Unit Inspector */
+      .game-hud-inspector {
+        position: absolute;
+        inset-block-end: 0.7rem;
+        inset-inline-start: 0.7rem;
+        inline-size: clamp(16.5rem, 22vw, 21.5rem);
+        background: oklch(0.115 0 none / 0.88);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-m);
+        padding: 0.7rem 0.8rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        font-size: var(--text-xs);
+      }
+
+      .soldier-pip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.28rem;
+        align-items: center;
+      }
+      .soldier-pip {
+        inline-size: 1.05rem;
+        block-size: 1.05rem;
+        border-radius: 0.2rem;
+        display: grid;
+        place-items: center;
+        font-family: var(--font-mono);
+        font-size: 0.65rem;
+        font-weight: 800;
+        border: 1px solid var(--border);
+        background: color-mix(in oklch, var(--signal-good) 24%, var(--surface-deep));
+        color: var(--signal-good);
+      }
+      .soldier-pip.is-injured {
+        background: color-mix(in oklch, var(--signal-warn) 26%, var(--surface-deep));
+        border-color: var(--signal-warn);
+        color: var(--signal-warn);
+      }
+      .soldier-pip.is-kia {
+        background: oklch(0.14 0 none);
+        border-color: var(--border-subtle);
+        color: var(--fg-dim);
+      }
+
+      .era-pip {
+        display: inline-block;
+        inline-size: 0.7rem;
+        block-size: 0.45rem;
+        border-radius: 2px;
+        background: var(--accent);
+        border: 1px solid oklch(0.9 0.1 80 / 0.5);
+      }
+      .era-pip.is-spent {
+        background: var(--surface-raised);
+        border-color: var(--border-subtle);
+      }
+
+      .multi-unit-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+        margin-block-start: 0.2rem;
+      }
+      .multi-unit-pill {
+        border: 1px solid var(--border-subtle);
+        background: var(--surface);
+        color: var(--fg-muted);
+        border-radius: 0.25rem;
+        padding: 0.15rem 0.4rem;
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+      }
+      .multi-unit-pill.is-primary {
+        border-color: var(--accent);
+        color: var(--fg);
+        background: var(--accent-subtle);
+      }
+
+      /* Bottom-Center QWER Command Bar */
+      .game-hud-cmdwrap {
+        position: absolute;
+        inset-block-end: 0.7rem;
+        inset-inline-start: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.35rem;
+        max-inline-size: calc(100% - 37rem);
+      }
+
+      .targeting-banner {
+        background: oklch(0.15 0.08 26 / 0.92);
+        border: 1px solid var(--signal-danger);
+        color: var(--fg);
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+      }
+      .targeting-banner[hidden] {
+        display: none;
+      }
+
+      .game-hud-cmdbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.32rem;
+        background: oklch(0.115 0 none / 0.88);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-m);
+        padding: 0.4rem;
+      }
+
+      .cmd-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.12rem;
+        min-inline-size: 4.35rem;
+        padding: 0.36rem 0.48rem;
+        border-radius: var(--radius-s);
+        border: 1px solid var(--border-subtle);
+        background: var(--surface-deep);
+        color: var(--fg);
+        font-size: 0.7rem;
+        font-weight: 700;
+        line-height: 1.15;
+      }
+      .cmd-btn .cmd-key {
+        font-family: var(--font-mono);
+        font-size: 0.66rem;
+        color: var(--accent);
+        background: var(--accent-subtle);
+        padding: 0.05rem 0.3rem;
+        border-radius: 0.2rem;
+      }
+      .cmd-btn.is-active {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+      }
+      .cmd-btn.is-danger {
+        border-color: color-mix(in oklch, var(--signal-danger) 75%, var(--border));
+      }
+      .cmd-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      /* Bottom-Right Minimap */
+      .game-hud-minimap {
+        position: absolute;
+        inset-block-end: 0.7rem;
+        inset-inline-end: 0.7rem;
+        background: oklch(0.115 0 none / 0.9);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-m);
+        padding: 0.4rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+      .minimap-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        color: var(--fg-muted);
+        padding-inline: 0.15rem;
+      }
+      #game-minimap-canvas {
+        inline-size: 16.25rem;
+        block-size: 10.85rem;
+        border-radius: 0.3rem;
+        border: 1px solid var(--border-subtle);
+        cursor: crosshair;
+        display: block;
+      }
+
+      /* Briefing / Requisition & AAR Modals inside .game-shell */
+      .game-modal-backdrop {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        background: oklch(0.08 0 none / 0.8);
+        backdrop-filter: blur(8px);
+        display: grid;
+        place-items: center;
+        padding: var(--space-m);
+        overflow-y: auto;
+      }
+      .game-modal-backdrop[hidden] {
+        display: none;
+      }
+
+      .game-modal-card {
+        inline-size: min(100%, 64rem);
+        max-block-size: calc(100dvh - 7rem);
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-l);
+        padding: var(--space-m);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-s);
+        box-shadow: 0 24px 64px oklch(0 0 none / 0.75);
+      }
+
+      .req-shop-grid {
+        display: grid;
+        gap: 0.5rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+      }
+
+      .req-unit-card {
+        background: var(--surface-deep);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-s);
+        padding: 0.55rem 0.65rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+      }
+
+      @media (max-width: 72rem) {
+        .game-hud-cmdwrap {
+          max-inline-size: calc(100% - 1.4rem);
+          inset-block-end: 12.2rem;
+        }
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./node_modules/three/build/three.module.js",
+          "three/addons/": "./node_modules/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body class="content-grid">
+    <header class="topbar full-width">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">CF</div>
+          <div>
+            <div class="brand-title">CONTACT FRONT</div>
+            <div class="brand-sub">THE LAST SPAN · PLAYABLE RTT &amp; DESIGN STUDIO</div>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="Contact Front Navigation">
+          <button
+            type="button"
+            class="nav-tab nav-tab-play"
+            role="tab"
+            id="tab-play"
+            data-tab="play"
+            aria-controls="panel-play"
+            aria-selected="false"
+          >
+            ▶ PLAY SIVERSK BRIDGE
+          </button>
+          <button
+            type="button"
+            class="nav-tab is-active"
+            role="tab"
+            id="tab-overview"
+            data-tab="overview"
+            aria-controls="panel-overview"
+            aria-selected="true"
+          >
+            Overview &amp; GDD
+          </button>
+          <button
+            type="button"
+            class="nav-tab"
+            role="tab"
+            id="tab-studio3d"
+            data-tab="studio3d"
+            aria-controls="panel-studio3d"
+            aria-selected="false"
+          >
+            3D Models &amp; VFX
+          </button>
+          <button
+            type="button"
+            class="nav-tab"
+            role="tab"
+            id="tab-gallery"
+            data-tab="gallery"
+            aria-controls="panel-gallery"
+            aria-selected="false"
+          >
+            Concept Sheets
+          </button>
+          <button
+            type="button"
+            class="nav-tab"
+            role="tab"
+            id="tab-textures"
+            data-tab="textures"
+            aria-controls="panel-textures"
+            aria-selected="false"
+          >
+            Roads &amp; Forests
+          </button>
+          <button
+            type="button"
+            class="nav-tab"
+            role="tab"
+            id="tab-maps"
+            data-tab="maps"
+            aria-controls="panel-maps"
+            aria-selected="false"
+          >
+            Maps (1 of 3)
+          </button>
+          <button
+            type="button"
+            class="nav-tab"
+            role="tab"
+            id="tab-engine"
+            data-tab="engine"
+            aria-controls="panel-engine"
+            aria-selected="false"
+          >
+            Headless Engine
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+      <section
+        id="panel-play"
+        class="tab-panel tab-panel-play"
+        role="tabpanel"
+        aria-labelledby="tab-play"
+        data-panel="play"
+        hidden
+      ></section>
+
+      <section
+        id="panel-overview"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-overview"
+        data-panel="overview"
+      ></section>
+
+      <section
+        id="panel-studio3d"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-studio3d"
+        data-panel="studio3d"
+        hidden
+      ></section>
+
+      <section
+        id="panel-gallery"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-gallery"
+        data-panel="gallery"
+        hidden
+      ></section>
+
+      <section
+        id="panel-textures"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-textures"
+        data-panel="textures"
+        hidden
+      ></section>
+
+      <section
+        id="panel-maps"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-maps"
+        data-panel="maps"
+        hidden
+      ></section>
+
+      <section
+        id="panel-engine"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-engine"
+        data-panel="engine"
+        hidden
+      ></section>
+    </main>
+
+    <footer class="dashboard-footer">
+      <span>CONTACT FRONT: THE LAST SPAN · PLAYABLE SIVERSK BRIDGE RTT &amp; DESIGN STUDIO</span>
+      <span>REPUBLIC OF ORELIA (OTF) VS SEVERIAN FEDERATION (SGA) · 30 HZ DETERMINISTIC CORE</span>
+    </footer>
+
+    <dialog id="lightbox" class="lightbox" aria-labelledby="lightbox-title">
+      <div class="lightbox-inner">
+        <div class="lightbox-bar">
+          <div class="card-meta">
+            <strong id="lightbox-title">Concept Sheet Preview</strong>
+            <span id="lightbox-tag" class="badge badge-accent">SHEET</span>
+          </div>
+          <button type="button" class="btn" id="lightbox-close" aria-label="Close fullscreen preview">
+            Close
+          </button>
+        </div>
+        <img id="lightbox-img" class="lightbox-img" src="" alt="" />
+        <p id="lightbox-caption" class="lightbox-caption"></p>
+      </div>
+    </dialog>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+node_modules/
+tools/blender/
+tools/*.png
+dist/
+.cf/
+.wrangler/
+.DS_Store
+*.log
