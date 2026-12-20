@@ -1,5 +1,7 @@
 # CONTACT FRONT: THE LAST SPAN — Complete Studio Handoff Bible
 
+> **Archive note · 19 December 2026** — This document describes the original build. See the [current README](./README.md) for launch instructions, field renders, controls and tests. Movement, AI, balance and replay behavior have changed. Use the same build for recording and playing a replay.
+
 > **"Platoon-scale modern combined arms. Every soldier has a pulse, a breaking point, and a finite magazine."**
 >
 > *From a nostalgic late-night dive into the history of Atomic Games' 1997 classic **Close Combat II: A Bridge Too Far** to a shipped, zero-DOM deterministic 30 Hz wargame engine, 38 sculpted 1K PBR `.glb` miniatures, 18 baked seamless 1K PBR terrain maps, custom GLSL volumetric FBM explosion shaders, and global Cloudflare Durable Object lockstep multiplayer — built end-to-end by an 11-agent autonomous engineering & art swarm.*

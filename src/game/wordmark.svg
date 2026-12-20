@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 356 143" fill="#f3f0df" fill-rule="evenodd">
+  <title>Contact Front</title>
+  <defs>
+    <path id="c" d="M8 0H35L43 8V24H28V14H15V52H28V42H43V58L35 66H8L0 58V8Z"/>
+    <path id="o" d="M8 0H35L43 8V58L35 66H8L0 58V8ZM15 14V52H28V14Z"/>
+    <path id="n" d="M0 0H15L30 34V0H44V66H29L14 32V66H0Z"/>
+    <path id="t" d="M0 0H44V14H30V66H14V14H0Z"/>
+  </defs>
+  <use href="#c"/><use href="#o" x="51"/><use href="#n" x="102"/><use href="#t" x="153"/>
+  <path d="M194 66 207 0H230L243 66H227L225 54H211L209 66ZM213 41H223L218 12Z"/>
+  <use href="#c" x="249"/><use href="#t" x="300"/>
+  <g transform="translate(0 75)">
+    <path d="M0 0H42V14H16V27H37V41H16V66H0Z"/>
+    <path d="M49 0H85L93 8V33L86 40 96 66H79L70 42H65V66H49ZM65 14V29H78V14Z"/>
+    <use href="#o" x="102"/><use href="#n" x="153"/><use href="#t" x="205"/>
+    <path fill="#eabc5d" d="M258 66 278 0H294L274 66ZM283 66 303 0H319L299 66ZM308 66 328 0H344L324 66Z"/>
+  </g>
+</svg>

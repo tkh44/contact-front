@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>CONTACT FRONT: THE LAST SPAN — Playable Wargame &amp; Design Studio</title>
+    <title>CONTACT FRONT: THE LAST SPAN</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23d8a33a'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='monospace' font-weight='800' font-size='30' fill='%2316181b'%3ECF%3C/text%3E%3C/svg%3E"
     />
+    <link rel="stylesheet" href="./src/game/type.css" />
     <link rel="stylesheet" href="./src/styles.css" />
     <style>
       /* Keep hero scrim and typography painted above filtered .hero-bg stacking context */
@@ -84,62 +85,21 @@
         align-items: center;
       }
 
-      /* Keep all 7 nav tabs (Play + 6 Studio tabs) on a crisp single row at desktop width */
-      .topbar {
-        padding-block: 0.55rem;
-      }
-      .topbar-inner {
-        grid-column: breakout;
-        gap: 0.65rem;
-      }
-      @media (min-width: 72rem) {
-        .topbar-inner {
-          flex-wrap: nowrap;
-        }
-        .nav-tabs {
-          flex-wrap: nowrap;
-        }
-      }
-      .nav-tabs {
-        gap: 0.28rem;
-      }
-      .nav-tab {
-        padding-inline: 0.56rem;
-        padding-block: 0.4rem;
-        font-size: 0.8rem;
-        white-space: nowrap;
-      }
-
-      /* Flagship PLAY SIVERSK BRIDGE topbar button */
-      .nav-tab-play {
-        background: linear-gradient(135deg, color-mix(in oklch, var(--accent) 26%, var(--surface)), color-mix(in oklch, var(--accent) 12%, var(--surface-deep)));
-        border-color: var(--accent);
-        color: var(--fg);
-        font-weight: 800;
-        letter-spacing: 0.03em;
-        box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 30%, transparent);
-      }
-      .nav-tab-play.is-active {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: oklch(0.13 0 none);
-        box-shadow: 0 0 18px color-mix(in oklch, var(--accent) 45%, transparent);
-      }
-
       /* Full-viewport Play Game Mode layout override */
       body.is-play-mode {
         overflow: hidden;
         block-size: 100dvh;
         min-block-size: 100dvh;
-        grid-template-rows: auto 1fr;
+        grid-template-rows: minmax(0, 1fr);
       }
       body.is-play-mode .dashboard-main {
         grid-column: full-width;
         padding-block: 0;
         row-gap: 0;
-        block-size: calc(100dvh - var(--topbar-h, 4rem));
+        block-size: 100dvh;
         overflow: hidden;
       }
+      body.is-play-mode .topbar,
       body.is-play-mode .dashboard-footer {
         display: none;
       }
@@ -539,32 +499,10 @@
         box-shadow: 0 24px 64px oklch(0 0 none / 0.75);
       }
 
-      .req-shop-grid {
-        display: grid;
-        gap: 0.5rem;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
-      }
-
-      .req-unit-card {
-        background: var(--surface-deep);
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-s);
-        padding: 0.55rem 0.65rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-      }
-
-      @media (max-width: 72rem) {
-        .game-hud-cmdwrap {
-          max-inline-size: calc(100% - 1.4rem);
-          inset-block-end: 12.2rem;
-        }
-        .game-hud-cmdbar {
-          flex-wrap: wrap;
-        }
-      }
     </style>
+    <link rel="stylesheet" href="./src/game/field.css" />
+    <link rel="stylesheet" href="./src/game/briefing.css" />
+    <link rel="stylesheet" href="./src/game/command.css" />
     <script type="importmap">
       {
         "imports": {
@@ -574,16 +512,10 @@
       }
     </script>
   </head>
-  <body class="content-grid">
+  <body class="content-grid is-play-mode">
     <header class="topbar full-width">
       <div class="topbar-inner">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">CF</div>
-          <div>
-            <div class="brand-title">CONTACT FRONT</div>
-            <div class="brand-sub">THE LAST SPAN · RTT STUDIO</div>
-          </div>
-        </div>
+        <div class="brand"><img width="112" height="45" src="./src/game/wordmark.svg" alt="Contact Front"></div>
 
         <nav class="nav-tabs" role="tablist" aria-label="Contact Front Navigation">
           <button
@@ -595,7 +527,7 @@
             aria-controls="panel-play"
             aria-selected="false"
           >
-            ▶ PLAY SIVERSK BRIDGE
+            Play
           </button>
           <button
             type="button"
@@ -606,7 +538,7 @@
             aria-controls="panel-overview"
             aria-selected="true"
           >
-            Overview &amp; GDD
+            Field manual
           </button>
           <button
             type="button"
@@ -617,7 +549,7 @@
             aria-controls="panel-studio3d"
             aria-selected="false"
           >
-            3D Models &amp; VFX
+            3D models
           </button>
           <button
             type="button"
@@ -628,7 +560,7 @@
             aria-controls="panel-gallery"
             aria-selected="false"
           >
-            Concept Sheets
+            Gallery
           </button>
           <button
             type="button"
@@ -639,7 +571,7 @@
             aria-controls="panel-textures"
             aria-selected="false"
           >
-            Roads &amp; Forests
+            Terrain
           </button>
           <button
             type="button"
@@ -650,7 +582,7 @@
             aria-controls="panel-maps"
             aria-selected="false"
           >
-            Maps (1 of 3)
+            Tactical map
           </button>
           <button
             type="button"
@@ -661,7 +593,7 @@
             aria-controls="panel-engine"
             aria-selected="false"
           >
-            Headless Engine
+            Simulation
           </button>
         </nav>
       </div>
@@ -732,8 +664,8 @@
     </main>
 
     <footer class="dashboard-footer">
-      <span>CONTACT FRONT: THE LAST SPAN · PLAYABLE SIVERSK BRIDGE RTT &amp; DESIGN STUDIO</span>
-      <span>REPUBLIC OF ORELIA (OTF) VS SEVERIAN FEDERATION (SGA) · 30 HZ DETERMINISTIC CORE</span>
+      <span>Contact Front · The Last Span</span>
+      <span>Siversk Steel Bridge</span>
     </footer>
 
     <dialog id="lightbox" class="lightbox" aria-labelledby="lightbox-title">

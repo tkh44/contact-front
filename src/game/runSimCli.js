@@ -79,13 +79,13 @@ async function runHeadlessSuite(battleCount = 100) {
   assert(getTerrainSpeedMultiplier('ford', 'tracked') === 0, 'MBT tank ford multiplier must be 0x (impassable)');
   assert(getTerrainSpeedMultiplier('ford', 'wheeled') === 0, 'Wheeled BTR ford multiplier must be 0x (impassable)');
   assert(getTerrainSpeedMultiplier('ford', 'amphibious') > 0.5, 'Amphibious BMP-9 ford multiplier must be passable');
-  assert(UNIT_CATALOG.orelia.length === 8 && UNIT_CATALOG.severia.length === 8, 'Expected 8 unit catalog items per faction');
+  assert(UNIT_CATALOG.orelia.length === 12 && UNIT_CATALOG.severia.length === 12, 'Expected 12 unit catalog items per faction');
 
   function runSingleBattle(seed, recordReplay = false) {
     const initOpts = {
       seed,
       playerFaction: 'orelia',
-      budget: 1200,
+      budget: simMod.FORCE_BUDGET,
       oreliaLoadout: PRESET_LOADOUTS.orelia,
       severiaLoadout: PRESET_LOADOUTS.severia,
       autoStartBattle: true
@@ -270,7 +270,7 @@ async function runHeadlessSuite(battleCount = 100) {
   assert(totalCasualties >= battleCount * 5, `Expected infantry casualties (${totalCasualties})`);
 
   const report = {
-    title: 'CONTACT FRONT: THE LAST SPAN — 100-Battle Headless Deterministic Audit',
+    title: `CONTACT FRONT: THE LAST SPAN — ${battleCount}-Battle Headless Deterministic Audit`,
     battles: battleCount,
     elapsedMs: Number(elapsedMs.toFixed(1)),
     battlesPerSec: Number((battleCount / (elapsedMs / 1000)).toFixed(1)),

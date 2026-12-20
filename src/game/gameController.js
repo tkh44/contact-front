@@ -1,14 +1,23 @@
+import { multiplayerEnabled } from './features.js';
+import { boardMarkup, connectBoard } from './briefingBoard.js';
+import { missionFor, dispatchFor } from './mission.js';
+import { readSave, restoreSave, writeSave } from './soloSave.js';
+import { openingOrders, openings } from './openingOrders.js';
+import { drawOrderTerrain } from './fieldMap.js';
+import { drawOperations } from './operationsMap.js';
+import { CommandPlan, objectiveNames, orderProblems, situation } from './commandPlan.js';
 import {
   MAP_BOUNDS,
-  getRiverZCenter,
-  INITIAL_FORESTS
+  getElevationAt,
+  isInSetupZone
 } from './mapData.js';
 import {
   SIM_TICK_RATE,
   UNIT_CATALOG,
+  FORCE_BUDGET as BUDGET_CAP,
+  buildTaskForce,
   PRESET_LOADOUTS,
   createGameState,
-  applyLoadoutToFaction,
   stepGameState,
   getCoverPreviewSpots,
   computeStateHash,
@@ -18,8 +27,9 @@ import {
 import { computeAiCommands } from './aiCommander.js';
 import { BattleRenderer } from './battleRenderer.js';
 import { CombatAudio } from './combatAudio.js';
+import { unitLabel } from './unitPlates.js';
+import { equipCommands, unitInsignia } from './insignia.js';
 
-const BUDGET_CAP = 1200;
 const LOCKSTEP_DELAY_TICKS = 2;
 const MATCH_DURATION_SEC = 15 * 60;
 
@@ -111,10 +121,18 @@ export function initPlayableGame(rootEl) {
   let replayRecorder = null;
   let lastFinishedReplay = null;
   let activeReplay = null;
-  let replayTargetTick = 0;
 
   // Pending commands for next local tick
-  let pendingLocalCmds = [];
+  const plan = new CommandPlan();
+  const committed = new Set();
+  let proposal = null;
+  const pendingLocalCmds = plan.commands;
+  let guide = false;
+  let guideStarted = false;
+  let guideSmoke = 0;
+  let lastIncident = null;
+  let lastIncidentTick = -Infinity;
+  let visibleContacts = new Set();
 
   // Radio log & minimap blast flashes
   const radioFeed = [];
@@ -140,6 +158,7 @@ export function initPlayableGame(rootEl) {
   // --- Build DOM Shell ---
   rootEl.innerHTML = `
     <div class="game-shell" id="game-shell">
+      <div id="chart-status" hidden>Map view · Enable WebGL 2 for 3D</div>
       <div class="game-canvas-host" id="game-canvas-host">
         <canvas id="game-battle-canvas" aria-label="Contact Front: The Last Span — Siversk Steel Bridge 3D Battlefield"></canvas>
         <div id="game-error-banner" class="viewport-error-banner" role="alert" hidden>
@@ -157,6 +176,7 @@ export function initPlayableGame(rootEl) {
         <div class="game-hud-top">
           <div class="hud-cluster hud-interactive">
             <span class="badge badge-accent" id="hud-phase-badge">DEPLOY</span>
+
             <div class="hud-score-bar" aria-label="Victory points and battle clock">
               <strong style="color: var(--faction-orelia);" id="hud-score-orelia">OTF 0</strong>
               <div class="hud-tug-track" aria-hidden="true">
@@ -167,54 +187,65 @@ export function initPlayableGame(rootEl) {
               <span class="muted">|</span>
               <strong id="hud-clock">15:00</strong>
             </div>
+            <span id="territory" aria-label="Your objective points and ticket trend"></span>
           </div>
 
           <div class="hud-cluster hud-interactive" id="hud-vl-bar" aria-label="Victory Locations"></div>
 
           <div class="hud-cluster hud-interactive" role="group" aria-label="Battle controls">
             <button type="button" class="hud-mini-btn" id="btn-hud-pause" title="Pause / Resume [Space]">⏸</button>
+            <button type="button" class="hud-mini-btn" id="btn-hud-slow" title="Half speed">½×</button>
             <button type="button" class="hud-mini-btn is-active" id="btn-hud-speed1" title="1x Simulation Speed">1×</button>
             <button type="button" class="hud-mini-btn" id="btn-hud-speed2" title="2x Simulation Speed">2×</button>
-            <button type="button" class="hud-mini-btn" id="btn-hud-style" title="Toggle AAA 3D PBR vs CC2 Classic [V]">AAA 3D PBR</button>
-            <button type="button" class="hud-mini-btn" id="btn-hud-mute" title="Toggle Combat Audio [M]">🔊 SFX</button>
-            <button type="button" class="hud-mini-btn" id="btn-hud-briefing">Briefing</button>
+            <button type="button" class="hud-mini-btn" id="btn-hud-style" title="Toggle Perspective / overhead [V]">Perspective</button>
+            <button type="button" class="hud-mini-btn" id="btn-hud-mute" title="Toggle Combat Audio [M]">Sound on</button>
+            <button type="button" class="hud-mini-btn" id="btn-hud-briefing">Menu</button>
           </div>
         </div>
 
         <!-- Deploy Phase Floating Bar -->
         <div class="game-deploy-bar hud-interactive" id="game-deploy-bar" hidden>
-          <span class="badge badge-accent">SETUP PHASE</span>
+          <span class="badge badge-accent">PLACEMENT</span>
           <span style="font-size: var(--text-xs);" id="deploy-hint-text">
-            Click units &amp; right-click inside your Setup Zone to adjust formation.
+            Place units instantly in the marked zone. Movement starts in battle.
           </span>
           <button type="button" class="btn btn-primary" id="btn-start-battle-now">▶ START BATTLE</button>
-          <button type="button" class="btn" id="btn-open-req-shop">Requisition Shop</button>
+          <button type="button" class="btn" id="btn-open-req-shop">Edit force</button>
         </div>
 
-        <!-- Upper-Left Tactical Radio Feed -->
+        <aside class="hud-interactive field-coach" id="field-coach" hidden>
+          <div><strong id="coach-step"></strong><button id="coach-close">End guide</button></div>
+          <p id="coach-copy"></p>
+        </aside>
+        <!-- Tactical Radio Feed -->
         <div class="game-radio-feed" id="game-radio-feed" aria-live="polite"></div>
 
+        <nav id="platoon" class="hud-interactive" aria-label="Platoon roster"></nav>
         <!-- Bottom-Left Unit Inspector -->
         <aside class="game-hud-inspector hud-interactive" id="game-hud-inspector" aria-label="Selected Unit Inspector"></aside>
 
         <!-- Bottom-Center QWER Tactical Command Bar -->
         <div class="game-hud-cmdwrap">
+          <div class="field-hint" id="field-hint"></div>
           <div class="targeting-banner" id="hud-targeting-banner" hidden></div>
           <div class="game-hud-cmdbar hud-interactive" id="game-hud-cmdbar" role="group" aria-label="Tactical Commands">
-            <button type="button" class="cmd-btn" data-cmd="ATTACK_MOVE" title="Attack-Move [A]">
-              <span class="cmd-key">A</span><span>Attack</span>
+            <button type="button" class="cmd-btn" data-cmd="ATTACK_MOVE" title="Attack-Move [Q]">
+              <span class="cmd-key">Q</span><span>Advance</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Close-Quarters Assault [D]">
-              <span class="cmd-key">D</span><span>Assault</span>
+            <button type="button" class="cmd-btn" data-cmd="FAST_MOVE" title="Rush [J] · Sprint to ground, trading stamina for speed">
+              <span class="cmd-key">J</span><span>Rush</span>
+            </button>
+            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Close-Quarters Assault [X]">
+              <span class="cmd-key">X</span><span>Assault</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="HOLD_FIRE" title="Toggle Hold-Fire Ambush [F]">
               <span class="cmd-key">F</span><span>Ambush</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="POP_SMOKE" title="Pop Unit Smoke [S]">
-              <span class="cmd-key">S</span><span>Smoke</span>
+            <button type="button" class="cmd-btn" data-cmd="POP_SMOKE" title="Pop Unit Smoke [G]">
+              <span class="cmd-key">G</span><span>Smoke</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="OFFMAP_SMOKE" title="Off-Map Smoke Barrage [W]">
-              <span class="cmd-key">W</span><span id="cmd-label-smoke">Smoke (0)</span>
+            <button type="button" class="cmd-btn" data-cmd="OFFMAP_SMOKE" title="Off-Map Smoke Barrage [B]">
+              <span class="cmd-key">B</span><span id="cmd-label-smoke">Screen (0)</span>
             </button>
             <button type="button" class="cmd-btn is-danger" data-cmd="OFFMAP_HE" title="Off-Map HE Mortar Barrage [E]">
               <span class="cmd-key">E</span><span id="cmd-label-he">Mortar (0)</span>
@@ -222,26 +253,42 @@ export function initPlayableGame(rootEl) {
             <button type="button" class="cmd-btn" data-cmd="FALLBACK" title="Reverse / Tactical Fallback [R]">
               <span class="cmd-key">R</span><span>Fallback</span>
             </button>
+            <button type="button" class="cmd-btn" data-cmd="FOLLOW" title="Track selected unit [T]">
+              <span class="cmd-key">T</span><span>Follow</span>
+            </button>
+            <button type="button" class="cmd-btn" data-cmd="ALERT" title="Go to last radio alert [L]">
+              <span class="cmd-key">L</span><span>Alert</span>
+            </button>
             <button type="button" class="cmd-btn" data-cmd="CUTAWAY" title="Toggle Roof Cutaways & Canopy Fade [C]">
               <span class="cmd-key">C</span><span>Cutaway</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="STYLE" title="Toggle CC2 Classic Orthographic Mode [V]">
-              <span class="cmd-key">V</span><span>CC2 Cam</span>
+            <button type="button" class="cmd-btn" data-cmd="STOP" title="Halt and clear queued orders [H]">
+              <span class="cmd-key">H</span><span>Halt</span>
             </button>
           </div>
         </div>
 
+        <section class="hud-interactive" id="orders-desk" aria-label="Opening orders" hidden>
+          <div class="order-options">
+            ${openings.map(o => `<button type="button" data-opening="${o.id}">${o.name}</button>`).join('')}
+          </div>
+          <div id="order-summary" aria-live="polite"></div>
+          <button type="button" id="orders-apply"></button>
+        </section>
         <!-- Bottom-Right Interactive Tactical Minimap -->
         <div class="game-hud-minimap hud-interactive" aria-label="Tactical Minimap">
           <div class="minimap-head">
-            <span>SIVERSK BRIDGE · 960×640m</span>
+            <button type="button" id="map-toggle" aria-expanded="false" aria-controls="game-minimap-canvas">Expand [O]</button>
+            <button type="button" id="opening-toggle" title="Pause and plan orders for unassigned units [P]" aria-controls="orders-desk" aria-expanded="false" hidden>Plans [P]</button>
+            <span>N ↑</span>
             <span id="minimap-coords">0, 0</span>
           </div>
-          <canvas id="game-minimap-canvas" width="260" height="174"></canvas>
+          <canvas id="game-minimap-canvas" width="260" height="174" aria-label="Battlefield map"></canvas>
+          <div class="map-help" hidden>Click a unit to select · Right-click to move · Shift queues · O closes map</div>
         </div>
       </div>
 
-      <!-- Pre-Battle Briefing & 1,200-pt Requisition Overlay -->
+      <!-- Pre-Battle Briefing & Requisition Overlay -->
       <div class="game-modal-backdrop" id="game-briefing-modal"></div>
 
       <!-- End-of-Battle After-Action Report (AAR) Overlay -->
@@ -273,6 +320,8 @@ export function initPlayableGame(rootEl) {
   const aarModalEl = rootEl.querySelector('#game-aar-modal');
 
   const btnPause = rootEl.querySelector('#btn-hud-pause');
+  equipCommands(cmdBarEl);
+  const btnSlow = rootEl.querySelector('#btn-hud-slow');
   const btnSpeed1 = rootEl.querySelector('#btn-hud-speed1');
   const btnSpeed2 = rootEl.querySelector('#btn-hud-speed2');
   const btnStyle = rootEl.querySelector('#btn-hud-style');
@@ -283,33 +332,287 @@ export function initPlayableGame(rootEl) {
 
   // --- Combat Audio ---
   const audio = new CombatAudio();
+  // Storage may be disabled in a file:// playtest or a private window.
+  try {
+    const stored = window.localStorage.getItem('ic-volume');
+    if (stored !== null && Number.isFinite(Number(stored))) audio.setVolume(Number(stored));
+  } catch { /* The session volume still works. */ }
 
-  function pushRadio(text, tone = 'info') {
-    radioFeed.unshift({ text, tone, expiresAt: performance.now() + 6500 });
-    if (radioFeed.length > 4) radioFeed.length = 4;
+  let hasMatch = false;
+  let loadoutOpen = false;
+  let savedSession = null;
+  const hud = rootEl.querySelector('#game-hud-layer');
+  const roster = rootEl.querySelector('#platoon');
+  const actions = {
+    j: 'FAST_MOVE', q: 'ATTACK_MOVE', x: 'ASSAULT', f: 'HOLD_FIRE', g: 'POP_SMOKE',
+    b: 'OFFMAP_SMOKE', e: 'OFFMAP_HE', r: 'FALLBACK', h: 'STOP', t: 'FOLLOW', l: 'ALERT', c: 'CUTAWAY', v: 'STYLE'
+  };
+
+  // The opening scene uses the playable map and live models. It has no simulation clock.
+  function savedBattle() {
+    try { return readSave(window.localStorage); } catch { return null; }
+  }
+  function showTitle() {
+    const checkpoint = savedBattle();
+    briefingOpen = true;
+    hud.hidden = true;
+    renderer?.setMenu(true);
+    briefingModalEl.hidden = false;
+    briefingModalEl.classList.add('field-menu');
+    const saveLabel = checkpoint ? (checkpoint.history.initialOpts.playerFaction === 'orelia' ? 'OTF' : 'SGA') +
+      ' · ' + formatClock(checkpoint.tick / SIM_TICK_RATE) : '';
+    briefingModalEl.innerHTML = boardMarkup(playerFaction, saveLabel);
+    briefingModalEl.scrollTop = 0;
+    connectBoard(briefingModalEl, playerFaction, live => renderer?.setMenu(true, live));
+    briefingModalEl.querySelectorAll('[data-side]').forEach(btn => btn.onclick = () => {
+      if (playerFaction === btn.dataset.side) return;
+      playerFaction = btn.dataset.side;
+      showTitle();
+      briefingModalEl.querySelector('[data-side="' + playerFaction + '"]').focus({preventScroll:true});
+    });
+    briefingModalEl.querySelector('#quick-battle').onclick = () => {
+      audio.unlock();
+      mode = 'ai';
+      loadouts[playerFaction] = [...PRESET_LOADOUTS[playerFaction]];
+      startNewMatch();
+    };
+    briefingModalEl.querySelector('#continue-battle')?.addEventListener('click', async e => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      button.textContent = 'Restoring battle…';
+      audio.unlock();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!button.isConnected) return;
+      let recovered;
+      try {
+        recovered = restoreSave(checkpoint);
+      } catch {
+        button.textContent = 'Save incompatible with this build';
+        return;
+      }
+      mode = 'ai';
+      playerFaction = checkpoint.history.initialOpts.playerFaction;
+      loadouts[playerFaction] = [...checkpoint.history.initialOpts[playerFaction + 'Loadout']];
+      startNewMatch({ checkpoint, recovered });
+    });
+    briefingModalEl.querySelector('#guided-battle').onclick = () => {
+      audio.unlock();
+      mode = 'ai';
+      loadouts[playerFaction] = [...PRESET_LOADOUTS[playerFaction]];
+      startNewMatch({ guided: true });
+    };
+    briefingModalEl.querySelector('#custom-battle').onclick = () => openPlanner('ai');
+    briefingModalEl.querySelectorAll('[data-choice]').forEach(btn => btn.onclick = () => openPlanner(btn.dataset.choice));
+  }
+
+  function openPlanner(choice, pauseMenu = false) {
+    if (!multiplayerEnabled && choice === 'mp') return;
+    if (mode === 'mp' && mp.ws && hasMatch && !state.done && !briefingOpen) return;
+    setTargetingMode(null);
+    setMapOpen(false);
+    audio.updateMovement([], playerFaction, null, false);
+    if (hasMatch && !savedSession) savedSession = { playerFaction, mode };
+    if (hasMatch && mp.ws) disconnectMp();
+    mode = choice;
+    briefingOpen = true;
+    loadoutOpen = true;
+    briefingModalEl.classList.remove('field-menu');
+    briefingModalEl.hidden = false;
+    renderer?.setMenu(true);
+    hud.hidden = true;
+    if (pauseMenu) renderPauseMenu();
+    else renderBriefingModal();
+  }
+
+  function closePlanner() {
+    if (mp.ws) disconnectMp();
+    loadoutOpen = false;
+    briefingModalEl.classList.remove('field-menu');
+    if (!savedSession) {
+      if (state.phase === 'preview') return showTitle();
+      stagePreview();
+      syncRendererFull();
+      renderer?.framePosition(-12, 49, 63, Math.PI / 3.7);
+      return;
+    }
+    ({ playerFaction, mode } = savedSession);
+    savedSession = null;
+    briefingOpen = false;
+    briefingModalEl.hidden = true;
+    hud.hidden = false;
+    renderer?.setMenu(false);
+    updateAllHud();
+  }
+
+  const coach = rootEl.querySelector('#field-coach');
+  const endGuide = () => {
+    guide = false;
+    coach.hidden = true;
+    if (simSpeed === .5) simSpeed = 1;
+    updateTopHud();
+  };
+  coach.querySelector('#coach-close').onclick = endGuide;
+  function renderGuide() {
+    coach.hidden = !guide || state.done;
+    if (coach.hidden) return;
+    const smoke = pendingLocalCmds.some(c => c.strikeKind === 'smoke') ||
+      state.factions[playerFaction].offmap.smoke < guideSmoke;
+    const moving = state.units.some(u => {
+      if (u.faction !== playerFaction) return false;
+      const order = plan.project(u).order;
+      return order ? order !== 'STOP' : u.waypoints.length > 0;
+    });
+    if (smoke && moving && !paused) guideStarted = true;
+    const step = guideStarted ? 3 : !smoke ? 0 : !moving ? 1 : 2;
+    const reserves = availableReserves('span').length > 0;
+    const [heading, hint] = [
+      ['Screen the crossing', 'Press B, then left-click Span at the top. Smoke blocks fire in both directions.'],
+      ['Move under cover', 'Select the tank with 6. Press Q, then left-click Span to advance and engage.'],
+      ['Start the clock', 'Press Space to run your orders at half speed. T follows your selected unit.'],
+      reserves ? ['Bring up support', 'Press P to choose orders for your reserves. Your tank keeps its route. Confirm the plan, then press Space to resume.']
+        : ['Watch the crossing', 'Press T to follow the selected unit. Click a radio alert to see the fight. Finish returns to normal speed.']
+    ][step];
+    coach.querySelector('#coach-step').textContent = (step+1) + ' / 4   ' + heading;
+    coach.querySelector('#coach-copy').textContent = hint;
+    coach.querySelector('#coach-close').textContent = step === 3 ? 'Finish' : 'End guide';
+  }
+
+  function frameSelection() {
+    const own = getSelectedOwnUnits();
+    if (!renderer || !own.length) return;
+    if (own.length === 1) {
+      renderer.focusWorldPos(own[0].x, own[0].z, Math.min(105, renderer.camHeight));
+      return;
+    }
+    // Fit the group's extent along the current screen axes. Do not yank
+    // the camera to a detached flank when selecting a single soldier.
+    const c = Math.cos(renderer.camYaw), s = Math.sin(renderer.camYaw);
+    const right = own.map(u => u.x*c - u.z*s);
+    const down = own.map(u => u.x*s + u.z*c);
+    const x = (Math.min(...right) + Math.max(...right)) / 2;
+    const z = (Math.min(...down) + Math.max(...down)) / 2;
+    const aspect = renderer._viewW / renderer._viewH;
+    const height = Math.max(70, (Math.max(...right) - Math.min(...right) + 24) / (.46*aspect),
+      (Math.max(...down) - Math.min(...down) + 20) / .47);
+    renderer.focusWorldPos(x*c + z*s, z*c - x*s, height);
+  }
+
+  function selectPlatoon(ids, additive = false) {
+    renderer?.callbacks.onSelectUnits(ids, { additive, toggle: additive });
+  }
+
+  // Keep the buttons mounted while the simulation runs so a tick cannot eat a click.
+  function buildRoster() {
+    if (renderer) renderer.rosterHoverId = null;
+    roster.replaceChildren();
+    roster.style.setProperty('--team-color',playerFaction === 'orelia' ? '#ffce4a' : '#ff7769');
+    const own = state.units.filter(u => u.faction === playerFaction);
+    own.forEach((u, i) => {
+      const button = document.createElement('button');
+      button.className = 'squad';
+      button.dataset.unit = u.id;
+      button.innerHTML = `<b>${String(i+1).padStart(2, '0')}</b>${unitInsignia(u)}<span>${unitLabel(u)}</span><small></small><i></i>`;
+      button.title = `${u.name} · Click to select and locate · Shift adds to selection`;
+      button.onpointerenter = () => { if (renderer) renderer.rosterHoverId = u.id; };
+      button.onpointerleave = () => { if (renderer) renderer.rosterHoverId = null; };
+      button.onclick = e => {
+        selectPlatoon([u.id], e.shiftKey);
+        if (!e.shiftKey) frameSelection();
+      };
+      roster.append(button);
+      if (i < 10) controlGroups.set(String((i + 1) % 10), [u.id]);
+    });
+    updateRoster();
+  }
+
+  function orderName(order) {
+    return ({ATTACK_MOVE:'Advance', FAST_MOVE:'Rush', IDLE:'Ready', STOP:'Halt'})[order] || order.replaceAll('_',' ');
+  }
+
+  function updateRoster() {
+    for (const btn of roster.children) {
+      const u = state.units.find(v => v.id === btn.dataset.unit);
+      if (!u) continue;
+      btn.disabled = !u.alive;
+      btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
+      btn.classList.toggle('critical', u.suppression > 55 || u.moraleState === 'Routed');
+      const future = plan.project(u);
+      const status = !u.alive ? 'Lost' : paused && future.order ? 'Plan · ' + orderName(future.order)
+        : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
+        : future.hold ? 'Ambush' : u.firingRevealTicks > 0 ? 'Engaging'
+        : u.garrisonBuildingId ? 'In cover' : orderName(u.order);
+      btn.dataset.firing = String(u.alive && u.firingRevealTicks > 0 && !future.hold);
+      btn.querySelector('small').textContent = status;
+      btn.querySelector('i').style.inlineSize = (100 * (u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount)) + '%';
+    }
+  }
+
+  function focusIncident(pos) {
+    if (!pos || !renderer) return;
+    setMapOpen(false);
+    renderer.followId = null;
+    renderer.focusWorldPos(pos.x, pos.z, Math.min(renderer.camHeight, 115));
+  }
+
+  function checkContacts() {
+    if (state.phase !== 'battle' || state.done || briefingOpen) return;
+    const enemies = state.units.filter(u => u.alive && u.faction !== playerFaction &&
+      (playerFaction === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria));
+    const sighting = enemies.find(u => !visibleContacts.has(u.id));
+    if (sighting && state.tick - lastIncidentTick >= 8 * SIM_TICK_RATE) {
+      pushRadio(`Contact · ${sighting.shortName}`, 'danger', sighting);
+    }
+    visibleContacts = new Set(enemies.map(u => u.id));
+  }
+
+  function pushRadio(text, tone = 'info', position = null) {
+    // Keep the reported location fixed even if the contact moves back into fog.
+    const located = Number.isFinite(position?.x) && Number.isFinite(position?.z);
+    const line = document.createElement(located ? 'button' : 'div');
+    line.className = 'radio-line tone-' + tone;
+    line.textContent = text;
+    if (located) {
+      const pos = {x:position.x, z:position.z};
+      lastIncident = pos;
+      lastIncidentTick = state.tick;
+      line.type = 'button';
+      line.title = 'Go to reported position';
+      line.onclick = () => focusIncident(pos);
+    }
+    radioFeed.unshift({ line, expiresAt: performance.now() + 6500 });
+    radioFeedEl.prepend(line);
     renderRadioFeed();
   }
 
   function renderRadioFeed() {
     const now = performance.now();
-    while (radioFeed.length && radioFeed[radioFeed.length - 1].expiresAt <= now) {
-      radioFeed.pop();
+    while (radioFeed.length && (radioFeed.length > 4 || radioFeed.at(-1).expiresAt <= now)) {
+      radioFeed.pop().line.remove();
     }
-    radioFeedEl.innerHTML = radioFeed
-      .map((item) => `<div class="radio-line tone-${item.tone}">${item.text}</div>`)
-      .join('');
   }
 
   // --- Command Queueing (AI & MP Lockstep) ---
-  function enqueueCommand(cmd) {
-    if (!state || mode === 'replay') return;
+  function enqueueCommand(cmd, continuation = false) {
+    if (!state || state.done || mode === 'replay') return;
+    if (proposal) setMapOpen(false);
+    if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+      const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
+      const label = action.replaceAll('_', ' ').toUpperCase();
+      renderer?.acknowledgeOrder(cmd.x, cmd.z, paused || cmd.queue ? 'QUEUED  /  ' + label : label);
+    }
     if (mode === 'mp') {
-      const targetTick = (state.tick || 0) + LOCKSTEP_DELAY_TICKS;
+      const targetTick = Math.max(state.tick + LOCKSTEP_DELAY_TICKS, mp.localSentUpToTick + 1);
       const list = mp.localCmdsByTick.get(targetTick) || [];
       list.push(cmd);
       mp.localCmdsByTick.set(targetTick, list);
     } else {
-      pendingLocalCmds.push(cmd);
+      plan.add(cmd, continuation);
+      if (paused && renderer) {
+        renderer.plannedOrders = pendingLocalCmds;
+        updateTopHud();
+        updateRoster();
+        updateCommandBarState();
+      }
     }
   }
 
@@ -319,9 +622,10 @@ export function initPlayableGame(rootEl) {
       renderer.setTargetingMode(nextMode);
     }
     const labels = {
-      ATTACK_MOVE: 'ATTACK-MOVE — Click target ground or enemy [ESC to cancel]',
+      FAST_MOVE: 'Rush · Click ground to sprint past contact · Uses stamina · Esc cancels',
+      ATTACK_MOVE: 'Advance · Click ground or an enemy to move and engage · Esc cancels',
       ASSAULT: 'ASSAULT — Click enemy strongpoint or building [ESC to cancel]',
-      SMOKE: 'UNIT SMOKE — Click smoke direction or press [S] [ESC to cancel]',
+      SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'OFF-MAP SMOKE BARRAGE — Click drop zone across bridge [ESC to cancel]',
       OFFMAP_HE: 'OFF-MAP HE MORTAR — Click target coordinates for salvo [ESC to cancel]'
     };
@@ -358,8 +662,10 @@ export function initPlayableGame(rootEl) {
           if (!state) return [];
           return getCoverPreviewSpots(state, x, z, facingYaw, count);
         },
+        onEmptyOrder: () => pushRadio('Select a unit first. Press Z for the platoon.'),
         onSelectUnits: (unitIds, opts = {}) => {
           audio.unlock?.();
+          if (targetingMode) setTargetingMode(null);
           const ids = Array.isArray(unitIds) ? unitIds : [];
           if (!opts.additive) {
             selectedUnitIds = new Set();
@@ -388,6 +694,7 @@ export function initPlayableGame(rootEl) {
             audio.playRadioClick?.('select');
           }
           syncRendererSelection();
+          updateRoster();
           renderInspector();
           updateCommandBarState();
         },
@@ -449,15 +756,22 @@ export function initPlayableGame(rootEl) {
           if (!ownUnits.length) return;
 
           if (state.phase === 'deploy') {
+            if (!isInSetupZone(playerFaction,x,z)) {
+              pushRadio('Choose a position inside your deployment zone.', 'danger');
+              return;
+            }
             // Reposition selected units cleanly inside Setup Zone
             const count = ownUnits.length;
             ownUnits.forEach((u, idx) => {
-              const offset = (idx - (count - 1) / 2) * 14;
-              const targetX = clamp(x + offset, MAP_BOUNDS.minX + 20, MAP_BOUNDS.maxX - 20);
-              const targetZ =
-                playerFaction === 'orelia'
-                  ? clamp(z, 210, 310)
-                  : clamp(z, -310, -210);
+              const cols = count <= 4 ? count : Math.ceil(Math.sqrt(count));
+              const row = Math.floor(idx / cols);
+              const rows = Math.ceil(count / cols);
+              const width = (cols - 1) * 14;
+              const depth = (rows - 1) * 13;
+              const rowSize = Math.min(cols,count - row*cols);
+              const targetX = clamp(x, -456 + width/2, 456 - width/2) + (idx % cols - (rowSize-1)/2)*14;
+              const targetZ = (playerFaction === 'orelia' ? 1 : -1) *
+                (clamp(Math.abs(z), 210 + depth/2, 310 - depth/2) + row*13 - depth/2);
               enqueueCommand({
                 cmd: 'DEPLOY_PLACE',
                 faction: playerFaction,
@@ -474,7 +788,7 @@ export function initPlayableGame(rootEl) {
           const infIds = ownUnits.filter((u) => !u.isVehicle).map((u) => u.id);
           const vehIds = ownUnits.filter((u) => u.isVehicle).map((u) => u.id);
 
-          if (buildingId && infIds.length > 0) {
+          if (!targetUnitId && buildingId && infIds.length > 0) {
             enqueueCommand({
               cmd: 'ORDER_UNITS',
               faction: playerFaction,
@@ -496,7 +810,7 @@ export function initPlayableGame(rootEl) {
                 z,
                 facingYaw: typeof facingYaw === 'number' ? facingYaw : undefined,
                 queue: Boolean(queue)
-              });
+              }, true);
             }
           } else {
             enqueueCommand({
@@ -521,6 +835,7 @@ export function initPlayableGame(rootEl) {
         }
       });
 
+      rootEl.querySelector('#chart-status').hidden = renderer.isWebGL;
       renderer.setRenderStyle?.(renderStyle);
       renderer.setCutawayAll?.(cutawayAll);
       renderer.resize?.();
@@ -539,8 +854,10 @@ export function initPlayableGame(rootEl) {
 
   function syncRendererSelection() {
     if (!renderer) return;
+    if (!selectedUnitIds.has(renderer.followId)) renderer.followId = null;
     if (typeof renderer.setSelectedUnits === 'function') {
       renderer.setSelectedUnits(Array.from(selectedUnitIds));
+      updateRoster();
     }
   }
 
@@ -558,15 +875,32 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Start / Reset Match ---
-  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null } = {}) {
+  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, guided = false, checkpoint = null, recovered = null } = {}) {
+    setMapOpen(false);
+    guide = guided;
+    guideStarted = false;
+    lastIncident = null;
+    visibleContacts.clear();
+    lastIncidentTick = -Infinity;
+    hasMatch = true;
+    loadoutOpen = false;
+    savedSession = null;
+    hud.hidden = false;
+    briefingModalEl.classList.remove('field-menu');
+    simSpeed = 1;
+    controlGroups.clear();
+    lastFrameMs = accumulator = 0;
     aarShown = false;
     aarModalEl.hidden = true;
-    paused = false;
+    paused = guided || Boolean(checkpoint);
+    if (guided) simSpeed = .5;
     targetingMode = null;
     selectedUnitIds = new Set();
     primarySelectedId = null;
-    pendingLocalCmds = [];
+    plan.drain();
+    committed.clear();
     radioFeed.length = 0;
+    radioFeedEl.replaceChildren();
     minimapFlashes.length = 0;
     mp.localCmdsByTick.clear();
     mp.remoteCmdsByTick.clear();
@@ -579,35 +913,41 @@ export function initPlayableGame(rootEl) {
       activeReplay = replayData;
       const opts = replayData.initialOpts || {};
       playerFaction = opts.playerFaction || 'orelia';
-      state = createGameState({ ...opts, autoStartBattle: true });
-      replayTargetTick = 0;
-      pushRadio(`Replay Theater loaded (Seed ${opts.seed ?? 2026}).`, 'good');
+      replayRecorder = null;
+      state = stepReplayPlayback(activeReplay, 0);
+      pushRadio(`Replays loaded (Seed ${opts.seed ?? 2026}).`, 'good');
     } else {
       activeReplay = null;
-      const seed = customSeed ?? (mode === 'mp' ? mp.seed : 2026);
-      const oreliaLoadout =
-        mode === 'mp' && Array.isArray(mp.remoteLoadouts.orelia) && mp.remoteLoadouts.orelia.length
-          ? mp.remoteLoadouts.orelia
-          : loadouts.orelia;
-      const severiaLoadout =
-        mode === 'mp' && Array.isArray(mp.remoteLoadouts.severia) && mp.remoteLoadouts.severia.length
-          ? mp.remoteLoadouts.severia
-          : loadouts.severia;
+      const seed = customSeed ?? (mode === 'mp' ? mp.seed : Math.floor(Math.random() * 0x100000000));
+      // Edits in the force builder belong to the player, never to the opposing AI.
+      function matchLoadout(faction) {
+        const remote = mp.remoteLoadouts[faction];
+        if (mode === 'mp' && Array.isArray(remote) && remote.length) return remote;
+        if (mode === 'ai' && faction !== playerFaction) return PRESET_LOADOUTS[faction];
+        return loadouts[faction];
+      }
 
-      const initOpts = {
+      const initOpts = checkpoint?.history.initialOpts || {
         seed,
         playerFaction,
         budget: BUDGET_CAP,
-        oreliaLoadout: [...oreliaLoadout],
-        severiaLoadout: [...severiaLoadout],
+        oreliaLoadout: [...matchLoadout('orelia')],
+        severiaLoadout: [...matchLoadout('severia')],
         autoStartBattle
       };
-      state = createGameState(initOpts);
+      state = recovered || createGameState(initOpts);
+      guideSmoke = state.factions[playerFaction].offmap.smoke;
       replayRecorder = typeof createReplayRecorder === 'function' ? createReplayRecorder(initOpts) : null;
 
-      pushRadio(
+      if (checkpoint) {
+        replayRecorder.frames = checkpoint.history.frames;
+        plan.starts.push(...checkpoint.plan.starts);
+        plan.commands.push(...checkpoint.plan.commands);
+        for (const id of checkpoint.committed) committed.add(id);
+        pushRadio('Saved battle restored. Press Space to resume.', 'good');
+      } else pushRadio(
         autoStartBattle
-          ? 'Siversk Bridge battle LIVE — seize the span and flank the trestle!'
+          ? mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
           : 'Deployment phase active — arrange formations inside your Setup Zone, then click START BATTLE.',
         'good'
       );
@@ -615,17 +955,39 @@ export function initPlayableGame(rootEl) {
 
     briefingOpen = false;
     briefingModalEl.hidden = true;
-    deployBarEl.hidden = state.phase !== 'deploy';
+    deployBarEl.hidden = mode === 'replay' || state.phase !== 'deploy';
 
     if (!renderer) initRenderer();
-    syncRendererFull();
-
-    // Focus camera on player's side approaching the bridge
-    if (renderer && typeof renderer.focusWorldPos === 'function') {
-      const focusZ = state.phase === 'deploy' ? (playerFaction === 'orelia' ? 235 : -235) : playerFaction === 'orelia' ? 75 : -75;
-      renderer.focusWorldPos(0, focusZ);
+    renderer?.setMenu(false);
+    if (renderer) renderer.timeScale = paused ? 0 : simSpeed;
+    setTargetingMode(null);
+    const own = state.units.filter(u => u.faction === playerFaction);
+    const lead = own.find(u => u.modelKey === 'tank') || own[0];
+    if (lead) {
+      selectedUnitIds.add(lead.id);
+      primarySelectedId = lead.id;
+      const south = playerFaction === 'orelia';
+      // Frame the vanguard from behind, leaving the road ahead in view.
+      // Remote support and flankers remain accessible through the roster.
+      const core = own.filter(u => Math.abs(u.x - lead.x) < 55 && Math.abs(u.z - lead.z) < 50);
+      const cx = (Math.min(...core.map(u => u.x)) + Math.max(...core.map(u => u.x))) / 2;
+      const cz = (Math.min(...core.map(u => u.z)) + Math.max(...core.map(u => u.z))) / 2;
+      const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16 / 9;
+      const height = clamp(138 / aspect, 88, 135);
+      renderer?.framePosition(cx, cz, height, (south ? 0 : Math.PI) + Math.PI / 9);
     }
-
+    buildRoster();
+    if (checkpoint) {
+      const survivors = own.filter(u => u.alive);
+      const ids = checkpoint.selected.filter(id => survivors.some(u => u.id === id));
+      selectedUnitIds = new Set(ids.length ? ids : survivors.slice(0,1).map(u=>u.id));
+      primarySelectedId = [...selectedUnitIds][0] || null;
+      for (const [digit, units] of checkpoint.groups) controlGroups.set(digit, units);
+      updateRoster();
+      frameSelection();
+    }
+    syncRendererFull();
+    if (renderer) renderer.plannedOrders = paused ? pendingLocalCmds : null;
     updateAllHud();
   }
 
@@ -672,22 +1034,27 @@ export function initPlayableGame(rootEl) {
       const remoteCmds = mp.remoteCmdsByTick.get(curTick) || [];
       mp.localCmdsByTick.delete(curTick);
       mp.remoteCmdsByTick.delete(curTick);
-      cmds = [...localCmds, ...remoteCmds];
+      cmds = playerFaction === 'orelia' ? [...localCmds, ...remoteCmds] : [...remoteCmds, ...localCmds];
+      mp.remoteHashesByTick.delete(curTick);
 
       if (replayRecorder && cmds.length && typeof replayRecorder.record === 'function') {
-        replayRecorder.record(curTick, cmds);
+        replayRecorder.record(curTick + 1, cmds);
       }
       state = stepGameState(state, cmds);
     } else {
-      // 1v1 vs Tactical AI
+      // Solo battle
       const curTick = state.tick || 0;
       const aiFaction = playerFaction === 'orelia' ? 'severia' : 'orelia';
       const aiCmds = state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
+      for (const c of pendingLocalCmds) {
+        if (c.cmd === 'ORDER_UNITS') for (const id of c.unitIds) committed.add(id);
+      }
       cmds = [...pendingLocalCmds, ...aiCmds];
-      pendingLocalCmds = [];
+      plan.drain();
+      if (renderer) renderer.plannedOrders = null;
 
       if (replayRecorder && cmds.length && typeof replayRecorder.record === 'function') {
-        replayRecorder.record(curTick, cmds);
+        replayRecorder.record(curTick + 1, cmds);
       }
       state = stepGameState(state, cmds);
     }
@@ -696,12 +1063,12 @@ export function initPlayableGame(rootEl) {
     const events = state.events || [];
     if (events.length > 0) {
       renderer?.consumeEvents?.(events);
-      audio.consumeEvents?.(events);
+      if (!document.hidden) audio.consumeEvents?.(events);
       handleGameplayEvents(events);
     }
 
     // Update deploy bar visibility if phase flipped to battle
-    if (state.phase !== 'deploy' && !deployBarEl.hidden) {
+    if ((mode === 'replay' || state.phase !== 'deploy') && !deployBarEl.hidden) {
       deployBarEl.hidden = true;
     }
 
@@ -737,23 +1104,55 @@ export function initPlayableGame(rootEl) {
           });
         }
       }
-      if (t === 'BUILDING_RUBBLED') {
+      if (t === 'ORDER_REJECTED' && ev.faction === playerFaction) {
+        const unit = state.units.find(u => u.id === ev.unitId);
+        pushRadio(`${unit?.shortName || 'Unit'} · ${orderProblems[ev.reason] || 'Unable to carry out order.'}`, 'danger', unit);
+      } else if (t === 'MORALE_CHANGE' && ev.faction === playerFaction && ev.moraleState === 'Pinned') {
+        const unit = state.units.find(u => u.id === ev.unitId);
+        pushRadio(`${unit?.shortName || 'Squad'} pinned. Screen or suppress the threat.`, 'danger', ev);
+      } else if (t === 'UNIT_DESTROYED') {
+        const lost = state.units.find(u => u.id === ev.unitId);
+        if (!lost) continue;
+        if (ev.faction === playerFaction) {
+          pushRadio(`${lost.shortName} lost.`, 'danger', lost);
+          selectedUnitIds.delete(lost.id);
+          if (primarySelectedId === lost.id) primarySelectedId = [...selectedUnitIds][0] || null;
+          syncRendererSelection();
+        } else if (playerFaction === 'orelia' ? lost.spottedByOrelia : lost.spottedBySeveria) {
+          pushRadio(`Enemy ${lost.shortName} destroyed.`, 'good', lost);
+        }
+      } else if (t === 'BUILDING_RUBBLED') {
         pushRadio('Heavy HE impact — building collapsed into rubble!', 'danger');
       } else if (t === 'ERA_BLAST') {
         pushRadio('Reactive ERA brick detonated on armored hull!', 'info');
       } else if (t === 'VL_CAPTURED') {
         const who = ev.faction === 'orelia' ? 'Orelia (OTF)' : 'Severia (SGA)';
-        pushRadio(`${who} secured ${ev.vlName || ev.name || 'Victory Location'}!`, ev.faction === playerFaction ? 'good' : 'danger');
+        pushRadio(`${who} secured ${ev.vlName || ev.name || 'Victory Location'}!`, ev.faction === playerFaction ? 'good' : 'danger', ev);
       } else if (t === 'UNIT_ROUTED') {
         if (ev.faction === playerFaction) {
-          pushRadio(`${ev.unitName || 'Squad'} morale shattered — ROUTED!`, 'danger');
+          pushRadio(`${ev.unitName || 'Squad'} morale shattered — ROUTED!`, 'danger', ev);
         }
       }
     }
   }
 
   // --- Main RAF Loop ---
-  let hudTickCounter = 0;
+  let nextMovementAudio = 0;
+  let nextHud = 0;
+  let nextInspector = 0;
+  const hudPanels = hud.querySelectorAll('.hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar');
+  function reserveHudSpace() {
+    if (!renderer || hud.hidden || !hud.clientWidth) return;
+    const origin = hud.getBoundingClientRect();
+    renderer.hudObstacles = [];
+    for (const panel of hudPanels) {
+      const rect = panel.getBoundingClientRect();
+      if (mapOpen && panel === mapPanel) continue;
+      if (rect.width && rect.height) renderer.hudObstacles.push({
+        x: rect.left - origin.left, y: rect.top - origin.top, w: rect.width, h: rect.height
+      });
+    }
+  }
 
   function frameLoop(nowMs) {
     if (!isActive) {
@@ -762,11 +1161,16 @@ export function initPlayableGame(rootEl) {
     }
     rafId = requestAnimationFrame(frameLoop);
 
+    if (briefingOpen) {
+      lastFrameMs = nowMs;
+      return;
+    }
     if (!lastFrameMs) lastFrameMs = nowMs;
     const rawDt = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
 
-    if (state && !paused && !briefingOpen) {
+    let advanced = false;
+    if (state && !paused && !state.done) {
       const effectiveSpeed = mode === 'mp' ? 1 : simSpeed;
       accumulator += rawDt * effectiveSpeed;
       const stepDt = 1 / SIM_TICK_RATE;
@@ -774,9 +1178,10 @@ export function initPlayableGame(rootEl) {
       const maxSteps = effectiveSpeed > 1 ? 6 : 3;
       while (accumulator >= stepDt && stepsThisFrame < maxSteps) {
         advanceOneSimTick();
+        advanced = true;
         accumulator -= stepDt;
         stepsThisFrame++;
-        if (mp.waitingForPeer) {
+        if (mp.waitingForPeer || state.done) {
           accumulator = 0;
           break;
         }
@@ -785,20 +1190,30 @@ export function initPlayableGame(rootEl) {
 
     // Update 3D battlefield renderer & spatial audio listener
     if (renderer && state) {
-      syncRendererFull();
+      renderer.timeScale = paused || mp.waitingForPeer ? 0 : simSpeed;
+      if (advanced) syncRendererFull();
       if (typeof renderer.getCameraFocus === 'function') {
         const cam = renderer.getCameraFocus();
-        if (cam) audio.setListener?.(cam.x, cam.z, cam.height || 90);
+        if (cam) audio.setListener(cam.x, cam.z, cam.height, cam.yaw);
+        if (nowMs >= nextMovementAudio) {
+          audio.updateMovement(state.units, playerFaction, cam, !document.hidden && !paused && !mp.waitingForPeer && state.phase === 'battle');
+          nextMovementAudio = nowMs + 65;
+        }
       }
     }
 
     // Throttle HUD DOM & minimap redraw to ~15 Hz
-    hudTickCounter++;
-    if (hudTickCounter % 2 === 0) {
+    if (nowMs >= nextHud) {
+      if (nowMs >= nextInspector) reserveHudSpace();
+      nextHud = nowMs + 60;
       updateTopHud();
       renderMinimap();
-      if (hudTickCounter % 6 === 0) {
-        renderInspector();
+      if (nowMs >= nextInspector) {
+        nextInspector = nowMs + 140;
+        // A pointer click must reach the same inspector button it started on.
+        if (!inspectorEl.querySelector('button:is(:active, :focus-visible)')) renderInspector();
+        checkContacts();
+        updateRoster();
         renderRadioFeed();
         updateCommandBarState();
       }
@@ -816,6 +1231,8 @@ export function initPlayableGame(rootEl) {
 
   function updateTopHud() {
     if (!state) return;
+    if (!paused && proposal) setMapOpen(false);
+    openingToggle.hidden = !availableReserves('span').length;
     const phaseLabel =
       mode === 'replay'
         ? 'REPLAY'
@@ -832,12 +1249,12 @@ export function initPlayableGame(rootEl) {
                 : 'LIVE BATTLE';
     phaseBadgeEl.textContent = phaseLabel;
 
-    const oScore = Math.round(state.factions?.orelia?.score ?? state.scores?.orelia ?? 0);
-    const sScore = Math.round(state.factions?.severia?.score ?? state.scores?.severia ?? 0);
-    const total = Math.max(1, oScore + sScore);
-    const oPct = oScore === 0 && sScore === 0 ? 50 : Math.round((oScore / total) * 100);
-    scoreOreliaEl.textContent = `OTF ${oScore}`;
-    scoreSeveriaEl.textContent = `SGA ${sScore}`;
+    const oTickets = Math.ceil(state.factions.orelia.tickets);
+    const sTickets = Math.ceil(state.factions.severia.tickets);
+    const total = Math.max(1, oTickets + sTickets);
+    const oPct = Math.round((oTickets / total) * 100);
+    scoreOreliaEl.textContent = `OTF ${oTickets}`;
+    scoreSeveriaEl.textContent = `SGA ${sTickets}`;
     tugOreliaEl.style.inlineSize = `${oPct}%`;
     tugSeveriaEl.style.inlineSize = `${100 - oPct}%`;
 
@@ -846,36 +1263,75 @@ export function initPlayableGame(rootEl) {
     clockEl.textContent = formatClock(remainingSec);
 
     const vls = getVls(state);
-    vlBarEl.innerHTML = vls
-      .map((vl, idx) => {
-        const ownerClass = vl.owner === 'orelia' ? 'owner-orelia' : vl.owner === 'severia' ? 'owner-severia' : '';
-        return `
-          <button
-            type="button"
-            class="hud-vl-pill ${ownerClass}"
-            data-focus-vl="${idx}"
-            title="${vl.name} (${vl.owner || 'Contested'}) — Click to focus camera"
-          >
-            <span class="hud-vl-dot"></span>
-            <span>VL${idx + 1}</span>
-          </button>`;
-      })
-      .join('');
+    const vlKey = vls.map(v => [v.owner, v.contested].join(':')).join('|');
+    if (vlBarEl.dataset.key !== vlKey) {
+      vlBarEl.dataset.key = vlKey;
+      vlBarEl.innerHTML = vls
+        .map((vl, idx) => {
+          const ownerClass = vl.owner === 'orelia' ? 'owner-orelia' : vl.owner === 'severia' ? 'owner-severia' : '';
+          return `
+            <button
+              type="button"
+              class="hud-vl-pill ${ownerClass}"
+              data-focus-vl="${idx}"
+              title="${vl.name} (${vl.contested ? 'Contested' : vl.owner || 'Neutral'}) · Click to view · Right-click to send selected units"
+            >
+              <span class="hud-vl-dot"></span>
+              <span>${objectiveNames[idx]}</span><b>${vl.contested ? '!' : vl.points}</b>
+            </button>`;
+        })
+        .join('');
 
-    vlBarEl.querySelectorAll('[data-focus-vl]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const vl = vls[Number(btn.dataset.focusVl)];
-        if (vl) renderer?.focusWorldPos?.(vl.x, vl.z);
+      vlBarEl.querySelectorAll('[data-focus-vl]').forEach((btn) => {
+        btn.addEventListener('click', e => {
+          const vl = getVls(state)[Number(btn.dataset.focusVl)];
+          if (!vl) return;
+          if (targetingMode) renderer?.callbacks.onWorldClick({ x:vl.x, z:vl.z, shiftKey:e.shiftKey });
+          else renderer?.focusWorldPos?.(vl.x, vl.z);
+        });
+        btn.addEventListener('contextmenu', e => {
+          e.preventDefault();
+          const vl = getVls(state)[Number(btn.dataset.focusVl)];
+          if (state.phase !== 'battle' || !vl || mode === 'replay') return;
+          renderer?.callbacks.onRightClickOrder({ x:vl.x, z:vl.z, queue:e.shiftKey });
+        });
       });
-    });
-
+    }
+    for (const btn of vlBarEl.children) {
+      const vl = vls[Number(btn.dataset.focusVl)];
+      const pct = Math.min(100, Math.round(Math.abs(vl.capture)/.65));
+      btn.style.setProperty('--control',pct+'%');
+      btn.style.setProperty('--controlling',vl.capture >= 0 ? 'var(--faction-orelia)' : 'var(--faction-severia)');
+    }
+    const trend = situation(state,playerFaction);
+    const territory = rootEl.querySelector('#territory');
+    territory.textContent = trend.side + ' ' + trend.territory + ' · ' + trend.flow;
+    territory.dataset.trend = Math.sign(trend.margin);
+    const hints = rootEl.querySelector('#field-hint');
+    hints.textContent = state.done ? 'Battle ended · Open report to review or play again'
+      : mode === 'replay' && paused ? 'Replay paused · Space resumes playback'
+      : paused ? `Paused  /  ${plan.starts.length} planned  ·  Backspace undo  ·  Space resume`
+      : state.phase === 'deploy' ? 'Right-click to place units in the marked zone'
+      : mode === 'replay' ? 'Replay  /  Space pauses playback'
+      : !selectedUnitIds.size ? 'Select a squad or drag a box  ·  Z selects the platoon'
+      : 'Right-click move  ·  Shift queues  ·  WASD pan  ·  Wheel zoom  ·  [ ] rotate  ·  N north';
+    hints.hidden = Boolean(targetingMode);
+    renderGuide();
+    btnPause.disabled = mode === 'mp' || state.phase !== 'battle';
+    btnBriefing.textContent = state.done ? 'Report' : 'Menu';
+    btnSlow.classList.toggle('is-active', simSpeed === 0.5);
+    btnSlow.disabled = btnSpeed2.disabled = mode === 'mp';
+    btnBriefing.disabled = mode === 'mp' && !state.done && mp.ws?.readyState === WebSocket.OPEN;
+    scoreOreliaEl.title = `Orelia · ${oTickets} tickets · ${state.factions.orelia.score} objective points`;
+    scoreSeveriaEl.title = `Severia · ${sTickets} tickets · ${state.factions.severia.score} objective points`;
+    if (renderer?.followId && !paused && !state.done) hints.textContent = 'Following ' + state.units.find(u => u.id === renderer.followId)?.shortName + '  ·  T or pan to release';
     btnPause.textContent = paused ? '▶' : '⏸';
     btnPause.classList.toggle('is-active', paused);
     btnSpeed1.classList.toggle('is-active', simSpeed === 1);
     btnSpeed2.classList.toggle('is-active', simSpeed === 2);
-    btnStyle.textContent = renderStyle === 'cc2' ? 'CC2 Classic' : 'AAA 3D PBR';
+    btnStyle.textContent = renderStyle === 'cc2' ? 'Overhead' : 'Perspective';
     btnStyle.classList.toggle('is-active', renderStyle === 'cc2');
-    btnMute.textContent = audio.isMuted?.() ? '🔇 MUTED' : '🔊 SFX';
+    btnMute.textContent = audio.isMuted?.() ? 'Muted' : 'Sound ' + Math.round(audio.masterVolume * 100) + '%';
     btnMute.classList.toggle('is-active', Boolean(audio.isMuted?.()));
   }
 
@@ -885,7 +1341,8 @@ export function initPlayableGame(rootEl) {
       return;
     }
 
-    const selUnits = (state.units || []).filter((u) => u.alive !== false && selectedUnitIds.has(u.id));
+    const selUnits = (state.units || []).filter(u => u.alive && selectedUnitIds.has(u.id) &&
+      (u.faction === playerFaction || (playerFaction === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria)));
     if (selUnits.length === 0) {
       const ownAlive = (state.units || []).filter((u) => u.alive !== false && u.faction === playerFaction).length;
       inspectorEl.innerHTML = `
@@ -912,11 +1369,19 @@ export function initPlayableGame(rootEl) {
     const stamina = primary.staminaState || (primary.stamina > 60 ? 'Rested' : primary.stamina > 30 ? 'Winded' : 'Fatigued');
     const isVehicle = primary.isVehicle || primary.category === 'vehicle';
 
+    let distance = 0;
+    let previous = primary;
+    for (const point of primary.waypoints) {
+      distance += Math.hypot(point.x - previous.x, point.z - previous.z);
+      previous = point;
+    }
+    const movement = distance > 1 || primary.speed > .1
+      ? `<div class="move-status"><span>${(primary.speed * 3.6).toFixed(1)} km/h</span><span>${Math.round(distance)} m to go</span></div>` : '';
+
     const multiStrip =
       selUnits.length > 1
         ? `<div class="multi-unit-strip">
             ${selUnits
-              .slice(0, 8)
               .map(
                 (u) => `
               <button type="button" class="multi-unit-pill ${u.id === primary.id ? 'is-primary' : ''}" data-promote-unit="${u.id}">
@@ -965,15 +1430,26 @@ export function initPlayableGame(rootEl) {
 
     inspectorEl.innerHTML = `
       <div class="card-meta">
+        ${unitInsignia(primary)}
         <div>
           <strong style="font-size: var(--text-sm);">${primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
-            ${primary.order || 'IDLE'}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${primary.inOfficerAura ? ' · OFFICER AURA' : ''}
+            ${primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase()}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${primary.inOfficerAura ? ' · OFFICER AURA' : ''}
           </div>
         </div>
         <span class="badge" style="border-color: ${moraleColor}; color: ${moraleColor};">${moraleName.toUpperCase()}</span>
       </div>
 
+      ${primary.variant ? `<div class="specialty">${primary.variant === 'engineer'
+        ? (primary.repairingId ? 'Repairing ' + state.units.find(u => u.id === primary.repairingId)?.shortName : 'Stop within 14 m of halted armor') + ' · ' + Math.ceil(primary.repairParts) + ' parts'
+        : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}
+      ${movement}
+      <div class="supply-strip">
+        ${primary.isVehicle ? `<span>Hull <b>${Math.round(primary.hp * 100 / primary.maxHp)}%</b></span>` : ''}
+        ${primary.maxAtgmAmmo ? `<span>Missiles <b>${primary.atgmAmmo}/${primary.maxAtgmAmmo}</b></span>` : ''}
+        <span>Smoke <b>${primary.smokeCharges}</b></span>
+        <span>Ammo <b>${primary.ammo}/${primary.maxAmmo}</b></span>
+      </div>
       ${bodyDetail}
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; font-family: var(--font-mono);">
@@ -1007,21 +1483,26 @@ export function initPlayableGame(rootEl) {
   function updateCommandBarState() {
     if (!state) return;
     const charges = getSupportCharges(state, playerFaction);
+    for (const order of pendingLocalCmds) {
+      if (order.cmd !== 'CALL_OFFMAP') continue;
+      charges[order.strikeKind]--;
+      charges[order.strikeKind + 'Cooldown'] = order.strikeKind === 'he' ? 6 : 4;
+    }
     const ownUnits = getSelectedOwnUnits();
-    const anyHoldFire = ownUnits.some((u) => u.holdFire);
+    const anyHoldFire = ownUnits.some(u => plan.project(u).hold);
 
     const smokeLabel = cmdBarEl.querySelector('#cmd-label-smoke');
     const heLabel = cmdBarEl.querySelector('#cmd-label-he');
-    if (smokeLabel) smokeLabel.textContent = `Smoke (${charges.smoke})`;
-    if (heLabel) heLabel.textContent = `Mortar (${charges.he})`;
+    if (smokeLabel) smokeLabel.textContent = charges.smokeCooldown > 0 ? `Wait ${Math.ceil(charges.smokeCooldown)}s` : `Screen ${charges.smoke}`;
+    if (heLabel) heLabel.textContent = charges.heCooldown > 0 ? `Wait ${Math.ceil(charges.heCooldown)}s` : `Mortar ${charges.he}`;
 
     cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
       const cmd = btn.dataset.cmd;
       let isActiveBtn = false;
       let disabled = false;
 
-      if (cmd === 'ATTACK_MOVE') {
-        isActiveBtn = targetingMode === 'ATTACK_MOVE';
+      if (cmd === 'ATTACK_MOVE' || cmd === 'FAST_MOVE') {
+        isActiveBtn = targetingMode === cmd;
         disabled = ownUnits.length === 0;
       } else if (cmd === 'ASSAULT') {
         isActiveBtn = targetingMode === 'ASSAULT';
@@ -1030,16 +1511,20 @@ export function initPlayableGame(rootEl) {
         isActiveBtn = anyHoldFire;
         disabled = ownUnits.length === 0;
       } else if (cmd === 'POP_SMOKE') {
-        isActiveBtn = targetingMode === 'SMOKE';
-        disabled = ownUnits.length === 0;
-      } else if (cmd === 'FALLBACK') {
+        disabled = !ownUnits.some(u => plan.project(u).smoke);
+      } else if (cmd === 'FALLBACK' || cmd === 'STOP') {
         disabled = ownUnits.length === 0;
       } else if (cmd === 'OFFMAP_SMOKE') {
         isActiveBtn = targetingMode === 'OFFMAP_SMOKE';
-        disabled = charges.smoke <= 0 || state.phase !== 'battle';
+        disabled = charges.smokeCooldown > 0 || charges.smoke <= 0 || state.phase !== 'battle';
       } else if (cmd === 'OFFMAP_HE') {
         isActiveBtn = targetingMode === 'OFFMAP_HE';
-        disabled = charges.he <= 0 || state.phase !== 'battle';
+        disabled = charges.heCooldown > 0 || charges.he <= 0 || state.phase !== 'battle';
+      } else if (cmd === 'ALERT') {
+        disabled = !lastIncident;
+      } else if (cmd === 'FOLLOW') {
+        disabled = !ownUnits.length;
+        isActiveBtn = Boolean(renderer?.followId);
       } else if (cmd === 'CUTAWAY') {
         isActiveBtn = cutawayAll;
       } else if (cmd === 'STYLE') {
@@ -1047,12 +1532,20 @@ export function initPlayableGame(rootEl) {
       }
 
       btn.classList.toggle('is-active', isActiveBtn);
-      btn.disabled = mode === 'replay' && cmd !== 'CUTAWAY' && cmd !== 'STYLE' ? true : disabled;
+      btn.disabled = disabled || (!['CUTAWAY','FOLLOW','ALERT'].includes(cmd) && (mode === 'replay' || state.phase !== 'battle'));
     });
   }
 
   function executeCommandAction(cmd) {
     audio.unlock?.();
+    if (cmd === 'ALERT') return focusIncident(lastIncident);
+    if (cmd === 'FOLLOW') {
+      const unit = getSelectedOwnUnits().find(u => u.id === primarySelectedId);
+      if (!unit || !renderer) return;
+      renderer.followId = renderer.followId === unit.id ? null : unit.id;
+      updateCommandBarState();
+      return;
+    }
     if (cmd === 'CUTAWAY') {
       cutawayAll = !cutawayAll;
       renderer?.setCutawayAll?.(cutawayAll);
@@ -1068,10 +1561,19 @@ export function initPlayableGame(rootEl) {
     }
     if (!state || mode === 'replay') return;
 
+    updateCommandBarState();
+    if (cmdBarEl.querySelector(`[data-cmd="${cmd}"]`)?.disabled) return;
     const ownUnits = getSelectedOwnUnits();
+    if (targetingMode && ['STOP','FALLBACK','HOLD_FIRE','POP_SMOKE'].includes(cmd)) setTargetingMode(null);
+    if (cmd === 'STOP') {
+      enqueueCommand({ cmd: 'ORDER_UNITS', faction: playerFaction, unitIds: ownUnits.map(u => u.id), orderType: 'STOP' });
+      audio.playRadioClick('order');
+      pushRadio('Halt. Route cleared.');
+      return;
+    }
     if (cmd === 'HOLD_FIRE') {
       if (!ownUnits.length) return;
-      const nextHold = !ownUnits.some((u) => u.holdFire);
+      const nextHold = !ownUnits.some(u => plan.project(u).hold);
       enqueueCommand({
         cmd: 'SET_HOLD_FIRE',
         faction: playerFaction,
@@ -1087,9 +1589,7 @@ export function initPlayableGame(rootEl) {
       enqueueCommand({
         cmd: 'POP_UNIT_SMOKE',
         faction: playerFaction,
-        unitIds: ownUnits.map((u) => u.id),
-        x: ownUnits[0].x,
-        z: ownUnits[0].z
+        unitIds: ownUnits.filter(u => plan.project(u).smoke).map(u => u.id)
       });
       audio.playRadioClick?.('order');
       pushRadio('Popping tactical smoke screen!', 'info');
@@ -1097,14 +1597,11 @@ export function initPlayableGame(rootEl) {
     }
     if (cmd === 'FALLBACK') {
       if (!ownUnits.length) return;
-      const retreatZ = playerFaction === 'orelia' ? 255 : -255;
       enqueueCommand({
         cmd: 'ORDER_UNITS',
         faction: playerFaction,
         unitIds: ownUnits.map((u) => u.id),
-        orderType: ownUnits[0].isVehicle ? 'REVERSE' : 'FALLBACK',
-        x: ownUnits[0].x,
-        z: retreatZ
+        orderType: 'FALLBACK'
       });
       audio.playRadioClick?.('order');
       pushRadio('Issuing tactical fallback / reverse!', 'info');
@@ -1112,7 +1609,7 @@ export function initPlayableGame(rootEl) {
     }
 
     // Targeting modes
-    if (cmd === 'ATTACK_MOVE' || cmd === 'ASSAULT' || cmd === 'OFFMAP_SMOKE' || cmd === 'OFFMAP_HE') {
+    if (cmd === 'FAST_MOVE' || cmd === 'ATTACK_MOVE' || cmd === 'ASSAULT' || cmd === 'OFFMAP_SMOKE' || cmd === 'OFFMAP_HE') {
       setTargetingMode(targetingMode === cmd ? null : cmd);
     }
   }
@@ -1120,6 +1617,90 @@ export function initPlayableGame(rootEl) {
   cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
     btn.addEventListener('click', () => executeCommandAction(btn.dataset.cmd));
   });
+
+  // The map is a second order surface. Space retains explicit control over time.
+  const mapPanel = minimapCanvas.parentElement;
+  const mapToggle = mapPanel.querySelector('#map-toggle');
+  let mapOpen = false, mapPointer = null, mapContacts = [];
+  const desk = rootEl.querySelector('#orders-desk');
+  const openingToggle = rootEl.querySelector('#opening-toggle');
+  const applyOrders = desk.querySelector('#orders-apply');
+  const mapHelp = mapPanel.querySelector('.map-help');
+  function availableReserves(kind) {
+    if (mode !== 'ai' || state.phase !== 'battle' || state.tick > 90 * SIM_TICK_RATE) return [];
+    return openingOrders(state, playerFaction, kind, pendingLocalCmds, committed);
+  }
+  function closeProposal() {
+    proposal = null;
+    desk.hidden = true;
+    openingToggle.setAttribute('aria-expanded','false');
+    mapPanel.classList.remove('planning');
+    mapHelp.textContent = 'Click a unit to select · Right-click to move · Shift queues · O closes map';
+  }
+  function previewOpening(kind) {
+    const orders = availableReserves(kind);
+    if (!orders.length) {
+      closeProposal();
+      pushRadio(state.tick > 90 * SIM_TICK_RATE ? 'Opening plans are available for the first 90 seconds.' : 'No unassigned units in reserve.');
+      return;
+    }
+    paused = true;
+    setTargetingMode(null);
+    setMapOpen(true);
+    proposal = orders;
+    desk.hidden = false;
+    openingToggle.setAttribute('aria-expanded','true');
+    mapPanel.classList.add('planning');
+    mapHelp.textContent = 'Preview · Blue paths show proposed orders. Esc cancels. The battle stays paused.';
+    for (const btn of desk.querySelectorAll('[data-opening]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.opening === kind));
+    }
+    desk.querySelector('#order-summary').textContent = openings.find(o=>o.id === kind).detail;
+    const count = orders.reduce((n,c)=>n+c.unitIds.length,0);
+    applyOrders.textContent = 'Order ' + count + (count === 1 ? ' unit' : ' units');
+    updateTopHud();
+    renderMinimap();
+  }
+  function toggleOpening() {
+    if (proposal) setMapOpen(false);
+    else if (mode === 'ai' && state.phase === 'battle') previewOpening('span');
+  }
+  openingToggle.onclick = toggleOpening;
+  for (const btn of desk.querySelectorAll('[data-opening]')) btn.onclick = () => previewOpening(btn.dataset.opening);
+  applyOrders.onclick = () => {
+    if (!proposal) return;
+    const orders = proposal;
+    setMapOpen(false);
+    orders.forEach((cmd, i) => enqueueCommand(cmd, i > 0));
+    if (guide && guideStarted) endGuide();
+    pushRadio('Opening orders confirmed.', 'good');
+    audio.playRadioClick?.('order');
+    updateAllHud();
+  };
+  function setMapOpen(open) {
+    if (!open && proposal) closeProposal();
+    if (mapOpen === open) return;
+    mapOpen = open;
+    mapPointer = null;
+    minimapDragging = false;
+    mapContacts = [];
+    mapPanel.classList.toggle('expanded', open);
+    mapToggle.textContent = open ? 'Close [O]' : 'Expand [O]';
+    mapToggle.setAttribute('aria-expanded', String(open));
+    mapPanel.querySelector('.map-help').hidden = !open;
+    minimapCanvas.width = open ? 960 : 260;
+    minimapCanvas.height = open ? 640 : 174;
+    renderer?.cancelGesture();
+    renderMinimap();
+  }
+  mapToggle.onclick = () => setMapOpen(!mapOpen);
+  minimapCanvas.addEventListener('pointermove', e => {
+    if (!mapOpen) return;
+    const [x,z] = readMapPoint(e);
+    mapPointer = {x,z};
+    minimapCoordsEl.textContent = Math.round(x)+', '+Math.round(z);
+  });
+  minimapCanvas.addEventListener('pointerleave', () => { mapPointer = null; });
 
   // --- Interactive Minimap (Canvas 2D) ---
   function worldToMini(wx, wz) {
@@ -1137,84 +1718,9 @@ export function initPlayableGame(rootEl) {
   function renderMinimap() {
     const ctx = minimapCtx;
     const w = minimapCanvas.width;
-    const h = minimapCanvas.height;
-
-    // Base steppe terrain
-    ctx.fillStyle = '#252920';
-    ctx.fillRect(0, 0, w, h);
-
-    // Setup zones tint during deploy
-    if (state?.phase === 'deploy') {
-      ctx.fillStyle = 'rgba(216, 62, 62, 0.16)';
-      ctx.fillRect(0, 0, w, h * (110 / MAP_BOUNDS.depth));
-      ctx.fillStyle = 'rgba(242, 191, 48, 0.16)';
-      ctx.fillRect(0, h * (530 / MAP_BOUNDS.depth), w, h * (110 / MAP_BOUNDS.depth));
-    }
-
-    // Forests
-    const forests = state?.forests || INITIAL_FORESTS || [];
-    ctx.fillStyle = 'rgba(68, 92, 46, 0.72)';
-    for (const f of forests) {
-      const [fx, fz] = worldToMini(f.x, f.z);
-      const r = Math.max(4, (f.radius / MAP_BOUNDS.width) * w);
-      ctx.beginPath();
-      ctx.arc(fx, fz, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Siversk River band
-    ctx.strokeStyle = '#23445a';
-    ctx.lineWidth = (74 / MAP_BOUNDS.depth) * h;
-    ctx.beginPath();
-    for (let i = 0; i <= 24; i++) {
-      const wx = MAP_BOUNDS.minX + (i / 24) * MAP_BOUNDS.width;
-      const wz = typeof getRiverZCenter === 'function' ? getRiverZCenter(wx) : 0;
-      const [mx, my] = worldToMini(wx, wz);
-      if (i === 0) ctx.moveTo(mx, my);
-      else ctx.lineTo(mx, my);
-    }
-    ctx.stroke();
-
-    // Central Highway & Steel Bridge
-    const [bx, by1] = worldToMini(0, -320);
-    const [, by2] = worldToMini(0, 320);
-    ctx.strokeStyle = '#5a5d62';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(bx, by1);
-    ctx.lineTo(bx, by2);
-    ctx.stroke();
-
-    // Bridge span highlight
-    const [, br1] = worldToMini(0, -46);
-    const [, br2] = worldToMini(0, 46);
-    ctx.strokeStyle = '#b9a370';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(bx, br1);
-    ctx.lineTo(bx, br2);
-    ctx.stroke();
-
-    // Western Rail Trestle Ford
-    const [fx, fy1] = worldToMini(-312, -46);
-    const [, fy2] = worldToMini(-312, 46);
-    ctx.strokeStyle = '#7c8b8d';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([3, 2]);
-    ctx.beginPath();
-    ctx.moveTo(fx, fy1);
-    ctx.lineTo(fx, fy2);
-    ctx.stroke();
-    ctx.setLineDash([]);
 
     if (!state) return;
-
-    // Buildings
-    for (const b of state.buildings || []) {
-      const [mx, my] = worldToMini(b.x, b.z);
-      ctx.fillStyle = b.state === 'rubbled' ? '#5d4a3c' : '#8a867e';
-      ctx.fillRect(mx - 3, my - 2, 6, 4);
-    }
+    drawOrderTerrain(ctx, state, playerFaction);
 
     // Smoke clouds
     ctx.fillStyle = 'rgba(215, 220, 225, 0.45)';
@@ -1254,11 +1760,23 @@ export function initPlayableGame(rootEl) {
         ctx.arc(mx, my, 2.7, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (selectedUnitIds.has(u.id)) {
+      if (mapOpen && u.faction !== playerFaction) {
+        ctx.beginPath();
+        ctx.moveTo(mx, my-9);
+        ctx.lineTo(mx+9, my);
+        ctx.lineTo(mx, my+9);
+        ctx.lineTo(mx-9, my);
+        ctx.closePath();
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      const locating = renderer?.rosterHoverId === u.id;
+      if (locating || selectedUnitIds.has(u.id)) {
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(mx, my, 5.2, 0, Math.PI * 2);
+        ctx.arc(mx, my, locating ? 10 : 5.2, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -1280,61 +1798,85 @@ export function initPlayableGame(rootEl) {
       ctx.stroke();
     }
 
-    // Camera frustum box
-    if (renderer && typeof renderer.getCameraFocus === 'function') {
-      const cam = renderer.getCameraFocus();
-      if (cam && Number.isFinite(cam.x) && Number.isFinite(cam.z)) {
-        const [cx, cy] = worldToMini(cam.x, cam.z);
-        const spanW = clamp(((cam.height || 95) * 1.45 / MAP_BOUNDS.width) * w, 18, w * 0.7);
-        const spanH = clamp(((cam.height || 95) * 0.92 / MAP_BOUNDS.depth) * h, 14, h * 0.7);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(cx - spanW / 2, cy - spanH / 2, spanW, spanH);
-      }
+    if (renderer) {
+      const footprint = renderer.viewFootprint();
+      ctx.beginPath();
+      for (const point of footprint) ctx.lineTo(...worldToMini(point.x, point.z));
+      ctx.closePath();
+      ctx.strokeStyle = mapOpen ? '#fff8e6a0' : '#fff8e6';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(...worldToMini(footprint[0].x, footprint[0].z));
+      ctx.lineTo(...worldToMini(footprint[1].x, footprint[1].z));
+      ctx.stroke();
     }
+
+    if (mapOpen) mapContacts = drawOperations(ctx,state,{
+      side:playerFaction, selected:selectedUnitIds, pending:pendingLocalCmds, proposal,
+      pointer:mapPointer, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
+    },worldToMini);
   }
 
   let minimapDragging = false;
-  function panFromMinimapEvent(e) {
+  function readMapPoint(e) {
     const rect = minimapCanvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * minimapCanvas.width;
     const my = ((e.clientY - rect.top) / rect.height) * minimapCanvas.height;
-    const [wx, wz] = miniToWorld(mx, my);
+    const unit = mapOpen && mapContacts.find(c => c.unitId && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
+    const label = !unit && mapOpen && mapContacts.find(c => c.vl && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
+    return label ? [label.vl.x, label.vl.z] : miniToWorld(mx,my);
+  }
+  function mapTargetAt(x, z) {
+    return state.units.find(u => u.alive && u.faction !== playerFaction &&
+      (playerFaction === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria) &&
+      Math.hypot(x-u.x, z-u.z) <= 9);
+  }
+  function panFromMinimapEvent(e) {
+    const [wx, wz] = readMapPoint(e);
+    if (targetingMode) {
+      minimapDragging = false;
+      const aimed = targetingMode === 'ATTACK_MOVE' || targetingMode === 'ASSAULT';
+      const target = mapOpen && aimed && mapTargetAt(wx, wz);
+      renderer?.callbacks.onWorldClick({x:wx, z:wz, targetUnitId:target?.id, shiftKey:e.shiftKey});
+      return;
+    }
     minimapCoordsEl.textContent = `${Math.round(wx)}, ${Math.round(wz)}`;
     renderer?.focusWorldPos?.(wx, wz);
   }
 
   minimapCanvas.addEventListener('pointerdown', (e) => {
+    if (proposal) return;
     if (e.button === 0) {
+      if (mapOpen && !targetingMode) {
+        const [x,y] = worldToMini(...readMapPoint(e));
+        const hit = mapContacts.find(c => c.unitId && Math.abs(x-c.x)<=c.hw && Math.abs(y-c.y)<=c.hh);
+        if (hit) {
+          selectPlatoon([hit.unitId], e.shiftKey);
+          renderMinimap();
+          return;
+        }
+      }
       minimapDragging = true;
       panFromMinimapEvent(e);
     }
   });
-  window.addEventListener('pointermove', (e) => {
+  function dragMap(e) {
     if (minimapDragging) panFromMinimapEvent(e);
-  });
-  window.addEventListener('pointerup', () => {
-    minimapDragging = false;
-  });
+  }
+  window.addEventListener('pointermove', dragMap);
+  const releaseMap = () => { minimapDragging = false; };
+  window.addEventListener('pointerup', releaseMap);
+  window.addEventListener('pointercancel', releaseMap);
+  window.addEventListener('blur', releaseMap);
   minimapCanvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (!state || mode === 'replay') return;
-    const ownUnits = getSelectedOwnUnits();
-    if (!ownUnits.length) return;
-    const rect = minimapCanvas.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * minimapCanvas.width;
-    const my = ((e.clientY - rect.top) / rect.height) * minimapCanvas.height;
-    const [wx, wz] = miniToWorld(mx, my);
-    enqueueCommand({
-      cmd: 'ORDER_UNITS',
-      faction: playerFaction,
-      unitIds: ownUnits.map((u) => u.id),
-      orderType: targetingMode === 'ATTACK_MOVE' ? 'ATTACK_MOVE' : 'MOVE',
-      x: wx,
-      z: wz,
-      queue: e.shiftKey
-    });
-    audio.playRadioClick?.('order');
+    if (proposal || !state || mode === 'replay') return;
+    const [wx, wz] = readMapPoint(e);
+    const target = mapOpen && mapTargetAt(wx, wz);
+    if (!getSelectedOwnUnits().length && !targetingMode) return pushRadio('Select a unit first. Press Z for the platoon.');
+    renderer?.callbacks.onRightClickOrder({ x: wx, z: wz, targetUnitId: target?.id, queue: e.shiftKey });
   });
 
   // --- Multiplayer WebSocket Client ---
@@ -1347,12 +1889,28 @@ export function initPlayableGame(rootEl) {
       }
       mp.ws = null;
     }
+    mp.remoteLoadouts = {orelia: null, severia: null};
     mp.status = 'Disconnected';
     mp.players = { orelia: false, severia: false };
     mp.ready = { orelia: false, severia: false };
   }
 
+  function abandonRoom(message) {
+    disconnectMp();
+    if (mode !== 'mp') return;
+    if (!briefingOpen && !state.done) {
+      hasMatch = false;
+      savedSession = null;
+      openPlanner('mp');
+    }
+    mp.status = message;
+    if (briefingOpen) renderBriefingModal();
+  }
+
   function connectMp(action) {
+    // Keep the socket client out of the static release, even if a mode is forced.
+    if (typeof __SOLO_BUILD__ !== 'undefined' && __SOLO_BUILD__) return;
+    if (!multiplayerEnabled) return;
     disconnectMp();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
@@ -1363,6 +1921,7 @@ export function initPlayableGame(rootEl) {
     mp.ws = ws;
 
     ws.addEventListener('open', () => {
+      if (ws !== mp.ws) return;
       mp.status = 'Connected';
       if (action === 'create') {
         ws.send(
@@ -1379,6 +1938,7 @@ export function initPlayableGame(rootEl) {
     });
 
     ws.addEventListener('message', (ev) => {
+      if (ws !== mp.ws) return;
       let msg;
       try {
         msg = JSON.parse(ev.data);
@@ -1406,7 +1966,9 @@ export function initPlayableGame(rootEl) {
           msg.type === 'PEER_LEFT'
             ? `Peer disconnected from ${mp.roomCode}`
             : `Room ${mp.roomCode} — OTF: ${mp.players.orelia ? 'Online' : 'Open'} · SGA: ${mp.players.severia ? 'Online' : 'Open'}`;
-        renderBriefingModal();
+        if (msg.type === 'PEER_LEFT' && !briefingOpen) {
+          abandonRoom('Your opponent left. Create or join a new room.');
+        } else if (briefingOpen) renderBriefingModal();
       } else if (msg.type === 'MATCH_START') {
         mp.seed = msg.seed || mp.seed;
         if (msg.loadouts) mp.remoteLoadouts = msg.loadouts;
@@ -1418,16 +1980,17 @@ export function initPlayableGame(rootEl) {
     });
 
     ws.addEventListener('close', () => {
-      mp.status = 'Disconnected';
-      if (briefingOpen) renderBriefingModal();
+      if (ws !== mp.ws) return;
+      abandonRoom('Connection lost. Rejoin a room or return to the menu.');
     });
     ws.addEventListener('error', () => {
+      if (ws !== mp.ws) return;
       mp.status = 'WebSocket connection failed (check server.js /ws)';
       if (briefingOpen) renderBriefingModal();
     });
   }
 
-  // --- Pre-Battle Briefing / 1,200-pt Requisition Modal ---
+  // --- Pre-Battle Briefing / Requisition Modal ---
   function calcLoadoutCost(faction) {
     return (loadouts[faction] || []).reduce((sum, typeId) => {
       const entry = getUnitCatalogEntry(faction, typeId);
@@ -1435,8 +1998,93 @@ export function initPlayableGame(rootEl) {
     }, 0);
   }
 
+  function bindSessionActions() {
+    const volume = briefingModalEl.querySelector('#mix-volume');
+    volume.oninput = () => {
+      audio.setVolume(volume.valueAsNumber / 100);
+      volume.nextElementSibling.textContent = volume.value + '%';
+      try { window.localStorage.setItem('ic-volume', String(audio.masterVolume)); } catch { /* optional */ }
+    };
+    volume.onchange = () => audio.playRadioClick('order');
+    briefingModalEl.querySelector('#btn-close-briefing').onclick = closePlanner;
+    briefingModalEl.querySelector('#save-battle')?.addEventListener('click', e => {
+      try {
+        writeSave(window.localStorage, state, replayRecorder, plan, selectedUnitIds, controlGroups, committed);
+      } catch {
+        e.currentTarget.textContent = 'Save failed · check browser storage';
+        return;
+      }
+      briefingModalEl.querySelector('#btn-main-menu').click();
+    });
+    briefingModalEl.querySelector('#btn-main-menu')?.addEventListener('click', returnToBoard);
+  }
+
+  function returnToBoard() {
+    if (mp.ws) disconnectMp();
+    if (savedSession) playerFaction = savedSession.playerFaction;
+    savedSession = null;
+    hasMatch = loadoutOpen = false;
+    selectedUnitIds.clear();
+    primarySelectedId = null;
+    aarModalEl.hidden = true;
+    stagePreview();
+    syncRendererFull();
+    renderer?.framePosition(-12, 49, 63, Math.PI / 3.7);
+  }
+
+  function renderPauseMenu() {
+    const side = playerFaction === 'orelia' ? 'Orelia' : 'Severia';
+    const own = state.factions[playerFaction];
+    const elapsed = formatClock(state.tick / SIM_TICK_RATE);
+    const saved = savedBattle();
+    briefingModalEl.innerHTML = `
+      <section class="game-modal-card pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="operation-name">${mode === 'replay' ? 'Replay paused' : 'Battle paused'} · ${elapsed}</div>
+        <h2 id="pause-heading">${missionFor(playerFaction).operation}</h2>
+        <p class="muted">${side} · ${own.vlsHeld ?? 0} of 6 objectives · ${Math.ceil(own.tickets)} tickets</p>
+        <button class="btn btn-primary" id="btn-close-briefing">${paused ? 'Back to paused field' : 'Resume'} <kbd>Esc</kbd></button>
+        <button class="btn" id="review-mission">Mission brief · ${missionFor(playerFaction).heading}</button>
+        <div class="pause-choices">
+          ${mode === 'ai' ? `<button class="btn" type="button" id="save-battle" title="One save in this browser">${saved ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
+          <button class="btn" id="btn-change-battle">New battle</button>
+          <button class="btn" id="btn-main-menu">End session</button>
+        </div>
+        <label class="mix-slider">Volume
+          <input type="range" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
+          <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
+        </label>
+        <dl class="pause-keys">
+          <dt>Space</dt><dd>Pause or run</dd><dt>O</dt><dd>Command map</dd>
+          <dt>1–0</dt><dd>Select unit</dd><dt>T</dt><dd>Follow unit</dd>
+          <dt>L</dt><dd>Last alert</dd><dt>V</dt><dd>Switch view</dd>
+          ${mode === 'ai' ? '<dt>P</dt><dd>Opening plans</dd><dt>Backspace</dt><dd>Undo while paused</dd>' : ''}
+        </dl>
+      </section>`;
+    bindSessionActions();
+    briefingModalEl.querySelector('#review-mission').onclick = () => {
+      briefingModalEl.classList.add('field-menu');
+      briefingModalEl.innerHTML = boardMarkup(playerFaction, '', getVls(state));
+      connectBoard(briefingModalEl, playerFaction);
+      briefingModalEl.querySelector('#back-to-field').focus({preventScroll: true});
+      briefingModalEl.querySelector('[data-return]').onclick = () => {
+        briefingModalEl.classList.remove('field-menu');
+        renderPauseMenu();
+      };
+      briefingModalEl.querySelector('#back-to-field').onclick = closePlanner;
+    };
+    briefingModalEl.querySelector('#btn-change-battle').onclick = () => {
+      mode = 'ai';
+      renderBriefingModal();
+    };
+    briefingModalEl.querySelector('#btn-close-briefing').focus({preventScroll:true});
+  }
+
   function renderBriefingModal() {
+    const focus = document.activeElement;
+    const field = ['data-req-add', 'data-req-remove', 'data-force', 'data-set-mode', 'data-set-faction'].find(attr => focus?.hasAttribute(attr));
+    const scroll = briefingModalEl.querySelector('.game-modal-card')?.scrollTop || 0;
     const catalog = UNIT_CATALOG?.[playerFaction] || [];
+    const canDeploy = loadouts[playerFaction].some(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
     const curLoadout = loadouts[playerFaction] || [];
     const spent = calcLoadoutCost(playerFaction);
     const remaining = BUDGET_CAP - spent;
@@ -1445,48 +2093,53 @@ export function initPlayableGame(rootEl) {
     curLoadout.forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
 
     briefingModalEl.innerHTML = `
-      <div class="game-modal-card" role="dialog" aria-modal="true" aria-label="Siversk Bridge Pre-Battle Briefing">
+      <div class="game-modal-card force-planner" role="dialog" aria-modal="true" aria-label="Plan deployment">
         <div class="card-meta">
           <div>
-            <p class="eyebrow">CONTACT FRONT: THE LAST SPAN · MAP 01 VERTICAL SLICE</p>
-            <h2>Siversk Steel Bridge — Command Briefing &amp; Requisition</h2>
+            <p class="eyebrow">Siversk · ${missionFor(playerFaction).operation}</p>
+            <h2>${mode === 'replay' ? 'Replays' : mode === 'mp' ? 'Multiplayer' : 'Plan deployment'}</h2>
           </div>
-          ${
-            state
-              ? '<button type="button" class="btn" id="btn-close-briefing">Resume Battlefield</button>'
-              : ''
-          }
+          <div class="chip-row">
+            <label class="mix-slider">Volume
+              <input type="range" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
+              <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
+            </label>
+            <button class="btn" data-jump-tab="overview">Field manual</button>
+            ${savedSession?.mode === 'ai' && state.phase === 'battle' ? `<button type="button" class="btn" id="save-battle" title="One local save in this browser">${savedBattle() ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
+            ${hasMatch ? '<button class="btn" id="btn-main-menu">End session</button>' : ''}
+            <button class="btn" id="btn-close-briefing">${hasMatch ? 'Resume' : 'Back'}</button>
+          </div>
         </div>
 
         <div class="card-meta">
           <div class="chip-row" role="group" aria-label="Game Mode">
             <button type="button" class="chip ${mode === 'ai' ? 'is-active' : ''}" data-set-mode="ai">
-              1v1 vs Tactical AI
+              Solo battle
             </button>
-            <button type="button" class="chip ${mode === 'mp' ? 'is-active' : ''}" data-set-mode="mp">
-              1v1 Online Multiplayer (WS Lockstep)
-            </button>
+            ${multiplayerEnabled ? `<button type="button" class="chip ${mode === 'mp' ? 'is-active' : ''}" data-set-mode="mp">
+              Multiplayer
+            </button>` : ''}
             <button type="button" class="chip ${mode === 'replay' ? 'is-active' : ''}" data-set-mode="replay">
-              Replay Theater
+              Replays
             </button>
           </div>
 
-          <div class="chip-row" role="group" aria-label="Choose Faction">
+          <div class="chip-row" role="group" aria-label="Choose Faction" ${mode === 'replay' ? 'hidden' : ''}>
             <button type="button" class="chip ${playerFaction === 'orelia' ? 'is-active' : ''}" data-set-faction="orelia">
-              Republic of Orelia (OTF · South)
+              Orelia · South
             </button>
             <button type="button" class="chip ${playerFaction === 'severia' ? 'is-active' : ''}" data-set-faction="severia">
-              Severian Federation (SGA · North)
+              Severia · North
             </button>
           </div>
         </div>
 
         ${
-          mode === 'mp'
+          multiplayerEnabled && mode === 'mp'
             ? `
           <div class="panel-card" style="padding: 0.75rem;">
             <div class="card-meta">
-              <strong style="font-size: var(--text-sm);">Online 1v1 Lockstep Room (/ws)</strong>
+              <strong style="font-size: var(--text-sm);">Online room</strong>
               <span class="badge badge-accent">${mp.status}</span>
             </div>
             <div class="chip-row" style="align-items: center;">
@@ -1499,8 +2152,8 @@ export function initPlayableGame(rootEl) {
               />
               <button type="button" class="btn btn-primary" id="btn-mp-create">Create Room</button>
               <button type="button" class="btn" id="btn-mp-join">Join Room</button>
-              <button type="button" class="btn" id="btn-mp-ready" ${mp.ws ? '' : 'disabled'}>Lock Loadout &amp; Ready</button>
-              <button type="button" class="btn" id="btn-mp-start" ${mp.ws ? '' : 'disabled'}>Force Start Match</button>
+              <button type="button" class="btn" id="btn-mp-ready" ${mp.ws && canDeploy ? '' : 'disabled'}>Lock Loadout &amp; Ready</button>
+
             </div>
             <p class="muted" style="font-size: var(--text-xs);">
               OTF Slot: ${mp.players.orelia ? 'Connected' : 'Open'} ${mp.ready.orelia ? '(READY)' : ''} ·
@@ -1516,7 +2169,7 @@ export function initPlayableGame(rootEl) {
             ? `
           <div class="panel-card" style="padding: 0.75rem;">
             <div class="card-meta">
-              <strong style="font-size: var(--text-sm);">Deterministic Replay Theater (~15 KB Logs)</strong>
+              <strong style="font-size: var(--text-sm);">Replay theater</strong>
               <span class="badge">${lastFinishedReplay ? 'Last Match Ready' : 'Load Replay JSON'}</span>
             </div>
             <div class="chip-row" style="align-items: center;">
@@ -1532,96 +2185,67 @@ export function initPlayableGame(rootEl) {
         ${
           mode !== 'replay'
             ? `
-          <div class="panel-card" style="padding: 0.75rem;">
-            <div class="card-meta">
-              <div>
-                <p class="eyebrow">1,200-PT REQUISITION SHOP (${playerFaction === 'orelia' ? 'ORELIA OTF' : 'SEVERIA SGA'})</p>
-                <strong>${spent} / ${BUDGET_CAP} pts</strong>
-                <span class="muted" style="font-size: var(--text-xs);">(${remaining} pts remaining · ${curLoadout.length} selections)</span>
-              </div>
-              <div class="chip-row">
-                <button type="button" class="chip is-active" id="btn-req-preset">Balanced Spearhead Preset</button>
-                <button type="button" class="chip" id="btn-req-clear">Clear Force</button>
-              </div>
+          <div class="force-options">
+            <div class="chip-row" role="group" aria-label="Force presets">
+              <button type="button" class="chip" id="btn-req-preset" data-force="balanced">Balanced force</button>
+              <button type="button" class="chip" data-force="armor">Armored column</button>
+              <button type="button" class="chip" data-force="infantry">Light infantry</button>
+              <button type="button" class="chip" id="btn-req-clear">Clear force</button>
             </div>
-
-            <div class="morale-meter-bar" style="block-size: 0.55rem;">
-              <div class="morale-meter-fill" style="inline-size: ${pct}%; background: ${playerFaction === 'orelia' ? 'var(--faction-orelia)' : 'var(--faction-severia)'};"></div>
+            <div class="force-total" role="status">
+              <strong>${remaining} pts left</strong> · ${spent} / ${BUDGET_CAP}
+              <div class="force-budget"><i style="inline-size: ${pct}%"></i></div>
             </div>
-
-            <div class="chip-row">
-              ${
-                counts.size === 0
-                  ? '<span class="muted" style="font-size: var(--text-xs);">Force empty — add units below or click Balanced Spearhead Preset.</span>'
-                  : Array.from(counts.entries())
-                      .map(([id, qty]) => {
-                        const u = getUnitCatalogEntry(playerFaction, id);
-                        return `<button type="button" class="chip is-active" data-req-remove="${id}" title="Click to remove one">${qty}× ${u?.name || id} ×</button>`;
-                      })
-                      .join('')
-              }
+          </div>
+          <div class="force-list" aria-label="Unit quantities">
+            ${catalog.map(u => {
+              const id = u.id || u.typeId;
+              const qty = counts.get(id) || 0;
+              const name = u.name.replaceAll('"', '&quot;');
+              const mark = u.category === 'support' ? { variant: 'support' } : u;
+              return `
+                <div class="force-line ${qty ? 'assigned' : ''}" title="${formatCatalogSummary(u)}">
+                  ${unitInsignia(mark)}
+                  <div><strong>${u.name}</strong><small>${u.role}</small></div>
+                  <span class="unit-price">${u.cost} pt</span>
+                  <div class="quantity">
+                    <button type="button" aria-label="Remove ${name}" data-req-remove="${id}" ${qty ? '' : 'disabled'}>−</button>
+                    <output>${qty}</output>
+                    <button type="button" aria-label="Add ${name}" data-req-add="${id}" ${remaining >= u.cost ? '' : 'disabled'}>+</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+          <footer class="force-actions">
+            <div>
+              <strong>${curLoadout.filter(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support').length} field units</strong>
+              <p>${canDeploy ? missionFor(playerFaction).heading + ' · ' + missionFor(playerFaction).sector : 'Add a field unit to deploy.'}</p>
             </div>
-
-            <div class="req-shop-grid">
-              ${catalog
-                .map((u) => {
-                  const id = u.id || u.typeId;
-                  const canAfford = spent + u.cost <= BUDGET_CAP;
-                  const qty = counts.get(id) || 0;
-                  return `
-                    <div class="req-unit-card">
-                      <div class="card-meta">
-                        <strong style="font-size: var(--text-xs);">${u.name}</strong>
-                        <span class="badge">${u.cost} pt</span>
-                      </div>
-                      <p class="muted" style="font-size: 0.72rem;">${u.role || u.description || u.category || ''}</p>
-                      <div class="card-meta">
-                        <span class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">${formatCatalogSummary(u)}</span>
-                        <button
-                          type="button"
-                          class="hud-mini-btn ${canAfford ? 'is-active' : ''}"
-                          data-req-add="${id}"
-                          ${canAfford ? '' : 'disabled style="opacity: 0.4;"'}
-                        >
-                          + Add${qty > 0 ? ` (${qty})` : ''}
-                        </button>
-                      </div>
-                    </div>`;
-                })
-                .join('')}
-            </div>
-          </div>`
+            ${mode === 'ai' ? `<div class="chip-row">
+              <button type="button" class="btn" id="btn-deploy-arrange" ${!canDeploy ? 'disabled' : ''}>Place units first</button>
+              <button type="button" class="btn btn-primary" id="btn-deploy-launch" ${!canDeploy ? 'disabled' : ''}>Start battle</button>
+            </div>` : ''}
+          </footer>`
             : ''
         }
-
-        <div class="card-meta" style="margin-block-start: 0.25rem;">
-          <span class="muted" style="font-size: var(--text-xs);">
-            Controls: Left-drag box-select · Right-drag cover &amp; armor facing · WASD pan · Scroll zoom · Q/W/E/R/A/D/F/S hotkeys
-          </span>
-          <div class="chip-row">
-            ${
-              mode === 'ai'
-                ? `
-              <button type="button" class="btn" id="btn-deploy-arrange" ${curLoadout.length === 0 ? 'disabled' : ''}>
-                Deploy &amp; Arrange Units
-              </button>
-              <button type="button" class="btn btn-primary" id="btn-deploy-launch" ${curLoadout.length === 0 ? 'disabled' : ''}>
-                ▶ DEPLOY &amp; LAUNCH BATTLE
-              </button>`
-                : ''
-            }
-          </div>
-        </div>
       </div>
     `;
 
-    briefingModalEl.querySelector('#btn-close-briefing')?.addEventListener('click', () => {
-      briefingOpen = false;
-      briefingModalEl.hidden = true;
-    });
+    briefingModalEl.querySelector('.game-modal-card').scrollTop = scroll;
+    for (const button of briefingModalEl.querySelectorAll('[data-set-faction], [data-set-mode]')) {
+      button.setAttribute('aria-pressed', String(button.classList.contains('is-active')));
+    }
+    if (field) {
+      const target = briefingModalEl.querySelector(`[${field}="${focus.getAttribute(field)}"]`);
+      const next = target?.disabled ? target.parentElement.querySelector('button:enabled') : target;
+      next?.focus({ preventScroll: true });
+    }
+    bindSessionActions();
 
     briefingModalEl.querySelectorAll('[data-set-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (!multiplayerEnabled && btn.dataset.setMode === 'mp') return;
+        if (mp.ws && btn.dataset.setMode !== 'mp') disconnectMp();
         mode = btn.dataset.setMode;
         renderBriefingModal();
       });
@@ -1629,18 +2253,22 @@ export function initPlayableGame(rootEl) {
 
     briefingModalEl.querySelectorAll('[data-set-faction]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (mp.ws) disconnectMp();
         playerFaction = btn.dataset.setFaction;
         renderBriefingModal();
       });
     });
 
-    briefingModalEl.querySelector('#btn-req-preset')?.addEventListener('click', () => {
-      loadouts[playerFaction] = [...(PRESET_LOADOUTS?.[playerFaction] || [])];
-      if (state && state.phase === 'deploy' && typeof applyLoadoutToFaction === 'function') {
-        applyLoadoutToFaction(state, playerFaction, loadouts[playerFaction], BUDGET_CAP);
-      }
-      renderBriefingModal();
-    });
+    for (const button of briefingModalEl.querySelectorAll('[data-force]')) {
+      const preset = buildTaskForce(playerFaction, button.dataset.force);
+      const active = preset.length === curLoadout.length && preset.every((id,i) => curLoadout[i] === id);
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+      button.onclick = () => {
+        loadouts[playerFaction] = preset;
+        renderBriefingModal();
+      };
+    }
 
     briefingModalEl.querySelector('#btn-req-clear')?.addEventListener('click', () => {
       loadouts[playerFaction] = [];
@@ -1684,7 +2312,7 @@ export function initPlayableGame(rootEl) {
     // MP room controls
     const roomInput = briefingModalEl.querySelector('#mp-room-input');
     roomInput?.addEventListener('input', () => {
-      mp.roomCode = roomInput.value.trim().toUpperCase() || 'BRIDGE-1';
+      mp.roomCode = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24) || 'BRIDGE-1';
     });
     briefingModalEl.querySelector('#btn-mp-create')?.addEventListener('click', () => connectMp('create'));
     briefingModalEl.querySelector('#btn-mp-join')?.addEventListener('click', () => connectMp('join'));
@@ -1693,26 +2321,30 @@ export function initPlayableGame(rootEl) {
         mp.ws.send(JSON.stringify({ type: 'SET_LOADOUT', loadout: loadouts[playerFaction], ready: true }));
       }
     });
-    briefingModalEl.querySelector('#btn-mp-start')?.addEventListener('click', () => {
-      if (mp.ws && mp.ws.readyState === WebSocket.OPEN) {
-        mp.ws.send(JSON.stringify({ type: 'START_MATCH', loadouts }));
-      }
-    });
-
-    // Replay Theater controls
+    // Replays controls
     briefingModalEl.querySelector('#btn-play-last-replay')?.addEventListener('click', () => {
       if (lastFinishedReplay) startNewMatch({ replayData: lastFinishedReplay });
     });
     briefingModalEl.querySelector('#replay-file-input')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const input = e.target;
+      input.setCustomValidity('');
       const reader = new FileReader();
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result));
+          if (parsed?.format !== 'contact-front-replay-v1' || !Array.isArray(parsed.frames) ||
+              !['orelia', 'severia'].includes(parsed.initialOpts?.playerFaction)) throw new Error('Unsupported replay');
+          if (!input.isConnected) return;
+          if (parsed.frames.some(f => !Array.isArray(f) || !Number.isSafeInteger(f[0]) || f[0] < 0 ||
+            !Array.isArray(f[1]) || f[1].some(c => typeof c?.cmd !== 'string'))) throw new Error('Invalid replay frame');
+          delete parsed._frameMap;
+          stepReplayPlayback(parsed, 0);
           startNewMatch({ replayData: parsed });
         } catch {
-          pushRadio('Invalid replay JSON file.', 'danger');
+          input.setCustomValidity('Select a Contact Front replay JSON file.');
+          input.reportValidity();
         }
       };
       reader.readAsText(file);
@@ -1723,80 +2355,81 @@ export function initPlayableGame(rootEl) {
   function renderAarModal() {
     if (!state) return;
     const winner = state.winner || 'draw';
-    const winnerTitle =
-      winner === 'orelia'
-        ? 'REPUBLIC OF ORELIA (OTF) VICTORY'
-        : winner === 'severia'
-          ? 'SEVERIAN FEDERATION (SGA) VICTORY'
-          : 'TACTICAL STALEMATE';
+    setTargetingMode(null);
+    setMapOpen(false);
+    const reportReplay = mode === 'replay' ? activeReplay : lastFinishedReplay;
+    const winnerTitle = winner === 'draw' ? 'Stalemate' :
+      (winner === playerFaction ? 'Victory' : 'Defeat') + ' · ' + (winner === 'orelia' ? 'Orelia wins' : 'Severia wins');
+    const loser = winner === 'orelia' ? 'Severia' : 'Orelia';
+    const spent = Math.min(state.factions.orelia.tickets, state.factions.severia.tickets) <= 0;
     const finalHash = computeStateHash(state);
+    const mismatch = mode === 'replay' && reportReplay?.finalHash && reportReplay.finalHash !== finalHash;
+    const reason = {
+      enemy_eliminated: loser + ' lost its last unit.',
+      enemy_routed: loser + ' could no longer hold the line. Its force broke.',
+      vl_dominance: spent ? loser + ' ran out of tickets after falling behind on objective points.' : 'One side held all six objectives after the opening minute.',
+      time_limit: 'Time expired. Objective points decide the outcome, then tickets and control of the Span.'
+    }[state.winReason] || 'Operation complete.';
     const vls = getVls(state);
     const oVls = vls.filter((v) => v.owner === 'orelia').length;
     const sVls = vls.filter((v) => v.owner === 'severia').length;
     const duration = formatClock((state.tick || 0) / SIM_TICK_RATE);
     const oStats = state.factions?.orelia?.stats || {};
     const sStats = state.factions?.severia?.stats || {};
-    const totalExplosions = (oStats.explosionsCaused ?? 0) + (sStats.explosionsCaused ?? 0);
+
 
     aarModalEl.innerHTML = `
       <div class="game-modal-card" style="max-inline-size: 46rem;" role="dialog" aria-modal="true" aria-label="After-Action Report">
         <div class="card-meta">
           <span class="badge ${winner === 'orelia' ? 'badge-orelia' : winner === 'severia' ? 'badge-severia' : 'badge-accent'}">
-            AFTER-ACTION REPORT · SIVERSK BRIDGE
+            AFTER-ACTION REPORT · THE LAST SPAN
           </span>
-          <span class="badge">HASH: ${finalHash}</span>
+          <span class="badge">${duration}</span>
         </div>
         <h2>${winnerTitle}</h2>
-        <p class="muted">${state.winReason || 'Battle concluded under deterministic 30 Hz state machine.'}</p>
+        <p class="dispatch">${dispatchFor(winner)}</p>
+        <p class="muted">${reason}</p>
+        ${mismatch ? '<p role="alert">This playback differs from the recording. Use the original game build to reproduce the result.</p>' : ''}
 
-        <div class="sim-metrics-grid">
-          <div class="metric-box">
-            <span>VICTORY LOCATIONS</span>
-            <strong>OTF ${oVls} · SGA ${sVls}</strong>
-          </div>
-          <div class="metric-box">
-            <span>INFANTRY CASUALTIES</span>
-            <strong>OTF ${oStats.soldiersLost ?? 0} · SGA ${sStats.soldiersLost ?? 0}</strong>
-          </div>
-          <div class="metric-box">
-            <span>ARMOR DESTROYED</span>
-            <strong>OTF ${oStats.vehiclesLost ?? 0} · SGA ${sStats.vehiclesLost ?? 0}</strong>
-          </div>
-          <div class="metric-box">
-            <span>EXPLOSIONS / DURATION</span>
-            <strong>${totalExplosions} · ${duration}</strong>
-          </div>
-        </div>
-
-        <div class="chip-row" style="justify-content: flex-end; margin-block-start: 0.5rem;">
-          <button type="button" class="btn" id="btn-aar-inspect">Inspect Battlefield</button>
-          <button type="button" class="btn" id="btn-aar-download" ${lastFinishedReplay ? '' : 'disabled'}>
-            Download 15 KB Replay (.json)
-          </button>
-          <button type="button" class="btn" id="btn-aar-watch" ${lastFinishedReplay ? '' : 'disabled'}>
-            Watch Instant Replay
-          </button>
-          <button type="button" class="btn btn-primary" id="btn-aar-again">Play Again</button>
+        <table class="report-table" aria-label="Battle results by faction">
+          <thead><tr><th scope="col">After action</th><th scope="col">Orelia</th><th scope="col">Severia</th></tr></thead>
+          <tbody>
+            ${[
+              ['Objective points', state.factions.orelia.score, state.factions.severia.score],
+              ['Positions held', oVls, sVls],
+              ['Tickets left', Math.ceil(state.factions.orelia.tickets), Math.ceil(state.factions.severia.tickets)],
+              ['Infantry casualties', oStats.soldiersLost, sStats.soldiersLost],
+              ['Vehicles lost', oStats.vehiclesLost, sStats.vehiclesLost]
+            ].map(([name, left, right]) => `<tr><th scope="row">${name}</th><td>${left ?? 0}</td><td>${right ?? 0}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        <div class="report-actions">
+          <button type="button" class="btn" id="btn-aar-inspect">Inspect field</button>
+          <button type="button" class="btn" id="btn-aar-watch" ${reportReplay ? '' : 'disabled'}>Watch replay</button>
+          <button type="button" class="btn" id="btn-aar-download" ${reportReplay ? '' : 'disabled'}>Download replay</button>
+          <button type="button" class="btn" id="btn-aar-again">Mission board</button>
+          ${mode === 'ai' && reportReplay ? '<button type="button" class="btn btn-primary" id="btn-aar-rematch">Rematch</button>' : ''}
         </div>
       </div>
     `;
     aarModalEl.hidden = false;
+    aarModalEl.querySelector('#btn-aar-inspect').focus({ preventScroll: true });
 
+    aarModalEl.querySelector('#btn-aar-rematch')?.addEventListener('click', () => {
+      const opts = reportReplay.initialOpts;
+      loadouts[playerFaction] = [...opts[playerFaction + 'Loadout']];
+      startNewMatch({ autoStartBattle: opts.autoStartBattle });
+    });
     aarModalEl.querySelector('#btn-aar-inspect')?.addEventListener('click', () => {
       aarModalEl.hidden = true;
     });
-    aarModalEl.querySelector('#btn-aar-again')?.addEventListener('click', () => {
-      aarModalEl.hidden = true;
-      briefingOpen = true;
-      briefingModalEl.hidden = false;
-      renderBriefingModal();
-    });
+    aarModalEl.querySelector('#btn-aar-again').addEventListener('click', returnToBoard);
     aarModalEl.querySelector('#btn-aar-watch')?.addEventListener('click', () => {
-      if (lastFinishedReplay) startNewMatch({ replayData: lastFinishedReplay });
+      if (reportReplay) startNewMatch({ replayData: reportReplay });
     });
     aarModalEl.querySelector('#btn-aar-download')?.addEventListener('click', () => {
-      if (!lastFinishedReplay) return;
-      const blob = new Blob([JSON.stringify(lastFinishedReplay, null, 2)], { type: 'application/json' });
+      if (!reportReplay) return;
+      const blob = new Blob([JSON.stringify(reportReplay, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1808,8 +2441,12 @@ export function initPlayableGame(rootEl) {
 
   // --- Top HUD & Deploy Bar Button Wiring ---
   btnPause.addEventListener('click', () => {
-    if (mode === 'mp') return;
+    if (mode === 'mp' || state.phase !== 'battle') return;
     paused = !paused;
+    updateTopHud();
+  });
+  btnSlow.addEventListener('click', () => {
+    simSpeed = 0.5;
     updateTopHud();
   });
   btnSpeed1.addEventListener('click', () => {
@@ -1827,12 +2464,11 @@ export function initPlayableGame(rootEl) {
     updateTopHud();
   });
   btnBriefing.addEventListener('click', () => {
-    briefingOpen = true;
-    briefingModalEl.hidden = false;
-    renderBriefingModal();
+    if (state.done) renderAarModal();
+    else openPlanner(mode, state.phase === 'battle');
   });
   btnStartBattle.addEventListener('click', () => {
-    if (!state) return;
+    if (!state || mode === 'replay' || state.phase !== 'deploy') return;
     audio.unlock?.();
     audio.playRadioClick?.('order');
     enqueueCommand({ cmd: 'START_BATTLE', faction: playerFaction });
@@ -1840,103 +2476,151 @@ export function initPlayableGame(rootEl) {
     pushRadio('All units weapons free — Siversk Bridge assault commenced!', 'good');
   });
   btnOpenReq.addEventListener('click', () => {
-    briefingOpen = true;
-    briefingModalEl.hidden = false;
-    renderBriefingModal();
+    openPlanner(mode);
   });
 
   // --- Global Keyboard Hotkeys (Active only when Play tab is visible & no input focused) ---
   function onKeyDown(e) {
-    if (!isActive || briefingOpen) return;
+    if (!isActive || e.repeat || !aarModalEl.hidden) return;
+    if (briefingOpen) {
+      if (e.key === 'Escape' && briefingModalEl.querySelector('[data-return]')) {
+        briefingModalEl.querySelector('[data-return]').click();
+      } else if (e.key === 'Escape' && loadoutOpen) closePlanner();
+      else if (e.key === 'Escape' && briefingModalEl.querySelector('.bridge-feed')) {
+        briefingModalEl.querySelector('.recon-switch').click();
+      }
+      if (e.key === 'Enter' && !loadoutOpen && e.target?.tagName !== 'BUTTON') briefingModalEl.querySelector('#quick-battle')?.click();
+      return;
+    }
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     const k = e.key.toLowerCase();
+    if (k === 'p' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      toggleOpening();
+      return;
+    }
+    if (proposal && !['escape','o',' ','m'].includes(k)) return;
+    if (k === 'o' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      setMapOpen(!mapOpen);
+      return;
+    }
     if (k === 'escape') {
+      if (mapOpen && !targetingMode) {
+        setMapOpen(false);
+        return;
+      }
+      if (renderer?.cancelGesture()) return;
       if (targetingMode) {
         setTargetingMode(null);
+      } else if (!selectedUnitIds.size && mode !== 'mp' && state.phase === 'battle') {
+        openPlanner(mode, true);
       } else {
-        selectedUnitIds.clear();
-        primarySelectedId = null;
-        syncRendererSelection();
-        renderInspector();
-        updateCommandBarState();
+        selectPlatoon([]);
       }
       return;
     }
     if (k === ' ') {
-      if (mode !== 'mp') {
+      if (mode !== 'mp' && state.phase === 'battle') {
         e.preventDefault();
         paused = !paused;
         updateTopHud();
       }
       return;
     }
-    if (k === 'm') {
+    if (k === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       audio.toggleMute?.();
       updateTopHud();
       return;
     }
 
-    // Control groups 1..9
-    if (k >= '1' && k <= '9') {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const ids = getSelectedOwnUnits().map((u) => u.id);
-        if (ids.length) controlGroups.set(k, ids);
-      } else if (controlGroups.has(k)) {
-        const ids = (controlGroups.get(k) || []).filter((id) =>
-          (state?.units || []).some((u) => u.id === id && u.alive !== false)
-        );
+    if (k === 'z' && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      selectPlatoon(state.units.filter(u => u.alive && u.faction === playerFaction).map(u => u.id));
+      return;
+    }
+    if (k === 'backspace' && paused && pendingLocalCmds.length) {
+      e.preventDefault();
+      plan.undo();
+      updateTopHud();
+      updateRoster();
+      if (renderer) renderer._orderMark = null;
+      updateCommandBarState();
+      pushRadio('Last planned order removed.');
+      return;
+    }
+    if (k === 'home') {
+      e.preventDefault();
+      frameSelection();
+      return;
+    }
+    // Shift+digit produces punctuation on many keyboards. Match the
+    // physical key as well so adding a group never drops current selection.
+    const groupKey = /^(Digit|Numpad)[0-9]$/.test(e.code) ? e.code.slice(-1) : k;
+    if (/^[0-9]$/.test(groupKey)) {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        const ids = getSelectedOwnUnits().map(u => u.id);
         if (ids.length) {
-          selectedUnitIds = new Set(ids);
-          primarySelectedId = ids[0];
-          syncRendererSelection();
-          renderInspector();
-          updateCommandBarState();
-        }
+          controlGroups.set(groupKey, ids);
+          pushRadio(`Group ${groupKey} assigned to ${ids.length} ${ids.length === 1 ? 'unit' : 'units'}.`);
+        } else pushRadio('Select friendly units to assign a group.');
+      } else {
+        const ids = (controlGroups.get(groupKey) || []).filter(id =>
+          state.units.some(u => u.id === id && u.alive && u.faction === playerFaction));
+        if (ids.length) {
+          renderer?.callbacks.onSelectUnits(ids, { additive: e.shiftKey, toggle: false });
+          if (!e.shiftKey) frameSelection();
+        } else pushRadio(`Group ${groupKey} is empty. Select units and press Alt + ${groupKey}.`);
       }
       return;
     }
 
-    // QWER / Tactical hotkeys (avoid clashing with WASD camera pan when holding nothing? Wait: W/A/S/D pan camera ONLY when no modifier? Wait: BattleRenderer uses WASD or Arrow keys — check BattleRenderer!)
-    // Actually: let's map hotkeys cleanly: F (Hold-Fire), R (Fallback), C (Cutaway), V (CC2), E (Off-Map HE), Q (Attack-Move alias), and if user taps A/D/S/W? Wait: BattleRenderer uses WASD for camera pan!
-    // Let's keep [F], [R], [C], [V], [E], [Q] as instant keys, and [Shift+A/D/S/W] OR click buttons so WASD camera panning never fights tactical hotkeys!
-    if (k === 'f') {
-      executeCommandAction('HOLD_FIRE');
-    } else if (k === 'r') {
-      executeCommandAction('FALLBACK');
-    } else if (k === 'c') {
-      executeCommandAction('CUTAWAY');
-    } else if (k === 'v') {
-      executeCommandAction('STYLE');
-    } else if (k === 'e') {
-      executeCommandAction('OFFMAP_HE');
-    } else if (k === 'q') {
-      executeCommandAction('ATTACK_MOVE');
-    } else if (e.shiftKey && k === 'a') {
-      executeCommandAction('ATTACK_MOVE');
-    } else if (e.shiftKey && k === 'd') {
-      executeCommandAction('ASSAULT');
-    } else if (e.shiftKey && k === 's') {
-      executeCommandAction('POP_SMOKE');
-    } else if (e.shiftKey && k === 'w') {
-      executeCommandAction('OFFMAP_SMOKE');
-    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const legacy = e.shiftKey && { a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
+    if (legacy || actions[k]) executeCommandAction(legacy || actions[k]);
   }
 
+  function onVisibilityChange() {
+    if (document.hidden) {
+      audio.updateMovement([], playerFaction, null, false);
+      if (mode !== 'mp' && state?.phase === 'battle' && !briefingOpen && !paused) {
+        paused = true;
+        updateTopHud();
+        pushRadio('Paused while the tab was hidden. Press Space to resume.');
+      }
+    }
+    lastFrameMs = 0;
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('keydown', onKeyDown);
 
-  // Initial briefing render + preview state behind modal
-  state = createGameState({
-    seed: 2026,
-    playerFaction,
-    budget: BUDGET_CAP,
-    oreliaLoadout: [...loadouts.orelia],
-    severiaLoadout: [...loadouts.severia],
-    autoStartBattle: false
-  });
-  renderBriefingModal();
+  function stagePreview() {
+    state = createGameState({
+      seed: 2026,
+      playerFaction,
+      budget: BUDGET_CAP,
+      oreliaLoadout: [...PRESET_LOADOUTS.orelia],
+      severiaLoadout: [...PRESET_LOADOUTS.severia],
+      autoStartBattle: false
+    });
+    // Stage a south-bank patrol without changing the match's spawn positions.
+    state.phase = 'preview';
+    const patrol = {tank: [1, 62], infantry: [-4, 49], btr: [-2, 27], breach: [4, 37]};
+    state.units = state.units.filter(u => u.faction === 'orelia' && !u.variant && patrol[u.modelKey]);
+    for (const u of state.units) {
+      const [x,z] = patrol[u.modelKey];
+      for (const [i, soldier] of u.soldiers.entries()) {
+        soldier.worldX = x + (i % 2 - .5) * 1.65;
+        soldier.worldZ = z + Math.floor(i / 2) * 1.9;
+      }
+      Object.assign(u, { x, z, y: getElevationAt(x, z) });
+    }
+    showTitle();
+  }
+  stagePreview();
 
   return {
     setActive(active) {
@@ -1947,7 +2631,10 @@ export function initPlayableGame(rootEl) {
         if (!renderer) {
           initRenderer();
           syncRendererFull();
+          renderer?.framePosition(-12, 49, 63, Math.PI / 3.7);
+          renderer?.setMenu(true);
         }
+        if (renderer) renderer.suspended = false;
         renderer?.resize?.();
         requestAnimationFrame(() => renderer?.resize?.());
         setTimeout(() => renderer?.resize?.(), 120);
@@ -1956,6 +2643,13 @@ export function initPlayableGame(rootEl) {
         accumulator = 0;
         if (!rafId) rafId = requestAnimationFrame(frameLoop);
       } else {
+        if (renderer) {
+          minimapDragging = false;
+          setTargetingMode(null);
+          audio.updateMovement([], playerFaction, null, false);
+          renderer.suspended = true;
+          renderer._onBlur();
+        }
         if (rafId) {
           cancelAnimationFrame(rafId);
           rafId = null;
@@ -1971,13 +2665,27 @@ export function initPlayableGame(rootEl) {
     getRenderer() {
       return renderer;
     },
+    planForce(faction, ids) {
+      if (mode === 'mp' && mp.ws && hasMatch && !briefingOpen && !state.done) return;
+      if (mp.ws) disconnectMp();
+      if (hasMatch && !savedSession) savedSession = {playerFaction, mode};
+      playerFaction = faction;
+      loadouts[faction] = [...ids];
+      openPlanner('ai');
+    },
     startQuickBattle() {
+      mode = 'ai';
       startNewMatch({ autoStartBattle: true });
     },
     destroy() {
       isActive = false;
       if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointermove', dragMap);
+      window.removeEventListener('pointerup', releaseMap);
+      window.removeEventListener('pointercancel', releaseMap);
+      window.removeEventListener('blur', releaseMap);
       disconnectMp();
       renderer?.dispose?.();
       audio?.dispose?.();

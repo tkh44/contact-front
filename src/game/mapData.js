@@ -373,6 +373,26 @@ export const INITIAL_FORESTS = Object.freeze([
 ]);
 
 export const INITIAL_PROPS = Object.freeze([
+  // Field checkpoints. Leave both carriageways and deployment slots clear.
+  ...[-1, 1].flatMap(side => [
+    ['sandbags', -21, 217, .08, .60, 2.2],
+    ['sandbags', -25, 217, -.07, .60, 2.2],
+    ['sandbags', 17, 217, -.18, .60, 2.2],
+    ['jersey', 11.3, 211, 1.31, .62, 2.2],
+    ['jersey', -12.6, 225, .12, .62, 2.2],
+    ['jersey', -12.2, 246, -.14, .62, 2.2],
+    ['crates', -22, 252, .26, .45, 2.4],
+    ['crates', 29, 218, -.14, .45, 2.4],
+    ['wreck_truck', -32, 244.5, 1.15, .65, 3],
+    ['sandbags', 6.65, 51, -.23, .60, 2.2],
+    ['jersey', -7.0, 54, .18, .62, 2.2],
+    ['wreck_truck', side === 1 ? -14.4 : 15.1, 64, -.72, .65, 3],
+    ['sandbags', -12.1, 69, -.14, .60, 2.2]
+  ].map(([kind, x, z, yaw, cover, radius], i) => Object.freeze({
+    id: `checkpoint_${side === 1 ? 's' : 'n'}_${i}`, kind, x, z: z * side,
+    rotY: side === 1 ? yaw : Math.PI - yaw, cover, radius
+  }))),
+
   // Bridge & bridgehead cover props (center roadway kept passable for armor)
   Object.freeze({ id: 'prop_wreck_bridge_n', kind: 'wreck_truck', x: -5.6, z: -14, rotY: 0.18, cover: 0.65, radius: 3.0 }),
   Object.freeze({ id: 'prop_wreck_bridge_s', kind: 'wreck_truck', x: 5.4, z: 18, rotY: -0.22, cover: 0.65, radius: 3.0 }),

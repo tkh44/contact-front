@@ -1,3 +1,4 @@
+import { textureSource } from './assetSource.js';
 // AAA Seamless Top-Down PBR Terrain Material Lab for CONTACT FRONT: THE LAST SPAN
 // Loads baked 1024x1024 seamless PBR sets (Albedo + OpenGL Normal + Roughness) from ./assets/textures/terrain/,
 // performs cached per-pixel normal-mapped directional sun + wet-puddle specular relighting at 512x512,
@@ -522,7 +523,7 @@ function ensureMaterialTile(material) {
       const img = new Image();
       img.decoding = 'async';
       img.onload = onPartLoaded;
-      img.src = src;
+      img.src = textureSource(src);
       return img;
     };
 

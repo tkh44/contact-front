@@ -2,8 +2,10 @@ node_modules/
 tools/blender/
 tools/*.png
 dist/
+dist-solo/
 .cf/
 .cloudflare/
 .wrangler/
 .DS_Store
 *.log
+playtest/

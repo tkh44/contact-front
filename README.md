@@ -1,24 +1,47 @@
 # CONTACT FRONT: THE LAST SPAN
 
-> **Modern Real-Time Tactical Wargame & 3D Design Studio — Spiritual Successor to *Close Combat: A Bridge Too Far***
->
-> 📖 **[Read the Complete Studio Handoff Bible (`HANDOFF.md`)](./HANDOFF.md)** — *All GitHub/local/Cloudflare links, full 38-model & 18-texture technical inventory, our engineering trials & tribulations, and the future roadmap.*
+**[Play the single-player game in your browser](https://contact-front-solo.tkh.workers.dev/)** · Desktop mouse and keyboard recommended
 
-![Contact Front Diorama](./assets/previews/hero-diorama.jpg)
+Command a mechanized platoon on either bank of the Siversk. Cross the steel bridge under smoke, send infantry through the western ford, or hold the intersection and let enemy tickets run down.
 
-**Contact Front: The Last Span** reimagines Atomic Games' 1997 classic *Close Combat II: A Bridge Too Far* as a high-tempo, near-peer modern combined-arms real-time tactical (RTT) wargame. Command platoon-scale mechanized task forces across contested Eastern European river crossings where every individual soldier tracks morale, suppression, stamina, wounds, and finite magazines — rendered in an atmospheric Three.js WebGL2 diorama engine with both **AAA Physically-Based HDR Bloom** and a quantized **CC2 Classic Rendered-Down Orthographic** mode.
+![Live WebGL battle in Chrome, with the Orelian tank and carrier entering the smoke on the bridge](./assets/previews/siversk-gameplay.jpeg)
 
----
+*Captured during play in Chrome with the full interface visible.* [Mission briefing](./assets/previews/siversk-briefing.jpeg) · [Guided deployment](./assets/previews/siversk-advance.jpeg) · [Original concept art](./assets/previews/hero-diorama.jpg) · [Original studio handoff](./HANDOFF.md)
 
-## Highlights & Design Pillars
+## First battle
 
-- **Individual Soldier Psychology & Finite Logistics** — Built on a 6-state psychological trauma and suppression model (`Stable → Cowering → Pinned → Panicked → Routed / Berserk`). Fire discipline, officer command auras (`55m`), recon quad-drones, smoke screens, and battlefield ammo scavenging decide firefights.
-- **Fast Modern RTT Controls & Tempo** — Retains *Close Combat*'s pre-battle requisition point force builder, hidden setup zones, multi-story building cutaways, and directional armor penetration while replacing slow 1997 popup menus with fluid box-selection, right-click-and-drag tactical cover & facing previews, and instant `Q/W/E/R` combat abilities.
-- **Dual Visual Modes (AAA 3D PBR + CC2 Classic)** — Steep diorama perspective with `RoomEnvironment` IBL, ACES Filmic tone mapping, `UnrealBloomPass` HDR fireballs/tracers, dynamic blast wall-bounce lighting, and 4-octave FBM volumetric smoke — or toggle `[V]` into quantized orthographic pixel-crisp *Close Combat* mode at any moment.
-- **100% Pure Headless Deterministic Simulation** — Zero-DOM 30 Hz fixed-timestep state machine (`nextState = stepGameState(state, commands)`) with seeded PRNG and 32-bit FNV-1a state hashing (`computeStateHash`), enabling high-speed headless Monte-Carlo AI/balance runs, ~15 KB deterministic match replays, and low-bandwidth 1v1 WebSocket lockstep multiplayer.
-- **Integrated Design Phase Studio** — Ships alongside a 6-tab interactive Pre-Production & Technical Design Dashboard featuring faction dossiers, unit rosters, interactive 3D `.glb` model & shader VFX turntable, Map 01 tactical Victory Location planner, and in-browser headless simulation telemetry.
+The mission board opens at 06:20 on the Siversk. Orelia’s fuel convoy has stalled on the south road. Defend its supply line as Orelia or try to cut it as Severia. The convoy is off the map. Hold more objective points to drain the enemy’s tickets and lead on points when the 15-minute clock expires.
 
----
+Choose a bank to see its three suggested objectives and routes. Select any of the six map markers for a terrain report. **Bridge camera** shows the crossing in 3D. The numbered markers carry over to the **O** command map. During a solo match, **Menu → Mission brief** lets you review control of your objectives.
+
+New to the controls? **Guided battle** starts a real match on either side, paused. Plan a smoke screen, advance the tank and bring up supporting units. The guide runs at half speed. Finish it whenever you like to continue at normal speed.
+
+Choose **Deploy platoon** to start with a tank selected. Right-click **Span** at the top of the screen and press **T** to follow the tank. Press **Space** to pause, choose infantry from the roster, and right-click **Ford**. Press **Space** again to watch both orders unfold.
+
+During the first 90 seconds of a solo battle, press **P** to pause and preview an opening. **Take the span** concentrates forces on the highway. **Western flank** sends a larger group to the ford. **Hold the bank** secures nearby objectives. Blue lines show proposed destinations. Press **Order units** to add the plan, **Backspace** to undo it, and **Space** to run. Squads you have already ordered keep their assignments.
+
+Each faction starts with **10 field units** in the default platoon. Hover over a numbered roster entry to highlight it in the field and on the minimap. Click to select and center it. **Z**, then **Home**, frames the whole formation.
+
+Choose **Plan deployment** to build a force with 1,650 points. Try **Armored column** for two tanks and nine total units, or **Light infantry** for thirteen units and a second scout team. The Field Manual uses the same catalog and can send your selection to deployment.
+
+| Specialist | Best use |
+| :--- | :--- |
+| Scouts | Spot for the platoon from concealment. Their sight range reaches 305 m in the open. |
+| Machine-gun team | Stop to brace for faster bursts and suppression. |
+| Engineers | Halt within 14 m of a friendly stopped vehicle. Each team carries 90 parts and can restore up to 85% hull strength. |
+| Recon car | Scout roads with a sensor mast and a light autocannon. Its armor is thin. |
+
+Press **O** to plan from the command map. Click a numbered marker to select a squad, then right-click an objective label. Hold **Shift** to queue another destination. The map shows routes, smoke, spotted enemies and friendly strike areas. Opening it leaves the clock running. In solo play, **Space** pauses and **Backspace** undoes a planned order.
+
+The upper left shows your objective points first. The side with fewer points loses tickets. A radio call with an arrow takes you to the reported position without changing your selection. **L** returns to the latest alert after it disappears.
+
+At battle end, **Inspect field** lets you review the outcome. Choose **Report** to return to the results. **Rematch** uses the same solo force and a new seed. **Mission board** returns to faction selection.
+
+The **Menu** button pauses solo play and shows the controls. **Save & exit** stores one local solo checkpoint in the current browser. **Load save** restores the battle paused, including queued orders, selection and custom groups. **Replace save** overwrites that slot. Storage must be available. Use the same build for saves and replays, since simulation changes can affect playback. **M** toggles mute independently of the volume slider.
+
+**Place units first** allows instant placement in your deployment zone until you start battle. During battle, infantry jog or sprint, armor pivots and accelerates, and **H** orders a stop with braking distance.
+
+The [quickstart](#quickstart) covers the offline build, server and tests. Open the Field Manual from the mission board for the controls, unit catalog, models, terrain and tactical map.
 
 ## Factions: Near-Peer Combined Arms
 
@@ -57,13 +80,16 @@ contact-front/
 │       ├── aiCommander.js      # Combined-arms tactical AI (smoke screens, flank fording, ATGM garrisoning)
 │       ├── runSimCli.js        # Node CLI headless benchmark (100+ AI-vs-AI battles & determinism check)
 │       ├── battleRenderer.js   # Full battlefield WebGL2 PBR + HDR Bloom + CC2 Orthographic renderer
+│       ├── worldModels.js      # Woodland instances and battlefield scenery
+│       ├── fieldMap.js         # Tactical canvas renderer for systems without WebGL2
 │       ├── combatAudio.js      # Pure WebAudio procedural combat soundscape synthesizer
-│       └── gameController.js   # Requisition shop, deployment phase, QWER hotkeys, minimap & lockstep client
+│       └── gameController.js   # Requisition shop, deployment phase, tactical controls, minimap & lockstep client
 ├── assets/
-│   ├── models/                 # 38 procedural 1K PBR .glb assets (<10 MiB each: infantry, armor, bridge, flats, landmarks)
+│   ├── models/                 # 40 .glb assets (<10 MiB each: infantry, armor, bridge, flats, landmarks)
 │   ├── textures/terrain/       # 18 seamless 1024×1024 top-down PBR maps (asphalt, mudroad, cobblestone, forest, rubble, river)
 │   └── previews/               # Concept & orthographic reference sheets
 ├── tools/
+│   ├── bake_field_units.py     # Bake two faction sets of infantry poses for the field renderer
 │   └── gen_*.py                # Codex Astra 6.3 + headless Blender 4.5 procedural 1K PBR .glb & terrain generators
 ├── scripts/                    # Static distribution bundler & GLB embedded-texture size optimizer (<10 MiB)
 ├── worker/                     # Cloudflare Worker + MatchRoom SQLite Durable Object (WebSocket Hibernation)
@@ -76,7 +102,7 @@ contact-front/
 1. **Pure Deterministic Simulation (`src/game/simCore.js`)**
    Zero imports from Three.js, WebGL, Audio, or DOM. Simulates individual squad members, directional hull/turret armor (`Front 60° / Side 120° / Rear 60°`) with reactive `ERA` brick detonations, multi-story building garrisoning & progressive HE rubbling (`intact → cutaway2 → rubbled`), fog-of-war line-of-sight blocked by dynamic smoke clouds, and compact command-log replay serialization.
 2. **WebGL2 PBR + Custom GLSL Combat Shaders (`src/game/battleRenderer.js`, `src/studio3d.js`)**
-   Combines `GLTFLoader` asynchronous model pooling across all 38 `.glb` assets, 18 baked 1K seamless multi-biome PBR terrain textures (`asphalt`, `mudroad`, `cobblestone`, `forest`, `rubble`, `river`), sculpted 3D blast craters & persistent vehicle track ruts, `PMREMGenerator` + `RoomEnvironment` image-based lighting, camera-tracking `PCFShadowMap` sun shadows, `EffectComposer` + `UnrealBloomPass` HDR emissive transients, view-space 4-octave FBM volumetric fireballs and billowing soot plumes, dynamic point-light wall bounce, automatic roof cutaways, and forest `Canopy_*` alpha fading.
+   Combines `GLTFLoader` asynchronous model pooling across all 40 `.glb` assets, 18 baked 1K seamless multi-biome PBR terrain textures (`asphalt`, `mudroad`, `cobblestone`, `forest`, `rubble`, `river`), sculpted 3D blast craters & persistent vehicle track ruts, `PMREMGenerator` + `RoomEnvironment` image-based lighting, camera-tracking `PCFShadowMap` sun shadows, `EffectComposer` + `UnrealBloomPass` HDR emissive transients, view-space 4-octave FBM volumetric fireballs and billowing soot plumes, dynamic point-light wall bounce, automatic roof cutaways, and forest `Canopy_*` alpha fading.
 3. **Procedural Blender 4.5 PBR Asset Pipeline (`tools/gen_*.py`)**
    Headless Python scripts driving Blender 4.5 LTS (`export_yup=True`, ground contact `Y = 0`) generating 38 `.glb` tactical models (10 posed infantry fireteams, 4 fast-instancing single soldiers, 2 command & recon quad-drone sections with `"Drone_Body"` rotors, 2 thermobaric breach teams, 6 armored vehicles [`tank_*`, `ifv_*`, `btr_*`] with articulated `"Turret"` nodes, 4 Khrushchyovka apartment cutaway/rubble states, Siversk `"bridge-deck"` Pratt truss bridge, `"Canopy_*"` birch/pine forest, concrete grain silo, brick townhouse, collapsed rail trestle, and 5 roadblock/cover props) plus 18 baked top-down 1K PBR terrain maps.
 4. **Cloudflare Edge & Local Lockstep Multiplayer (`server.js`, `worker/`)**
@@ -86,48 +112,65 @@ contact-front/
 
 ## Quickstart
 
-### 1. Run Locally (Studio Dashboard + Playable Wargame + WebSocket Relay)
+Use Node.js 22.15+ with npm. Install dependencies once with `npm ci`.
 
-Requires **Node.js 20+**:
+### Local solo play
 
-```bash
-npm install
-node server.js
-```
+Run `npm run build:offline` and open `playtest/index.html` directly in a desktop browser. Keep the folder together. Rebuild after editing the source. WebGL2 enables the 3D battlefield. A tactical map is available if WebGL2 cannot start.
 
-Open **`http://127.0.0.1:4173`** in a WebGL2-capable browser to launch **Play Siversk Bridge** or explore the 6 Design Phase Studio tabs.
+### Server and multiplayer
 
-### 2. Run the Headless Deterministic Simulation Benchmark
+Run `npm start` and open [the game](http://127.0.0.1:4173) or [the field guide](http://127.0.0.1:4173/#overview). For a two-player match, both players need the same server and room code. The offline build omits the WebSocket lobby.
 
-Execute batch AI-vs-AI battles directly in Node.js with zero browser/GPU dependencies and verify bit-identical seed determinism:
+### Publish the solo release
 
-```bash
-node src/game/runSimCli.js
-```
+Use the separate assets-only Worker in [solo/wrangler.jsonc](./solo/wrangler.jsonc). It rebuilds the game in `dist-solo/` and excludes the room connection and both lobby controls. Saves stay in the player's browser. The site is public and asks search engines to skip indexing via the HTML robots tag and the HTTP `X-Robots-Tag` header. Anyone can share the URL.
 
-*(Runs 100 full AI-vs-AI Map 01 battles at ~54,000+ ticks/sec in Node.js, verifying bit-identical FNV-1a state & replay determinism [`seed 2026 -> 0x7DB65BE7`] and zero terrain/water pathing violations.)*
-
-### 3. Build & Deploy to Cloudflare Workers
-
-Bundle the static distribution (`dist/`), optimize `.glb` assets under Cloudflare's 25 MiB static asset threshold, and deploy Workers Static Assets + `MatchRoom` Durable Object:
+Run these commands from the repository root. Sign in with `npx wrangler login` if needed.
 
 ```bash
-node scripts/build_dist.mjs
-cf deploy
+npm run check:solo
+npm run deploy:solo
 ```
 
----
+Use `npm run preview:solo` for a local Workers preview. Stop the preview before rebuilding or deploying, since it watches the same output directory. The existing `npm run cf:deploy` targets the separate multiplayer project.
 
-## Tactical Controls Reference
+After deployment, check the URL printed by Wrangler. The mission board and deployment planner should offer solo play and replays. Verify that `/ws` returns 404 and that the home page returns the robots header. Start a guided battle, order a smoke screen, then move the tank and resume.
+
+### Tests and distribution
+
+```bash
+npm test
+node src/game/runSimCli.js 100
+node scripts/render_audio.cjs /tmp/battlefield.wav
+npm run build:dist
+```
+
+The [playability review](./IMPROVEMENTS.md) covers the changes and acceptance checks. To exercise the controller with Node 24+, native Canvas, jsdom and a simulated peer, install the optional test dependencies separately.
+
+```bash
+npm install --prefix /tmp/cf-qa jsdom@31 @napi-rs/canvas@0.1
+NODE_PATH=/tmp/cf-qa/node_modules npm run test:controller
+```
+
+The audio command renders a 16-second stereo fixture using the game’s sound generator and event routing, before browser compression. Add `--stress` to check overlapping fire.
+
+The simulation audit checks seeded replay determinism, illegal crossings and numerical errors. It reports outcomes and match lengths. The distribution build writes static assets to `dist/` without publishing them.
+
+## Tactical controls
 
 | Input | Action |
 | :--- | :--- |
-| **Left-Click / Drag** | Select unit / Box-select friendly squads (`Shift` to add, Double-Click for same type) |
-| **Right-Click & Drag** | Move / Orient tactical cover snap dots & frontal armor arc (`Shift` to queue waypoints) |
-| **`WASD` / Arrows / Scroll** | Pan tactical camera / Zoom from street-level firefight (`28m`) to bridge overview (`240m`) |
-| **`[A]` / `[D]`** | **Attack-Move** / **Assault** (high-aggression close-quarters advance) |
-| **`[F]`** | **Hold-Fire Ambush** (conceal position & conserve ATGM/MG ammo until decisive range) |
-| **`[S]`** | **Pop Unit Smoke** (deploy local vehicle/infantry smoke screen) |
-| **`[W]` / `[E]`** | **Off-Map Mortar Smoke** / **Off-Map Mortar HE Barrage** |
-| **`[R]`** | **Reverse / Tactical Fallback** (keep frontal tank armor facing threat while retreating) |
-| **`[C]` / `[V]` / `[M]`** | Toggle **Building Roof Cutaways** / Toggle **CC2 Classic Mode** / **Mute Audio** |
+| Click or drag a box, Shift to add | Select friendly units |
+| Z, Home | Select platoon, frame selection |
+| Alt + digit, digit, Shift + digit | Save, recall or add a group. 0 selects the tenth starting unit. |
+| Right-click, Shift + right-click | Move, queue a waypoint |
+| Right-drag | Preview cover and set facing |
+| Click or right-click an objective | Focus camera or send selected units |
+| Space, Backspace while paused | Pause solo play, undo the latest planned order |
+| Q, J, X, H, R | Attack-move, rush, assault, halt, fall back |
+| P, O, L | Preview opening orders, toggle the command map, focus the last alert |
+| F, G, B, E | Hold fire, unit smoke, smoke barrage, high-explosive barrage |
+| WASD or arrows, wheel, [ and ], N | Pan, zoom, rotate, face north |
+| T | Follow a unit or release the camera |
+| C, V, M | Cutaway, overhead view, mute |

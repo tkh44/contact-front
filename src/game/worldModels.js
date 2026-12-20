@@ -1,0 +1,635 @@
+// Battlefield-only 3D assets. Seeded placement keeps the two sides' scenery identical.
+import * as THREE from 'three';
+import { parcels } from './farmland.js';
+import { INITIAL_BUILDINGS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
+  getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt } from './mapData.js';
+
+const TAU = Math.PI * 2;
+const { sin, cos } = Math;
+function randomStream(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+// Eight poses, shared by all marching riflemen. Joint positions correspond to
+// the actual boots, knees and hips in gen_infantry.stance, mirrored into glTF.
+export function prepareMarch(mesh) {
+  const geo = mesh.geometry;
+  const pos = geo.attributes.position;
+  geo.morphTargetsRelative = true;
+  geo.morphAttributes.position = [];
+  for (let frame = 0; frame < 8; frame++) {
+    const deltas = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i);
+      const side = x > 0 ? 1 : -1;
+      const phase = frame * TAU / 8 + (side > 0 ? 0 : Math.PI);
+      const lift = Math.max(0, sin(phase));
+      // Stance foot travels back relative to the pelvis. The other knee
+      // bends and advances while its boot clears the ground.
+      const progress = (phase % TAU) / Math.PI;
+      const ankleZ = progress < 1 ? -.33 * cos(phase) : .33 - .66 * (progress - 1);
+      const ankleY = .093 + .19 * lift;
+      const hipY = .889 + .04 * Math.abs(sin(phase));
+      const length = Math.hypot(hipY - ankleY, ankleZ);
+      const bend = Math.sqrt(Math.max(0, .441 ** 2 - length * length / 4));
+      const kneeZ = ankleZ / 2 + bend * (hipY - ankleY) / length;
+      const kneeY = (hipY + ankleY) / 2 + bend * ankleZ / length;
+      const shin = THREE.MathUtils.smoothstep(y, .15, .49);
+      const thigh = THREE.MathUtils.smoothstep(y, .49, .91);
+      const dz = THREE.MathUtils.lerp(ankleZ - side * .175, kneeZ - (.112 + side * .103), shin);
+      const dy = THREE.MathUtils.lerp(ankleY - .093, kneeY - .494, shin);
+      deltas[3 * i + 1] = THREE.MathUtils.lerp(dy, hipY - .944, thigh);
+      deltas[3 * i + 2] = dz * (1 - thigh) + Math.max(0, y - .944) * .11;
+    }
+    geo.morphAttributes.position.push(new THREE.BufferAttribute(deltas, 3));
+  }
+  mesh.updateMorphTargets();
+}
+
+export function setStride(mesh, phase, strength) {
+  const weights = mesh.morphTargetInfluences;
+  if (!weights?.length) return;
+  weights.fill(0);
+  if (strength < .001) return;
+  const i = Math.floor(phase);
+  weights[i % 8] = (1 - (phase - i)) * strength;
+  weights[(i + 1) % 8] = (phase - i) * strength;
+}
+
+// A small mesh builder for painted branch sprays and tapered woody stems.
+class BranchMesh {
+  positions = [];
+  colors = [];
+  uv = [];
+  indices = [];
+
+  point(x, y, z, color, u = 0, v = 0) {
+    this.positions.push(x, y, z);
+    this.colors.push(color.r, color.g, color.b);
+    this.uv.push(u, v);
+  }
+
+  stem(a, b, radius, tip, color, count = 5) {
+    const axis = b.clone().sub(a).normalize();
+    const right = new THREE.Vector3(1, 0, 0).cross(axis).normalize();
+    const up = axis.clone().cross(right);
+    const start = this.positions.length / 3;
+    for (let i = 0; i < count; i++) {
+      const angle = i * TAU / count;
+      const dir = right.clone().multiplyScalar(cos(angle)).addScaledVector(up, sin(angle));
+      const base = a.clone().addScaledVector(dir, radius);
+      const end = b.clone().addScaledVector(dir, tip);
+      this.point(base.x, base.y, base.z, color, i / count, base.y * .42);
+      this.point(end.x, end.y, end.z, color, i / count, end.y * .42);
+      const j = start + i * 2, k = start + (i + 1) % count * 2;
+      this.indices.push(j, k, k + 1, j, k + 1, j + 1);
+    }
+  }
+
+  spray(root, angle, reach, width, rise, droop, tint, bank) {
+    const start = this.positions.length / 3;
+    // Four triangles meet at a raised midrib. Its curvature and the branch
+    // angle keep the foliage volumetric as the camera rotates overhead.
+    const dx = cos(angle), dz = sin(angle);
+    const vertex = (t, j) => {
+      const side = width * j;
+      const shade = tint.clone().multiplyScalar(.54 + .6 * t);
+      this.point(root.x + dx * reach * t - dz * side,
+        root.y + rise * t - droop * t * t + side * bank - Math.abs(side) * .24,
+        root.z + dz * reach * t + dx * side, shade, (j + 1) / 2, t);
+    };
+    vertex(0, -1); vertex(0, 1); vertex(1, 1); vertex(1, -1); vertex(.5, 0);
+    for (let i = 0; i < 4; i++) this.indices.push(start + i, start + (i + 1) % 4, start + 4);
+  }
+
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setIndex(this.indices);
+    g.computeVertexNormals();
+    return g;
+  }
+}
+
+// Procedural alpha-tested leaf clusters. No camera-facing planes and no alpha
+// blending between adjacent crowns. Thin twigs remain visible through gaps.
+function leafTexture(pine) {
+  const rand = randomStream(pine ? 741 : 991);
+  const size = 256;
+  const bytes = new Uint8Array(size * size * 4);
+  // Mip filtering averages RGB even when the texel is transparent. Give the
+  // gaps a leaf tone so silhouettes keep their color in the overhead view.
+  for (let p = 0; p < bytes.length; p += 4) bytes[p] = bytes[p + 1] = bytes[p + 2] = 155;
+  function dab(x, y, rx, ry, shade) {
+    for (let v = Math.max(0, Math.floor(y - ry)); v <= Math.min(size - 1, y + ry); v++) {
+      for (let u = Math.max(0, Math.floor(x - rx)); u <= Math.min(size - 1, x + rx); u++) {
+        if (((u - x) / rx) ** 2 + ((v - y) / ry) ** 2 > 1) continue;
+        const p = (v * size + u) * 4;
+        bytes[p] = bytes[p + 1] = bytes[p + 2] = shade;
+        bytes[p + 3] = 255;
+      }
+    }
+  }
+  for (let y = 0; y < 249; y++) dab(128, y, 3 - y / 108, 1, 88);
+  for (let i = 0; i < 32; i++) {
+    const y = 5 + i * 6.75;
+    const side = i % 2 ? -1 : 1;
+    const reach = (pine ? 122 - y * .43 : 108 * sin(Math.PI * (y + 18) / 270)) * (.6 + .4 * rand());
+    const rise = Math.min(238 - y, 32 + rand() * 45);
+    for (let k = 0; k < 52; k++) {
+      const t = k / 52, x = 128 + reach * t * side, z = y + rise * t;
+      dab(x, z, 1.4, 1.4, 95);
+      const spread = (pine ? 13 : 25) * (1.2 - .5 * t);
+      const value = 107 + rand() * 146;
+      dab(x + (rand() - .5) * 2 * spread, z + (rand() - .5) * 2 * spread,
+        pine ? 1.17 + rand() * 1.65 : 1.5 + rand() * 2.7, 2.4 + rand() * 3.2, value);
+    }
+  }
+  const map = new THREE.DataTexture(bytes, size, size);
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+
+function makeTree(pine) {
+  const rand = randomStream(pine ? 87 : 33);
+  const trunk = new BranchMesh(), leaves = new BranchMesh();
+  const height = pine ? 12 : 10;
+  const bark = new THREE.Color(pine ? 0x584233 : 0xdad3bd);
+  const stem = t => new THREE.Vector3(.24 * sin(t * 5), height * t, .31 * t);
+  for (let n = 0; n < 12; n++) {
+    const r = .205 - n * .015;
+    trunk.stem(stem(n ? n / 12 : -.04), stem((n + 1) / 12), r + .003, r - .015,
+      bark.clone().multiplyScalar(.54 + .46 * rand()), 5);
+  }
+  const count = pine ? 69 : 43;
+  for (let i = 0; i < count; i++) {
+    const t = i / count, a = i * 2.399963 + rand() * .48;
+    const y = pine ? .22 + .78 * t : .31 + .66 * t;
+    const root = stem(y);
+    const reach = (.83 + .32 * rand()) * (pine ? 2.6 - 2.15 * t : 1.25 + 1.45 * sin(t * Math.PI));
+    const tint = new THREE.Color(pine ? 0x63785f : 0xb8a370).multiplyScalar((.72 + .48 * rand()) * (.62 + t * .58));
+    if (pine) {
+      leaves.spray(root, a, reach, reach * .34, -.51 * reach, -.37 * reach, tint, rand() * .6 - .3);
+    } else {
+      const tip = root.clone().add(new THREE.Vector3(cos(a) * reach * .58, .54 + rand() * .71, sin(a) * reach * .58));
+      trunk.stem(root, tip, .057 * (1 - .5 * t), .012, bark.clone().multiplyScalar(.54), 3);
+      for (const j of [-1, 1]) {
+        leaves.spray(tip, a + .58 * j, reach * .63, .64 + rand() * .44,
+          .7 + 1.15 * rand(), .8 + .72 * rand(), tint, j * (.18 + rand() * .79));
+      }
+    }
+  }
+  return { trunk: trunk.geometry(), crown: leaves.geometry(), map: leafTexture(pine) };
+}
+
+export function createWoodlandKit() {
+  // Horizontal fissures and water stains across the pale birch bark.
+  const rand = randomStream(15416);
+  const width = 128, height = 256;
+  const bytes = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    let fissure = 0;
+    for (let x = 0; x < width; x++) {
+      if (rand() < .018) fissure = Math.floor(rand() * 14);
+      const tone = (fissure-- > 0 ? 42 : 190) + Math.floor(65 * rand());
+      const p = (y * width + x) * 4;
+      bytes[p] = bytes[p + 1] = bytes[p + 2] = tone;
+      bytes[p + 3] = 255;
+    }
+  }
+  const map = new THREE.DataTexture(bytes, width, height);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return { birch: makeTree(false), pine: makeTree(true),
+    bark: new THREE.MeshLambertMaterial({ vertexColors: true, map }) };
+}
+
+function placeTrees(kit, group, placements, canopy) {
+  for (const species of ['pine', 'birch']) {
+    const trees = placements.filter(p => p.species === species);
+    if (!trees.length) continue;
+    const asset = kit[species];
+    const bark = new THREE.InstancedMesh(asset.trunk, kit.bark, trees.length);
+    const leaf = new THREE.MeshLambertMaterial({
+      map: asset.map, vertexColors: true, alphaTest: .36, side: THREE.DoubleSide
+    });
+    const crown = new THREE.InstancedMesh(asset.crown, leaf, trees.length);
+    crown.name = 'Canopy_' + species;
+    const dummy = new THREE.Object3D();
+    trees.forEach(({x, z, w, h, angle, tint}, i) => {
+      dummy.position.set(x, ground(x, z) - .06, z);
+      dummy.rotation.y = angle;
+      dummy.scale.set(w, h, w);
+      dummy.updateMatrix();
+      bark.setMatrixAt(i, dummy.matrix);
+      crown.setMatrixAt(i, dummy.matrix);
+      crown.setColorAt(i, tint);
+    });
+    bark.castShadow = bark.receiveShadow = crown.castShadow = crown.receiveShadow = true;
+    group.add(bark, crown);
+    canopy.push(crown);
+  }
+}
+
+function clearSite(x, z) {
+  if (Math.abs(x) > 478 || Math.abs(z) > 318) return false;
+  if (!['field', 'urban', 'forest'].includes(getTerrainTypeAt(x, z))) return false;
+  if (INITIAL_BUILDINGS.some(b => Math.abs(x - b.x) < b.width / 2 + 3 && Math.abs(z - b.z) < b.depth / 2 + 3)) return false;
+  return !INITIAL_PROPS.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.radius + 2) ** 2);
+}
+
+// Field margins are generated independently from the playable forest volumes.
+// Each bush has its own irregular branching pattern, baked into spatial batches.
+export function buildHedgerows(kit, group) {
+  const rand = randomStream(23819);
+  const sectors = new Map();
+  const colors = [0x79803c,0xa3893c,0x686c34,0x947135,0x8b7e48,0x616432];
+  for (const [cx, cz, width, depth, a] of parcels) {
+    for (let edge = 0; edge < 4; edge++) {
+      if (rand() < .39) continue;
+      const side = edge < 2, length = side ? depth : width;
+      const sign = edge % 2 ? -1 : 1;
+      for (let start = rand()*7; start < length-6; start += 9 + rand()*17) {
+        const count = 3 + Math.floor(rand()*9);
+        const hue = new THREE.Color(colors[Math.floor(rand()*colors.length)]);
+        for (let i = 0; i < count && start + i*1.25 < length-3; i++) {
+          const t = start + i*1.25 - length/2;
+          const offset = sign*(1.15 + rand()*1.65);
+          const u = side ? sign*width/2+offset : t, v = side ? t : sign*depth/2+offset;
+          const x = cx + u*cos(a) - v*sin(a), z = cz + u*sin(a) + v*cos(a);
+          if (!clearSite(x,z) || getTerrainTypeAt(x,z) !== 'field' || ground(x,z) < 1.6) continue;
+          const key = Math.floor(x/170) + '/' + Math.floor(z/170);
+          if (!sectors.has(key)) sectors.set(key, new BranchMesh());
+          const mesh = sectors.get(key);
+          const root = new THREE.Vector3(x, ground(x,z)-.04, z);
+          const radius = .46 + rand()*.75;
+          const tint = hue.clone().multiplyScalar(.8 + rand()*.52);
+          for (let n = 0; n < 13; n++) {
+            const top = n > 8;
+            mesh.spray(root, n*2.4 + rand()*.51, radius*(top ? .62 : 1.19),
+              radius*(.44 + .37*rand()), radius*(top ? 1.57 : 1.08) + .18*rand(),
+              radius*(top ? .32 : .63), tint, rand()-.5);
+          }
+        }
+      }
+    }
+  }
+  const foliage = new THREE.MeshLambertMaterial({
+    vertexColors:true, side:THREE.DoubleSide, alphaTest:.31, map:kit.birch.map
+  });
+  for (const mesh of sectors.values()) {
+    const hedge = new THREE.Mesh(mesh.geometry(), foliage);
+    hedge.name = 'field-margin';
+    hedge.castShadow = hedge.receiveShadow = true;
+    group.add(hedge);
+  }
+}
+
+export function buildWoodland(kit, group, f, canopy) {
+  const rand = randomStream(3849 + f.x * 13 + f.z * 311);
+  const trees = [];
+  // Mixed stands with a taller conifer-dominated ridge in the northeast.
+  // Let the species and maturity drift in patches across grove boundaries.
+  const ridge = f.z < -100 && f.x > 200;
+  for (let i = 0; i < f.radius ** 2 * .23; i++) {
+    const angle = rand() * TAU, radius = f.radius * Math.sqrt(rand());
+    const x = f.x + cos(angle) * radius, z = f.z + sin(angle) * radius;
+    if (!clearSite(x, z) || trees.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 13.5)) continue;
+    const patch = .16 * sin(x * .155 + z * .064) + .15 * cos(z * .227 - x * .052);
+    const tree = treePlacement(x, z, rand, (ridge ? .73 : .33) + patch);
+    const maturity = .99 + .11 * sin(x * .104 - z * .15) + .08 * cos(z * .24);
+    tree.h *= maturity * (ridge ? 1.18 : 1.07);
+    tree.w *= maturity * (tree.species === 'pine' ? 1.53 : 1.36);
+    trees.push(tree);
+  }
+  placeTrees(kit, group, trees, canopy);
+}
+
+const needleTints = [0xdce6df, 0xeae9b7, 0xb9d0c1, 0xfff8bd, 0xcddcb2, 0xb0c4b3];
+const leafTints = [0xf5e9d0, 0xe5c9b9, 0xfff3df, 0xcedabe, 0xd7b59a, 0xaac3a1, 0xe9dcb4];
+function treePlacement(x, z, rand, pineChance) {
+  const pine = rand() < pineChance;
+  const h = .64 + rand() * .61;
+  const palette = pine ? needleTints : leafTints;
+  // Pine tints follow sun exposure without perturbing the seeded sequence
+  // used by adjacent roadside features.
+  const tone = pine ? .499 + .32 * sin(x * .33) + .17 * cos(z * .93) : rand();
+  const tint = new THREE.Color(palette[Math.floor(tone * palette.length)]);
+  return { species: pine ? 'pine' : 'birch', x, z, w: h * (.9 + .4 * rand()), h, angle: rand() * TAU, tint };
+}
+
+// Small clusters around the bridge, hedgerows along farm tracks and broken
+// windbreaks on the approaches. These are scenery, never LOS-blocking forests.
+export function buildWorldDressing(kit, group) {
+  const rand = randomStream(61691);
+  const batches = new Map();
+  const sector = (x, z) => {
+    const key = Math.floor(x / 112) + ',' + Math.floor(z / 112);
+    if (!batches.has(key)) batches.set(key, { trees: [], pieces: [] });
+    return batches.get(key);
+  };
+  const cluster = (x, z, count) => {
+    for (let i = 0; i < count; i++) {
+      const a = rand() * TAU, r = Math.sqrt(rand()) * 13;
+      const tx = x + cos(a) * r, tz = z + sin(a) * r;
+      const { trees } = sector(tx, tz);
+      if (!clearSite(tx, tz) || getTerrainTypeAt(tx, tz) === 'forest' ||
+        trees.some(p => (p.x - tx) ** 2 + (p.z - tz) ** 2 < 21)) continue;
+      const tree = treePlacement(tx, tz, rand, .27);
+      tree.h *= .88;
+      trees.push(tree);
+    }
+  };
+  for (const sign of [-1, 1]) {
+    for (let x = -455; x <= 450; x += 39 + rand() * 63) {
+      const z = getRiverZCenter(x) + sign * (getRiverHalfWidth(x) + 15 + rand() * 12);
+      if (Math.abs(x) > 48 && Math.abs(x + 312) > 24) cluster(x, z, 10);
+    }
+    for (const [x, z] of [[32, 53], [-37, 56], [33, 177], [-41, 196], [-28, 273], [45, 264],
+      [85, 255], [-103, 213], [-209, 263], [236, 217], [-291, 194]]) cluster(x, sign * z, 11);
+  }
+
+  const dummy = new THREE.Object3D();
+  function piece(x, y, z, w, h, d, color, yaw = 0, tilt = 0) {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(tilt, yaw, 0, 'YXZ');
+    dummy.scale.set(w, h, d);
+    dummy.updateMatrix();
+    sector(x, z).pieces.push({ matrix: dummy.matrix.clone(), color });
+  }
+
+  // Weathered service poles, ceramic insulators, paired sagging lines.
+  for (const seg of ROAD_SEGMENTS) {
+    if (seg.kind === 'mud_road') continue;
+    const length = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
+    const yaw = Math.atan2(seg.x2 - seg.x1, seg.z2 - seg.z1);
+    const n = Math.ceil(length / 36);
+    const side = seg.z1 < 0 ? 1 : -1;
+    let previous = null;
+    for (let i = 0; i < n; i++) {
+      const t = (i + .45) / n;
+      const x = seg.x1 + (seg.x2 - seg.x1) * t + side * cos(yaw) * (seg.halfWidth + 2.4);
+      const z = seg.z1 + (seg.z2 - seg.z1) * t - side * sin(yaw) * (seg.halfWidth + 2.4);
+      if (!clearSite(x, z)) {
+        previous = null;
+        continue;
+      }
+      const y = ground(x, z);
+      const urban = seg.kind === 'cobblestone';
+      piece(x, y + 3.46, z, .21, 7.25, .2, urban ? 0x666867 : 0x584838, yaw);
+      piece(x, y + .66, z, .32, 1.52, .31, 0x85857a, yaw);
+      piece(x, y + 6.81, z, 2.28, .14, .12, 0x493e33, yaw);
+      for (const offset of [-.92, .92]) {
+        const ox = offset * cos(yaw), oz = -offset * sin(yaw);
+        piece(x + ox, y + 6.98, z + oz, .115, .24, .115, 0x90a9a5, yaw);
+        if (!previous) continue;
+        const run = length / n;
+        let last = previous.y + 7;
+        for (let j = 1; j <= 6; j++) {
+          const p = j / 6;
+          const next = 7 + previous.y + (y - previous.y) * p - 3.8 * p * (1 - p);
+          const back = (1 - p + 1 / 12) * run;
+          piece(x + ox - back * sin(yaw), (next + last) / 2, z + oz - back * cos(yaw),
+            .029, .029, Math.hypot(run / 6, next - last) + .035, 0x302f2e, yaw, -Math.atan2(next - last, run / 6));
+          last = next;
+        }
+      }
+      previous = { y };
+    }
+  }
+
+  // Damaged waist-high timber fences delineate paddocks on the open approaches.
+  for (const sign of [-1, 1]) {
+    for (const [x, start, bays] of [[-34, 179, 15], [33, 249, 14], [-57, 251, 9], [53, 174, 13], [-122, 190, 15]]) {
+      for (let i = 0; i < bays; i++) {
+        const z = sign * (start + i * 2.65);
+        if (rand() < .13 || !clearSite(x, z)) continue;
+        const y = ground(x, z);
+        piece(x, y + .52, z, .17, 1.22, .16, 0x634e39, 0, (rand() - .5) * .16);
+        if (i === bays - 1) continue;
+        for (const h of [.43, .88]) {
+          if (rand() > .16) piece(x + .1, y + h, z + sign * 1.325, .06, .16, 2.66, 0x958165, 0, rand() < .1 ? -.21 : .01);
+        }
+      }
+    }
+  }
+
+  // Broken masonry, splintered planks, oily wheel stops and spent tread pads
+  // gather around actual sim cover. Keep the road centre clear for vehicles.
+  const rubble = [0x756b5f, 0x534b43, 0x604e42, 0x837e71, 0x4a443c, 0x9a9284];
+  for (const p of INITIAL_PROPS) {
+    if (p.kind !== 'wreck_truck' && p.kind !== 'jersey' && p.kind !== 'crates') continue;
+    const wreck = p.kind === 'wreck_truck';
+    const count = wreck ? 58 : p.kind === 'crates' ? 12 : 19;
+    for (let i = 0; i < count; i++) {
+      const a = rand() * TAU, r = (wreck ? 1.3 : .65) + rand() ** 1.5 * (wreck ? 4.95 : 2.5);
+      const x = p.x + cos(a) * r, z = p.z + sin(a) * r;
+      if (Math.abs(x) < 2.6) continue;
+      const y = Math.abs(x) < 9.4 && Math.abs(z) <= 46 ? 4.5 : ground(x, z);
+      if (y < 0) continue;
+      const size = .06 + rand() ** 2 * .31;
+      const scrap = wreck && i % 8 === 0;
+      piece(x, y + size * .12 + .03, z, size * (scrap ? 4 : 1.4), size * .61, size * .93,
+        scrap ? 0x392d23 : rubble[Math.floor(rand() * rubble.length)], a, rand() * 1.2 - .6);
+    }
+  }
+
+  // Two supply dumps on the protected sides of each crossroads. Folded
+  // tarpaulin on ridge poles, open ends, guy stakes, stacked dunnage and drums.
+  const barrels = [];
+  for (const sign of [-1, 1]) {
+    for (const [x, z0] of [[-22, 252], [29, 218]]) {
+      const z = z0 * sign, y = ground(x, z);
+      for (const side of [-1, 1]) {
+        piece(x + side * 2.4, y + 1.12, z, .095, 2.32, .095, 0x514437);
+        for (const edge of [-1, 1]) {
+          piece(x + side * 2.4, y + .87, z + edge * 1.95, .08, 1.84, .08, 0x5a4a38);
+        }
+        for (let i = 0; i < 8; i++) {
+          const t = (i + .5) / 8;
+          piece(x, y + 2.33 - .63 * t - sin(Math.PI * t) * .105, z + side * 2.23 * t,
+            5.22, .066, .302, i % 3 === 0 ? 0x66684b : 0x6d7156, 0, side * (.278 + cos(Math.PI * t) * .146));
+        }
+        piece(x, y + 1.48, z + side * 2.19, 5.17, .47, .054, 0x55563f);
+      }
+      for (let j = 0; j < 5; j++) {
+        const bx = x + 3.1 + (j % 2) * .77, bz = z + Math.floor(j / 2) * .77 - .6;
+        barrels.push({ x: bx, z: bz, y: ground(bx, bz), color: [0x4e5745, 0x706348, 0x6d4834][j % 3] });
+      }
+      for (let j = 0; j < 6; j++) {
+        piece(x - 3.4, y + .13 + .105 * j, z, 1.02, .09, 2.3, j % 2 ? 0x776245 : 0x584735, .09 * rand());
+      }
+    }
+  }
+  const drums = new THREE.InstancedMesh(new THREE.CylinderGeometry(.306, .306, 1, 12),
+    new THREE.MeshStandardMaterial({ roughness: .78, metalness: .39 }), barrels.length * 4);
+  let drumIndex = 0;
+  for (const b of barrels) {
+    for (const h of [0, .19, .64, .87]) {
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(b.x, b.y + (h || .43), b.z);
+      dummy.scale.set(h ? 1.055 : 1, h ? .042 : .86, h ? 1.055 : 1);
+      dummy.updateMatrix();
+      drums.setMatrixAt(drumIndex, dummy.matrix);
+      drums.setColorAt(drumIndex++, new THREE.Color(h ? 0x433c2f : b.color));
+    }
+  }
+  drums.castShadow = drums.receiveShadow = true;
+  group.add(drums);
+
+  const box = new THREE.BoxGeometry();
+  const material = new THREE.MeshStandardMaterial({ roughness: .91 });
+  const screens = [];
+  for (const {trees, pieces} of batches.values()) {
+    if (trees.length) {
+      const understory = [];
+      for (const tree of trees) {
+        const count = 1 + Math.floor(rand() * 4);
+        for (let i = 0; i < count; i++) {
+          const angle = rand() * TAU, r = 1.05 + rand() * 4.15;
+          const x = tree.x + r * cos(angle), z = tree.z + r * sin(angle);
+          if (!clearSite(x, z)) continue;
+          const sapling = rand() < .24;
+          understory.push({
+            x, z, angle, species: sapling && rand() < .25 ? 'pine' : 'birch',
+            w: .18 + .28 * rand(), h: sapling ? .27 + .19 * rand() : .068 + .095 * rand(),
+            tint: new THREE.Color([0xe5f1ce, 0xcebe98, 0xdeddb9, 0xb6d0b7][Math.floor(rand() * 4)])
+          });
+        }
+      }
+      trees.push(...understory);
+      const canopyMeshes = [];
+      placeTrees(kit, group, trees, canopyMeshes);
+      screens.push({ trees, canopyMeshes, faded: false });
+    }
+    if (!pieces.length) continue;
+    const mesh = new THREE.InstancedMesh(box, material, pieces.length);
+    pieces.forEach(({matrix, color}, index) => {
+      mesh.setMatrixAt(index, matrix);
+      mesh.setColorAt(index, new THREE.Color(color));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return screens;
+}
+
+// Preserve the scale of the authored details near ground level and compensate
+// continuously as a human silhouette approaches single-pixel width.
+export function tacticalModelScale(height, vehicle) {
+  const distance = Math.max(0, height - 22);
+  const boost = 1 - Math.exp(-distance / 79);
+  return vehicle ? 1.09 + .32 * boost : 1.23 + .96 * boost;
+}
+
+// Bolt-on field equipment. Bake the paint and hardware into one draw per kit,
+// then share it between members without duplicating the body or its gait data.
+function equipmentMesh(parts) {
+  const position = [], normal = [], color = [];
+  for (const [shape, tint, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0] of parts) {
+    const geo = shape === 'tube' ? new THREE.CylinderGeometry(.5, .5, 1, 10)
+      : shape === 'scrim' ? new THREE.IcosahedronGeometry(.5, 0) : new THREE.BoxGeometry();
+    geo.scale(w, h, d);
+    geo.rotateX(rx);
+    geo.rotateY(ry);
+    geo.rotateZ(rz);
+    geo.translate(x, y, z);
+    const paint = new THREE.Color(tint);
+    const p = geo.attributes.position, n = geo.attributes.normal;
+    const count = geo.index?.count ?? p.count;
+    for (let i = 0; i < count; i++) {
+      const k = geo.index ? geo.index.getX(i) : i;
+      position.push(p.getX(k), p.getY(k), p.getZ(k));
+      normal.push(n.getX(k), n.getY(k), n.getZ(k));
+      color.push(paint.r, paint.g, paint.b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .72, metalness: .18
+  }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+function reconKit(faction) {
+  const stripe = faction === 'orelia' ? 0xf6bf30 : 0xd8453b;
+  const parts = [
+    ['box', 0x333c31, -.64, 1.99, -2.21, .9, .35, .91],
+    ['tube', 0x3e453c, -.64, 2.56, -2.21, .31, 1.14, .31],
+    ['tube', 0x7e8374, -.64, 3.31, -2.21, .18, .9, .18],
+    ['tube', 0x252723, -.64, 3.77, -2.21, .47, .22, .47],
+    ['box', 0x686e55, -.64, 4.16, -2.21, .96, .63, .71],
+    ['box', stripe, -.64, 4.43, -2.21, .98, .09, .73],
+    ['box', 0x282a24, -.64, 4.51, -2.16, 1.04, .065, .89],
+    ['box', 0x4c543c, .58, 2.13, -2.25, .79, .57, 1.46],
+    ['box', stripe, .58, 2.14, -2.24, .815, .59, .23],
+    ['tube', 0x232822, .83, 3.41, -2.8, .05, 2.01, .05]
+  ];
+  for (const x of [-.84, -.44]) {
+    parts.push(['tube', 0x172023, x, 4.13, -1.84, .355, .19, .355, Math.PI / 2],
+      ['tube', 0x729fa6, x, 4.13, -1.735, .26, .04, .26, Math.PI / 2]);
+  }
+  return equipmentMesh(parts);
+}
+
+export function fitSpecialistKit(cache, target, variant, role, faction) {
+  if (!variant) return;
+  const key = variant === 'recon' ? variant + faction : variant + role + target.name;
+  if (!cache.has(key)) {
+    const parts = [];
+    // The field GLBs have distinct kneeling, standing and prone weapon anchors.
+    const low = target.name === 'crouched', prone = target.name === 'prone';
+    const top = low ? 1.25 : 1.78;
+    const z = low ? -.12 : .12;
+    if (variant === 'scout' && !prone) {
+      const rand = randomStream(686);
+      for (let i = 0; i < 19; i++) {
+        const angle = i * 2.4;
+        const r = .165 * Math.sqrt(i / 19);
+        parts.push(['scrim', [0x42472e, 0x737745, 0x948a55, 0x515530][i % 4],
+          -.03 + cos(angle) * r, top - .04 + rand() * .08 - r * .18, z + sin(angle) * r,
+          .154, .125, .177, angle, rand(), angle]);
+      }
+      parts.push(['tube', 0x494e36, 0, top - .48, z - .366, .19, .48, .19, 0, 0, Math.PI / 2],
+        ['tube', 0x232920, .17, top - .04, z - .35, .016, .75, .016]);
+    } else if (variant === 'support' && role === 'mg') {
+      const [x, y, muzzle] = prone ? [-.05, .27, 1.14] : low ? [-.01, .966, .703] : [-.03, 1.51, .94];
+      parts.push(['tube', 0x30332e, x, y, muzzle + .092, .06, .42, .06, Math.PI / 2],
+        ['tube', 0x191b19, x, y, muzzle + .306, .082, .095, .082, Math.PI / 2],
+        ['box', 0x373932, x, y, muzzle - .187, .103, .119, .45],
+        ['box', 0x6a6545, x + .06, y - .106, muzzle - .39, .19, .168, .25],
+        ['box', 0x252822, x + .06, y - .036, muzzle - .39, .197, .032, .26]);
+      for (const side of [-1, 1]) {
+        parts.push(['tube', 0x252520, x + .048 * side, y - .055, muzzle - .13, .024, .32, .024,
+          low || prone ? -.25 : 1.32, 0, side * .34]);
+      }
+    } else if (variant === 'engineer' && !prone) {
+      parts.push(['box', 0x41463b, 0, top - .51, z - .413, .39, .525, .215],
+        ['box', 0xc67838, 0, top - .49, z - .416, .398, .087, .223],
+        ['box', 0x30342b, 0, top - .28, z - .413, .404, .073, .23],
+        ['tube', 0x735a39, .18, top - .38, z - .52, .039, .81, .039, 0, 0, -.19],
+        ['box', 0x434941, .242, top + .015, z - .52, .22, .092, .102, 0, 0, -.19]);
+    }
+    const kit = variant === 'recon' ? reconKit(faction) : parts.length ? equipmentMesh(parts) : null;
+    if (kit) kit.name = 'kit_' + variant;
+    cache.set(key, kit);
+  }
+  const mesh = cache.get(key)?.clone();
+  if (mesh) target.add(mesh);
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "contact-front-solo",
+  "compatibility_date": "2026-12-16",
+  "workers_dev": true,
+  "build": { "command": "npm --prefix .. run build:solo" },
+  "assets": { "directory": "../dist-solo" }
+}

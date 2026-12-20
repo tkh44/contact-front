@@ -1,57 +1,54 @@
-import { GAME_CONCEPT, FACTIONS, SIMULATION_SYSTEMS, ARCHITECTURE_STACK } from './data.js';
+import { UNIT_CATALOG, PRESET_LOADOUTS, FORCE_BUDGET as BUDGET_CAP } from './game/simCore.js';
+import { GAME_CONCEPT, FACTIONS } from './data.js';
 import { STUDIO_ASSETS, INFANTRY_POSES, CAMERA_PRESETS, Studio3D } from './studio3d.js';
 import { TERRAIN_MATERIALS, renderMaterialCanvas } from './textures.js';
 import { initMapPlanner } from './mapPlanner.js';
 import { runHeadlessBatch } from './headlessSim.js';
 
+const FIELD_VIEWS = [
+  {
+    id: 'bridge', src: './assets/previews/field-bridge.jpg',
+    tag: 'Gameplay · 01', title: 'Bridge approach',
+    notes: 'The bridge is the fastest crossing. Use smoke to block the view from the far bank and keep armor behind the lead squad.'
+  },
+  {
+    id: 'deployment', src: './assets/previews/field-deployment.jpg',
+    tag: 'Gameplay · 02', title: 'Deployment',
+    notes: 'Spread out before the first move. Send scouts toward the river and leave enough room for the tank to turn onto the road.'
+  }
+];
+
 const CONCEPT_SHEETS = [
+  ...FIELD_VIEWS,
   {
-    id: 'hero-diorama',
-    src: './assets/previews/hero-diorama.jpg',
-    tag: 'VISUAL TARGET · 68° ORTHO',
-    title: 'Siversk Steel Bridge — "3D Rendered-Down" Combat Diorama',
-    notes:
-      'Primary visual lock: steep orthographic autumn bridge crossing with riveted steel trusses, high-readability amber vs crimson IFF markers, dynamic blast illumination pulsing off apartment masonry, and rising ember-lit smoke plumes.'
+    id: 'hero-diorama', src: './assets/previews/hero-diorama.jpg',
+    tag: 'Concept art', title: 'Fire on the span',
+    notes: 'An early view of the steel bridge from the riverfront apartments.'
   },
   {
-    id: 'infantry-turnaround',
-    src: './assets/previews/infantry-turnaround.jpg',
-    tag: 'CHARACTERS · IFF PALETTE',
-    title: 'OTF & SGA Tactical Infantry Turnaround & Pose Sheet',
-    notes:
-      'Exaggerated silhouette kit readability at 70m camera altitude: autumn woodland multicam with amber-yellow sleeve bands (Orelia OTF) vs deep pine EMR with crimson-red armbands (Severia SGA), covering standing, crouched, prone, sprint, and ATGM postures.'
+    id: 'infantry-turnaround', src: './assets/previews/infantry-turnaround.jpg',
+    tag: 'Uniforms', title: 'Infantry silhouettes',
+    notes: 'Look for amber bands on Orelian troops and red bands on the Severian Guard.'
   },
   {
-    id: 'vehicles-orthographic',
-    src: './assets/previews/vehicles-orthographic.jpg',
-    tag: 'ARMOR · ORTHOGRAPHIC',
-    title: 'O-72M "Volk" MBT, BMP-9 "Viper" IFV & BTR-V4 "Korsar" Sheet',
-    notes:
-      'Top-down and 3/4 orthographic armor silhouettes emphasizing reactive-armor brick layouts, 125mm/30mm turret distinctions, and crisp top-mounted IFF chevrons for instant battlefield recognition.'
+    id: 'vehicles-orthographic', src: './assets/previews/vehicles-orthographic.jpg',
+    tag: 'Armor', title: 'Volk, Viper and Korsar',
+    notes: 'Compare the turret and track profiles of the O-72M tank, BMP-9 and wheeled BTR-V4.'
   },
   {
-    id: 'buildings-sheet',
-    src: './assets/previews/buildings-sheet.jpg',
-    tag: 'ARCHITECTURE · CUTAWAYS',
-    title: 'Khrushchyovka Apartment Block — Intact, Cutaway & Rubble States',
-    notes:
-      'Signature Close Combat multi-story building pipeline: intact pitched corrugated roof swaps smoothly into hollow interior room/stairwell cutaways on hover or occupancy, and collapses into hard-cover concrete rubble under heavy 120mm fire.'
+    id: 'buildings-sheet', src: './assets/previews/buildings-sheet.jpg',
+    tag: 'Architecture', title: 'Town Square apartments',
+    notes: 'The floor cutaway reveals rooms and stairwells. After a collapse, rubble still offers cover.'
   },
   {
-    id: 'terrain-textures',
-    src: './assets/previews/terrain-textures.jpg',
-    tag: 'TERRAIN · PBR ATLAS',
-    title: 'Roads, Rasputitsa Mud Ruts, Autumn Birch & Riverbank Atlas',
-    notes:
-      'Matte-roughness painterly ground tiles engineered to keep unit silhouettes popping cleanly: wet highway asphalt, tracked mud ruts, wet cobblestone approaches, golden birch leaf litter, blast craters, and slate embankments.'
+    id: 'terrain-textures', src: './assets/previews/terrain-textures.jpg',
+    tag: 'Terrain', title: 'Roads and riverbanks',
+    notes: 'Asphalt gives way to rutted tracks, birch woods and rock along the river.'
   },
   {
-    id: 'map01-tactical-overview',
-    src: './assets/previews/map01-tactical-overview.jpg',
-    tag: 'LEVEL DESIGN · 960m × 640m',
-    title: 'Map 01: Siversk Steel Bridge — Full Tactical Blueprint',
-    notes:
-      'Vertical slice battlefield layout anchoring 6 Victory Locations across the central steel span, north residential Khrushchyovka flats, south grain silo fortress, northeast pine-birch ridge, and western collapsed rail trestle ford.'
+    id: 'map01-tactical-overview', src: './assets/previews/map01-tactical-overview.jpg',
+    tag: 'Map study', title: 'Siversk from above',
+    notes: 'The road crosses in the center. Infantry can also reach the north bank at the ruined rail trestle to the west.'
   }
 ];
 
@@ -62,7 +59,9 @@ const BUILDING_STATES = [
   { id: 'rubbled', label: 'Rubbled Ruins' }
 ];
 
-const BUDGET_CAP = 1000;
+function defaultForceIndices(faction) {
+  return PRESET_LOADOUTS[faction].map(id => UNIT_CATALOG[faction].findIndex(unit => unit.id === id));
+}
 
 let activeTab = 'overview';
 let studioInstance = null;
@@ -122,11 +121,18 @@ function switchTab(tabId, { updateHash = true } = {}) {
   const valid = tabPanels.some((p) => p.dataset.panel === tabId);
   if (!valid) return;
   activeTab = tabId;
+  studioInstance?.setActive(tabId === 'studio3d');
+  const init = tabInitializers.get(tabId);
+  if (init) {
+    init();
+    tabInitializers.delete(tabId);
+  }
 
   tabButtons.forEach((btn) => {
     const isCurrent = btn.dataset.tab === tabId;
     btn.classList.toggle('is-active', isCurrent);
     btn.setAttribute('aria-selected', String(isCurrent));
+    btn.tabIndex = isCurrent ? 0 : -1;
   });
 
   tabPanels.forEach((panel) => {
@@ -136,7 +142,7 @@ function switchTab(tabId, { updateHash = true } = {}) {
   document.body.classList.toggle('is-play-mode', tabId === 'play');
   syncTopbarHeightVar();
 
-  if (updateHash && window.location.hash !== `#${tabId}`) {
+  if (updateHash && window.location.protocol !== 'file:' && window.location.hash !== `#${tabId}`) {
     history.replaceState(null, '', `#${tabId}`);
   }
 
@@ -144,8 +150,8 @@ function switchTab(tabId, { updateHash = true } = {}) {
     gameController.setActive(false);
   }
 
+  window.scrollTo(0, 0);
   if (tabId === 'play') {
-    window.scrollTo(0, 0);
     ensureGameController();
   }
 
@@ -177,12 +183,9 @@ async function ensureGameController() {
   }
   if (!gameLoadingPromise) {
     root.innerHTML = `
-      <div class="game-shell" style="display: grid; place-items: center;">
-        <div class="panel-card" style="max-inline-size: 28rem; text-align: center;">
-          <span class="badge badge-accent">LOADING BATTLEFIELD</span>
-          <h3>Initializing Siversk Steel Bridge...</h3>
-          <p class="muted" style="font-size: var(--text-sm);">Loading deterministic simulation core, 3D PBR assets, and tactical HUD.</p>
-        </div>
+      <div class="game-shell field-loading" role="status">
+        <img src="./src/game/wordmark.svg" width="152" height="61" alt="Contact Front">
+        <span>Preparing the Siversk crossing…</span>
       </div>
     `;
     gameLoadingPromise = import('./game/gameController.js')
@@ -218,25 +221,34 @@ async function ensureGameController() {
 
 tabButtons.forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  btn.addEventListener('keydown', (e) => {
+    const i = tabButtons.indexOf(btn);
+    const n = tabButtons.length;
+    const next = { ArrowLeft: (i + n - 1) % n, ArrowRight: (i + 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    // Manual activation lets keyboard users skip the expensive 3D and simulation tabs.
+    tabButtons[next].focus();
+  });
 });
 
 document.addEventListener('click', (e) => {
   const jumpBtn = e.target.closest('[data-jump-tab]');
   if (jumpBtn) {
     switchTab(jumpBtn.dataset.jumpTab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (activeTab !== 'play') document.getElementById(`tab-${activeTab}`)?.focus();
   }
 });
 
 // ============================================================================
-// TAB 1: OVERVIEW & GDD
+// TAB 1: FIELD MANUAL
 // ============================================================================
 function initOverviewTab() {
   const root = document.getElementById('panel-overview');
   let selectedFactionId = 'orelia';
   const forces = {
-    orelia: [0, 0, 2, 3, 4], // Rifle x2 (180), Command (130), BTR (185), Tank (340) = 835 pts
-    severia: [0, 0, 1, 3, 4] // Motor-Rifle x2 (170), Breach (125), BMP-9 (210), T-88B (360) = 865 pts
+    orelia: defaultForceIndices('orelia'),
+    severia: defaultForceIndices('severia')
   };
 
   const moraleState = {
@@ -247,134 +259,72 @@ function initOverviewTab() {
   };
 
   root.innerHTML = `
-    <section class="hero-card" aria-label="Contact Front: The Last Span Overview Hero">
-      <img
-        src="./assets/previews/hero-diorama.jpg"
-        alt="Contact Front: The Last Span steep orthographic autumn steel bridge combat diorama"
-        class="hero-bg"
-      />
-      <div class="hero-scrim" aria-hidden="true"></div>
-      <div class="hero-content">
-        <p class="eyebrow">PHASE 0 DESIGN BIBLE · MODERN SPIRITUAL SUCCESSOR TO CLOSE COMBAT II</p>
-        <h1>${GAME_CONCEPT.title}</h1>
-        <p class="hero-lead">${GAME_CONCEPT.tagline}</p>
-        <p class="muted">${GAME_CONCEPT.subtitle}</p>
+    <section class="field-spread" aria-labelledby="guide-title">
+      <div class="field-copy">
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; Siversk</p>
+        <h1 id="guide-title">Your first<br>crossing</h1>
+        <p id="field-note" aria-live="polite">${FIELD_VIEWS[0].notes}</p>
         <div class="hero-actions">
-          <button type="button" class="btn btn-primary" data-jump-tab="play">
-            ▶ PLAY SIVERSK BRIDGE (LIVE GAME)
-          </button>
-          <button type="button" class="btn" data-jump-tab="studio3d">
-            Open 3D Models &amp; VFX Studio
-          </button>
-          <button type="button" class="btn" data-jump-tab="maps">
-            Inspect Map 01: Siversk Bridge
-          </button>
-          <button type="button" class="btn" data-jump-tab="engine">
-            Headless Sim Benchmark
-          </button>
+          <button type="button" class="btn btn-primary" id="field-build">Build a platoon</button>
+          <button type="button" class="btn" data-jump-tab="maps">Tactical map</button>
         </div>
       </div>
+      <figure class="field-plate">
+        <button type="button" class="gallery-thumb-btn" id="field-enlarge" aria-label="Enlarge gameplay view">
+          <img id="field-image" src="${FIELD_VIEWS[0].src}" alt="${FIELD_VIEWS[0].title}" width="1600" height="900">
+        </button>
+        <figcaption aria-label="Gameplay views">
+          ${FIELD_VIEWS.map((view, i) => `
+            <button type="button" data-field-view="${i}" aria-pressed="${!i}">
+              <span>0${i + 1}</span> ${view.title}
+            </button>`).join('')}
+        </figcaption>
+      </figure>
     </section>
 
-    <section aria-label="Core Design Pillars">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">FOUR DESIGN PILLARS</p>
-          <h2>The Contact Front Formula</h2>
-        </div>
-        <span class="muted">Steep orthographic tabletop clarity + modern RTT tempo + headless deterministic core.</span>
-      </div>
-      <div class="card-grid" style="margin-block-start: var(--space-m);">
-        ${GAME_CONCEPT.pillars
-          .map(
-            (p) => `
-          <article class="panel-card">
-            <div class="card-meta">
-              <span class="badge badge-accent">${p.code}</span>
-            </div>
-            <h3>${p.title}</h3>
-            <p class="muted">${p.summary}</p>
-            <ul class="pill-list">
-              ${p.specs.map((s) => `<li>${s}</li>`).join('')}
-            </ul>
-          </article>`
-          )
-          .join('')}
-      </div>
+    <section class="field-keys" aria-label="Command reference">
+      ${GAME_CONCEPT.pillars.map(p => `
+        <article>
+          <h2>${p.code}</h2>
+          <p class="muted">${p.summary}</p>
+          <dl>${p.specs.map(spec => {
+            const [key, action] = spec.split(' · ');
+            return `<div><dt><kbd>${key}</kbd></dt><dd>${action}</dd></div>`;
+          }).join('')}</dl>
+        </article>`).join('')}
     </section>
 
-    <section id="faction-dossiers-section" aria-label="Faction Dossiers and Requisition Force Builder"></section>
-
-    <section aria-label="Controls and Pacing Comparison">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">30 YEARS OF RTT EVOLUTION</p>
-          <h2>1997 Close Combat II vs Modern Fast-Paced RTT</h2>
-        </div>
-        <span class="muted">Keep the psychological grit and tactical depth — cut the friction.</span>
-      </div>
-      <div class="table-wrap" style="margin-block-start: var(--space-m);">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Tactical Area</th>
-              <th>1997 Close Combat II</th>
-              <th>Contact Front (Modern Fast-Paced RTT)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${GAME_CONCEPT.controlsComparison
-              .map(
-                (row) => `
-              <tr>
-                <td><strong>${row.area}</strong></td>
-                <td class="muted">${row.cc1997}</td>
-                <td>${row.modern}</td>
-              </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section aria-label="Simulation Systems and Morale Widget">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">INDIVIDUAL SOLDIER SIMULATION</p>
-          <h2>Psychology, Stamina, Ammo &amp; Ballistics</h2>
-        </div>
-        <span class="muted">Every soldier runs a 4 Hz psychological &amp; physical state machine.</span>
-      </div>
-
-      <div class="card-grid-2" style="margin-block-start: var(--space-m);">
-        ${SIMULATION_SYSTEMS.map(
-          (sys) => `
-          <article class="panel-card">
-            <div class="card-meta">
-              <h3>${sys.name}</h3>
-              <span class="badge">${sys.ccHeritage}</span>
-            </div>
-            <ul class="pill-list">
-              ${sys.states.map((st) => `<li>${st}</li>`).join('')}
-            </ul>
-            <p class="muted">${sys.mechanics}</p>
-          </article>`
-        ).join('')}
-      </div>
-
-      <div id="morale-widget" class="panel-card is-primary" style="margin-block-start: var(--space-m);"></div>
-    </section>
+    <section id="faction-dossiers-section" tabindex="-1" aria-label="Force builder"></section>
+    <section id="morale-widget" class="panel-card is-primary" aria-label="Morale exercise"></section>
   `;
 
   const factionSection = root.querySelector('#faction-dossiers-section');
   const moraleWidget = root.querySelector('#morale-widget');
+  const fieldImage = root.querySelector('#field-image');
+  const views = root.querySelectorAll('[data-field-view]');
+  let activeView = FIELD_VIEWS[0];
+  root.querySelector('#field-build').onclick = () => {
+    factionSection.focus({ preventScroll: true });
+    factionSection.scrollIntoView({ block: 'start' });
+  };
+  root.querySelector('#field-enlarge').onclick = () => openLightbox(activeView);
+  views.forEach(button => {
+    button.onclick = () => {
+      activeView = FIELD_VIEWS[Number(button.dataset.fieldView)];
+      fieldImage.src = activeView.src;
+      fieldImage.alt = activeView.title;
+      root.querySelector('#field-note').textContent = activeView.notes;
+      views.forEach(view => view.setAttribute('aria-pressed', String(view === button)));
+    };
+  });
 
-  function renderFactionSection() {
+  function renderFactionSection(focusTarget) {
+    const previousScroll = factionSection.querySelector('.table-wrap')?.scrollLeft ?? 0;
     const faction = FACTIONS.find((f) => f.id === selectedFactionId) || FACTIONS[0];
     const badgeClass = faction.id === 'orelia' ? 'badge-orelia' : 'badge-severia';
+    const catalog = UNIT_CATALOG[faction.id];
     const pickedIndices = forces[faction.id];
-    const spent = pickedIndices.reduce((sum, idx) => sum + faction.units[idx].cost, 0);
+    const spent = pickedIndices.reduce((sum, idx) => sum + catalog[idx].cost, 0);
     const remaining = BUDGET_CAP - spent;
     const pctUsed = Math.min(100, Math.round((spent / BUDGET_CAP) * 100));
 
@@ -385,8 +335,8 @@ function initOverviewTab() {
     factionSection.innerHTML = `
       <div class="section-header">
         <div>
-          <p class="eyebrow">FACTION DOSSIERS &amp; 1,000-PT REQUISITION BUILDER</p>
-          <h2>Near-Peer Combined Arms Rosters</h2>
+          <p class="eyebrow">FORCE BUILDER · ${BUDGET_CAP} POINTS</p>
+          <h2>Choose your platoon</h2>
         </div>
         <div class="chip-row" role="group" aria-label="Select faction dossier">
           ${FACTIONS.map(
@@ -394,7 +344,7 @@ function initOverviewTab() {
             <button
               type="button"
               class="chip ${f.id === selectedFactionId ? 'is-active' : ''}"
-              data-select-faction="${f.id}"
+              data-select-faction="${f.id}" aria-pressed="${f.id === selectedFactionId}"
             >
               ${f.name} (${f.shortName})
             </button>`
@@ -402,43 +352,20 @@ function initOverviewTab() {
         </div>
       </div>
 
-      <div class="panel-card is-primary" style="margin-block-start: var(--space-m);">
-        <div class="card-meta">
-          <div class="card-meta">
-            <span class="badge ${badgeClass}">${faction.shortName}</span>
-            <h3>${faction.name}</h3>
-            <span class="muted">${faction.fullMilitary}</span>
-          </div>
-          <span class="badge">${faction.iffColor}</span>
-        </div>
-
-        <div class="card-grid">
-          <div class="metric-box">
-            <span>TACTICAL DOCTRINE</span>
-            <p class="muted" style="font-size: var(--text-sm);">${faction.doctrine}</p>
-          </div>
-          <div class="metric-box">
-            <span>MORALE TRAIT</span>
-            <p style="font-size: var(--text-sm);">${faction.moraleTrait}</p>
-          </div>
-          <div class="metric-box">
-            <span>CAMOUFLAGE &amp; IFF READABILITY</span>
-            <p class="muted" style="font-size: var(--text-sm);">${faction.camo}</p>
-          </div>
-        </div>
-      </div>
+      <p class="faction-brief"><span class="badge ${badgeClass}">${faction.shortName}</span> ${faction.doctrine}</p>
 
       <div class="panel-card" style="margin-block-start: var(--space-m);">
         <div class="card-meta">
           <div>
-            <p class="eyebrow">PRE-BATTLE FORCE SELECTION (${faction.shortName})</p>
-            <h3>Requisition Budget: <span id="req-spent">${spent}</span> / ${BUDGET_CAP} pts
-              <span class="muted" style="font-size: var(--text-sm); font-weight: 500;">(${remaining} pts remaining · ${pickedIndices.length} units)</span>
+
+            <h3 aria-live="polite">Budget <span id="req-spent">${spent}</span> / ${BUDGET_CAP} pts
+              <span class="muted" style="font-size: var(--text-sm); font-weight: 500;">(${remaining} pts remaining · ${pickedIndices.filter(i => catalog[i].category !== 'support').length} field units)</span>
             </h3>
           </div>
           <div class="chip-row">
-            <button type="button" class="chip" data-force-action="preset">Load Balanced Battlegroup</button>
-            <button type="button" class="chip" data-force-action="clear">Clear Force</button>
+            <button type="button" class="chip" data-force-action="preset">Balanced force</button>
+            <button type="button" class="btn btn-primary" id="use-force" ${pickedIndices.some(i => catalog[i].category !== 'support') ? '' : 'disabled'}>Plan deployment</button>
+            <button type="button" class="chip" data-force-action="clear">Clear</button>
           </div>
         </div>
 
@@ -449,18 +376,18 @@ function initOverviewTab() {
         <div class="chip-row" aria-label="Selected battlegroup units">
           ${
             counts.size === 0
-              ? '<span class="muted" style="font-size: var(--text-sm);">No units requisitioned yet — click "+ Add" in the roster below to assemble your platoon.</span>'
+              ? '<span class="muted" style="font-size: var(--text-sm);">Add units from the roster below.</span>'
               : Array.from(counts.entries())
                   .map(([unitIdx, qty]) => {
-                    const u = faction.units[unitIdx];
+                    const u = catalog[unitIdx];
                     return `
                       <button
                         type="button"
                         class="chip is-active"
-                        data-remove-unit="${unitIdx}"
-                        title="Click to remove one ${u.name}"
+                        data-remove-unit="${unitIdx}" aria-label="Remove one ${u.shortName.replaceAll('"', '&quot;')}"
+                        title="Remove one from this force"
                       >
-                        ${qty}× ${u.name} (${u.cost * qty}pt) ×
+                        ${qty} × ${u.shortName} · ${u.cost * qty} pt &nbsp; ×
                       </button>`;
                   })
                   .join('')
@@ -472,15 +399,15 @@ function initOverviewTab() {
             <thead>
               <tr>
                 <th>Unit &amp; Role</th>
-                <th>Armament &amp; Tactical Notes</th>
+                <th>Equipment</th>
                 <th>Armor / Ammo</th>
                 <th>Morale</th>
                 <th>Cost</th>
-                <th>Force Builder</th>
+                <th>Roster</th>
               </tr>
             </thead>
             <tbody>
-              ${faction.units
+              ${catalog
                 .map((u, idx) => {
                   const canAfford = spent + u.cost <= BUDGET_CAP;
                   const qty = counts.get(idx) || 0;
@@ -492,19 +419,19 @@ function initOverviewTab() {
                     </td>
                     <td>
                       <div>${u.weapons}</div>
-                      <div class="muted" style="font-size: var(--text-xs); margin-block-start: 0.2rem;">${u.notes}</div>
+
                     </td>
                     <td>
-                      <div>${u.armor}</div>
-                      <div class="muted" style="font-size: var(--text-xs);">${u.ammo}</div>
+                      <div>${u.armor ? [u.armor.front, u.armor.side, u.armor.rear].join('/') + ' mm' : u.squadSize ? u.squadSize + ' troops' : 'Off-map'}</div>
+                      <div class="muted" style="font-size: var(--text-xs);">${u.maxAmmo ? u.maxAmmo + ' rounds' : u.charges + ' missions'}</div>
                     </td>
-                    <td class="num">${u.morale}</td>
+                    <td class="num">${u.baseMorale ?? '—'}</td>
                     <td class="num"><strong>${u.cost} pt</strong></td>
                     <td class="num">
                       <button
                         type="button"
                         class="btn ${canAfford ? 'btn-primary' : ''}"
-                        data-add-unit="${idx}"
+                        data-add-unit="${idx}" aria-label="Add ${u.shortName.replaceAll('"', '&quot;')}"
                         ${canAfford ? '' : 'disabled style="opacity: 0.45; cursor: not-allowed;"'}
                       >
                         + Add${qty > 0 ? ` (${qty})` : ''}
@@ -519,21 +446,34 @@ function initOverviewTab() {
       </div>
     `;
 
+    factionSection.querySelector('.table-wrap').scrollLeft = previousScroll;
+    if (focusTarget) {
+      const target = factionSection.querySelector(focusTarget);
+      const fallback = factionSection.querySelector('[data-remove-unit], [data-add-unit]:enabled');
+      (target && !target.disabled ? target : fallback)?.focus({ preventScroll: true });
+    }
+    factionSection.querySelector('#use-force').onclick = async () => {
+      const ids = pickedIndices.map(i => catalog[i].id);
+      switchTab('play');
+      const game = await ensureGameController();
+      game?.planForce(faction.id, ids);
+    };
+
     factionSection.querySelectorAll('[data-select-faction]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedFactionId = btn.dataset.selectFaction;
-        renderFactionSection();
+        renderFactionSection(`[data-select-faction="${selectedFactionId}"]`);
       });
     });
 
     factionSection.querySelectorAll('[data-add-unit]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.addUnit);
-        const unit = faction.units[idx];
-        const currentSpent = forces[faction.id].reduce((s, i) => s + faction.units[i].cost, 0);
+        const unit = catalog[idx];
+        const currentSpent = forces[faction.id].reduce((s, i) => s + catalog[i].cost, 0);
         if (unit && currentSpent + unit.cost <= BUDGET_CAP) {
           forces[faction.id].push(idx);
-          renderFactionSection();
+          renderFactionSection(`[data-add-unit="${idx}"]`);
         }
       });
     });
@@ -544,7 +484,7 @@ function initOverviewTab() {
         const pos = forces[faction.id].lastIndexOf(idx);
         if (pos !== -1) {
           forces[faction.id].splice(pos, 1);
-          renderFactionSection();
+          renderFactionSection(`[data-remove-unit="${idx}"]`);
         }
       });
     });
@@ -554,9 +494,9 @@ function initOverviewTab() {
         if (btn.dataset.forceAction === 'clear') {
           forces[faction.id] = [];
         } else {
-          forces[faction.id] = faction.id === 'orelia' ? [0, 0, 2, 3, 4] : [0, 0, 1, 3, 4];
+          forces[faction.id] = defaultForceIndices(faction.id);
         }
-        renderFactionSection();
+        renderFactionSection(`[data-force-action="${btn.dataset.forceAction}"]`);
       });
     });
   }
@@ -575,7 +515,7 @@ function initOverviewTab() {
     let mentalState = 'Stable';
     let signalColor = 'var(--signal-good)';
     let fireEff = '100%';
-    let behavior = 'Full obedience. Executes Move, Assault, and Ambush orders crisply with steady aim.';
+    let behavior = 'The squad is ready to move, assault or set an ambush.';
 
     if (moraleScore < 18) {
       mentalState = 'Routed';
@@ -591,12 +531,12 @@ function initOverviewTab() {
       mentalState = 'Pinned';
       signalColor = 'var(--signal-warn)';
       fireEff = '45% (Suppressed)';
-      behavior = 'Soldiers hug the dirt and refuse to advance out of cover; only Sneak/Fallback or return fire possible.';
+      behavior = 'The squad stays in cover. Reduce incoming fire before ordering an advance.';
     } else if (moraleScore < 72) {
       mentalState = 'Cowering';
       signalColor = 'var(--signal-warn)';
       fireEff = '75% (Reduced)';
-      behavior = 'Taking heavy near-misses; reduced fire cadence and slower bound speed until fire lifts.';
+      behavior = 'Near misses slow the squad’s movement and rate of fire.';
     }
 
     return { moraleScore, suppression, mentalState, signalColor, fireEff, behavior };
@@ -606,8 +546,8 @@ function initOverviewTab() {
     moraleWidget.innerHTML = `
       <div class="card-meta">
         <div>
-          <p class="eyebrow">INTERACTIVE MORALE &amp; SUPPRESSION LAB</p>
-          <h3>Live Soldier Psychology Simulator</h3>
+          <p class="eyebrow">Training exercise</p>
+          <h3>Morale under fire</h3>
         </div>
         <span id="morale-state-badge" class="badge">STATE: STABLE</span>
       </div>
@@ -639,11 +579,11 @@ function initOverviewTab() {
 
         <div class="range-field">
           <label>
-            <span>Command Aura</span>
-            <strong id="morale-officer-val">Active (+35%)</strong>
+            <span>Command support</span>
+            <strong id="morale-officer-val">Active</strong>
           </label>
           <button type="button" id="morale-officer-toggle" class="chip is-active">
-            Officer Nearby: YES
+            Officer nearby YES
           </button>
         </div>
       </div>
@@ -697,9 +637,10 @@ function initOverviewTab() {
       coverVal.textContent = `${moraleState.cover}%`;
       fireVal.textContent = `${moraleState.incomingFire}`;
       casVal.textContent = `${moraleState.casualties} down`;
-      offVal.textContent = moraleState.officerNearby ? 'Active (+35%)' : 'None';
+      offVal.textContent = moraleState.officerNearby ? 'Active' : 'None';
       offBtn.classList.toggle('is-active', moraleState.officerNearby);
-      offBtn.textContent = `Officer Nearby: ${moraleState.officerNearby ? 'YES' : 'NO'}`;
+      offBtn.setAttribute('aria-pressed', String(moraleState.officerNearby));
+      offBtn.textContent = `Officer nearby ${moraleState.officerNearby ? 'YES' : 'NO'}`;
 
       meterBar.setAttribute('aria-valuenow', String(res.moraleScore));
       meterFill.style.inlineSize = `${res.moraleScore}%`;
@@ -756,10 +697,10 @@ function initStudioTabMarkup() {
   root.innerHTML = `
     <div class="section-header">
       <div>
-        <p class="eyebrow">INTERACTIVE WEBGL TURNTABLE &amp; CUSTOM GLSL SHADER SANDBOX</p>
-        <h2>3D Models, Building Cutaways &amp; Combat VFX</h2>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; 02</p>
+        <h2>3D models</h2>
       </div>
-      <span class="muted">Drag to orbit · Scroll to zoom · Shift+Click or Double-Click ground to detonate artillery</span>
+      <span class="muted">Drag to rotate · Scroll to zoom · Double-click the ground to fire artillery</span>
     </div>
 
     <div class="studio-layout">
@@ -785,12 +726,12 @@ function initStudioTabMarkup() {
         </div>
 
         <div class="vfx-bar" role="group" aria-label="WebGL Shader VFX Triggers">
-          <span class="vfx-bar-label">WEBGL SHADER VFX</span>
+          <span class="vfx-bar-label">Effects</span>
           <button type="button" class="btn btn-danger" id="btn-artillery-blast">
-            Detonate 120mm Artillery
+            Fire artillery
           </button>
           <button type="button" class="btn btn-primary" id="btn-gunfire-burst">
-            Fire Autocannon Burst
+            Fire autocannon
           </button>
           <button type="button" class="chip" id="btn-auto-rotate">
             Auto-Rotate: OFF
@@ -800,12 +741,11 @@ function initStudioTabMarkup() {
         <div class="panel-card">
           <div class="card-meta">
             <div>
-              <p class="eyebrow">RENDER PIPELINE &amp; CAMERA PRESETS</p>
-              <strong style="font-size: var(--text-sm);">Test Full 3D PBR vs "Rendered-Down" CC2 Orthographic</strong>
+              <p class="eyebrow">Camera</p>
             </div>
             <div class="chip-row" role="group" aria-label="Render mode toggle">
-              <button type="button" class="chip is-active" data-render-mode="studio">Full 3D PBR Studio</button>
-              <button type="button" class="chip" data-render-mode="cc2">Rendered-Down CC2 Classic</button>
+              <button type="button" class="chip is-active" data-render-mode="studio">Full detail</button>
+              <button type="button" class="chip" data-render-mode="cc2">Classic</button>
             </div>
           </div>
 
@@ -824,13 +764,12 @@ function initStudioTabMarkup() {
 
       <aside class="studio-controls-col">
         <div class="panel-card">
-          <p class="eyebrow">ASSET SETS (${STUDIO_ASSETS.length} MODULAR DIORAMAS)</p>
+          <p class="eyebrow">Model index · ${STUDIO_ASSETS.length}</p>
           <div class="asset-picker-grid" id="asset-picker-grid">
             ${STUDIO_ASSETS.map(
               (a) => `
               <button type="button" class="asset-btn ${a.id === studioUiState.asset ? 'is-active' : ''}" data-studio-asset="${a.id}">
                 <strong>${a.name}</strong>
-                <span>${a.category} · ${a.polyBudget}</span>
               </button>`
             ).join('')}
           </div>
@@ -840,26 +779,6 @@ function initStudioTabMarkup() {
       </aside>
     </div>
 
-    <section aria-label="WebGL Shader VFX Specifications">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">CUSTOM GLSL SHADER SPECS</p>
-          <h3>Explosion, Reactive Armor &amp; Ballistic Suppression VFX</h3>
-        </div>
-      </div>
-      <div class="card-grid" style="margin-block-start: var(--space-m);">
-        ${GAME_CONCEPT.vfxSpecs
-          .map(
-            (v) => `
-          <article class="panel-card">
-            <span class="badge badge-accent">${v.shader}</span>
-            <h4>${v.name}</h4>
-            <p class="muted" style="font-size: var(--text-sm);">${v.details}</p>
-          </article>`
-          )
-          .join('')}
-      </div>
-    </section>
   `;
 
   // Wire asset picker
@@ -1014,7 +933,7 @@ function ensureStudio3D() {
     window.__studio3d = null;
     showStudioError(
       'WebGL 3D Initialization Failed',
-      `${err?.message || 'Could not create a WebGL context.'} Ensure WebGL / Hardware Acceleration is enabled in your browser and reload via http://127.0.0.1:4173.`
+      `${err?.message || 'Could not create a WebGL context.'} Enable hardware acceleration in your browser and try again.`
     );
     return null;
   }
@@ -1026,9 +945,9 @@ function syncStudioControls() {
 
   const assetMeta = STUDIO_ASSETS.find((a) => a.id === studioUiState.asset) || STUDIO_ASSETS[0];
 
-  root.querySelector('#studio-hud-asset').textContent = `${assetMeta.name} · ${assetMeta.polyBudget}`;
+  root.querySelector('#studio-hud-asset').textContent = `${assetMeta.name}`;
   root.querySelector('#studio-hud-mode').textContent =
-    studioUiState.renderMode === 'cc2' ? 'RENDERED-DOWN CC2 ORTHO (0.55× PIXEL)' : 'FULL 3D PBR STUDIO';
+    studioUiState.renderMode === 'cc2' ? 'Classic' : 'Full detail';
 
   root.querySelectorAll('[data-studio-asset]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.studioAsset === studioUiState.asset);
@@ -1045,27 +964,20 @@ function syncStudioControls() {
   autoBtn.textContent = `Auto-Rotate: ${studioUiState.autoRotate ? 'ON' : 'OFF'}`;
 
   const ctxPanel = root.querySelector('#studio-context-controls');
+  const keepDetails = ctxPanel.querySelector('details')?.open;
+  const current = ctxPanel.contains(document.activeElement) ? document.activeElement : null;
   ctxPanel.innerHTML = `
-    <p class="eyebrow">ACTIVE ASSET INSPECTOR</p>
-    <h3>${assetMeta.name}</h3>
-    <p class="muted" style="font-size: var(--text-sm);">${assetMeta.description}</p>
-    <dl class="stat-list">
-      <div><dt>Category</dt><dd>${assetMeta.category}</dd></div>
-      <div><dt>Poly Budget</dt><dd>${assetMeta.polyBudget}</dd></div>
-      <div><dt>World Scale</dt><dd>${assetMeta.scale}</dd></div>
-    </dl>
-
     ${
       assetMeta.hasFaction
         ? `
       <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">FACTION CAMO &amp; IFF PALETTE</p>
+        <p class="eyebrow" style="margin-block-end: 0.4rem;">Faction</p>
         <div class="chip-row" role="group" aria-label="Asset faction palette">
           <button type="button" class="chip ${studioUiState.faction === 'orelia' ? 'is-active' : ''}" data-studio-faction="orelia">
-            Orelia (OTF Amber)
+            Orelia
           </button>
           <button type="button" class="chip ${studioUiState.faction === 'severia' ? 'is-active' : ''}" data-studio-faction="severia">
-            Severia (SGA Crimson)
+            Severia
           </button>
         </div>
       </div>`
@@ -1076,7 +988,7 @@ function syncStudioControls() {
       assetMeta.hasPoses
         ? `
       <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">INFANTRY TACTICAL POSE</p>
+        <p class="eyebrow" style="margin-block-end: 0.4rem;">Pose</p>
         <div class="chip-row" role="group" aria-label="Infantry pose">
           ${INFANTRY_POSES.map(
             (p) => `
@@ -1093,7 +1005,7 @@ function syncStudioControls() {
       assetMeta.hasBuildingState
         ? `
       <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">BUILDING CUTAWAY &amp; DESTRUCTION STATE</p>
+        <p class="eyebrow" style="margin-block-end: 0.4rem;">Floor view</p>
         <div class="chip-row" role="group" aria-label="Building cutaway state">
           ${BUILDING_STATES.map(
             (b) => `
@@ -1110,19 +1022,35 @@ function syncStudioControls() {
       assetMeta.hasCanopyFade
         ? `
       <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">TACTICAL FOREST VISIBILITY</p>
+        <p class="eyebrow" style="margin-block-end: 0.4rem;">Canopy</p>
         <div class="chip-row" role="group" aria-label="Forest canopy fade">
           <button type="button" class="chip ${!studioUiState.canopyFade ? 'is-active' : ''}" data-canopy-fade="false">
-            Solid Autumn Canopy
+            Full
           </button>
           <button type="button" class="chip ${studioUiState.canopyFade ? 'is-active' : ''}" data-canopy-fade="true">
-            Canopy Fade (Reveal Ambush)
+            Reveal ambush
           </button>
         </div>
       </div>`
         : ''
     }
+    <details ${keepDetails ? 'open' : ''}>
+      <summary>Model details</summary>
+      <p class="muted">${assetMeta.description}</p>
+      <dl class="stat-list">
+        <div><dt>Category</dt><dd>${assetMeta.category}</dd></div>
+        <div><dt>Geometry</dt><dd>${assetMeta.polyBudget}</dd></div>
+        <div><dt>Size</dt><dd>${assetMeta.scale}</dd></div>
+      </dl>
+    </details>
   `;
+  if (current) {
+    const attribute = Array.from(current.attributes).find(a => a.name.startsWith('data-'));
+    if (attribute) ctxPanel.querySelector(`[${attribute.name}="${attribute.value}"]`)?.focus({ preventScroll: true });
+  }
+  root.querySelectorAll('.asset-btn, .chip').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
+  });
 
   ctxPanel.querySelectorAll('[data-studio-faction]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1165,10 +1093,10 @@ function initGalleryTab() {
   root.innerHTML = `
     <div class="section-header">
       <div>
-        <p class="eyebrow">ART DIRECTION &amp; PRODUCTION SHEETS (6 HIGH-RES PLATES)</p>
-        <h2>Concept Art &amp; Orthographic Reference Gallery</h2>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; 03</p>
+        <h2>Gallery</h2>
       </div>
-      <span class="muted">Click any plate to inspect fullscreen in the studio lightbox.</span>
+      <span class="muted">Gameplay and concept art · Select an image to enlarge</span>
     </div>
 
     <div class="gallery-grid">
@@ -1181,15 +1109,11 @@ function initGalleryTab() {
             data-lightbox-idx="${idx}"
             aria-label="Open fullscreen preview of ${sheet.title}"
           >
-            <img src="${sheet.src}" alt="${sheet.title}" />
+            <img loading="lazy" src="${sheet.src}" alt="${sheet.title}" />
           </button>
           <div class="gallery-body">
-            <div class="card-meta">
-              <span class="badge badge-accent">${sheet.tag}</span>
-              <button type="button" class="chip" data-lightbox-idx="${idx}">Fullscreen</button>
-            </div>
+            <span class="eyebrow">${sheet.tag}</span>
             <h3>${sheet.title}</h3>
-            <p class="muted" style="font-size: var(--text-sm);">${sheet.notes}</p>
           </div>
         </article>`
       ).join('')}
@@ -1209,18 +1133,18 @@ function initGalleryTab() {
 // ============================================================================
 function initTexturesTab() {
   const root = document.getElementById('panel-textures');
-  let globalTiled = false;
+
   const perCardTiled = Object.fromEntries(TERRAIN_MATERIALS.map((m) => [m.id, false]));
 
   root.innerHTML = `
     <div class="section-header">
       <div>
-        <p class="eyebrow">PROCEDURAL TERRAIN &amp; MOVEMENT COST LAB</p>
-        <h2>Roads, Mud Ruts, Forests &amp; Destructible Surfaces</h2>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; 04</p>
+        <h2>Terrain and movement</h2>
       </div>
       <div class="chip-row" role="group" aria-label="Global texture tiling mode">
-        <button type="button" class="chip is-active" data-global-tile="false">All 1×1 Detail</button>
-        <button type="button" class="chip" data-global-tile="true">All 3×3 Tile Check</button>
+        <button type="button" class="chip is-active" data-global-tile="false">Single tiles</button>
+        <button type="button" class="chip" data-global-tile="true">Repeat tiles</button>
       </div>
     </div>
 
@@ -1231,8 +1155,8 @@ function initTexturesTab() {
           <div class="card-meta">
             <span class="badge badge-accent">${mat.category}</span>
             <div class="chip-row" role="group" aria-label="${mat.name} tiling">
-              <button type="button" class="chip is-active" data-card-tile="${mat.id}:false">1×1 Detail</button>
-              <button type="button" class="chip" data-card-tile="${mat.id}:true">3×3 Tile Check</button>
+              <button type="button" class="chip is-active" data-card-tile="${mat.id}:false">1 × 1</button>
+              <button type="button" class="chip" data-card-tile="${mat.id}:true">3 × 3</button>
             </div>
           </div>
           <h3>${mat.name}</h3>
@@ -1260,10 +1184,10 @@ function initTexturesTab() {
     <article class="panel-card">
       <div class="card-meta">
         <div>
-          <p class="eyebrow">STUDIO PAINTED MATERIAL ATLAS</p>
-          <h3>Reference Terrain Sheet (Asphalt · Mud · Cobblestone · Birch · Rubble · River)</h3>
+          <p class="eyebrow">Concept art</p>
+          <h3>Surface studies</h3>
         </div>
-        <button type="button" class="btn" id="btn-open-terrain-atlas">Inspect Fullscreen</button>
+        <button type="button" class="btn" id="btn-open-terrain-atlas">Enlarge</button>
       </div>
       <button
         type="button"
@@ -1285,20 +1209,28 @@ function initTexturesTab() {
     const card = root.querySelector(`[data-mat-card="${matId}"]`);
     card.querySelectorAll('[data-card-tile]').forEach((btn) => {
       const [, flag] = btn.dataset.cardTile.split(':');
-      btn.classList.toggle('is-active', (flag === 'true') === perCardTiled[matId]);
+      const on = (flag === 'true') === perCardTiled[matId];
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
     });
   }
 
   function drawAllMaterials() {
     TERRAIN_MATERIALS.forEach((m) => drawMaterial(m.id));
+    syncTilingButtons();
+  }
+
+  function syncTilingButtons() {
     root.querySelectorAll('[data-global-tile]').forEach((btn) => {
-      btn.classList.toggle('is-active', (btn.dataset.globalTile === 'true') === globalTiled);
+      const on = Object.values(perCardTiled).every(tiled => tiled === (btn.dataset.globalTile === 'true'));
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
     });
   }
 
   root.querySelectorAll('[data-global-tile]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      globalTiled = btn.dataset.globalTile === 'true';
+      const globalTiled = btn.dataset.globalTile === 'true';
       TERRAIN_MATERIALS.forEach((m) => {
         perCardTiled[m.id] = globalTiled;
       });
@@ -1311,6 +1243,7 @@ function initTexturesTab() {
       const [matId, flag] = btn.dataset.cardTile.split(':');
       perCardTiled[matId] = flag === 'true';
       drawMaterial(matId);
+      syncTilingButtons();
     });
   });
 
@@ -1322,7 +1255,7 @@ function initTexturesTab() {
 }
 
 // ============================================================================
-// TAB 5: MAPS (1 OF 3)
+// TAB 5: TACTICAL MAP
 // ============================================================================
 function initMapsTab() {
   const root = document.getElementById('panel-maps');
@@ -1330,11 +1263,11 @@ function initMapsTab() {
 }
 
 // ============================================================================
-// TAB 6: HEADLESS ENGINE & ROADMAP
+// TAB 6: BATTLE SIMULATION
 // ============================================================================
 function initEngineTab() {
   const root = document.getElementById('panel-engine');
-  const { headlessArchitecture, pipeline, techComparison, roadmap } = ARCHITECTURE_STACK;
+
 
   const simConfig = {
     oreliaUsesSmoke: true,
@@ -1345,129 +1278,45 @@ function initEngineTab() {
   root.innerHTML = `
     <div class="section-header">
       <div>
-        <p class="eyebrow">100% HEADLESS DETERMINISTIC STATE MACHINE</p>
-        <h2>Zero-DOM Core, Monte-Carlo Balance &amp; Tech Stack</h2>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; 06</p>
+        <h2>Battle simulation</h2>
       </div>
-      <span class="muted">Renderer = read-only WebGL view consuming deterministic SimEvents.</span>
-    </div>
-
-    <div class="panel-card is-primary">
-      <p class="eyebrow">CORE TRANSITION CONTRACT</p>
-      <pre class="code-block">${headlessArchitecture.formula}</pre>
-      <div class="card-grid-2">
-        ${headlessArchitecture.principles
-          .map(
-            (pr) => `
-          <div class="metric-box">
-            <strong style="font-size: var(--text-base);">${pr.title}</strong>
-            <p class="muted" style="font-size: var(--text-sm);">${pr.detail}</p>
-          </div>`
-          )
-          .join('')}
-      </div>
-      <p class="eyebrow" style="margin-block-start: var(--space-xs);">SERIALIZABLE GAMESTATE SNAPSHOT</p>
-      <pre class="code-block">${headlessArchitecture.stateTree}</pre>
+      <p class="muted">Compare smoke and armor in a simplified model of the crossing.</p>
     </div>
 
     <section id="headless-runner-card" class="panel-card is-primary" aria-label="Live Headless Monte-Carlo Runner">
       <div class="card-meta">
         <div>
-          <p class="eyebrow">LIVE HEADLESS MONTE-CARLO BENCHMARK (SRC/HEADLESSSIM.JS)</p>
-          <h3>Siversk Bridge Automated Balance Sweeper</h3>
+          <p class="eyebrow">Scenario 01</p>
+          <h3>Siversk Steel Bridge</h3>
         </div>
         <span class="badge badge-accent" id="sim-seed-badge">SEED: ${simConfig.baseSeed}</span>
       </div>
 
       <div class="vfx-bar">
-        <span class="vfx-bar-label">DOCTRINE ASSUMPTIONS</span>
+        <span class="vfx-bar-label">Conditions</span>
         <button type="button" class="chip is-active" id="toggle-orelia-smoke">
-          Orelia Uses Smoke: ON
+          Orelian smoke ON
         </button>
         <button type="button" class="chip is-active" id="toggle-severia-armor">
-          Severia Heavy Armor: ON
+          Severian armor ON
         </button>
         <button type="button" class="btn btn-primary" id="btn-run-1000">
-          Run 1,000 Battles
+          Run 1,000
         </button>
         <button type="button" class="btn" id="btn-run-5000">
-          Run 5,000 Battles
+          Run 5,000
         </button>
       </div>
 
-      <div id="sim-results-output"></div>
+      <div id="sim-results-output" aria-live="polite"></div>
     </section>
 
-    <section aria-label="3D Render-Down Visual Pipeline">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">VISUAL TARGET ARCHITECTURE</p>
-          <h3>4-Step "3D Rendered-Down" Pipeline</h3>
-        </div>
-      </div>
-      <div class="card-grid-2" style="margin-block-start: var(--space-m);">
-        ${pipeline
-          .map(
-            (st) => `
-          <article class="panel-card">
-            <div class="card-meta">
-              <span class="badge badge-accent">STEP ${st.step}</span>
-            </div>
-            <h4>${st.title}</h4>
-            <p class="muted" style="font-size: var(--text-sm);">${st.detail}</p>
-          </article>`
-          )
-          .join('')}
-      </div>
-    </section>
-
-    <section aria-label="Technology Stack Decisions">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">TECHNOLOGY DECISIONS</p>
-          <h3>Dual-Target Engine &amp; Multiplayer Stack</h3>
-        </div>
-      </div>
-      <div class="card-grid-2" style="margin-block-start: var(--space-m);">
-        ${techComparison
-          .map(
-            (tc) => `
-          <article class="panel-card">
-            <span class="badge">${tc.label}</span>
-            <h4>${tc.choice}</h4>
-            <p class="muted" style="font-size: var(--text-sm);">${tc.why}</p>
-          </article>`
-          )
-          .join('')}
-      </div>
-    </section>
-
-    <section aria-label="Production Roadmap">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">EXECUTION SCHEDULE</p>
-          <h3>4-Phase Production Roadmap</h3>
-        </div>
-      </div>
-      <div class="card-grid" style="margin-block-start: var(--space-m);">
-        ${roadmap
-          .map(
-            (rm) => `
-          <article class="panel-card ${rm.status === 'done' || rm.status === 'next' ? 'is-primary' : ''}">
-            <div class="card-meta">
-              <span class="badge ${rm.status === 'done' || rm.status === 'next' ? 'badge-accent' : ''}">
-                ${rm.phase} · ${rm.status.toUpperCase()}
-              </span>
-              <span class="muted" style="font-size: var(--text-xs);">${rm.duration}</span>
-            </div>
-            <h4>${rm.name}</h4>
-            <ul class="bullet-list">
-              ${rm.deliverables.map((d) => `<li>${d}</li>`).join('')}
-            </ul>
-          </article>`
-          )
-          .join('')}
-      </div>
-    </section>
+    <details class="sim-explanation">
+      <summary>How the simulation works</summary>
+      <p>Orelia starts with 21 infantry and two armored vehicles. Severia has 24 infantry and either two or three vehicles. Smoke reduces incoming fire during the opening exchange.</p>
+      <p>Each trial ends when a side controls the bridge, loses its force or breaks morale. After 120 turns, the force with more control wins. Running the same settings with the same seed repeats the results.</p>
+    </details>
   `;
 
   const outputEl = root.querySelector('#sim-results-output');
@@ -1482,6 +1331,8 @@ function initEngineTab() {
       severiaHeavyArmor: simConfig.severiaHeavyArmor
     });
 
+    smokeBtn.setAttribute('aria-pressed', String(simConfig.oreliaUsesSmoke));
+    armorBtn.setAttribute('aria-pressed', String(simConfig.severiaHeavyArmor));
     outputEl.innerHTML = `
       <div class="sim-metrics-grid">
         <div class="metric-box">
@@ -1509,11 +1360,11 @@ function initEngineTab() {
           <strong>${res.routRatePct}%</strong>
         </div>
         <div class="metric-box">
-          <span>AVG EXPLOSIONS / MATCH</span>
+          <span>EXPLOSIONS / BATTLE</span>
           <strong>${res.avgExplosions}</strong>
         </div>
         <div class="metric-box">
-          <span>DETERMINISTIC FNV HASH</span>
+          <span>RESULT HASH</span>
           <strong style="color: var(--accent);">${res.lastHash}</strong>
         </div>
       </div>
@@ -1535,14 +1386,14 @@ function initEngineTab() {
   smokeBtn.addEventListener('click', () => {
     simConfig.oreliaUsesSmoke = !simConfig.oreliaUsesSmoke;
     smokeBtn.classList.toggle('is-active', simConfig.oreliaUsesSmoke);
-    smokeBtn.textContent = `Orelia Uses Smoke: ${simConfig.oreliaUsesSmoke ? 'ON' : 'OFF'}`;
+    smokeBtn.textContent = `Orelian smoke ${simConfig.oreliaUsesSmoke ? 'ON' : 'OFF'}`;
     executeBatch(1000);
   });
 
   armorBtn.addEventListener('click', () => {
     simConfig.severiaHeavyArmor = !simConfig.severiaHeavyArmor;
     armorBtn.classList.toggle('is-active', simConfig.severiaHeavyArmor);
-    armorBtn.textContent = `Severia Heavy Armor: ${simConfig.severiaHeavyArmor ? 'ON' : 'OFF'}`;
+    armorBtn.textContent = `Severian armor ${simConfig.severiaHeavyArmor ? 'ON' : 'OFF'}`;
     executeBatch(1000);
   });
 
@@ -1556,21 +1407,16 @@ function initEngineTab() {
 // ============================================================================
 // BOOTSTRAP
 // ============================================================================
-initOverviewTab();
-initStudioTabMarkup();
-initGalleryTab();
-initTexturesTab();
-initMapsTab();
-initEngineTab();
+// Studio labs build textures and run benchmarks. Only initialize a lab on demand.
+const tabInitializers = new Map([
+  ['overview', initOverviewTab], ['studio3d', initStudioTabMarkup],
+  ['gallery', initGalleryTab], ['textures', initTexturesTab], ['maps', initMapsTab],
+  ['engine', initEngineTab]
+]);
 
-const initialHashTab = window.location.hash.replace(/^#/, '');
-if (initialHashTab && tabPanels.some((p) => p.dataset.panel === initialHashTab)) {
-  switchTab(initialHashTab, { updateHash: false });
+function openLocation() {
+  const tab = window.location.hash.slice(1);
+  switchTab(tabPanels.some(p => p.dataset.panel === tab) ? tab : 'play', { updateHash: false });
 }
-
-window.addEventListener('hashchange', () => {
-  const hashTab = window.location.hash.replace(/^#/, '');
-  if (hashTab && hashTab !== activeTab) {
-    switchTab(hashTab, { updateHash: false });
-  }
-});
+openLocation();
+window.addEventListener('hashchange', openLocation);

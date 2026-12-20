@@ -1,0 +1,128 @@
+import { strikeProfile } from './strikeProfile.js';
+import { missionFor } from './mission.js';
+import { objectiveNames } from './commandPlan.js';
+
+// The expanded map shares the minimap projection. Positions are in world metres.
+export function drawOperations(ctx, state, controls, project) {
+  const { side, pending, selected, pointer, targeting, width } = controls;
+  const m = width / 960;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.textBaseline = 'middle';
+  const scale = Math.min(1.7, Math.max(1, 760 / (controls.displayWidth || width)));
+  ctx.font = 'bold ' + Math.round(15 * scale) + 'px system-ui, sans-serif';
+  const labels = [];
+  const tasks = missionFor(side).tasks;
+  function tag(x,y,label,color,vl,task = 0) {
+    const pad = task ? Math.round(26*scale) : 0;
+    const w = Math.ceil(ctx.measureText(label).width) + 12 + pad;
+    x = Math.max(2,Math.min(width-w-2,x-w/2));
+    ctx.fillStyle = '#101717ef';
+    ctx.fillRect(x,y-12*scale,w,24*scale);
+    if (task) {
+      ctx.fillStyle = '#f4c358';
+      ctx.fillRect(x,y-12*scale,pad,24*scale);
+      ctx.fillStyle = '#111917';
+      ctx.fillText('0'+task,x+3*scale,y);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(label,x+pad+6,y);
+    if (vl) labels.push({vl,x:x+w/2,y,hw:w/2,hh:12*scale});
+  }
+  for (const [index,vl] of state.vls.entries()) {
+    const [x,y] = project(vl.x,vl.z);
+    const color = vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
+    const radius = vl.radius*m;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color+'1a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x,y,radius,0,Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+    // Put labels beside the approaches, leaving the crossing free for orders.
+    // On small fields Ford and Span need opposite sides of the western crossing.
+    const sign = index === 0 || index === 2 || (index === 5 && scale > 1.15) ? -1 : 1;
+    const task = 1 + tasks.findIndex(t => t.vl === index);
+    tag(x + sign*(radius+(task ? 61 : 50)*scale),y,objectiveNames[index]+'  '+vl.points+(vl.contested?' !':''),color,vl,task);
+  }
+
+  for (const u of state.units) {
+    if (!u.alive || u.faction !== side) continue;
+    const proposed = controls.proposal?.find(c => c.unitIds.includes(u.id));
+    if (!proposed && !selected.has(u.id) && !pending.some(c => c.cmd === 'ORDER_UNITS' && c.unitIds.includes(u.id))) continue;
+    const route = [...u.waypoints];
+    for (const cmd of pending) {
+      if (cmd.cmd !== 'ORDER_UNITS' || !cmd.unitIds.includes(u.id)) continue;
+      if (!cmd.queue) route.length = 0;
+      if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) route.push(cmd);
+    }
+    if (proposed) route.push(proposed);
+    if (!route.length) continue;
+    ctx.beginPath();
+    ctx.moveTo(...project(u.x,u.z));
+    for (const p of route) ctx.lineTo(...project(p.x,p.z));
+    ctx.setLineDash([7,5]);
+    ctx.strokeStyle = proposed ? '#89e2ff' : selected.size > 3 ? '#f3f0c79a' : '#f3f0c7';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const contacts = [];
+  for (const u of state.units) {
+    if (u.faction !== side || !u.alive) continue;
+    const [x,y] = project(u.x,u.z);
+    const hw = Math.round(14*scale), hh = Math.round(11*scale);
+    let xi, yi;
+    // Test nearby positions in rings. Narrow maps need room in both axes.
+    for (let slot=0; slot<121; slot++) {
+      const ring = Math.ceil((Math.sqrt(slot+1)-1)/2);
+      const phase = ring ? (slot-(2*ring-1)**2) / (8*ring) * 2*Math.PI : 0;
+      xi = Math.max(hw+1,Math.min(width-hw-1, x + Math.round(ring*Math.cos(phase))*(2*hw+4)));
+      yi = Math.max(hh+1,Math.min(ctx.canvas.height-hh-1, y + Math.round(ring*Math.sin(phase))*(2*hh+4)));
+      if (![...contacts,...labels].some(c=>Math.abs(c.x-xi)<hw+c.hw+2 && Math.abs(c.y-yi)<hh+c.hh+2)) break;
+    }
+    contacts.push({x:xi, y:yi, unitId:u.id, hw, hh});
+    const color = side === 'orelia' ? '#ffda6c' : '#ff9989';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(xi,yi);
+    ctx.stroke();
+    const active = selected.has(u.id);
+    const proposed = controls.proposal?.some(c => c.unitIds.includes(u.id));
+    ctx.fillStyle = active ? '#fffcec' : '#101819';
+    ctx.fillRect(xi-hw,yi-hh,2*hw,2*hh);
+    ctx.strokeStyle = proposed ? '#89e2ff' : active ? '#fffcec' : color;
+    ctx.strokeRect(xi-hw,yi-hh,2*hw,2*hh);
+    ctx.fillStyle = active ? '#101819' : color;
+    const id = u.id.split('_').pop().padStart(2,'0');
+    ctx.fillText(id,xi-ctx.measureText(id).width/2,yi);
+  }
+  const strike = (x,z,kind,caption) => {
+    const { radius, scatter } = strikeProfile(side,kind);
+    const [cx,cy] = project(x,z);
+    const danger = kind === 'he' && state.units.some(u => u.faction === side && u.alive &&
+      Math.hypot(u.x-x,u.z-z) <= radius+scatter);
+    const color = kind === 'he' ? '#ff9d7d' : '#bbecff';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color+'36';
+    ctx.beginPath();
+    ctx.arc(cx,cy,(radius+scatter)*m,0,2*Math.PI);
+    ctx.fill();
+    ctx.stroke();
+    tag(cx,cy+(cy < 90 ? 1 : -1)*((radius+scatter)*m+17*scale),danger?'Friendlies at risk':caption,color);
+  };
+  for (const s of state.pendingStrikes) if (s.faction === side) {
+    strike(s.x,s.z,s.strikeKind,Math.max(0,(s.nextShellTick-state.tick)/controls.tickRate).toFixed(1)+' s');
+  }
+  for (const cmd of pending) if (cmd.cmd === 'CALL_OFFMAP') strike(cmd.x,cmd.z,cmd.strikeKind,'Planned');
+  if (pointer && targeting?.startsWith('OFFMAP_')) {
+    const kind = targeting === 'OFFMAP_HE' ? 'he' : 'smoke';
+    strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s');
+  }
+  ctx.restore();
+  return contacts.concat(labels);
+}

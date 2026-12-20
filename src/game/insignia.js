@@ -1,0 +1,44 @@
+// Single-stroke field symbols at a common scale for compact command keys.
+const symbols = {
+  FAST_MOVE: 'M2 5 9 12 2 19 M9 5 16 12 9 19 M16 5 23 12 16 19',
+  ATTACK_MOVE: 'M3 18 12 10 21 18 M3 11 12 3 21 11',
+  ASSAULT: 'M5 19 20 4 M13 4H20V11 M4 5 19 20 M4 12V5H11 M4 16 8 20 M16 20 20 16',
+  HOLD_FIRE: 'M2 12Q12 -1 22 12Q12 25 2 12Z M15 12A3 3 0 1 1 9 12 3 3 0 1 1 15 12 M3 21 21 3',
+  POP_SMOKE: 'M4 20V12H10V20Z M6 12V9H10 M12 8C8 5 12 2 15 5C18 1 24 7 19 9C21 14 13 14 14 10',
+  OFFMAP_SMOKE: 'M2 20H22 M5 16C0 16 2 10 5 10C4 6 9 4 12 8C13 1 22 4 19 10C24 10 23 16 19 16Z',
+  OFFMAP_HE: 'M20 12A8 8 0 1 1 4 12 8 8 0 1 1 20 12 M12 1V8 M12 16V23 M1 12H8 M16 12H23',
+  FALLBACK: 'M4 10H14Q20 10 20 16V20 M10 4 4 10 10 16',
+  CUTAWAY: 'M2 10 12 3 22 10 M5 13V21H19V13 M12 13V21 M5 16H12',
+  STOP: 'M8 3H16L21 8V16L16 21H8L3 16V8Z M8 12H16',
+  ALERT: 'M12 22C9 18 4 13 4 9A8 8 0 0 1 20 9C20 13 15 18 12 22Z M12 5V10 M12 13V13.2',
+  FOLLOW: 'M3 9V4H8 M16 4H21V9 M3 15V20H8 M16 20H21V15 M15 12A3 3 0 1 1 9 12 3 3 0 1 1 15 12'
+};
+
+export function equipCommands(bar) {
+  for (const button of bar.querySelectorAll('[data-cmd]')) {
+    button.insertAdjacentHTML('afterbegin', `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="${symbols[button.dataset.cmd]}"/></svg>`);
+  }
+}
+
+// Framed tactical symbols let the roster and selection read at the same scale.
+// Draw once when a roster button is created, independent of the simulation tick.
+const unitMarks = {
+  officer_drone: 'M2 17V3H26V17ZM2 8H26M14 8V17',
+  infantry: 'M2 17V3H26V17ZM2 3L26 17M2 17L26 3',
+  breach: 'M2 17V3H26V17ZM2 17L14 4L26 17M9 17L14 11L19 17',
+  atgm: 'M2 17V3H26V17ZM2 17L14 4L26 17M14 5V14M10 10H18',
+  tank: 'M2 17V3H26V17ZM10 6H18A4 4 0 0 1 18 14H10A4 4 0 0 1 10 6Z',
+  btr: 'M2 15V2H26V15ZM2 2L26 15M2 15L26 2M5 18H9M12 18H16M19 18H23',
+  ifv: 'M2 17V3H26V17ZM2 3L26 17M2 17L26 3M10 6H18A4 4 0 0 1 18 14H10A4 4 0 0 1 10 6Z',
+  scout: 'M2 17V3H26V17ZM2 17L26 3',
+  support: 'M2 17V3H26V17ZM14 16V5M10 9L14 5L18 9M8 12H20',
+  recon: 'M2 15V2H26V15ZM2 15L26 2M5 18H9M12 18H16M19 18H23',
+  engineer: 'M2 17V3H26V17ZM7 14V7H21V14M14 7V14'
+};
+
+export function unitInsignia(unit) {
+  const mark = unitMarks[unit.variant || unit.modelKey] ?? unitMarks.infantry;
+  return `<svg aria-hidden="true" class="unit-mark${unit.faction === 'severia' ? ' severian' : ''}" viewBox="0 0 28 20" fill="none"
+    stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="${mark}"/></svg>`;
+}

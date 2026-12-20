@@ -1,15 +1,8 @@
 #!/usr/bin/env node
-/**
- * Assembles /home/tkh/Work/iron-crossing/dist/ for Cloudflare Workers Static Assets:
- *  1. Copies index.html -> dist/index.html and rewrites ./node_modules/three/ -> ./vendor/three/
- *  2. Copies ONLY required Three.js runtime files (build/three.module.js, build/three.core.js, examples/jsm/**)
- *  3. Copies src/** -> dist/src/** (excluding Node-only CLI benchmark if desired, or keeping pure ES modules intact)
- *     and assets/previews/** -> dist/assets/previews/**
- *  4. Copies assets/models/*.glb -> dist/assets/models/ and runs scripts/optimize_glb_sizes.py so every .glb < 10 MiB
- *  5. Writes dist/_headers (proper MIME + immutable/revalidate caching) and dist/.assetsignore
- *  6. Verifies every single file in dist/ is < 24 MiB (Cloudflare Workers Static Assets 25 MiB limit)
- */
-
+// Bundle the shipping game and preserve the editable ES modules and GLBs in the checkout.
+// All image and mesh payloads are copied byte-for-byte for the current asset set.
+import { buildSync } from 'esbuild';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -18,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DIST_DIR = path.join(ROOT_DIR, 'dist');
+const solo = process.argv.includes('--solo');
+const DIST_DIR = path.join(ROOT_DIR, solo ? 'dist-solo' : 'dist');
 
 const BLENDER_PYTHON = path.join(ROOT_DIR, 'tools', 'blender', '4.5', 'python', 'bin', 'python3.11');
 const OPTIMIZE_SCRIPT = path.join(ROOT_DIR, 'scripts', 'optimize_glb_sizes.py');
@@ -63,6 +57,89 @@ function formatMiB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
+// Shipping a GLB for each pose used to ship the same multi-megabyte PNGs
+// with every pose. Use standard glTF relative image URIs for large duplicates.
+// Keep small images embedded to avoid a waterfall of tiny requests at launch.
+function shareModelTextures(dir) {
+  const images = new Map();
+  const models = [];
+  for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.glb'))) {
+    const filename = path.join(dir, file);
+    const bytes = fs.readFileSync(filename);
+    const jsonEnd = 20 + bytes.readUInt32LE(12);
+    const gltf = JSON.parse(bytes.subarray(20, jsonEnd));
+    const bin = bytes.subarray(jsonEnd + 8);
+    const shared = [];
+    for (const image of gltf.images || []) {
+      const view = gltf.bufferViews[image.bufferView];
+      if (!view || view.buffer !== 0 || view.byteLength < 512 * 1024) continue;
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png' }[image.mimeType];
+      if (!ext) continue;
+      const offset = view.byteOffset || 0;
+      const data = bin.subarray(offset, offset + view.byteLength);
+      if (data.length !== view.byteLength) throw Error('Truncated image in ' + file);
+      const uri = 'shared/' + createHash('sha256').update(data).digest('hex') + '.' + ext;
+      if (!images.has(uri)) images.set(uri, { data, count: 0 });
+      images.get(uri).count++;
+      shared.push({ image, uri });
+    }
+    if (shared.length) models.push({ filename, bytes, bin, gltf, shared });
+  }
+
+  ensureDir(path.join(dir, 'shared'));
+  let saved = 0;
+  for (const [uri, {data, count}] of images) {
+    if (count < 2) continue;
+    fs.writeFileSync(path.join(dir, uri), data);
+    saved -= data.length;
+  }
+  for (const {filename, bytes, bin, gltf, shared} of models) {
+    const removed = new Set();
+    for (const {image, uri} of shared) {
+      if (images.get(uri).count < 2) continue;
+      removed.add(image.bufferView);
+      delete image.bufferView;
+      image.uri = uri;
+    }
+    if (!removed.size) continue;
+
+    // Blender interleaves texture and geometry views. Reindex references,
+    // including sparse accessors, and align each remaining view to four bytes.
+    const index = new Map();
+    let end = 0;
+    const packed = Buffer.alloc(bin.length);
+    gltf.bufferViews = gltf.bufferViews.filter((view, i) => {
+      if (removed.has(i)) return false;
+      if (view.buffer !== 0) throw Error('Expected a single embedded buffer in ' + filename);
+      index.set(i, index.size);
+      const start = view.byteOffset || 0;
+      if (bin.copy(packed, end, start, start + view.byteLength) !== view.byteLength) {
+        throw Error('Truncated buffer in ' + filename);
+      }
+      view.byteOffset = end;
+      end += (view.byteLength + 3) & ~3;
+      return true;
+    });
+    gltf.buffers[0].byteLength = end;
+    const json = Buffer.from(JSON.stringify(gltf, (key, value) => {
+      if (key !== 'bufferView') return value;
+      if (!index.has(value)) throw Error('Dangling bufferView in ' + filename);
+      return index.get(value);
+    }));
+    const padded = (json.length + 3) & ~3;
+    const header = Buffer.alloc(28 + padded, 0x20);
+    bytes.copy(header, 0, 0, 20);
+    header.writeUInt32LE(header.length + end, 8);
+    header.writeUInt32LE(padded, 12);
+    json.copy(header, 20);
+    header.writeUInt32LE(end, 20 + padded);
+    header.write('BIN\0', 24 + padded);
+    fs.writeFileSync(filename, Buffer.concat([header, packed.subarray(0, end)]));
+    saved += bytes.length - header.length - end;
+  }
+  console.log(`[build_dist] Shared model textures saved ${formatMiB(saved)}`);
+}
+
 function main() {
   const t0 = Date.now();
   console.log(`[build_dist] Assembling Cloudflare Static Assets in ${DIST_DIR}...`);
@@ -71,37 +148,41 @@ function main() {
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   ensureDir(DIST_DIR);
 
-  // 1. Copy index.html and rewrite ./node_modules/three/ -> ./vendor/three/
-  const indexSrc = path.join(ROOT_DIR, 'index.html');
-  if (!fs.existsSync(indexSrc)) {
-    throw new Error(`Missing ${indexSrc}`);
-  }
-  const rawHtml = fs.readFileSync(indexSrc, 'utf8');
-  const rewrittenHtml = rawHtml.replaceAll('./node_modules/three/', './vendor/three/');
-  if (!rewrittenHtml.includes('./vendor/three/build/three.module.js')) {
-    throw new Error('Failed to rewrite Three.js importmap in dist/index.html');
-  }
-  fs.writeFileSync(path.join(DIST_DIR, 'index.html'), rewrittenHtml, 'utf8');
-  console.log('[build_dist] Wrote dist/index.html (importmap -> ./vendor/three/)');
-
-  // 2. Copy minimal Three.js runtime files
-  const threeBuildSrc = path.join(ROOT_DIR, 'node_modules', 'three', 'build');
-  const threeBuildDest = path.join(DIST_DIR, 'vendor', 'three', 'build');
-  ensureDir(threeBuildDest);
-  for (const fileName of ['three.module.js', 'three.core.js']) {
-    const srcFile = path.join(threeBuildSrc, fileName);
-    if (fs.existsSync(srcFile)) {
-      fs.copyFileSync(srcFile, path.join(threeBuildDest, fileName));
+  // A single module avoids chained requests for Three, its addons and the
+  // dynamically imported game controller. Only fingerprinted files are immutable.
+  const result = buildSync({
+    absWorkingDir: ROOT_DIR,
+    entryPoints: ['src/app.js'],
+    define: { __SOLO_BUILD__: String(solo) },
+    entryNames: 'runtime/[name]-[hash]',
+    outdir: DIST_DIR,
+    format: 'esm',
+    bundle: true,
+    minify: true,
+    metafile: true
+  });
+  const entry = Object.entries(result.metafile.outputs).find(([, meta]) => meta.entryPoint === 'src/app.js');
+  const script = './' + path.relative(DIST_DIR, path.resolve(ROOT_DIR, entry[0])).split(path.sep).join('/');
+  const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8')
+    .replace(/<script type="importmap">[\s\S]*?<\/script>/, '')
+    .replace('./src/app.js', script)
+    .replace('<head>', solo ? '<head>\n    <meta name="robots" content="noindex, nofollow" />' : '<head>');
+  if (!html.includes(script) || html.includes('node_modules/')) throw Error('Could not update game entry point');
+  if (solo) {
+    const runtime = fs.readFileSync(path.join(DIST_DIR, script), 'utf8');
+    if (/new WebSocket\(|CREATE_ROOM|JOIN_ROOM|data-(?:choice|set-mode)="mp"/.test(runtime)) {
+      throw Error('Solo release still contains multiplayer controls or a socket client');
     }
   }
-  const jsmCount = copyDirRecursive(
-    path.join(ROOT_DIR, 'node_modules', 'three', 'examples', 'jsm'),
-    path.join(DIST_DIR, 'vendor', 'three', 'examples', 'jsm')
-  );
-  console.log(`[build_dist] Copied Three.js runtime + ${jsmCount} JSM addon modules into dist/vendor/three/`);
-
-  // 3. Copy src/**, assets/previews/**, and assets/textures/**
-  const srcCount = copyDirRecursive(path.join(ROOT_DIR, 'src'), path.join(DIST_DIR, 'src'));
+  fs.writeFileSync(path.join(DIST_DIR, 'index.html'), html);
+  console.log(`[build_dist] Bundled ${Object.keys(result.metafile.inputs).length} modules into ${script} (${formatMiB(entry[1].bytes)})`);
+  for (const file of ['src/styles.css', 'src/game/field.css', 'src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/wordmark.svg']) {
+    const dest = path.join(DIST_DIR, file);
+    ensureDir(path.dirname(dest));
+    fs.copyFileSync(path.join(ROOT_DIR, file), dest);
+  }
+  fs.copyFileSync(path.join(ROOT_DIR, 'node_modules/three/LICENSE'), path.join(DIST_DIR, 'THREE-LICENSE.txt'));
+  copyDirRecursive(path.join(ROOT_DIR, 'assets', 'type'), path.join(DIST_DIR, 'assets', 'type'));
   const previewCount = copyDirRecursive(
     path.join(ROOT_DIR, 'assets', 'previews'),
     path.join(DIST_DIR, 'assets', 'previews')
@@ -111,10 +192,10 @@ function main() {
     path.join(DIST_DIR, 'assets', 'textures')
   );
   console.log(
-    `[build_dist] Copied ${srcCount} src files, ${previewCount} concept previews, and ${textureCount} PBR terrain textures`
+    `[build_dist] Copied ${previewCount} concept previews, and ${textureCount} PBR terrain textures`
   );
 
-  // 4. Copy assets/models/*.glb and optimize embedded textures
+  // Copy assets/models/*.glb and optimize embedded textures
   const modelsSrcDir = path.join(ROOT_DIR, 'assets', 'models');
   const modelsDestDir = path.join(DIST_DIR, 'assets', 'models');
   ensureDir(modelsDestDir);
@@ -135,10 +216,12 @@ function main() {
     execFileSync(pyBin, [OPTIMIZE_SCRIPT, modelsDestDir, '--threshold-mib', '9.5', '--max-mib', '10.0'], {
       stdio: 'inherit'
     });
+    shareModelTextures(modelsDestDir);
   }
 
-  // 5. Write Cloudflare Static Assets _headers and .assetsignore
+  // Write Cloudflare Static Assets _headers and .assetsignore
   const headersContent = [
+    ...(solo ? ['/*', '  X-Robots-Tag: noindex, nofollow', ''] : []),
     '/assets/models/*.glb',
     '  Content-Type: model/gltf-binary',
     '  Cache-Control: public, max-age=86400',
@@ -146,14 +229,17 @@ function main() {
     '/assets/textures/*',
     '  Cache-Control: public, max-age=86400',
     '',
-    '/vendor/three/*',
-    '  Cache-Control: public, max-age=604800, immutable',
+    '/runtime/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/assets/models/shared/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
     ''
   ].join('\n');
   fs.writeFileSync(path.join(DIST_DIR, '_headers'), headersContent, 'utf8');
   fs.writeFileSync(path.join(DIST_DIR, '.assetsignore'), '*.tmp\n.DS_Store\n', 'utf8');
 
-  // 6. Verify every file in dist/ is strictly < 24 MiB
+  // Verify every file in dist/ is strictly < 24 MiB
   const allFiles = walkFiles(DIST_DIR);
   let totalBytes = 0;
   let largestFile = { rel: '', size: 0 };

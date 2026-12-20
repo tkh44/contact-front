@@ -1,3 +1,4 @@
+import { loadModel } from './assetSource.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -1435,6 +1436,7 @@ export class Studio3D {
 
     this._lastTime = performance.now();
     this._elapsed = 0;
+    this._suspended = false;
     this._raf = requestAnimationFrame(() => this._loop());
   }
 
@@ -1512,8 +1514,19 @@ export class Studio3D {
     };
   }
 
+  setActive(active) {
+    if (this._disposed || this._suspended === !active) return;
+    this._suspended = !active;
+    if (this._suspended) {
+      cancelAnimationFrame(this._raf);
+      return;
+    }
+    this._lastTime = performance.now();
+    this._raf = requestAnimationFrame(() => this._loop());
+  }
+
   _renderOnce() {
-    if (this._disposed || this._contextLost) return;
+    if (this._disposed || this._suspended || this._contextLost) return;
     this.controls.update();
     this._renderScene();
   }
@@ -2721,6 +2734,7 @@ export class Studio3D {
   }
 
   resize() {
+    if (this._disposed || this._suspended) return;
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const rect = typeof parent.getBoundingClientRect === 'function' ? parent.getBoundingClientRect() : { width: 0, height: 0 };
@@ -2942,9 +2956,7 @@ export class Studio3D {
 
   _loadGltfCached(url) {
     if (!this._gltfCache.has(url)) {
-      const p = new Promise((resolve, reject) => {
-        this.gltfLoader.load(url, resolve, undefined, reject);
-      }).catch((err) => {
+      const p = loadModel(this.gltfLoader, url).catch((err) => {
         this._gltfCache.delete(url);
         throw err;
       });
@@ -3211,7 +3223,7 @@ export class Studio3D {
   }
 
   _loop() {
-    if (this._disposed) return;
+    if (this._disposed || this._suspended) return;
     this._raf = requestAnimationFrame(() => this._loop());
     if (this._contextLost) return;
     const now = performance.now();

@@ -23,6 +23,7 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',

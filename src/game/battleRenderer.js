@@ -1,9 +1,13 @@
+import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
 // Owns 960m × 640m Siversk Steel Bridge 3D terrain, animated river water, async 1K PBR .glb pool,
 // dynamic roof cutaways & forest canopy fade, individual soldier/turret rendering, projected HUD plates,
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
+import { strikeProfile } from './strikeProfile.js';
+import { drawUnitPlates, placePlate } from './unitPlates.js';
+import { drawFieldMap } from './fieldMap.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -12,6 +16,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { addRiparianDetails } from './riparian.js';
+import { fieldMap, harvestShader } from './farmland.js';
+import { addFarmProps } from './farmProps.js';
+import { addSettlement } from './settlement.js';
+import { engagementRange, hasClearShot, SIM_TICK_RATE } from './simCore.js';
+import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, setStride, tacticalModelScale, fitSpecialistKit } from './worldModels.js';
 
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
 
@@ -155,7 +165,6 @@ class SoftwareBattleRenderer {
   render(scene, camera) {
     const ctx = this.ctx;
     if (!ctx) return;
-    scene.updateMatrixWorld(true);
     camera.updateMatrixWorld();
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     this._vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -164,70 +173,7 @@ class SoftwareBattleRenderer {
     const H = this.height;
     ctx.save();
     ctx.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
-    ctx.fillStyle = '#242b22';
-    ctx.fillRect(0, 0, W, H);
-
-    // Draw river ribbon
-    const a = [];
-    const b = [];
-    ctx.fillStyle = '#182830';
-    ctx.beginPath();
-    let started = false;
-    for (let x = -480; x <= 480; x += 24) {
-      const zc = getRiverCenterZ(x);
-      if (this._proj(x, 0, zc - 35, a)) {
-        if (!started) {
-          ctx.moveTo(a[0], a[1]);
-          started = true;
-        } else ctx.lineTo(a[0], a[1]);
-      }
-    }
-    for (let x = 480; x >= -480; x -= 24) {
-      const zc = getRiverCenterZ(x);
-      if (this._proj(x, 0, zc + 35, a)) ctx.lineTo(a[0], a[1]);
-    }
-    if (started) {
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Bridge deck
-    if (this._proj(-10, 4.5, -46, a) && this._proj(10, 4.5, 46, b)) {
-      const c = [];
-      const d = [];
-      this._proj(10, 4.5, -46, c);
-      this._proj(-10, 4.5, 46, d);
-      ctx.fillStyle = '#484e54';
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(c[0], c[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.lineTo(d[0], d[1]);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    const st = this._owner?._latestState;
-    if (st?.buildings) {
-      for (const bldg of st.buildings) {
-        const y = getGroundY(bldg.x, bldg.z);
-        if (this._proj(bldg.x, y + 3, bldg.z, a)) {
-          ctx.fillStyle = bldg.state === 'rubbled' ? '#4a3d34' : '#6c6a63';
-          ctx.fillRect(a[0] - 12, a[1] - 9, 24, 18);
-        }
-      }
-    }
-    if (st?.units) {
-      for (const u of st.units) {
-        if (u.alive === false) continue;
-        if (this._proj(u.x, getSurfaceY(u.x, u.z) + 1.0, u.z, a)) {
-          ctx.fillStyle = u.faction === 'severia' ? '#e04242' : '#f2bf30';
-          ctx.beginPath();
-          ctx.arc(a[0], a[1], u.isVehicle ? 6 : 4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
+    drawFieldMap(ctx, this._owner, this._proj.bind(this), W, H);
     ctx.restore();
   }
 
@@ -307,7 +253,7 @@ export class BattleRenderer {
     // Scene & atmospheric autumn mist
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x181e24);
-    this.scene.fog = new THREE.FogExp2(0x1c2329, 0.00105);
+    this.scene.fog = new THREE.FogExp2(0xb7b4a6, 0.00041);
 
     // RoomEnvironment PBR IBL
     if (this.isWebGL) {
@@ -317,7 +263,7 @@ export class BattleRenderer {
         this._envRT = this._pmrem.fromScene(roomEnv, 0.04);
         roomEnv.dispose();
         this.scene.environment = this._envRT.texture;
-        this.scene.environmentIntensity = 0.56;
+        this.scene.environmentIntensity = 0.30;
         // Clear any one-time ANGLE/SwiftShader PMREM probe flag
         this.renderer.getContext?.()?.getError?.();
       } catch {
@@ -327,19 +273,24 @@ export class BattleRenderer {
     }
 
     // Steep Close Combat Diorama Cameras:
-    // 'pbr' -> 32° FOV Perspective at steep 66° tactical pitch
-    // 'cc2' -> True Orthographic camera + 0.62 quantized pixel-crisp buffer
+    // 'pbr' -> 32° FOV perspective with a steeper pitch at high altitude
+    // 'cc2' -> orthographic camera with a quantized buffer
     this.perspCamera = new THREE.PerspectiveCamera(32, 16 / 9, 1.5, 1100);
     this.orthoCamera = new THREE.OrthographicCamera(-80, 80, 45, -45, 1.5, 1100);
     this.activeCamera = this.perspCamera;
 
-    // Camera rig parameters (height 28m street firefight -> 240m full bridge overview)
+    // Camera rig parameters
     this.camTarget = new THREE.Vector3(0, 2.0, 80);
     this._desiredCamTarget = new THREE.Vector3(0, 2.0, 80);
     this.camHeight = 96;
     this._desiredCamHeight = 96;
-    this.camPitch = THREE.MathUtils.degToRad(66); // 66° steep Close Combat elevation angle
-    this.camYaw = 0; // North (-Z) is up on screen, South (+Z) is bottom
+    this.camPitch = THREE.MathUtils.degToRad(48);
+    this.camYaw = Math.PI / 5;
+    this._desiredYaw = this.camYaw;
+    this._plateHits = [];
+    this._pickBox = new THREE.Box3();
+    this.inMenu = false;
+    this.suspended = false;
 
     // Post-processing (EffectComposer + UnrealBloomPass + OutputPass)
     this.composer = null;
@@ -364,7 +315,6 @@ export class BattleRenderer {
     this.propsGroup = new THREE.Group();
     this.vlsGroup = new THREE.Group();
     this.unitsGroup = new THREE.Group();
-    this.ordersGroup = new THREE.Group();
     this.previewGroup = new THREE.Group();
     this.smokeScreenGroup = new THREE.Group();
     this.vfxGroup = new THREE.Group();
@@ -376,7 +326,6 @@ export class BattleRenderer {
       this.propsGroup,
       this.vlsGroup,
       this.unitsGroup,
-      this.ordersGroup,
       this.previewGroup,
       this.smokeScreenGroup,
       this.vfxGroup
@@ -480,6 +429,7 @@ export class BattleRenderer {
       };
       this._onContextRestored = () => {
         this._contextLost = false;
+        this._bufferSize = null;
         this.resize();
       };
       this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
@@ -571,17 +521,17 @@ export class BattleRenderer {
     this.scene.add(this.hemiLight);
 
     // Late-autumn directional sun casting razor-sharp Close Combat tactical shadows
-    this._sunDir = new THREE.Vector3(0.46, 0.75, 0.47).normalize();
-    this.sun = new THREE.DirectionalLight(0xfff0d4, 2.05);
+    this._sunDir = new THREE.Vector3(0.79, 0.73, -0.52).normalize();
+    this.sun = new THREE.DirectionalLight(0xffefd5, 2.6);
     this.sun.position.copy(this._sunDir).multiplyScalar(240);
     this.sun.castShadow = true;
 
     const maxTex = this.renderer?.capabilities?.maxTextureSize || 2048;
-    this._shadowMapSize = Math.min(4096, maxTex >= 4096 ? 4096 : 2048);
+    this._shadowMapSize = Math.min(maxTex, (this.canvas.parentElement?.clientWidth || 0) >= 1600 ? 4096 : 2048);
     this.sun.shadow.mapSize.set(this._shadowMapSize, this._shadowMapSize);
     this.sun.shadow.camera.near = 20;
-    this.sun.shadow.camera.far = 560;
-    this.sun.shadow.bias = -0.00035;
+    this.sun.shadow.camera.far = 1100;
+    this.sun.shadow.bias = -0.00012;
     this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 1.8;
     this.scene.add(this.sun);
@@ -595,7 +545,7 @@ export class BattleRenderer {
   // Updates directional shadow frustum to tightly track camera target & zoom height (texel-snapped for zero shimmer!)
   _updateShadowFrustum() {
     if (!this.sun) return;
-    const span = clamp(this.camHeight * 1.28, 48, 250);
+    const span = clamp(this.camHeight * 1.10, 34, 495);
     const texelWorld = (span * 2) / this._shadowMapSize;
     const snapX = Math.round(this.camTarget.x / texelWorld) * texelWorld;
     const snapZ = Math.round(this.camTarget.z / texelWorld) * texelWorld;
@@ -603,9 +553,9 @@ export class BattleRenderer {
     this.sun.target.position.set(snapX, this.camTarget.y, snapZ);
     this.sun.target.updateMatrixWorld();
     this.sun.position.set(
-      snapX + this._sunDir.x * 260,
-      this.camTarget.y + this._sunDir.y * 260,
-      snapZ + this._sunDir.z * 260
+      snapX + this._sunDir.x * 540,
+      this.camTarget.y + this._sunDir.y * 540,
+      snapZ + this._sunDir.z * 540
     );
 
     const sc = this.sun.shadow.camera;
@@ -676,9 +626,9 @@ export class BattleRenderer {
       return t;
     };
 
-    // Builds an immediate seamless 256×256 procedural PBR seed set (albedo + normal + roughness + packed normRough)
+    // Small provisional maps keep the first frame inexpensive (albedo + normal + roughness + packed normRough)
     const createSeedSet = (kind) => {
-      const sz = 256;
+      const sz = 96;
       const albC = makeCanvas(sz);
       const nrmC = makeCanvas(sz);
       const rghC = makeCanvas(sz);
@@ -702,7 +652,7 @@ export class BattleRenderer {
       const hMap = new Float32Array(sz * sz);
       const roughArr = new Float32Array(sz * sz);
 
-      // Periodic deterministic hash for seamless 256×256 procedural seed relief
+      // Periodic deterministic hash for seamless procedural seed relief
       const hashP = (ix, iy, s) => {
         const wx = ((ix % s) + s) % s;
         const wy = ((iy % s) + s) % s;
@@ -889,22 +839,6 @@ export class BattleRenderer {
       polygonOffsetUnits: -2
     });
 
-    this._forestApronMat = new THREE.MeshStandardMaterial({
-      map: this._terrainPbr.forest.albedo,
-      normalMap: this._terrainPbr.forest.normal,
-      normalScale: new THREE.Vector2(1.15, 1.15),
-      roughnessMap: this._terrainPbr.forest.roughness,
-      roughness: 0.95,
-      metalness: 0.02,
-      alphaMap: featherAlpha,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1
-    });
-
     this._trackRutMat = new THREE.MeshStandardMaterial({
       map: this._terrainPbr.mudroad.albedo,
       normalMap: this._terrainPbr.mudroad.normal,
@@ -950,7 +884,7 @@ export class BattleRenderer {
         img.decoding = 'async';
         img.onload = () => resolve(img);
         img.onerror = reject;
-        img.src = url;
+        img.src = textureSource(url);
       });
 
     Promise.all([
@@ -962,53 +896,31 @@ export class BattleRenderer {
         if (this._disposed) return;
         const S = Math.min(1024, albImg.naturalWidth || 1024);
 
-        const mkCanvas = () => {
-          const c = document.createElement('canvas');
-          c.width = S;
-          c.height = S;
-          return c;
-        };
-
-        // Allocate fresh 1024×1024 CanvasTextures so WebGL2 immutable texStorage2D gets full 1K mipmaps cleanly!
-        const albC = mkCanvas();
-        albC.getContext('2d').drawImage(albImg, 0, 0, S, S);
-        const nextAlb = configTex(new THREE.CanvasTexture(albC), true);
-
-        const nrmC = mkCanvas();
-        const nCtx = nrmC.getContext('2d');
-        nCtx.drawImage(nrmImg, 0, 0, S, S);
-        const nextNrm = configTex(new THREE.CanvasTexture(nrmC), false);
-
-        const rghC = mkCanvas();
-        const rCtx = rghC.getContext('2d');
-        rCtx.drawImage(rghImg, 0, 0, S, S);
-        const nextRgh = configTex(new THREE.CanvasTexture(rghC), false);
-
-        const nrC = mkCanvas();
-        const nrCtx = nrC.getContext('2d');
-        const nData = nCtx.getImageData(0, 0, S, S).data;
-        const rData = rCtx.getImageData(0, 0, S, S).data;
-        const packed = nrCtx.createImageData(S, S);
-        const pData = packed.data;
-        for (let i = 0; i < pData.length; i += 4) {
-          pData[i] = nData[i];
-          pData[i + 1] = nData[i + 1];
-          pData[i + 2] = rData[i];
-          pData[i + 3] = 255;
+        // Upload source images directly. Only terrain layers need a packed
+        // normal/roughness map, so rubble and water avoid CPU pixel readback.
+        const nextAlb = configTex(new THREE.Texture(albImg), true);
+        const nextNrm = configTex(new THREE.Texture(nrmImg));
+        const nextRgh = configTex(new THREE.Texture(rghImg));
+        let nextNR = null;
+        if (id !== 'rubble' && id !== 'river') {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = S;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(nrmImg, 0, 0, S, S);
+          const packed = ctx.getImageData(0, 0, S, S);
+          ctx.drawImage(rghImg, 0, 0, S, S);
+          const roughness = ctx.getImageData(0, 0, S, S).data;
+          for (let i = 0; i < roughness.length; i += 4) packed.data[i + 2] = roughness[i];
+          ctx.putImageData(packed, 0, 0);
+          nextNR = configTex(new THREE.CanvasTexture(canvas));
         }
-        nrCtx.putImageData(packed, 0, 0);
-        const nextNR = configTex(new THREE.CanvasTexture(nrC), false);
 
-        // Dispose 256×256 procedural seed textures cleanly
         const oldAlb = slot.albedo;
         const oldNrm = slot.normal;
         const oldRgh = slot.roughness;
         const oldNR = slot.normRough;
 
-        slot.albC = albC;
-        slot.nrmC = nrmC;
-        slot.rghC = rghC;
-        slot.nrC = nrC;
+        slot.albC = slot.nrmC = slot.rghC = slot.nrC = null;
         slot.albedo = nextAlb;
         slot.normal = nextNrm;
         slot.roughness = nextRgh;
@@ -1039,12 +951,6 @@ export class BattleRenderer {
           this._rubbleCraterMat.roughnessMap = nextRgh;
           this._rubbleCraterMat.needsUpdate = true;
         }
-        if (id === 'forest' && this._forestApronMat) {
-          this._forestApronMat.map = nextAlb;
-          this._forestApronMat.normalMap = nextNrm;
-          this._forestApronMat.roughnessMap = nextRgh;
-          this._forestApronMat.needsUpdate = true;
-        }
         if (id === 'mudroad' && this._trackRutMat) {
           this._trackRutMat.map = nextAlb;
           this._trackRutMat.normalMap = nextNrm;
@@ -1066,85 +972,163 @@ export class BattleRenderer {
   // CUSTOM GLSL 960m × 640m TERRAIN SHADER + ANIMATED SIVERSK RIVER WATER SHADER
   // ============================================================================
 
+  // Bake normalized distances to each road network once. Filtering at the fragment
+  // position keeps street edges aligned with the simulation even on a 4 m mesh.
+  _buildRoadMask(bounds) {
+    const { width, depth, minX, minZ } = bounds;
+    const data = new Uint8Array(width * depth * 4).fill(255);
+    const channels = { asphalt: 0, cobblestone: 1, mud_road: 2 };
+    for (const { kind, x1, z1, x2, z2, halfWidth } of MapData.ROAD_SEGMENTS) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const invLenSq = 1 / Math.max(0.001, dx * dx + dz * dz);
+      const extent = Math.ceil(2 * halfWidth);
+      const left = Math.max(minX, Math.floor(Math.min(x1, x2)) - extent);
+      const right = Math.min(minX + width, Math.ceil(Math.max(x1, x2)) + extent);
+      const top = Math.max(minZ, Math.floor(Math.min(z1, z2)) - extent);
+      const bottom = Math.min(minZ + depth, Math.ceil(Math.max(z1, z2)) + extent);
+      for (let z = top; z < bottom; z++) {
+        for (let x = left; x < right; x++) {
+          const px = x + 0.5 - x1;
+          const pz = z + 0.5 - z1;
+          const t = clamp((px * dx + pz * dz) * invLenSq, 0, 1);
+          const distance = Math.sqrt((px - dx * t) ** 2 + (pz - dz * t) ** 2);
+          const i = ((z - minZ) * width + x - minX) * 4 + channels[kind];
+          // Smooth union of the distance bands gives trucks a rounded turning
+          // apron at intersections while preserving the straight carriageways.
+          const d = distance / halfWidth;
+          const old = data[i] / 127.5;
+          const blend = Math.max(0, 0.78 - Math.abs(d - old));
+          const rounded = Math.min(d, old) - blend * blend / (4 * 0.78);
+          data[i] = Math.max(0, Math.round(rounded * 127.5));
+        }
+      }
+    }
+    // The spare channel stores distance from foundations. Keep contact darkening
+    // around the footprint when the standing building changes to a rubble pile.
+    for (const b of MapData.INITIAL_BUILDINGS) {
+      const rx = b.width * 0.5;
+      const rz = b.depth * 0.5;
+      for (let z = Math.floor(b.z - rz) - 10; z < b.z + rz + 10; z++) {
+        for (let x = Math.floor(b.x - rx) - 10; x < b.x + rx + 10; x++) {
+          if (x < minX || x >= minX + width || z < minZ || z >= minZ + depth) continue;
+          const dx = Math.max(0, Math.abs(x + 0.5 - b.x) - rx);
+          const dz = Math.max(0, Math.abs(z + 0.5 - b.z) - rz);
+          const i = ((z - minZ) * width + x - minX) * 4 + 3;
+          data[i] = Math.min(data[i], Math.round(Math.sqrt(dx * dx + dz * dz) * 25.5));
+        }
+      }
+    }
+    const mask = new THREE.DataTexture(data, width, depth, THREE.RGBAFormat);
+    mask.minFilter = mask.magFilter = THREE.LinearFilter;
+    mask.needsUpdate = true;
+    this._fowTexture.addEventListener('dispose', () => mask.dispose());
+    return mask;
+  }
+
+  // Clustered stones and dry grass tie the waterline and roads to the ground.
+  // Spatial batches allow frustum culling at street level without per-frame work.
+  _scatterVerges() {
+    let seed = 0x296a71b;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const stone = new THREE.IcosahedronGeometry(1, 0);
+    const blades = [];
+    const colors = [];
+    for (let i = 0; i < 9; i++) {
+      const angle = i * 2.4;
+      const x = Math.cos(angle);
+      const z = Math.sin(angle);
+      const r = 0.04 + random() * 0.29;
+      const h = 0.52 + random() * 0.61;
+      blades.push(x * r - z * 0.12, -0.09, z * r + x * 0.12,
+                  x * r + z * 0.12, -0.09, z * r - x * 0.12,
+                  x * (r + 0.35) + 0.1, h, z * (r + 0.35));
+      colors.push(0.23, 0.21, 0.18, 0.32, 0.30, 0.24, 1.0, 0.97, 0.78);
+    }
+    const grass = new THREE.BufferGeometry();
+    grass.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
+    grass.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    grass.computeVertexNormals();
+    const stalks = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const gravel = new THREE.MeshLambertMaterial();
+    const batches = new Map();
+    const add = (rock, x, z, size) => {
+      const key = [Math.floor(x / 144), Math.floor(z / 144), rock].join('/');
+      if (!batches.has(key)) batches.set(key, { rock, items: [] });
+      batches.get(key).items.push({ x, z, size });
+    };
+    const { minX, maxX, minZ, maxZ } = getMapBounds();
+    for (const side of [-1, 1]) {
+      for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
+        if (Math.abs(at) < 15 || Math.abs(at + 312) < 12) continue;
+        const rock = random() < 0.64;
+        const reach = rock ? random() * 5 - 0.5 : 3.4 + random() * 8;
+        for (let i = 0; i < 6; i++) {
+          const x = at + (random() - 0.5) * 4.2;
+          const z = getRiverCenterZ(x) + side * (getRiverHalfW(x) + reach + random() * 1.6);
+          add(rock, x, z, rock ? 0.12 + random() ** 3 * 0.59 : 0.32 + random() * 0.71);
+        }
+      }
+      for (const { x1, x2, z1, z2, halfWidth } of MapData.ROAD_SEGMENTS) {
+        const len = Math.hypot(x2 - x1, z2 - z1);
+        const dx = (x2 - x1) / len;
+        const dz = (z2 - z1) / len;
+        for (let t = 0; t < len; t += 2 + random() * 7) {
+          const margin = side * (halfWidth + 0.9 + random() ** 2 * 5.0);
+          for (let i = 0; i < 4; i++) {
+            const d = t + random() * 2.3;
+            const x = x1 + dx * d - dz * margin + random() - 0.5;
+            const z = z1 + dz * d + dx * margin + random() - 0.5;
+            if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) continue;
+            if (getTerrainKind(x, z) !== 'field') continue;
+            add(false, x, z, 0.22 + random() * 0.52);
+          }
+        }
+      }
+    }
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    for (const { rock, items } of batches.values()) {
+      const mesh = new THREE.InstancedMesh(rock ? stone : grass, rock ? gravel : stalks, items.length);
+      mesh.name = rock ? 'river-gravel' : 'verge-grass';
+      mesh.receiveShadow = true;
+      mesh.castShadow = rock;
+      const palette = rock ? [0x736a5f, 0x9e9384, 0x5c554e, 0x8a857f] : [0xbba561, 0x96884e, 0x8a8947, 0xa9874c];
+      items.forEach(({x, z, size}, i) => {
+        dummy.position.set(x, getGroundY(x, z), z);
+        dummy.rotation.set(0, random() * Math.PI * 2, rock ? random() * 0.36 : 0);
+        dummy.scale.set(size, rock ? size * (0.36 + random() * 0.48) : size, size * (0.55 + random() * 0.54));
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, tint.setHex(palette[Math.floor(random() * palette.length)]));
+      });
+      this.worldGroup.add(mesh);
+    }
+  }
+
   _buildTerrainAndRiver() {
     const bounds = getMapBounds();
-    const segX = 240;
-    const segZ = 160;
-    const geo = new THREE.PlaneGeometry(bounds.width, bounds.depth, segX, segZ);
+    const geo = new THREE.PlaneGeometry(bounds.width, bounds.depth, 240, 160);
     geo.rotateX(-Math.PI / 2);
-
     const pos = geo.attributes.position;
-    const vertCount = pos.count;
-    const biomeA = new Float32Array(vertCount * 4); // x:field, y:asphalt, z:cobble, w:mud_road
-    const biomeB = new Float32Array(vertCount * 4); // x:forest, y:riverbank/ford, z:rock_ridge, w:urban
-
-    const sampleBiomeWeights = (wx, wz, wy) => {
-      const wA = [0, 0, 0, 0];
-      const wB = [0, 0, 0, 0];
-      const offsets = [
-        [0, 0, 2.2],
-        [-2.6, 0, 1],
-        [2.6, 0, 1],
-        [0, -2.6, 1],
-        [0, 2.6, 1]
-      ];
-      for (let k = 0; k < offsets.length; k++) {
-        const sx = wx + offsets[k][0];
-        const sz = wz + offsets[k][1];
-        const wt = offsets[k][2];
-        const kind = getTerrainKind(sx, sz);
-        if (kind === 'asphalt' || kind === 'bridge') wA[1] += wt * 1.4;
-        else if (kind === 'cobblestone') wA[2] += wt * 1.35;
-        else if (kind === 'mud_road') wA[3] += wt * 1.3;
-        else if (kind === 'forest') wB[0] += wt * 1.15;
-        else if (kind === 'water' || kind === 'ford') wB[1] += wt * 1.3;
-        else if (kind === 'urban') wB[3] += wt * 1.1;
-        else wA[0] += wt;
-      }
-      // Rocky pine ridge blend on elevated NE slopes
-      if (wy > 5.2 && wx > 155 && wz < -55) {
-        wB[2] += clamp((wy - 5.2) * 0.45, 0, 3.2);
-      }
-      // Muddy shoreline transition along Siversk River banks
-      const riverDist = Math.abs(wz - getRiverCenterZ(wx));
-      const hw = getRiverHalfW(wx);
-      if (riverDist < hw + 9) {
-        wB[1] += (1 - clamp((riverDist - (hw - 2)) / 11, 0, 1)) * 2.4;
-      }
-
-      const sum = wA[0] + wA[1] + wA[2] + wA[3] + wB[0] + wB[1] + wB[2] + wB[3] || 1;
-      return [
-        wA[0] / sum,
-        wA[1] / sum,
-        wA[2] / sum,
-        wA[3] / sum,
-        wB[0] / sum,
-        wB[1] / sum,
-        wB[2] / sum,
-        wB[3] / sum
-      ];
-    };
-
-    for (let i = 0; i < vertCount; i++) {
+    const biomes = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i);
-      const wz = pos.getZ(i);
+      // Align the last earthwork row with the ends of the elevated bridge deck.
+      const z = pos.getZ(i);
+      const wz = Math.abs(z) === 48 ? Math.sign(z) * 46 : z;
       const wy = getGroundY(wx, wz);
-      pos.setY(i, wy);
-
-      const bw = sampleBiomeWeights(wx, wz, wy);
-      const i4 = i * 4;
-      biomeA[i4] = bw[0];
-      biomeA[i4 + 1] = bw[1];
-      biomeA[i4 + 2] = bw[2];
-      biomeA[i4 + 3] = bw[3];
-      biomeB[i4] = bw[4];
-      biomeB[i4 + 1] = bw[5];
-      biomeB[i4 + 2] = bw[6];
-      biomeB[i4 + 3] = bw[7];
+      pos.setXYZ(i, wx, wy, wz);
+      const distance = Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx);
+      biomes[i * 4] = MapData.isInForestAt(wx, wz) ? 1 : 0;
+      biomes[i * 4 + 1] = clamp((10 - distance) / 12, 0, 1);
+      biomes[i * 4 + 2] = clamp((wy - 5.2) / 15, 0, 0.65);
+      biomes[i * 4 + 3] = getTerrainKind(wx, wz) === 'urban' ? 1 : 0;
     }
-
-    geo.setAttribute('aBiomeA', new THREE.BufferAttribute(biomeA, 4));
-    geo.setAttribute('aBiomeB', new THREE.BufferAttribute(biomeB, 4));
+    geo.setAttribute('aBiomeB', new THREE.BufferAttribute(biomes, 4));
     geo.computeVertexNormals();
 
     // PBR MeshStandardMaterial augmented with custom GLSL multi-biome splatting + FoW LOS darkening
@@ -1155,7 +1139,11 @@ export class BattleRenderer {
       envMapIntensity: 0.45
     });
 
+    const parcels = fieldMap(THREE, bounds);
+    this._fowTexture.addEventListener('dispose', () => parcels.dispose());
     this._terrainUniforms = {
+      uFieldMap: { value: parcels },
+      uRoadMask: { value: this._buildRoadMask(bounds) },
       uFowMap: { value: this._fowTexture },
       uAsphaltMap: { value: this._terrainPbr.asphalt.albedo },
       uAsphaltNR: { value: this._terrainPbr.asphalt.normRough },
@@ -1178,9 +1166,7 @@ export class BattleRenderer {
         .replace(
           '#include <common>',
           `#include <common>
-          attribute vec4 aBiomeA;
           attribute vec4 aBiomeB;
-          varying vec4 vBiomeA;
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
           varying vec3 vViewAxisX;
@@ -1189,7 +1175,6 @@ export class BattleRenderer {
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          vBiomeA = aBiomeA;
           vBiomeB = aBiomeB;
           vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vViewAxisX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
@@ -1200,6 +1185,8 @@ export class BattleRenderer {
         .replace(
           '#include <common>',
           `#include <common>
+          uniform sampler2D uRoadMask;
+          uniform sampler2D uFieldMap;
           uniform sampler2D uFowMap;
           uniform sampler2D uAsphaltMap;
           uniform sampler2D uAsphaltNR;
@@ -1213,7 +1200,6 @@ export class BattleRenderer {
           uniform vec2 uMapSize;
           uniform float uDeployPhase;
           uniform float uPlayerIsOrelia;
-          varying vec4 vBiomeA;
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
           varying vec3 vViewAxisX;
@@ -1224,96 +1210,107 @@ export class BattleRenderer {
           '#include <map_fragment>',
           `
           vec2 wp = vWorldPos.xz;
-          float macroN = fbm(wp * 0.022);
-          float midN = fbm(wp * 0.14);
-          float microN = vnoise(wp * 1.15);
+          vec4 network = texture2D(uRoadMask, (wp - uMapMin) / uMapSize);
+          vec3 roadDist = network.rgb * 2.0;
+          float macroN = fbm(wp * 0.027);
+          float midN = fbm(wp * 0.18);
+          float microN = vnoise(wp * 1.65);
+          float wear = (midN - 0.5) + 0.55 * (microN - 0.5);
 
-          // Anti-tiling dual-scale UVs (crisp 8.5m street detail + rotated 29m macro detail)
-          vec2 uvRoad = wp * 0.118;
-          vec2 uvCobble = wp * 0.145;
-          vec2 uvMud = wp * 0.125;
-          vec2 uvNatA = wp * 0.105;
+          // The road photographs contain painted lines and parallel tyre tracks.
+          // Mirror the unpainted portions, then lay out markings in world metres.
+          vec2 warp = vec2(midN - 0.5, macroN - 0.5);
+          vec2 uvRoad = mat2(0.94, 0.34, -0.34, 0.94) * wp * 0.068 + warp * 0.11;
+          uvRoad.x = 0.16 + 0.58 * abs(fract(uvRoad.x) - 0.5);
+          vec2 uvMud = mat2(0.68, -0.73, 0.73, 0.68) * wp * 0.086 + warp * 0.24;
+          uvMud.x = 0.38 + 0.45 * abs(fract(uvMud.x) - 0.5);
+          vec2 uvCobble = wp * vec2(0.197, 0.208);
+          vec2 uvNatA = wp * 0.13 + warp * 0.35;
           mat2 rotM = mat2(0.82, -0.57, 0.57, 0.82);
-          vec2 uvNatB = (rotM * wp) * 0.034;
+          vec2 uvNatB = (rotM * wp) * 0.063 - warp * 0.24;
 
-          // Sample baked 1K PBR Albedo + packed Normal.xy / Roughness.z maps
-          vec3 texAsphalt = texture2D(uAsphaltMap, uvRoad).rgb;
-          vec3 nrAsphalt = texture2D(uAsphaltNR, uvRoad).xyz;
-
+          vec2 uvPatch = rotM * wp * vec2(0.046, 0.089) - warp.yx * 0.25;
+          uvPatch.x = 0.55 + 0.58 * abs(fract(uvPatch.x) - 0.5);
+          float resurfaced = smoothstep(0.22, 0.76, midN + (macroN - 0.5) * 0.61);
+          vec3 texAsphalt = mix(texture2D(uAsphaltMap, uvRoad).rgb, texture2D(uAsphaltMap, uvPatch).rgb, resurfaced);
+          vec3 nrAsphalt = mix(texture2D(uAsphaltNR, uvRoad).xyz, texture2D(uAsphaltNR, uvPatch).xyz, resurfaced);
           vec3 texCobble = texture2D(uCobbleMap, uvCobble).rgb;
           vec3 nrCobble = texture2D(uCobbleNR, uvCobble).xyz;
-
           vec3 texMud = texture2D(uMudMap, uvMud).rgb;
           vec3 nrMud = texture2D(uMudNR, uvMud).xyz;
+          float mosaic = smoothstep(0.28, 0.72, midN);
+          vec3 texForest = mix(texture2D(uForestMap, uvNatA).rgb, texture2D(uForestMap, uvNatB).rgb, mosaic);
+          vec3 nrForest = mix(texture2D(uForestNR, uvNatA).xyz, texture2D(uForestNR, uvNatB).xyz, mosaic);
+          vec3 lum = vec3(0.299, 0.587, 0.114);
+          float litter = dot(texForest, lum);
+          float grain = clamp(0.64 + 3.6 * litter + 0.24 * microN, 0.63, 1.52);
 
-          vec3 texForestA = texture2D(uForestMap, uvNatA).rgb;
-          vec3 texForestB = texture2D(uForestMap, uvNatB).rgb;
-          vec3 texForest = mix(texForestA, texForestB, 0.38);
-          vec3 nrForest = mix(texture2D(uForestNR, uvNatA).xyz, texture2D(uForestNR, uvNatB).xyz, 0.38);
-
-          // 1. Autumn Eastern European Steppe Grass & Meadow (enriched with PBR micro-foliage & normal relief)
-          vec3 grassOlive = vec3(0.245, 0.278, 0.155);
-          vec3 grassGold = vec3(0.395, 0.340, 0.175);
-          vec3 colField = mix(grassOlive, grassGold, smoothstep(0.30, 0.74, macroN));
-          colField = mix(colField, texForest * vec3(1.05, 1.08, 0.88), 0.44);
-          colField = mix(colField, texMud * 0.85, smoothstep(0.68, 0.92, midN) * 0.32);
-
-          // 2. Cracked Wet Asphalt Highway + weathered center lane dashes
-          vec3 colAsphalt = texAsphalt * (0.90 + 0.20 * midN);
-          float onMainHwy = (1.0 - smoothstep(0.14, 0.24, abs(wp.x))) * step(46.5, abs(wp.y));
-          float dash = step(0.45, fract(wp.y * 0.12));
-          colAsphalt = mix(colAsphalt, vec3(0.66, 0.56, 0.28), onMainHwy * dash * vBiomeA.y * 0.68);
-
-          // 3. Hand-Laid Wet Town Square Cobblestones
-          vec3 colCobble = texCobble * (0.92 + 0.18 * macroN);
-
-          // 4. Tank-Rutted Rasputitsa Mud Roads
-          vec3 colMud = texMud * (0.90 + 0.22 * macroN);
-
-          // 5. Lush Autumn Birch & Pine Forest Floor
-          vec3 colForest = texForest * (0.88 + 0.24 * macroN);
-
-          // 6. Wet Siversk River Mud & Western Ford Gravel Banks
+          // Mottled olive and straw pasture, with broad swathes of bare earth.
+          float dry = smoothstep(0.30, 0.72, macroN + wear * 0.27);
+          vec3 meadow = mix(vec3(0.071, 0.078, 0.029), vec3(0.173, 0.127, 0.062), dry);
+          vec3 colField = meadow * grain;
+          colField = mix(colField, texMud * 1.15, smoothstep(0.5, 0.84, midN + 0.15 * microN) * 0.47);
+          ${harvestShader}
+          vec3 colForest = mix(texForest, meadow * grain, 0.26) * vec3(0.95, 0.76, 0.65);
+          vec3 colRidge = mix(texCobble * vec3(0.8, 0.76, 0.63), colForest, 0.49);
           float isFordBand = 1.0 - smoothstep(9.0, 16.0, abs(wp.x + 312.0));
-          vec3 colBank = mix(texMud * vec3(0.76, 0.78, 0.82), mix(texCobble, texMud, 0.5) * 1.08, isFordBand);
+          vec3 colBank = mix(texMud, vec3(litter * 1.35), 0.35 + 0.28 * isFordBand);
+          colBank *= vec3(1.18, 1.04, 0.88) * (0.68 + 0.71 * smoothstep(0.03, 0.76, vWorldPos.y));
 
-          // 7. Mossy Granite NE Pine Ridge
-          vec3 colRidge = mix(texCobble * vec3(0.92, 0.96, 0.90), texForest, 0.46) * (0.86 + 0.28 * macroN);
+          // Vary pavement panels, crumbling edges and overgrown gaps around town.
+          vec2 panel = wp / 3.6;
+          vec2 slab = abs(fract(panel) - 0.5);
+          float joint = smoothstep(0.479, 0.50, max(slab.x, slab.y));
+          float street = min(roadDist.x, roadDist.y);
+          float yard = smoothstep(1.22, 1.90, street) * smoothstep(0.24, 0.9, network.a);
+          vec3 colUrban = mix(texAsphalt * 1.8, texCobble * vec3(1.15, 1.04, 0.9), 0.37);
+          colUrban *= 0.84 + 0.32 * hash21(floor(panel)) - joint * 0.28;
+          colUrban = mix(colUrban, colField * 0.83, yard * smoothstep(0.30, 0.55, macroN + 0.34 * wear));
 
-          // 8. Urban Concrete Courtyards & Foundations
-          vec2 slab = abs(fract(wp * 0.22) - 0.5);
-          float seam = 1.0 - smoothstep(0.465, 0.495, max(slab.x, slab.y));
-          vec3 colUrban = mix(texAsphalt * 0.75, mix(texAsphalt * 1.32, texCobble * 0.95, 0.35), seam);
+          float bank = smoothstep(0.0, 0.46, vBiomeB.y + (wear * 0.28) * step(0.001, vBiomeB.y));
+          float urban = smoothstep(0.16, 0.80, vBiomeB.w + wear * 0.31);
+          vec3 base = mix(colField, colForest, smoothstep(0.0, 1.0, vBiomeB.x));
+          base = mix(base, colRidge, vBiomeB.z);
+          base = mix(base, colUrban, urban);
+          base = mix(base, colBank, bank);
 
-          vec3 blended = colField * vBiomeA.x
-                       + colAsphalt * vBiomeA.y
-                       + colCobble * vBiomeA.z
-                       + colMud * vBiomeA.w
-                       + colForest * vBiomeB.x
-                       + colBank * vBiomeB.y
-                       + colRidge * vBiomeB.z
-                       + colUrban * vBiomeB.w;
+          // Intersections inherit the road priority used by mapData. Shoulders
+          // remain broken dirt outside town, and become kerbstones in the north.
+          float road = 1.0 - smoothstep(0.93, 1.02, roadDist.x + wear * 0.07);
+          float cobble = 1.0 - smoothstep(0.94, 1.02, roadDist.y + wear * 0.06);
+          float trail = 1.0 - smoothstep(0.64, 1.27, roadDist.z + wear * 0.43);
+          float verge = 1.0 - smoothstep(1.01, 1.56, street + wear * 0.42);
+          base = mix(base, texMud * 1.3, verge * (1.0 - urban * 0.87));
+          float kerb = 1.0 - smoothstep(0.015, 0.046, abs(street - 1.025));
+          base = mix(base, vec3(0.31, 0.28, 0.23) * (1.0 + wear), kerb * urban);
 
-          // Blended tangent-space normal XY & baked wet-puddle roughness across all 8 terrain weights
-          vec2 nField = (nrForest.xy * 2.0 - 1.0) * 0.65;
-          vec2 nAsphalt = (nrAsphalt.xy * 2.0 - 1.0) * 1.1;
-          vec2 nCobble = (nrCobble.xy * 2.0 - 1.0) * 1.35;
-          vec2 nMud = (nrMud.xy * 2.0 - 1.0) * 1.35;
-          vec2 nForest = (nrForest.xy * 2.0 - 1.0) * 1.15;
-          vec2 pbrNormalXZ = nField * vBiomeA.x
-                           + nAsphalt * (vBiomeA.y + vBiomeB.w * 0.8)
-                           + nCobble * (vBiomeA.z + vBiomeB.z * 0.7)
-                           + nMud * (vBiomeA.w + vBiomeB.y)
-                           + nForest * (vBiomeB.x + vBiomeB.z * 0.4);
+          float rut = 1.0 - smoothstep(0.038, 0.16, abs(roadDist.z - 0.29 + (midN - 0.5) * 0.08));
+          vec3 colMud = texMud * (1.21 + 0.32 * wear - rut * 0.54);
+          float roadWear = 1.0 - smoothstep(0.03, 0.18, abs(abs(street - 0.44) - 0.17 + (midN - 0.5) * 0.05));
+          vec3 colCobble = mix(texCobble, vec3(0.115,0.106,0.089), .36);
+          colCobble *= 0.97 + wear * 0.58 + (macroN - 0.5) * 0.46 - 0.22 * smoothstep(0.81, 0.96, roadDist.y);
+          colCobble *= 1.0 - 0.16 * roadWear;
+          vec3 colAsphalt = mix(texAsphalt, vec3(0.059, 0.057, 0.055), 0.24);
+          colAsphalt *= 1.25 + 0.87 * wear + 0.48 * macroN - 0.20 * roadWear;
+          float side = 1.0 - smoothstep(0.005, 0.022, abs(roadDist.x - 0.84));
+          float center = (1.0 - smoothstep(0.07, 0.15, abs(wp.x))) * step(0.52, fract(wp.y / 8.0));
+          float paint = smoothstep(0.28, 0.73, midN + 0.32 * microN);
+          float junction = smoothstep(1.01, 1.35, min(roadDist.y, roadDist.z));
+          vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
+          colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);
+          vec3 blended = mix(mix(mix(base, colMud, trail), colCobble, cobble), colAsphalt, road);
+          blended *= mix(0.39, 1.0, smoothstep(0.0, 0.47, network.a));
+          // Passing cloud cover at landscape scale, fixed in world coordinates.
+          float shade = vnoise(wp*.0079 + vec2(7.8, 23.));
+          blended *= mix(vec3(.73,.79,.84), vec3(1.10,1.055,.99), smoothstep(.17,.82,shade));
 
-          float pbrRoughness = (0.87 * nrForest.z) * vBiomeA.x
-                             + nrAsphalt.z * vBiomeA.y
-                             + nrCobble.z * vBiomeA.z
-                             + nrMud.z * vBiomeA.w
-                             + nrForest.z * vBiomeB.x
-                             + (nrMud.z * 0.62) * vBiomeB.y
-                             + (nrCobble.z * 0.92) * vBiomeB.z
-                             + (nrAsphalt.z * 0.95) * vBiomeB.w;
+          vec3 nrBase = mix(nrForest, nrAsphalt, urban);
+          nrBase = mix(nrBase, nrMud, max(bank, trail));
+          vec3 nr = mix(mix(nrBase, nrCobble, cobble), nrAsphalt, road);
+          vec2 pbrNormalXZ = (nr.xy * 2.0 - 1.0) * mix(0.59, .75, cobble);
+          float wet = max(bank * (1.0 - smoothstep(0.04, 0.5, vWorldPos.y)), rut * trail);
+          wet = max(wet, max(road, cobble) * smoothstep(0.64, 0.81, midN + 0.05 * microN) * 0.9);
+          float pbrRoughness = mix(0.42 + 0.51 * nr.z, 0.32, wet * 0.78);
 
           // Subtle setup-zone boundary stripe during 'deploy' phase
           if (uDeployPhase > 0.5) {
@@ -1360,9 +1357,9 @@ export class BattleRenderer {
     this.terrainMesh.name = 'battlefield-terrain';
     this.worldGroup.add(this.terrainMesh);
 
-    // Animated Siversk River Water Mesh (960m × 150m strip centered along river valley)
-    const waterDepthSpan = 150;
-    const waterGeo = new THREE.PlaneGeometry(bounds.width, waterDepthSpan, 240, 56);
+    // Match terrain grid and diagonals exactly, including the bridge-end rows.
+    // Otherwise interpolated depth and terrain intersections disagree at the bank.
+    const waterGeo = new THREE.PlaneGeometry(bounds.width, 144, 240, 36);
     waterGeo.rotateX(-Math.PI / 2);
     const wPos = waterGeo.attributes.position;
     const wDepthAttr = new Float32Array(wPos.count);
@@ -1370,9 +1367,13 @@ export class BattleRenderer {
 
     for (let i = 0; i < wPos.count; i++) {
       const wx = wPos.getX(i);
-      const wz = wPos.getZ(i);
+      const z = wPos.getZ(i);
+      const wz = Math.abs(z) === 48 ? Math.sign(z) * 46 : z;
+      wPos.setZ(i, wz);
       const bedY = getGroundY(wx, wz);
-      wPos.setY(i, waterSurfaceY);
+      // Keep a thin translucent film visible above the raised gravel ford.
+      const ford = Math.abs(wx + 312) <= 10 && Math.abs(wz) <= 44;
+      wPos.setY(i, ford ? Math.max(waterSurfaceY, bedY + 0.025) : waterSurfaceY);
       wDepthAttr[i] = waterSurfaceY - bedY;
     }
     waterGeo.setAttribute('aWaterDepth', new THREE.BufferAttribute(wDepthAttr, 1));
@@ -1423,34 +1424,53 @@ export class BattleRenderer {
           if (vDepth < minD) discard;
 
           vec2 wp = vWorldPos.xz;
-          // Dual wind-rippled current layers + baked PBR normal wavelets flowing West -> East
-          vec2 uv1 = wp * vec2(0.085, 0.14) + vec2(-uTime * 0.24, uTime * 0.06);
-          vec2 uv2 = wp * vec2(0.21, 0.29) + vec2(-uTime * 0.38, -uTime * 0.11);
-          float h1 = fbm(uv1);
-          float h2 = fbm(uv2);
-          float ripple = h1 * 0.58 + h2 * 0.42;
+          // Broad swells and short wavelets travel at different speeds. Keep the
+          // sunlit patches broken up by calmer, darker ribbons of current.
+          vec2 flow = wp * vec2(.065, .15) + vec2(-uTime * .118, uTime * .022);
+          float h1 = fbm(flow);
+          float h2 = vnoise(flow * 2.73 + vec2(.087 * uTime, h1 * 1.9));
+          float ripple = h1 * .59 + h2 * .41;
+          float gust = smoothstep(.39, .76, vnoise(flow * .44 + vec2(.021 * uTime, h1 * .32)));
+          vec2 ripA = wp * vec2(.041, .126) + vec2(-uTime * .026, uTime * .008);
+          vec2 ripB = wp * vec2(.096, .27) + vec2(-uTime * .052, -uTime * .014);
+          // Only the wet half of the quay texture is open water.
+          ripA.x = .43 + abs(fract(ripA.x) - .5);
+          ripB.x = .43 + abs(fract(ripB.x) - .5);
+          vec2 rnA = texture2D(uRiverNormal, ripA).xy * 2.0 - 1.0;
+          vec2 rnB = texture2D(uRiverNormal, ripB).xy * 2.0 - 1.0;
+          vec2 bakedN = (rnA + rnB) * (.095 + .15 * gust);
+          vec3 N = normalize(vec3((h1 - .5) * .17 + bakedN.x, 1.0, (h2 - .5) * .22 + bakedN.y));
+          vec3 V = isOrthographic ? vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z) :
+                    normalize(cameraPosition - vWorldPos);
+          float fresnel = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 3.2);
 
-          vec2 rnA = texture2D(uRiverNormal, wp * 0.075 + vec2(-uTime * 0.045, uTime * 0.012)).xy * 2.0 - 1.0;
-          vec2 rnB = texture2D(uRiverNormal, wp * 0.16 + vec2(-uTime * 0.08, -uTime * 0.02)).xy * 2.0 - 1.0;
-          vec2 bakedN = (rnA + rnB) * 0.24;
-
-          // Perturbed water normal
-          vec3 N = normalize(vec3((h1 - 0.5) * 0.32 + (h2 - 0.5) * 0.24 + bakedN.x, 1.0, (h2 - 0.5) * 0.34 + bakedN.y));
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.2);
-
-          // Deep murky autumn river palette + overcast slate sky reflection
-          float depthT = clamp(vDepth / 2.1, 0.0, 1.0);
-          vec3 shallowCol = vec3(0.13, 0.16, 0.13);
-          vec3 deepCol = vec3(0.042, 0.072, 0.090);
-          vec3 skyRefl = vec3(0.28, 0.34, 0.40);
+          // Static sand and silt lobes at the banks. Use the physical bed for
+          // wet/dry boundaries and vary only the optics of submerged material.
+          float bar = vnoise(wp * vec2(.047, .093));
+          float gravel = vnoise(wp * vec2(.21, .52) + bar * 3.2);
+          float bedDepth = vDepth + (bar - .5) * .93 + (gravel - .5) * .22;
+          float depthT = smoothstep(.07, 1.21 + .36 * bar, bedDepth);
+          vec3 shallowCol = vec3(.114, .093, .064) * (.71 + .42 * gravel);
+          vec3 deepCol = vec3(.029, .048, .046) * (.85 + .2 * bar);
           vec3 col = mix(shallowCol, deepCol, depthT);
-          col = mix(col, skyRefl, clamp(fresnel * 0.72 + 0.08, 0.0, 0.78));
 
-          // Sun specular glints across wind ripples
+          vec2 current = wp * vec2(.75, 3.0) + vec2(-uTime * .64, uTime * .11);
+          float crest = vnoise(current + vec2(h1 * 1.7, h2 * 2.8));
+          vec2 chopUv = mat2(.92, -.39, .39, .92) * wp * vec2(1.7, 5.1);
+          float chop = vnoise(chopUv + vec2(-uTime, crest * 1.36 + uTime * .34));
+          vec2 cloudUv = (wp - V.xz * 18.0) * .026 + N.xz * .52;
+          float cloud = vnoise(cloudUv + vec2(uTime * .016, 0.0));
+          float sky = .012 + .54 * fresnel + .042 * cloud * depthT;
+          sky += max(0.0, N.z - .01) * (.22 + .33 * gust);
+          sky += smoothstep(.41, .98, crest * .69 + chop * .42) * (.045 + .12 * gust) * depthT;
+          col = mix(col, vec3(.23, .275, .32), clamp(sky + .039 * (ripple - .5), 0.0, .7));
+
+          // Suppress tiny highlights below the pixel footprint of the waves.
+          float detail = 1.0 - smoothstep(.21, .8, length(fwidth(wp)));
+          float flecks = smoothstep(.79, .97, chop) * smoothstep(.63, .89, crest);
           vec3 H = normalize(uSunDir + V);
-          float spec = pow(max(0.0, dot(N, H)), 72.0);
-          col += vec3(0.95, 0.85, 0.68) * spec * 0.55;
+          float spec = pow(max(0.0, dot(N, H)), 87.0);
+          col += vec3(.96, .90, .75) * ((.09 + .29 * detail) * spec + flecks * gust * detail * .36);
 
           // Dynamic explosion blast light shimmering off river surface!
           if (uBlastIntensity > 0.5) {
@@ -1462,19 +1482,42 @@ export class BattleRenderer {
             col += vec3(1.45, 0.65, 0.18) * bAtt * (0.35 + bSpec * 1.4);
           }
 
-          // Shoreline wave foam & Western Trestle Ford whitewater riffles
-          float shoreFoam = (1.0 - smoothstep(0.02, 0.42, vDepth)) * smoothstep(0.46, 0.72, ripple);
-          float fordFoam = isFord * (1.0 - smoothstep(-0.18, 0.55, vDepth)) * smoothstep(0.38, 0.68, h2);
-          float foam = clamp(shoreFoam * 0.65 + fordFoam * 0.85, 0.0, 1.0);
-          col = mix(col, vec3(0.72, 0.75, 0.76), foam);
+          float shoreFoam = 1.0 - smoothstep(.014, .09, abs(vDepth - .065 + (crest - .5) * .055));
+          shoreFoam *= smoothstep(.52, .76, ripple) * smoothstep(.35, .79, crest);
+          float fordFoam = isFord * (1.0 - smoothstep(-.18, .55, vDepth)) * smoothstep(.33, .73, h2);
+          float foam = clamp(shoreFoam * .42 + fordFoam * .81, 0.0, 1.0);
+          col = mix(col, vec3(.68, .73, .74), foam);
 
-          // Fog-of-war darkening
-          vec2 fowUv = clamp((wp - uMapMin) / uMapSize, 0.002, 0.998);
+          // Project the silhouette of the elevated deck and western truss on
+          // the water plane. The GLB has six 11.33 m bays and 7 m high posts.
+          if (abs(wp.x) < 34.0) {
+            vec2 ray = uSunDir.xz / max(uSunDir.y, .12);
+            vec2 p = wp + bakedN * .65;
+            vec2 deck = abs(p + ray * 4.5);
+            float shadow = (1.0 - smoothstep(9.03, 9.76, deck.x)) *
+                           (1.0 - smoothstep(44.0, 47.0, deck.y));
+            float post = ((-p.x - 9.15) / max(ray.x, .01) - 4.5) / 7.0;
+            float bay = abs(p.y + ray.y * (4.5 + post * 7.0)) / (68.0 / 6.0);
+            float top = abs(post - 1.0) * 7.0 + max(0.0, bay - 2.0) * 11.33;
+            float upright = abs(fract(bay + .5) - .5) * 11.33;
+            float diagonal = abs(fract(bay - post + .5) - .5) * 6.0;
+            float brace = min(upright, diagonal + .15) + max(0.0, bay - 2.0) * 11.33;
+            brace += max(0.0, abs(post - .5) - .5) * 7.0;
+            float endBeam = abs(bay + post - 3.0) * 6.0 + max(0.0, 2.0 - bay) * 11.33;
+            float truss = 1.0 - smoothstep(.10, .68, min(min(top, brace), endBeam));
+            float reflection = abs(wp.x + V.x * 8.0 + (crest - .5) * 3.6 + (chop - .5) * 1.9);
+            float occlusion = 1.0 - smoothstep(7.0, 14.0, reflection);
+            col *= (1.0 - .56 * max(shadow, .87 * truss)) * (1.0 - .34 * occlusion);
+          }
+          vec2 fowUv = clamp((wp - uMapMin) / uMapSize, .002, .998);
           float losVis = texture2D(uFowMap, fowUv).r;
-          col *= mix(0.62, 1.0, smoothstep(0.30, 0.88, losVis));
-
-          float edgeAlpha = clamp((vDepth - minD) * 4.5, 0.0, 0.93);
-          gl_FragColor = vec4(col, max(edgeAlpha, foam * 0.82));
+          col *= mix(.62, 1.0, smoothstep(.30, .88, losVis));
+          float edgeAlpha = smoothstep(.0, .21, vDepth + (crest - .5) * .042);
+          float opacity = edgeAlpha * mix(.58, .99, smoothstep(.04, .69, bedDepth));
+          float fordAlpha = isFord * (1.0 - smoothstep(.1, .2, -vDepth));
+          gl_FragColor = vec4(col, max(opacity, fordAlpha * (.22 + foam * .41)));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `
     });
@@ -1483,10 +1526,14 @@ export class BattleRenderer {
     this.waterMesh.renderOrder = 1;
     this.waterMesh.name = 'siversk-river-water';
     this.worldGroup.add(this.waterMesh);
+    if (this.isWebGL) {
+      this._scatterVerges();
+      addRiparianDetails(THREE, this.worldGroup, MapData);
+    }
   }
 
   // Builds the 92m Central Steel Span Bridge at X=0, Z in [-46, +46], Deck Y=4.5m
-  // Immediately builds procedural fallback + river piers, then hot-upgrades to 3 seamless riveted Pratt spans from bridge.glb!
+  // Join the three approach/deck sections beneath one continuous riveted Pratt truss.
   _buildCentralBridge() {
     this.bridgeGroup = new THREE.Group();
     this.bridgeGroup.name = 'central-steel-bridge';
@@ -1496,34 +1543,56 @@ export class BattleRenderer {
     const fallback = this._buildProceduralBridgeSpan();
     this.bridgeGroup.add(fallback);
 
+    // Start the opening patrol in the same request wave as the bridge.
+    this._ensureSoldierTemplates('orelia');
     this._loadGltf('./assets/models/bridge.glb')
       .then((gltf) => {
         if (this._disposed) return;
         this._clearGroup(this.bridgeGroup);
 
-        // bridge.glb has bridge-deck Z in [-7.5, +7.5] (15.0m), Y_top = 2.08m, outer truss X in [-3.28, +3.28] (6.56m).
-        // Three linked Pratt spans scaled (2.88, 2.163, 2.045) give 92.0m length, 18.9m outer width, deck Y = 4.50m, ~1:1 proportions!
-        const scaleX = 2.88;
-        const scaleY = 4.5 / 2.08;
-        const scaleZ = 92.0 / (15.0 * 3);
-        const spanCentersZ = [-30.67, 0, 30.67];
-
-        spanCentersZ.forEach((cz, idx) => {
-          const clone = SkeletonUtils.clone(gltf.scene);
-          this._preparePbrTree(clone, { isBridge: true, isMiddleSpan: idx === 1 });
-          clone.scale.set(scaleX, scaleY, scaleZ);
-          clone.position.set(0, 0, cz);
+        // The drivable surface is 2 m in the asset. The crater lip reaches 2.08 m.
+        // Span joints meet exactly at the piers, with a continuous 4.5 m roadway.
+        for (let i = -1; i <= 1; i++) {
+          const clone = gltf.scene.clone();
+          this._preparePbrTree(clone, { isBridge: true });
+          // Keep the asphalt, expansion joints and walkways at their own scale.
+          // Only the paired steelwork spans the full 68 m between river piers.
+          for (const part of clone.children) {
+            if (!/^(Pratt|Portal)/.test(part.name)) continue;
+            part.visible = i === 0;
+            part.scale.z = (68 / 10.8) / (92 / 45);
+          }
+          clone.scale.set(3, 4.5 / 2, 92 / 45);
+          clone.position.set(0, 0, i * 92 / 3);
+          if (i === 1) clone.rotation.y = Math.PI;
           this.bridgeGroup.add(clone);
-        });
+        }
+
+        // Worn road paint continues across the span. Keep both lanes passable.
+        const paint = new THREE.MeshStandardMaterial({ color: 0xa7a395, roughness: .98 });
+        const stripes = new THREE.InstancedMesh(new THREE.BoxGeometry(), paint, 17);
+        const marking = new THREE.Object3D();
+        for (let i = 0; i < 17; i++) {
+          const edge = i >= 15;
+          marking.scale.set(edge ? .115 : .16, .013, edge ? 91.9 : 2.65);
+          marking.position.set(edge ? (i === 15 ? -7.1 : 7.1) : 0, 4.513, edge ? 0 : (i - 7) * 6);
+          marking.updateMatrix();
+          stripes.setMatrixAt(i, marking.matrix);
+        }
+        stripes.receiveShadow = true;
+        this.bridgeGroup.add(stripes);
 
         // Reinforced concrete river piers beneath the two mid-river span joints
         const pierMat = new THREE.MeshStandardMaterial({ color: 0x5c5e5a, roughness: 0.88, metalness: 0.06 });
-        for (const pz of [-15.34, 15.34]) {
+        for (const pz of [-45, -34, 34, 45]) {
           const pier = new THREE.Mesh(new THREE.BoxGeometry(18.6, 6.4, 3.2), pierMat);
           pier.position.set(0, 1.0, pz);
           pier.castShadow = true;
           pier.receiveShadow = true;
-          this.bridgeGroup.add(pier);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(20, .64, 4.2), pierMat);
+          cap.position.set(0, 3.74, pz);
+          cap.castShadow = cap.receiveShadow = true;
+          this.bridgeGroup.add(pier, cap);
         }
       })
       .catch(() => {
@@ -1563,7 +1632,7 @@ export class BattleRenderer {
       pier.receiveShadow = true;
       g.add(pier);
     }
-    return g;
+    return this._privateModel(g);
   }
 
   // ============================================================================
@@ -1572,9 +1641,7 @@ export class BattleRenderer {
 
   _loadGltf(url) {
     if (!this._gltfPromises.has(url)) {
-      const p = new Promise((resolve, reject) => {
-        this.gltfLoader.load(url, resolve, undefined, reject);
-      }).catch((err) => {
+      const p = loadModel(this.gltfLoader, url).catch((err) => {
         this._gltfPromises.delete(url);
         throw err;
       });
@@ -1584,34 +1651,14 @@ export class BattleRenderer {
   }
 
   _prewarmCoreModels() {
-    const urls = [
-      './assets/models/apartment_intact.glb',
-      './assets/models/apartment_cutaway2.glb',
-      './assets/models/apartment_rubbled.glb',
-      './assets/models/forest.glb',
-      './assets/models/tank_orelia.glb',
-      './assets/models/tank_severia.glb',
-      './assets/models/ifv_orelia.glb',
-      './assets/models/ifv_severia.glb',
-      './assets/models/single_soldier_orelia.glb',
-      './assets/models/single_soldier_severia.glb',
-      './assets/models/single_prone_orelia.glb',
-      './assets/models/single_prone_severia.glb'
-    ];
-    for (const u of urls) {
-      this._loadGltf(u).catch(() => {});
-    }
-    for (const fac of ['orelia', 'severia']) {
-      this._ensureSoldierTemplates(fac);
-    }
+    // Vehicle types are requested by their actual loadout, including wheeled BTRs.
+    for (const faction of ['orelia', 'severia']) this._ensureSoldierTemplates(faction);
   }
 
   _preparePbrTree(root, opts = {}) {
     const hwAniso = this.isWebGL ? (this.renderer.capabilities.getMaxAnisotropy?.() ?? 1) : 1;
     const maxAniso = Math.max(1, Math.min(8, hwAniso));
-    const canopyMeshes = [];
     let turretObj = null;
-    let droneObj = null;
 
     root.traverse((obj) => {
       const name = obj.name || '';
@@ -1620,9 +1667,6 @@ export class BattleRenderer {
       if (!turretObj && (name === 'Turret' || name === 'animated-turret' || low === 'turret')) {
         turretObj = obj;
       }
-      if (!droneObj && (name === 'Drone_Body' || low.includes('drone_body'))) {
-        droneObj = obj;
-      }
 
       if (opts.isBridge) {
         // Hide embedded river water strip inside bridge.glb so our full-valley GLSL river flows underneath
@@ -1630,31 +1674,22 @@ export class BattleRenderer {
           obj.visible = false;
           return;
         }
-        if (opts.isMiddleSpan && (low.includes('abutment') || low.includes('roadblock'))) {
+        // These belong to the standalone diorama. The playable map supplies its own cover and piers.
+        if (low.includes('abutment') || low.includes('roadblock')) {
           obj.visible = false;
           return;
         }
       }
 
-      if (opts.hideTacticalRing && (low.includes('tactical-ring') || low.includes('tactical_ring'))) {
-        obj.visible = false;
-        return;
-      }
-
       if (!obj.isMesh) return;
-
-      const isCanopy = Boolean(opts.collectCanopy) && this._hasAncestorPrefix(obj, 'Canopy_');
-      const isRing = low.includes('tactical-ring') || low.includes('tactical_ring');
-
-      obj.castShadow = !isRing;
-      obj.receiveShadow = !isRing;
+      obj.castShadow = obj.receiveShadow = true;
 
       if (obj.material) {
         const list = Array.isArray(obj.material) ? obj.material : [obj.material];
         const nextMats = list.map((m) => {
           if (!m) return m;
-          const target = isCanopy || opts.cloneMaterials ? m.clone() : m;
-          if (isCanopy || opts.cloneMaterials) target.userData.clonedForInstance = true;
+          const target = opts.cloneMaterials ? m.clone() : m;
+          if (opts.cloneMaterials) target.userData.clonedForInstance = true;
           ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach((k) => {
             if (target[k]) target[k].anisotropy = maxAniso;
           });
@@ -1669,120 +1704,37 @@ export class BattleRenderer {
         obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
       }
 
-      if (isCanopy) canopyMeshes.push(obj);
     });
 
-    return { canopyMeshes, turretObj, droneObj };
+    return { turretObj };
   }
 
-  _hasAncestorPrefix(obj, prefix) {
-    const pLow = prefix.toLowerCase();
-    let cur = obj;
-    while (cur) {
-      if (typeof cur.name === 'string' && cur.name.toLowerCase().startsWith(pLow)) return true;
-      cur = cur.parent;
-    }
-    return false;
-  }
-
-  // Extracts & centers 1-man soldier templates from single_soldier_*, single_prone_*, infantry_atgm_*, breach_*, officer_drone_*
   _ensureSoldierTemplates(faction) {
-    const loadSingle = (key, url, nodeFilter = null) => {
-      const cacheKey = `${faction}_${key}`;
-      if (this._soldierTemplates.has(cacheKey)) return;
-      this._soldierTemplates.set(cacheKey, null); // in-flight marker
-      this._loadGltf(url)
-        .then((gltf) => {
-          if (this._disposed) return;
-          const templates = [];
-          gltf.scene.updateMatrixWorld(true);
-
-          if (!nodeFilter) {
-            const single = SkeletonUtils.clone(gltf.scene);
-            this._preparePbrTree(single, { hideTacticalRing: true });
-            const box = new THREE.Box3().setFromObject(single);
-            if (Number.isFinite(box.min.y)) {
-              const cx = (box.min.x + box.max.x) * 0.5;
-              const cz = (box.min.z + box.max.z) * 0.5;
-              single.position.set(-cx, -box.min.y, -cz);
-            }
-            const wrap = new THREE.Group();
-            wrap.add(single);
-            templates.push(wrap);
-          } else {
-            for (const child of gltf.scene.children) {
-              const nm = (child.name || '').toLowerCase();
-              if (nm.includes('ring') || nm.includes('parapet') || nm.includes('drone')) continue;
-              if (nodeFilter(nm)) {
-                const part = SkeletonUtils.clone(child);
-                this._preparePbrTree(part, { hideTacticalRing: true });
-                part.updateMatrixWorld(true);
-                const box = new THREE.Box3().setFromObject(part);
-                if (Number.isFinite(box.min.y)) {
-                  const cx = (box.min.x + box.max.x) * 0.5;
-                  const cz = (box.min.z + box.max.z) * 0.5;
-                  part.position.x -= cx;
-                  part.position.y -= box.min.y;
-                  part.position.z -= cz;
-                }
-                const wrap = new THREE.Group();
-                wrap.add(part);
-                templates.push(wrap);
-              }
-            }
-          }
-
-          if (templates.length > 0) {
-            this._soldierTemplates.set(cacheKey, templates);
-            this._upgradeInfantryVisuals(faction);
-          }
-        })
-        .catch(() => {
-          this._soldierTemplates.delete(cacheKey);
-        });
-    };
-
-    loadSingle('standing', `./assets/models/single_soldier_${faction}.glb`);
-    loadSingle('prone', `./assets/models/single_prone_${faction}.glb`);
-    loadSingle('crouched', `./assets/models/infantry_crouched_${faction}.glb`, () => true);
-    loadSingle('sprint', `./assets/models/infantry_sprint_${faction}.glb`, () => true);
-    loadSingle('atgm', `./assets/models/infantry_atgm_${faction}.glb`, (nm) => nm.includes('point'));
-    loadSingle('breach', `./assets/models/breach_${faction}.glb`, () => true);
-    loadSingle('officer', `./assets/models/officer_drone_${faction}.glb`, (nm) => nm.includes('officer') || nm.includes('operator'));
-
-    // Extract Drone_Body template for officer_drone recon quad-drone
-    const droneKey = `${faction}_drone`;
-    if (!this._soldierTemplates.has(droneKey)) {
-      this._soldierTemplates.set(droneKey, null);
-      this._loadGltf(`./assets/models/officer_drone_${faction}.glb`)
-        .then((gltf) => {
-          if (this._disposed) return;
-          let found = null;
-          gltf.scene.traverse((o) => {
-            if (!found && (o.name === 'Drone_Body' || (o.name || '').toLowerCase().includes('drone_body'))) {
-              found = o;
-            }
-          });
-          if (found) {
-            const clone = SkeletonUtils.clone(found);
-            this._preparePbrTree(clone, { hideTacticalRing: true });
-            clone.position.set(0, 0, 0);
-            const wrap = new THREE.Group();
-            wrap.add(clone);
-            this._soldierTemplates.set(droneKey, [wrap]);
-            this._upgradeInfantryVisuals(faction);
-          }
-        })
-        .catch(() => {
-          this._soldierTemplates.delete(droneKey);
-        });
-    }
+    const key = faction + '_standing';
+    if (this._soldierTemplates.has(key)) return;
+    this._soldierTemplates.set(key, null);
+    this._loadGltf(`./assets/models/field_${faction}.glb`).then(({scene}) => {
+      if (this._disposed) return;
+      this._preparePbrTree(scene);
+      for (const mesh of scene.children) {
+        if (mesh.name === 'standing') prepareMarch(mesh);
+        this._soldierTemplates.set(faction + '_' + mesh.name, mesh);
+      }
+      this._upgradeInfantryVisuals(faction);
+    }).catch(() => {
+      this._soldierTemplates.delete(key);
+    });
   }
 
   _upgradeInfantryVisuals(faction) {
     for (const rec of this._unitRecords.values()) {
       if (!rec.isVehicle && rec.faction === faction) {
         rec.needsRebuild = true;
+        // The title tableau has no simulation ticks to trigger a future rebuild.
+        const u = rec.unitData;
+        if (rec.root.visible && u) {
+          this._updateInfantrySoldiers(rec, u, this._buildingRecords.get(u.garrisonBuildingId));
+        }
       }
     }
   }
@@ -1793,6 +1745,14 @@ export class BattleRenderer {
 
   _ensureStaticMapEntities(state) {
     if (!state) return;
+
+    if (this.isWebGL && !this._woodlandKit) {
+      this._woodlandKit = createWoodlandKit();
+      this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
+      this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
+      addFarmProps(THREE, this.worldGroup, MapData);
+      buildHedgerows(this._woodlandKit, this.worldGroup);
+    }
 
     // 1. Buildings (with automatic roof cutaway & rubble hot-swapping!)
     const buildings = state.buildings || MapData.INITIAL_BUILDINGS || [];
@@ -1888,7 +1848,10 @@ export class BattleRenderer {
       const sx = localW / 12.02;
       const sy = localH / 10.73;
       const sz = localD / 8.19;
-      for (const stateKey of ['intact', 'cutaway2', 'rubbled']) {
+      const requested = new Set();
+      rec.loadVariant = (stateKey) => {
+        if (requested.has(stateKey)) return;
+        requested.add(stateKey);
         this._loadGltf(`./assets/models/apartment_${stateKey}.glb`)
           .then((gltf) => {
             if (this._disposed) return;
@@ -1903,8 +1866,9 @@ export class BattleRenderer {
             rec.variants[stateKey] = clone;
             group.add(clone);
           })
-          .catch(() => {});
-      }
+          .catch(() => requested.delete(stateKey));
+      };
+      rec.loadVariant('intact');
     } else if (b.kind === 'silo' || b.kind === 'house' || b.kind === 'trestle') {
       const url =
         b.kind === 'silo'
@@ -1980,7 +1944,7 @@ export class BattleRenderer {
       girder.rotation.x = 0.16;
       girder.castShadow = true;
       g.add(girder);
-      return g;
+      return this._privateModel(g);
     }
 
     if (variant === 'rubbled') {
@@ -1997,7 +1961,7 @@ export class BattleRenderer {
         mound.castShadow = true;
         g.add(mound);
       }
-      return g;
+      return this._privateModel(g);
     }
 
     if (kind === 'silo') {
@@ -2016,7 +1980,7 @@ export class BattleRenderer {
       annex.castShadow = true;
       annex.receiveShadow = true;
       g.add(annex);
-      return g;
+      return this._privateModel(g);
     }
 
     const wallCol = kind === 'house' ? 0x7d5646 : 0x8a867c;
@@ -2059,10 +2023,10 @@ export class BattleRenderer {
       roof.receiveShadow = true;
       g.add(roof);
     }
-    return g;
+    return this._privateModel(g);
   }
 
-  // Builds a terrain-conforming normal-mapped ground decal patch (used for forest leaf-litter floors & rubbled building aprons)
+  // Builds a terrain-conforming normal-mapped ground decal patch (used for blast craters and rubbled buildings)
   _createTerrainConformingPatch(cx, cz, spanW, spanD, material, uvScale = 0.14, rotY = 0, liftY = 0.045) {
     const segs = 10;
     const geo = new THREE.PlaneGeometry(spanW, spanD, segs, segs);
@@ -2177,206 +2141,18 @@ export class BattleRenderer {
     const group = new THREE.Group();
     this.forestsGroup.add(group);
 
-    // 1. Grounded PBR Forest Floor Leaf-Litter & Mossy Humus Apron
-    const rad = f.radius || 36;
-    const apron = this._createTerrainConformingPatch(
-      f.x,
-      f.z,
-      rad * 2.12,
-      rad * 2.12,
-      this._forestApronMat,
-      0.14,
-      (f.x + f.z) * 0.05,
-      0.04
-    );
-    this.destructibleGroup.add(apron);
-
     const rec = {
       id: f.id,
       x: f.x,
       z: f.z,
-      radius: rad,
+      radius: f.radius || 36,
       group,
-      apron,
       canopyMeshes: [],
       faded: false
     };
 
-    // 2. Dense Golden-Angle Phyllotaxis Scatter of Hero Groves (covers interior & perimeter with zero ring gaps!)
-    const groveCount = clamp(Math.round((rad * rad) / 210), 6, 9);
-    const spots = [];
-    const seedPhase = (f.x * 0.13 + f.z * 0.07) % (Math.PI * 2);
-    for (let i = 0; i < groveCount; i++) {
-      const rNorm = i === 0 ? 0 : Math.sqrt((i + 0.35) / groveCount);
-      const dist = rNorm * rad * 0.78;
-      const ang = i * 2.399963 + seedPhase;
-      spots.push({
-        dx: Math.cos(ang) * dist,
-        dz: Math.sin(ang) * dist,
-        sc: 1.32 + ((i * 7) % 5) * 0.09,
-        rot: ang * 1.618
-      });
-    }
-
-    // 3. Perimeter & Infill Saplings, Underbrush Shrubs & Mossy Erratic Boulders
-    const infillSpots = [];
-    const infillCount = Math.max(10, Math.round(rad * 0.42));
-    for (let k = 0; k < infillCount; k++) {
-      const rNorm = 0.32 + 0.66 * (((k * 0.618034) % 1));
-      const ang = k * 2.399963 + seedPhase + 1.15;
-      infillSpots.push({
-        dx: Math.cos(ang) * rad * rNorm,
-        dz: Math.sin(ang) * rad * rNorm,
-        sc: 0.78 + (k % 4) * 0.18,
-        isBirch: k % 2 === 0,
-        hasRock: k % 3 === 0,
-        rot: k * 1.9
-      });
-    }
-
-    const addInfillUnderbrush = (canopyOut) => {
-      if (!this._infillMats) {
-        const birchM = new THREE.MeshStandardMaterial({ color: 0xd4962a, roughness: 0.84 });
-        const goldM = new THREE.MeshStandardMaterial({ color: 0xb86b1e, roughness: 0.86 });
-        const pineM = new THREE.MeshStandardMaterial({ color: 0x233a26, roughness: 0.88 });
-        birchM.userData.clonedForInstance = false;
-        this._infillMats = {
-          trunkBirch: new THREE.MeshStandardMaterial({ color: 0xd8d2c7, roughness: 0.9 }),
-          trunkPine: new THREE.MeshStandardMaterial({ color: 0x4b3a2c, roughness: 0.92 }),
-          rock: new THREE.MeshStandardMaterial({ color: 0x565a52, roughness: 0.92 }),
-          birchBase: birchM,
-          goldBase: goldM,
-          pineBase: pineM,
-          trunkGeo: new THREE.CylinderGeometry(0.14, 0.22, 3.4, 6),
-          birchCrownGeo: new THREE.DodecahedronGeometry(1.95, 1),
-          pineCrownGeo: new THREE.ConeGeometry(1.85, 4.4, 7),
-          shrubGeo: new THREE.DodecahedronGeometry(0.95, 0),
-          rockGeo: new THREE.DodecahedronGeometry(0.85, 0)
-        };
-      }
-      const im = this._infillMats;
-      // Per-forest cloned canopy materials so fading one grove never fades distant groves!
-      const localBirchMat = im.birchBase.clone();
-      localBirchMat.userData.clonedForInstance = true;
-      const localGoldMat = im.goldBase.clone();
-      localGoldMat.userData.clonedForInstance = true;
-      const localPineMat = im.pineBase.clone();
-      localPineMat.userData.clonedForInstance = true;
-
-      for (let i = 0; i < infillSpots.length; i++) {
-        const sp = infillSpots[i];
-        const wx = f.x + sp.dx;
-        const wz = f.z + sp.dz;
-        if (isWaterSafe(wx, wz)) continue;
-        const wy = getGroundY(wx, wz);
-
-        const node = new THREE.Group();
-        node.position.set(wx, wy, wz);
-        node.rotation.y = sp.rot;
-        node.scale.setScalar(sp.sc);
-
-        const trunk = new THREE.Mesh(im.trunkGeo, sp.isBirch ? im.trunkBirch : im.trunkPine);
-        trunk.position.y = 1.65;
-        trunk.castShadow = true;
-        node.add(trunk);
-
-        const crownMat = sp.isBirch ? (i % 4 === 0 ? localGoldMat : localBirchMat) : localPineMat;
-        const crown = new THREE.Mesh(sp.isBirch ? im.birchCrownGeo : im.pineCrownGeo, crownMat);
-        crown.position.y = sp.isBirch ? 4.1 : 4.2;
-        crown.name = sp.isBirch ? 'Canopy_InfillBirch' : 'Canopy_InfillPine';
-        crown.castShadow = true;
-        crown.receiveShadow = true;
-        node.add(crown);
-        canopyOut.push(crown);
-
-        // Low autumn bracken underbrush shrub
-        const shrub = new THREE.Mesh(im.shrubGeo, i % 2 === 0 ? localGoldMat : localPineMat);
-        shrub.position.set(0.9, 0.45, 0.5);
-        shrub.scale.set(1.25, 0.62, 1.1);
-        shrub.receiveShadow = true;
-        node.add(shrub);
-
-        if (sp.hasRock) {
-          const rock = new THREE.Mesh(im.rockGeo, im.rock);
-          rock.position.set(-1.1, 0.35, -0.6);
-          rock.scale.set(1.3, 0.72, 1.05);
-          rock.castShadow = true;
-          rock.receiveShadow = true;
-          node.add(rock);
-        }
-
-        group.add(node);
-      }
-    };
-
-    // Immediate procedural autumn birch & pine grove fallback + infill
-    for (const sp of spots) {
-      const wx = f.x + sp.dx;
-      const wz = f.z + sp.dz;
-      const tree = this._buildProceduralGrove(sp.sc, rec.canopyMeshes);
-      tree.position.set(wx, getGroundY(wx, wz), wz);
-      tree.rotation.y = sp.rot;
-      group.add(tree);
-    }
-    addInfillUnderbrush(rec.canopyMeshes);
+    if (this._woodlandKit) buildWoodland(this._woodlandKit, group, f, rec.canopyMeshes);
     this._forestRecords.set(f.id, rec);
-
-    // Hot-upgrade to sculpted 1K PBR forest.glb + lush perimeter saplings & underbrush!
-    this._loadGltf('./assets/models/forest.glb')
-      .then((gltf) => {
-        if (this._disposed) return;
-        this._clearGroup(group);
-        rec.canopyMeshes = [];
-        for (const sp of spots) {
-          const wx = f.x + sp.dx;
-          const wz = f.z + sp.dz;
-          const clone = SkeletonUtils.clone(gltf.scene);
-          const { canopyMeshes } = this._preparePbrTree(clone, { collectCanopy: true });
-          clone.scale.setScalar(sp.sc);
-          clone.position.set(wx, getGroundY(wx, wz), wz);
-          clone.rotation.y = sp.rot;
-          group.add(clone);
-          rec.canopyMeshes.push(...canopyMeshes);
-        }
-        addInfillUnderbrush(rec.canopyMeshes);
-        if (rec.faded) {
-          this._setForestCanopyFade(rec, true, true);
-        }
-      })
-      .catch(() => {});
-  }
-
-  _buildProceduralGrove(scale, canopyOut) {
-    const g = new THREE.Group();
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xcfc9be, roughness: 0.9 });
-    const birchMat = new THREE.MeshStandardMaterial({ color: 0xc58b28, roughness: 0.85 });
-    const pineMat = new THREE.MeshStandardMaterial({ color: 0x243b27, roughness: 0.88 });
-    birchMat.userData.clonedForInstance = true;
-    pineMat.userData.clonedForInstance = true;
-
-    const offsets = [
-      [-2.2, -1.6, true],
-      [2.1, -1.9, false],
-      [-0.4, 2.1, true],
-      [2.6, 1.8, false]
-    ];
-    for (const [ox, oz, isBirch] of offsets) {
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 3.2, 6), trunkMat);
-      trunk.position.set(ox, 1.6, oz);
-      trunk.castShadow = true;
-      g.add(trunk);
-
-      const crown = isBirch
-        ? new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 1), birchMat)
-        : new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.8, 7), pineMat);
-      crown.position.set(ox, isBirch ? 4.3 : 4.4, oz);
-      crown.name = isBirch ? 'Canopy_Birch' : 'Canopy_Pine';
-      crown.castShadow = true;
-      g.add(crown);
-      canopyOut.push(crown);
-    }
-    g.scale.setScalar(scale);
-    return g;
   }
 
   _setForestCanopyFade(rec, fade, force = false) {
@@ -2387,7 +2163,8 @@ export class BattleRenderer {
       for (const m of mats) {
         if (!m) continue;
         m.transparent = fade;
-        m.opacity = fade ? 0.25 : 1.0;
+        m.opacity = fade ? .052 : 1;
+        m.alphaTest = fade ? .019 : .36;
         m.depthWrite = !fade;
         m.needsUpdate = true;
       }
@@ -2479,7 +2256,7 @@ export class BattleRenderer {
       wall.receiveShadow = true;
       g.add(wall);
     }
-    return g;
+    return this._privateModel(g);
   }
 
   _createVlRecord(vl, index) {
@@ -2561,6 +2338,8 @@ export class BattleRenderer {
 
   syncState(state, opts = {}) {
     if (!state || this._disposed) return;
+    const newMatch = state !== this._latestState;
+    if (newMatch && this._latestState) this._resetMatchVisuals();
     this._latestState = state;
 
     if (opts.playerFaction) this.playerFaction = opts.playerFaction;
@@ -2585,6 +2364,40 @@ export class BattleRenderer {
     this._syncUnits(state);
     this._syncTacticalSmokes(state);
     this._syncLiveProjectiles(state);
+    if (newMatch) {
+      // Guided play can stay paused on tick zero for minutes. It must already
+      // show this force's coverage, even when changing sides on rematch.
+      this._fowAccum = 0;
+      this._updateFogOfWarTexture(true);
+      this._redraw = true;
+    }
+  }
+
+  _resetMatchVisuals() {
+    // IDs restart at 1 per faction, even when the next loadout has different models.
+    this._syncUnits({ units: [] });
+    this._syncTacticalSmokes({ smokes: [] });
+    this._syncLiveProjectiles({ projectiles: [] });
+    this._syncCraters({ craters: [] });
+    this._orderMark = null;
+    this.rosterHoverId = this.followId = null;
+    this.muzzleLight.intensity = 0;
+    for (const slot of this._blastLights) {
+      slot.active = false;
+      slot.light.intensity = 0;
+    }
+    this.plannedOrders = [];
+    this._plateHits.length = 0;
+    while (this.vfxItems.length) this._disposeVfxItem(this.vfxItems.pop());
+    for (const rut of this._trackRutItems) this.destructibleGroup.remove(rut);
+    this._trackRutItems.length = 0;
+    for (const crater of this._craterItems) {
+      this.destructibleGroup.remove(crater.mesh);
+      crater.mesh.userData?.bowlGeo?.dispose();
+      crater.mat?.dispose();
+    }
+    this._craterItems.length = 0;
+    this.shakeIntensity = 0;
   }
 
   _syncCraters(state) {
@@ -2671,6 +2484,7 @@ export class BattleRenderer {
       }
 
       if (rec.activeVariant !== desired) {
+        rec.loadVariant?.(desired);
         rec.activeVariant = desired;
         for (const k of ['intact', 'cutaway2', 'rubbled']) {
           if (rec.variants[k]) rec.variants[k].visible = k === desired;
@@ -2681,14 +2495,15 @@ export class BattleRenderer {
       }
     }
 
-    // Automatic Forest Canopy Fade when friendly units enter a grove or cutawayAll is toggled
+    // Never reveal an unspotted enemy by fading the canopy above it. A
+    // spotted contact should be as legible under leaves as in a field.
+    const exposed = units.filter(u => u.alive !== false && (u.faction === this.playerFaction ||
+      (this.playerFaction === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria)));
     for (const rec of this._forestRecords.values()) {
       let shouldFade = this.cutawayAll;
       if (!shouldFade) {
         const rSq = (rec.radius + 5) * (rec.radius + 5);
-        for (let i = 0; i < units.length; i++) {
-          const u = units[i];
-          if (u.alive === false || u.faction !== this.playerFaction) continue;
+        for (const u of exposed) {
           const dx = u.x - rec.x;
           const dz = u.z - rec.z;
           if (dx * dx + dz * dz <= rSq) {
@@ -2698,6 +2513,14 @@ export class BattleRenderer {
         }
       }
       this._setForestCanopyFade(rec, shouldFade);
+    }
+
+    // Scenery outside the simulated groves can also obscure a squad.
+    for (const screen of this._woodlandScreens || []) {
+      const fade = this.cutawayAll || (state.phase !== 'preview' && exposed.some(u =>
+        screen.trees.some(t => (u.x - t.x) ** 2 + (u.z - t.z) ** 2 < 64)
+      ));
+      this._setForestCanopyFade(screen, fade);
     }
   }
 
@@ -2762,13 +2585,14 @@ export class BattleRenderer {
       // Dead infantry squads hide cleanly; knocked-out vehicles stay as smoking charred wrecks!
       if (isDead && !rec.isVehicle) {
         rec.root.visible = false;
-        rec.orderLine.visible = false;
         continue;
       }
 
       rec.root.visible = visible;
       if (!visible) {
-        rec.orderLine.visible = false;
+        // A later sighting is independent of the last known position.
+        rec.initializedPos = false;
+        rec.motion = null;
         continue;
       }
 
@@ -2780,11 +2604,14 @@ export class BattleRenderer {
       const surfaceY = getSurfaceY(u.x, u.z);
       const garrisonId = u.garrisonBuildingId || u.buildingId || null;
       const garrisonBldg = garrisonId ? this._buildingRecords.get(garrisonId) : null;
-      const baseElev = garrisonBldg && garrisonBldg.activeVariant !== 'rubbled' ? garrisonBldg.y + 2.75 : surfaceY;
+      const baseElev = garrisonBldg && garrisonBldg.activeVariant !== 'rubbled'
+        ? garrisonBldg.y + (garrisonBldg.kind === 'apartment' ? garrisonBldg.localH * 2.78 / 10.73 : .64)
+        : surfaceY;
 
       // Smooth visual position & yaw target
       rec.targetPos.set(u.x, baseElev, u.z);
-      if (!rec.initializedPos) {
+      if (!rec.initializedPos || state.phase === 'deploy') {
+        if (!rec.initializedPos || rec.root.position.distanceToSquared(rec.targetPos) > .001) rec.motion = null;
         rec.root.position.copy(rec.targetPos);
         rec.visualHullYaw = u.hullYaw ?? u.facingYaw ?? 0;
         rec.visualTurretYaw = u.turretYaw ?? rec.visualHullYaw;
@@ -2794,11 +2621,8 @@ export class BattleRenderer {
       rec.targetHullYaw = u.hullYaw ?? u.facingYaw ?? rec.targetHullYaw;
       rec.targetTurretYaw = u.turretYaw ?? rec.targetHullYaw;
 
-      // Selection ring styling
-      rec.selRing.visible = !isDead;
-      rec.outerSelRing.visible = selected && !isDead;
-      rec.selRingMat.opacity = selected ? 0.92 : 0.42;
-
+      rec.preview = state.phase === 'preview';
+      if (!rec.motion) rec.displayCenter.copy(rec.root.position);
       if (rec.isVehicle) {
         if (isDead && !rec.markedWreck) {
           this._convertVehicleToWreck(rec);
@@ -2807,18 +2631,19 @@ export class BattleRenderer {
         this._updateInfantrySoldiers(rec, u, garrisonBldg);
       }
 
-      // Movement / Attack Order Waypoint Lines for selected friendly units
-      this._updateUnitOrderLine(rec, u, selected && !isDead && u.faction === this.playerFaction);
+
     }
 
     // Remove records for units no longer in state (e.g. loadout changed in deploy phase)
     for (const [uid, rec] of this._unitRecords.entries()) {
       if (!seenIds.has(uid)) {
         this.unitsGroup.remove(rec.root);
-        this.ordersGroup.remove(rec.orderLine);
+        for (const mesh of [rec.selRing, rec.outerSelRing]) {
+          mesh.dispose();
+          mesh.geometry.dispose();
+          mesh.material.dispose();
+        }
         this._disposeTree(rec.root);
-        rec.orderLine.geometry?.dispose();
-        rec.orderLine.material?.dispose();
         this._unitRecords.delete(uid);
       }
     }
@@ -2836,46 +2661,28 @@ export class BattleRenderer {
     const root = new THREE.Group();
     this.unitsGroup.add(root);
 
-    const ringRad = isVehicle ? 3.8 : 2.9;
-    const selRingMat = new THREE.MeshBasicMaterial({
-      color: pal.primaryHex,
-      transparent: true,
-      opacity: 0.45,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const selRing = new THREE.Mesh(new THREE.RingGeometry(ringRad - 0.24, ringRad, 36), selRingMat);
-    selRing.rotation.x = -Math.PI / 2;
-    selRing.position.y = 0.08;
-    root.add(selRing);
-
-    const outerSelMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const outerSelRing = new THREE.Mesh(new THREE.RingGeometry(ringRad + 0.2, ringRad + 0.42, 36), outerSelMat);
-    outerSelRing.rotation.x = -Math.PI / 2;
-    outerSelRing.position.y = 0.09;
-    outerSelRing.visible = false;
-    root.add(outerSelRing);
+    // Draw the bases under the actual soldiers, including separated squad
+    // members in cover. An instanced pair costs two draws for the whole squad.
+    const capacity = isVehicle ? 1 : Math.max(8, u.soldiers?.length || 0);
+    const makeBase = (inner, outer, color, order) => {
+      const geo = new THREE.RingGeometry(inner, outer, isVehicle ? 64 : 24);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({
+        color, transparent: true, depthWrite: false, toneMapped: false
+      }), capacity);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      root.add(mesh);
+      return mesh;
+    };
+    const selRing = makeBase(isVehicle ? .937 : .755, 1, pal.primaryHex, 4);
+    const outerSelRing = makeBase(isVehicle ? .90 : .58, isVehicle ? 1.034 : 1.145, 0x131814, 3);
+    const selRingMat = selRing.material;
 
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
-
-    // Order waypoint line
-    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-    const lineMat = new THREE.LineBasicMaterial({
-      color: pal.primaryHex,
-      transparent: true,
-      opacity: 0.82
-    });
-    const orderLine = new THREE.Line(lineGeo, lineMat);
-    orderLine.visible = false;
-    orderLine.frustumCulled = false;
-    this.ordersGroup.add(orderLine);
 
     const rec = {
       id: u.id,
@@ -2887,7 +2694,10 @@ export class BattleRenderer {
       selRing,
       selRingMat,
       outerSelRing,
-      orderLine,
+      marker: new THREE.Object3D(),
+      variant: u.variant,
+      accent: new THREE.Color(pal.primaryHex),
+      kitMaterials: new Set(),
       turretObj: null,
       droneObj: null,
       soldierSlots: [],
@@ -2895,6 +2705,7 @@ export class BattleRenderer {
       needsRebuild: true,
       initializedPos: false,
       targetPos: new THREE.Vector3(),
+      displayCenter: isVehicle ? root.position : new THREE.Vector3(),
       visualHullYaw: 0,
       targetHullYaw: 0,
       visualTurretYaw: 0,
@@ -2915,6 +2726,70 @@ export class BattleRenderer {
     return rec;
   }
 
+  _updateUnitReadability(rec) {
+    const preview = rec.preview || this.inMenu;
+    const selected = !preview && rec.selected;
+    const hovered = !preview && (this._hoverWorld?.hoverUnitId === rec.id || this.rosterHoverId === rec.id);
+    const visible = !preview && !rec.isDead;
+    const vehicle = rec.isVehicle;
+    const height = this.camHeight ?? 100;
+    const scale = preview ? (vehicle ? 1.1 : 1.25) : tacticalModelScale(height, vehicle);
+    if (vehicle) rec.bodyGroup.scale.setScalar(scale);
+    rec.selRing.visible = rec.outerSelRing.visible = visible;
+    if (rec.variant && !vehicle) {
+      // Small specialist additions only contribute subpixel detail at overview.
+      for (const slot of rec.soldierSlots) {
+        if (slot.isMesh && slot.children[0]) slot.children[0].visible = height < 250;
+      }
+    }
+    const active = selected || hovered;
+    rec.selRingMat.opacity = selected ? 1 : hovered ? .97 : .55;
+    rec.selRingMat.color.copy(rec.accent);
+    if (hovered && !selected) rec.selRingMat.color.lerp(this._baseWhite ??= new THREE.Color(0xffffff), .6);
+    rec.outerSelRing.material.opacity = active ? .86 : .40;
+    if (!rec.markedWreck) {
+      for (const mat of rec.kitMaterials) {
+        mat.emissive.copy(rec.accent);
+        mat.emissiveIntensity = selected ? .058 : hovered ? .037 : .002;
+        mat.color.setScalar(active ? 1.42 : 1.12);
+      }
+    }
+    if (!vehicle && rec.droneObj) {
+      rec.droneObj.scale.setScalar(scale);
+      rec.droneObj.position.y = (2.85 + Math.sin((this._elapsed || 0) * 2.6) * .22) * scale;
+    }
+    const marker = rec.marker;
+    let count = 0;
+    const slots = rec.soldierSlots;
+    for (let i = 0; i < (vehicle ? 1 : slots.length); i++) {
+      if (vehicle) {
+        marker.position.set(0, .125, 0);
+        // Follow the road embankment. The hull and ring share its local slope.
+        const {x, z} = rec.root.position;
+        const slopeX = clamp((getSurfaceY(x + 1.5, z) - getSurfaceY(x - 1.5, z)) / 3, -.2, .2);
+        const slopeZ = clamp((getSurfaceY(x, z + 1.5) - getSurfaceY(x, z - 1.5)) / 3, -.2, .2);
+        marker.rotation.set(-Math.atan(slopeZ), 0, Math.atan(slopeX));
+        rec.bodyGroup.rotation.set(marker.rotation.x, rec.visualHullYaw, marker.rotation.z, 'ZXY');
+      } else {
+        const soldier = slots[i];
+        if (!soldier.visible) continue;
+        soldier.scale.setScalar(scale);
+        marker.position.copy(soldier.position);
+        marker.position.y += .085;
+      }
+      if (!visible) continue;
+      const radius = vehicle ? (rec.modelKey === 'tank' ? 4.0 : 3.80) :
+        (active ? .475 : .366) + .069 * THREE.MathUtils.smoothstep(height, 125, 290);
+      marker.scale.setScalar(scale * radius);
+      marker.updateMatrix();
+      rec.outerSelRing.setMatrixAt(count, marker.matrix);
+      marker.matrix.elements[13] += .009;
+      rec.selRing.setMatrixAt(count++, marker.matrix);
+    }
+    rec.selRing.count = rec.outerSelRing.count = count;
+    rec.selRing.instanceMatrix.needsUpdate = rec.outerSelRing.instanceMatrix.needsUpdate = true;
+  }
+
   _populateVehicleVisual(rec) {
     const fallback = this._buildProceduralVehicle(rec.faction, rec.modelKey);
     rec.bodyGroup.add(fallback);
@@ -2925,10 +2800,13 @@ export class BattleRenderer {
 
     this._loadGltf(url)
       .then((gltf) => {
-        if (this._disposed) return;
+        // A late response may belong to a vehicle from an earlier match,
+        // including one whose id has already been reused.
+        if (this._disposed || this._unitRecords.get(rec.id) !== rec) return;
         this._clearGroup(rec.bodyGroup);
-        const clone = SkeletonUtils.clone(gltf.scene);
-        const { turretObj } = this._preparePbrTree(clone, { cloneMaterials: rec.markedWreck });
+        const clone = gltf.scene.clone();
+        const { turretObj } = this._preparePbrTree(clone, { cloneMaterials: true });
+        clone.traverse(obj => { if (obj.isMesh) rec.kitMaterials.add(obj.material); });
 
         // Uniform metric normalization so "Turret" rotation never shears!
         clone.updateMatrixWorld(true);
@@ -2941,6 +2819,12 @@ export class BattleRenderer {
           clone.position.y = -box.min.y * uniformScale;
         }
 
+        if (rec.variant === 'recon') {
+          this._specialistKits ??= new Map();
+          const pods = clone.getObjectByName('ATGM_Pods');
+          if (pods) pods.visible = false;
+          fitSpecialistKit(this._specialistKits, clone, rec.variant, null, rec.faction);
+        }
         rec.bodyGroup.add(clone);
         rec.turretObj = turretObj;
         if (rec.markedWreck) {
@@ -3017,7 +2901,7 @@ export class BattleRenderer {
     turret.add(barrel);
 
     g.add(turret);
-    return g;
+    return this._privateModel(g);
   }
 
   _convertVehicleToWreck(rec) {
@@ -3048,41 +2932,23 @@ export class BattleRenderer {
   }
 
   _resolveInfantryPose(u) {
-    const morale = String(u.moraleState || 'Stable');
-    const supp = u.suppression || 0;
-    if (morale === 'Pinned' || morale === 'Panicked' || supp >= 66) {
-      return 'prone';
-    }
-    const ord = String(u.orderType || u.order || '');
-    const moving = Boolean(u.isMoving || (typeof u.speed === 'number' && u.speed > 0.6));
-    if (moving && (ord === 'FAST_MOVE' || ord === 'ASSAULT' || ord === 'FALLBACK' || morale === 'Routed')) {
-      return 'sprint';
-    }
-    if (u.isFiring || morale === 'Cowering' || supp >= 28 || u.inCover === 'high') {
-      return 'crouched';
-    }
+    if (u.pose === 'prone' || u.moraleState === 'Pinned' || u.moraleState === 'Panicked') return 'prone';
+    if (!u.garrisonBuildingId && (u.speed > .06 ||
+        (u.waypoints?.length && !u.autoTargetId && u.pose !== 'crouched'))) return 'march';
+    if (u.pose === 'crouched' || u.pose === 'atgm' || u.coverQuality === 'high') return 'crouched';
     return 'standing';
   }
 
   _buildIndividualSoldierMesh(faction, pose, roleIndex, modelKey) {
-    // Pick specialized role template first (ATGM gunner, Breacher, Officer), then pose template, then standing, then procedural
-    let candidateKeys = [pose, 'standing'];
-    if (modelKey === 'atgm' && roleIndex === 0) {
-      candidateKeys = ['atgm', pose, 'crouched', 'standing'];
-    } else if (modelKey === 'breach') {
-      candidateKeys = pose === 'prone' ? ['prone', 'breach'] : ['breach', pose, 'standing'];
-    } else if (modelKey === 'officer_drone' && roleIndex <= 1) {
-      candidateKeys = pose === 'prone' ? ['prone', 'officer'] : ['officer', pose, 'standing'];
+    let key = pose;
+    if (pose === 'march') key = 'standing';
+    else if (pose !== 'prone') {
+      if (modelKey === 'atgm' && roleIndex === 0) key = 'atgm';
+      if (modelKey === 'breach') key = roleIndex === 0 ? 'breach' : 'assault';
+      if (modelKey === 'officer_drone' && roleIndex < 2) key = roleIndex === 0 ? 'officer' : 'operator';
     }
-
-    for (const k of candidateKeys) {
-      const pool = this._soldierTemplates.get(`${faction}_${k}`);
-      if (Array.isArray(pool) && pool.length > 0) {
-        const tmpl = pool[roleIndex % pool.length];
-        return SkeletonUtils.clone(tmpl);
-      }
-    }
-    return this._buildProceduralSoldier(faction, pose, modelKey === 'atgm' && roleIndex === 0);
+    const template = this._soldierTemplates.get(faction + '_' + key);
+    return template ? template.clone() : this._buildProceduralSoldier(faction, pose, key === 'atgm');
   }
 
   _buildProceduralSoldier(faction, pose, isAtgm = false) {
@@ -3139,7 +3005,7 @@ export class BattleRenderer {
       }
     });
     g.add(body);
-    return g;
+    return this._privateModel(g);
   }
 
   _buildProceduralDrone(faction) {
@@ -3165,125 +3031,136 @@ export class BattleRenderer {
     const led = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), ledMat);
     led.position.set(0, -0.06, 0.2);
     g.add(led);
-    return g;
+    return this._privateModel(g);
   }
 
   _updateInfantrySoldiers(rec, u, garrisonBldg) {
     const soldiers = Array.isArray(u.soldiers) && u.soldiers.length > 0 ? u.soldiers : null;
     const desiredCount = soldiers ? soldiers.length : u.modelKey === 'atgm' ? 3 : u.modelKey === 'officer_drone' ? 4 : 6;
-    const desiredPose = this._resolveInfantryPose(u);
+    const pose = this._resolveInfantryPose(u);
+    // Keep feet moving while the squad fans out after a stop. Morale and
+    // garrison transitions take precedence over the formation animation.
+    const reforming = rec.activePose === 'march' && rec.motion?.some(p => p.gait > .04);
+    const desiredPose = reforming && !garrisonBldg && pose !== 'prone' ? 'march' : pose;
 
     if (rec.needsRebuild || rec.activePose !== desiredPose || rec.soldierSlots.length !== desiredCount) {
       rec.needsRebuild = false;
       rec.activePose = desiredPose;
       this._clearGroup(rec.bodyGroup);
+      rec.kitMaterials.clear();
       rec.soldierSlots = [];
       rec.droneObj = null;
 
       for (let s = 0; s < desiredCount; s++) {
         const mesh = this._buildIndividualSoldierMesh(rec.faction, desiredPose, s, rec.modelKey);
+        if (mesh.isMesh && rec.variant) {
+          this._specialistKits ??= new Map();
+          fitSpecialistKit(this._specialistKits, mesh, rec.variant, soldiers?.[s]?.role, rec.faction);
+        }
+        if (mesh.isMesh) {
+          if (!rec.kitMaterials.size) {
+            const kitMaterial = mesh.material.clone();
+            kitMaterial.userData.clonedForInstance = true;
+            rec.kitMaterials.add(kitMaterial);
+          }
+          mesh.material = rec.kitMaterials.values().next().value;
+        }
         rec.bodyGroup.add(mesh);
         rec.soldierSlots.push(mesh);
       }
 
       if (rec.modelKey === 'officer_drone') {
-        const dronePool = this._soldierTemplates.get(`${rec.faction}_drone`);
-        const drone =
-          Array.isArray(dronePool) && dronePool.length > 0
-            ? SkeletonUtils.clone(dronePool[0])
-            : this._buildProceduralDrone(rec.faction);
+        const template = this._soldierTemplates.get(rec.faction + '_drone');
+        const drone = template ? template.clone() : this._buildProceduralDrone(rec.faction);
         drone.position.set(0, 2.8, 0);
         rec.bodyGroup.add(drone);
         rec.droneObj = drone;
       }
     }
 
-    // Position each alive soldier at their individual world offset relative to rec.root!
-    const rootX = rec.root.position.x;
-    const rootY = rec.root.position.y;
-    const rootZ = rec.root.position.z;
-    const squadYaw = u.turretYaw ?? u.hullYaw ?? u.facingYaw ?? 0;
-
+    // Target offsets are simulation data. Retain each man's displayed position
+    // across pose changes so entering a bridge or taking cover cannot teleport him.
+    const squadYaw = u.hullYaw ?? u.turretYaw ?? u.facingYaw ?? 0;
+    rec.inBuilding = Boolean(garrisonBldg && garrisonBldg.activeVariant !== 'rubbled');
+    rec.motion ??= [];
     for (let s = 0; s < rec.soldierSlots.length; s++) {
       const slot = rec.soldierSlots[s];
-      const sData = soldiers ? soldiers[s] : null;
-      const alive = sData ? sData.alive !== false : true;
-      slot.visible = alive;
-      if (!alive) continue;
-
-      if (garrisonBldg && garrisonBldg.activeVariant !== 'rubbled') {
-        // Position garrisoned soldiers along 2nd-floor windows inside cutaway apartments!
+      const data = soldiers?.[s];
+      slot.visible = data?.alive !== false;
+      if (!slot.visible) continue;
+      let x, z;
+      if (rec.inBuilding) {
         const spread = ((s % 4) - 1.5) * 2.2;
-        const row = Math.floor(s / 4) * -1.8;
-        const cy = Math.cos(squadYaw);
-        const sy = Math.sin(squadYaw);
-        slot.position.set(spread * cy + (2.2 + row) * sy, 0, -spread * sy + (2.2 + row) * cy);
-        slot.rotation.y = squadYaw;
-      } else if (sData && Number.isFinite(sData.worldX) && Number.isFinite(sData.worldZ)) {
-        const lx = sData.worldX - u.x;
-        const lz = sData.worldZ - u.z;
-        const sy = getSurfaceY(rootX + lx, rootZ + lz) - rootY;
-        slot.position.set(lx, sy, lz);
-        slot.rotation.y = sData.yaw ?? squadYaw;
+        const row = 2.2 - Math.floor(s / 4) * 1.8;
+        x = spread * Math.cos(squadYaw) + row * Math.sin(squadYaw);
+        z = -spread * Math.sin(squadYaw) + row * Math.cos(squadYaw);
+      } else if (Number.isFinite(data?.worldX) && Number.isFinite(data?.worldZ)) {
+        x = data.worldX - u.x;
+        z = data.worldZ - u.z;
       } else {
-        const ang = (s / Math.max(1, rec.soldierSlots.length)) * Math.PI * 2 + squadYaw;
-        const rad = s === 0 ? 0.4 : 2.1;
-        const lx = Math.sin(ang) * rad;
-        const lz = Math.cos(ang) * rad;
-        const sy = getSurfaceY(rootX + lx, rootZ + lz) - rootY;
-        slot.position.set(lx, sy, lz);
-        slot.rotation.y = squadYaw;
+        const angle = s / desiredCount * Math.PI * 2 + squadYaw;
+        x = Math.sin(angle) * (s ? 2.1 : .4);
+        z = Math.cos(angle) * (s ? 2.1 : .4);
       }
+      const m = rec.motion[s] ??= {
+        x, z, yaw: squadYaw, phase: s * 3.17, gait: 0,
+        wx: rec.root.position.x + x, wz: rec.root.position.z + z
+      };
+      m.tx = x;
+      m.tz = z;
+      m.facing = data?.yaw ?? squadYaw;
+      slot.position.set(m.x, rec.inBuilding ? 0 : getSurfaceY(m.wx, m.wz) - rec.root.position.y, m.z);
+      slot.rotation.y = m.yaw;
     }
   }
 
-  _updateUnitOrderLine(rec, u, show) {
-    if (!show) {
-      rec.orderLine.visible = false;
-      return;
-    }
-
-    const pts = [];
-    const startY = rec.root.position.y + 0.45;
-    pts.push(new THREE.Vector3(rec.root.position.x, startY, rec.root.position.z));
-
-    if (Array.isArray(u.waypoints) && u.waypoints.length > 0) {
-      for (const wp of u.waypoints) {
-        if (Number.isFinite(wp.x) && Number.isFinite(wp.z)) {
-          pts.push(new THREE.Vector3(wp.x, getSurfaceY(wp.x, wp.z) + 0.45, wp.z));
-        }
+  _animateFormation(rec, dt) {
+    if (!rec.motion || !dt) return;
+    const root = rec.root.position;
+    const marching = rec.activePose === 'march';
+    const sprint = rec.unitData.pose === 'sprint';
+    let sumX = 0, sumZ = 0, count = 0;
+    for (let i = 0; i < rec.soldierSlots.length; i++) {
+      const slot = rec.soldierSlots[i];
+      if (!slot.visible) continue;
+      const m = rec.motion[i];
+      const dx = m.tx - m.x, dz = m.tz - m.z;
+      const distance = Math.hypot(dx, dz);
+      const fraction = Math.min(1, (rec.unitData.speed > .35 ? 2.8 : 4.1) * dt / Math.max(distance, .0001));
+      m.x += dx * fraction;
+      m.z += dz * fraction;
+      const wx = root.x + m.x, wz = root.z + m.z;
+      const vx = wx - m.wx, vz = wz - m.wz;
+      const travel = Math.hypot(vx, vz);
+      m.wx = wx;
+      m.wz = wz;
+      sumX += m.x;
+      sumZ += m.z;
+      count++;
+      const inStep = marching && travel > .15 * dt;
+      const yaw = inStep ? Math.atan2(vx, vz) : m.facing;
+      const turn = lerpAngle(m.yaw, yaw, 1 - Math.exp(-18 * dt)) - m.yaw;
+      m.yaw += clamp(turn, -9 * dt, 9 * dt);
+      m.gait += ((inStep ? 1 : 0) - m.gait) * (1 - Math.exp(-22 * dt));
+      // Advance with visible travel, including the interpolated frames between
+      // ticks and each soldier's own movement as the line narrows into files.
+      m.phase = (m.phase + travel * (sprint ? 4.9 : 6.05)) % 8;
+      setStride(slot, m.phase, m.gait);
+      if (rec.variant && slot.isMesh && slot.children.length && marching) {
+        // Match the torso displacement baked into the eight walking poses.
+        slot.children[0].position.set(0, m.gait * (-.055 + .04 * Math.abs(Math.sin(m.phase * Math.PI / 4))), m.gait * .055);
       }
-    } else if (Number.isFinite(u.targetX) && Number.isFinite(u.targetZ)) {
-      const distSq = (u.targetX - u.x) ** 2 + (u.targetZ - u.z) ** 2;
-      if (distSq > 4.0) {
-        pts.push(new THREE.Vector3(u.targetX, getSurfaceY(u.targetX, u.targetZ) + 0.45, u.targetZ));
-      }
-    } else if (u.orderTarget && Number.isFinite(u.orderTarget.x) && Number.isFinite(u.orderTarget.z)) {
-      pts.push(
-        new THREE.Vector3(
-          u.orderTarget.x,
-          getSurfaceY(u.orderTarget.x, u.orderTarget.z) + 0.45,
-          u.orderTarget.z
-        )
-      );
+      slot.rotation.y = m.yaw;
+      slot.position.set(m.x, rec.inBuilding ? 0 : getSurfaceY(wx, wz) - root.y, m.z);
     }
+    // The simulation anchor can be metres away once soldiers find cover.
+    // Keep the squad marker on its surviving members.
+    if (count) {
+      const x = sumX / count, z = sumZ / count;
+      const y = rec.inBuilding ? root.y : getSurfaceY(root.x + x, root.z + z);
+      rec.displayCenter.set(root.x + x, y, root.z + z);
 
-    if (pts.length < 2) {
-      rec.orderLine.visible = false;
-      return;
     }
-
-    rec.orderLine.geometry.dispose();
-    rec.orderLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-    const ord = String(u.orderType || u.order || 'MOVE');
-    rec.orderLine.material.color.setHex(
-      ord === 'ATTACK_MOVE' || ord === 'ASSAULT'
-        ? 0xff5a36
-        : ord === 'REVERSE' || ord === 'FALLBACK'
-          ? 0x56c8ff
-          : 0x48e884
-    );
-    rec.orderLine.visible = true;
   }
 
   // ============================================================================
@@ -3579,32 +3456,21 @@ export class BattleRenderer {
   }
 
   _updateTargetingGizmo() {
-    if (!this.targetingMode || !Number.isFinite(this._hoverWorld.x)) {
+    const mode = this.targetingMode;
+    // Strike footprints are projected on the terrain in both renderers.
+    if (!mode || !this._pointer || this._panDrag || mode.startsWith('OFFMAP_')) {
       this._targetRingGroup.visible = false;
       return;
     }
-    const mode = this.targetingMode;
-    const rad =
-      mode === 'OFFMAP_HE'
-        ? 24
-        : mode === 'OFFMAP_SMOKE'
-          ? 26
-          : mode === 'SMOKE'
-            ? 18
-            : mode === 'ASSAULT'
-              ? 12
-              : 9;
-    const col =
-      mode === 'OFFMAP_SMOKE' || mode === 'SMOKE'
-        ? 0xd8e4f0
-        : mode === 'OFFMAP_HE'
-          ? 0xff4628
-          : 0xffa834;
-
+    const rad = mode === 'SMOKE' ? 18 : mode === 'ASSAULT' ? 6 : 4;
+    const col = mode === 'SMOKE' ? 0xd8e4f0 : mode === 'FAST_MOVE' ? 0x8aeaca : 0xffa834;
+    const target = this._unitRecords.get(this._hoverWorld.hoverUnitId);
+    const snap = (mode === 'ATTACK_MOVE' || mode === 'ASSAULT') &&
+      target?.root.visible && !target.isDead && target.faction !== this.playerFaction;
+    const { x, z } = snap ? target.unitData : this._hoverWorld;
     this._targetRingMat.color.setHex(col);
     this._targetRingFillMat.color.setHex(col);
-    const y = getSurfaceY(this._hoverWorld.x, this._hoverWorld.z) + 0.22;
-    this._targetRingGroup.position.set(this._hoverWorld.x, y, this._hoverWorld.z);
+    this._targetRingGroup.position.set(x, getSurfaceY(x,z) + 0.22, z);
     this._targetRingGroup.scale.set(rad, 1, rad);
     this._targetRingGroup.visible = true;
   }
@@ -4433,7 +4299,7 @@ export class BattleRenderer {
   // FOG-OF-WAR LOS TEXTURE UPDATE (~10 Hz)
   // ============================================================================
 
-  _updateFogOfWarTexture() {
+  _updateFogOfWarTexture(immediate = false) {
     const state = this._latestState;
     if (!state || !Array.isArray(state.units)) return;
 
@@ -4446,7 +4312,7 @@ export class BattleRenderer {
     const observers = [];
     for (const u of state.units) {
       if (!u || u.alive === false || u.faction !== this.playerFaction || u.category === 'support') continue;
-      const range = u.modelKey === 'officer_drone' || u.hasDrone ? 265 : u.spotRange || 195;
+      const range = (u.sightRange || 190) + (u.garrisonBuildingId ? 35 : 0);
       observers.push({ x: u.x, z: u.z, rSq: range * range, innerSq: (range * 0.72) ** 2 });
     }
 
@@ -4483,7 +4349,7 @@ export class BattleRenderer {
         }
         // Smooth temporal blend so FoW glides gently as recon drones & tanks advance
         const idx4 = (rowOff + gx) * 4;
-        const nextVal = (data[idx4] * 3 + vis * 5) >> 3;
+        const nextVal = immediate ? vis : (data[idx4] * 3 + vis * 5) >> 3;
         data[idx4] = nextVal;
         data[idx4 + 1] = nextVal;
         data[idx4 + 2] = nextVal;
@@ -4538,6 +4404,155 @@ export class BattleRenderer {
     };
   }
 
+  _drawStrike(ctx, strike, tag, status) {
+    const { x, z } = MapData.clampToMap(strike.x, strike.z);
+    const profile = strikeProfile(this.playerFaction, strike.strikeKind);
+    const center = this.worldToScreen(x, getSurfaceY(x,z), z);
+    const smoke = strike.strikeKind === 'smoke';
+    const reach = profile.radius + profile.scatter;
+    const color = smoke ? '#d9f2ff' : '#ff9677';
+    const state = this._latestState;
+    const risk = !smoke && state.units.some(u => u.alive && u.faction === this.playerFaction &&
+      (u.x-x)**2 + (u.z-z)**2 <= reach*reach);
+    // The dashed perimeter includes scatter. A solid line shows a single
+    // shell's effect if it lands on the aim point. Follow bank/deck heights.
+    let top = center.y;
+    const ring = (radius, dashed) => {
+      ctx.beginPath();
+      let complete = true, connected = false;
+      const steps = this.camHeight > 180 ? 36 : 72;
+      for (let i=0; i<=steps; i++) {
+        const a = i * Math.PI * 2 / steps;
+        const wx = x + radius*Math.cos(a), wz = z + radius*Math.sin(a);
+        const p = this.worldToScreen(wx,getSurfaceY(wx,wz),wz);
+        if (!p.visible) { connected = complete = false; continue; }
+        if (dashed && p.y < top) top = p.y;
+        if (connected) ctx.lineTo(p.x,p.y);
+        else ctx.moveTo(p.x,p.y);
+        connected = true;
+      }
+      if (complete) {
+        ctx.fillStyle = color + (dashed ? '14' : '29');
+        ctx.fill();
+      }
+      ctx.setLineDash(dashed ? [7,5] : []);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#1015139c';
+      ctx.stroke();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    ring(reach,true);
+    ring(profile.radius,false);
+    if (!center.visible) return;
+    ctx.beginPath();
+    ctx.arc(center.x,center.y,5,0,Math.PI*2);
+    ctx.strokeStyle = '#111916';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const eta = status === 'incoming' ? Math.max(0,(strike.nextShellTick-state.tick)/SIM_TICK_RATE) : profile.delaySec;
+    const count = strike.shellsLeft ?? profile.shellsCount;
+    const label = (status === 'planned' ? 'QUEUED  ' : '') + count + '× ' +
+      (smoke ? 'SMOKE' : 'HE') + '  ·  ' + eta.toFixed(1) + 's  ·  ' +
+      reach + ' m ' + (smoke ? 'MAX' : 'DANGER') + (risk ? '  ·  FRIENDLIES' : '');
+    const gap = center.y-top < 128 ? center.y-top+6 : 20;
+    tag(center,label,color,risk,gap);
+  }
+
+  _drawRoutes(ctx, tags) {
+    const state = this._latestState;
+    if (state?.phase !== 'battle') return;
+    const selected = [...this.selectedUnitIds].map(id => this._unitRecords.get(id))
+      .filter(rec => rec?.root.visible && !rec.isDead && rec.faction === this.playerFaction);
+    ctx.save();
+    ctx.font = 'bold 11px monospace';
+    ctx.textBaseline = 'middle';
+    const tag = (p, label, color, risk = false, gap = 17) => {
+      if (p.x >= 0 && p.x <= this._viewW && p.y >= 0 && p.y <= this._viewH) {
+        tags.push({p,label,color,risk,gap});
+      }
+    };
+    const drawPath = (rec, path, color, dashed, label) => {
+      const start = rec.root.position;
+      const from = this.worldToScreen(start.x, start.y + .6, start.z);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      let end;
+      for (const wp of path) {
+        end = this.worldToScreen(wp.x, getSurfaceY(wp.x,wp.z) + .4,wp.z);
+        ctx.lineTo(end.x, end.y);
+      }
+      ctx.setLineDash(dashed ? [6,5] : []);
+      ctx.strokeStyle = 'rgba(10,14,18,.55)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, 4, 0, Math.PI * 2);
+      ctx.stroke();
+      if (end.visible && label) tag(end, label, color);
+    };
+    for (const rec of selected) {
+      const u = rec.unitData;
+      const route = [...u.waypoints];
+      let pending = false;
+      for (const cmd of this.plannedOrders || []) {
+        if (!cmd.unitIds?.includes(u.id) || cmd.cmd !== 'ORDER_UNITS') continue;
+        pending = true;
+        if (!cmd.queue) route.length = 0;
+        if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) route.push(cmd);
+      }
+      if (!route.length) continue;
+      const attack = ['ASSAULT', 'ATTACK_MOVE'].includes(route[0].orderType);
+      drawPath(rec, route, pending ? '#ffe7a1' : attack ? '#ff9568' : '#b6edca', true,
+        pending && rec === selected[0] ? 'PLANNED' : '');
+    }
+    // Test the real firing lane before committing a team. A spotter can see over
+    // cover while the selected weapon still has no clear shot.
+    const hover = this._hoverWorld;
+    const target = this._unitRecords.get(hover.hoverUnitId);
+    const enemy = target?.root.visible && !target.isDead && target.faction !== this.playerFaction;
+    const aiming = this.targetingMode === 'ATTACK_MOVE' || this.targetingMode === 'ASSAULT';
+    const preview = this._pointer && !this._rightDrag && !this._panDrag && !this._leftDrag;
+    const fast = this.targetingMode === 'FAST_MOVE';
+    if (selected.length && preview && (aiming || fast || (enemy && !this.targetingMode))) {
+      const unit = selected[0].unitData;
+      const point = !fast && enemy ? target.unitData : hover;
+      const distance = Math.hypot(unit.x-point.x,unit.z-point.z);
+      const meters = Math.round(distance) + ' m';
+      if (fast) {
+        drawPath(selected[0],[point],'#8af1d0',true,'FAST MOVE  ·  ' + meters);
+      } else {
+        const range = engagementRange(unit,point,distance);
+        const clear = hasClearShot(state,unit,point);
+        const usable = clear && range > 0 && distance <= range;
+        const reason = !range ? 'NO WEAPON' : distance > range ? 'OUT OF RANGE' :
+          !clear ? 'BLOCKED' : enemy ? 'IN RANGE' : 'CLEAR LINE';
+        const detail = range ? meters + ' / ' + range + ' m' : meters;
+        drawPath(selected[0],[point],usable ? '#a1edbc' : '#ff977c',false,detail + '  ·  ' + reason);
+      }
+    }
+    if (preview && this.targetingMode?.startsWith('OFFMAP_')) {
+      const strikeKind = this.targetingMode === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
+      this._drawStrike(ctx,{x:hover.x,z:hover.z,strikeKind},tag,'preview');
+    }
+    for (const cmd of this.plannedOrders || []) {
+      if (cmd.cmd === 'CALL_OFFMAP' && cmd.faction === this.playerFaction) this._drawStrike(ctx,cmd,tag,'planned');
+    }
+    for (const strike of state.pendingStrikes) {
+      if (strike.faction === this.playerFaction) this._drawStrike(ctx,strike,tag,'incoming');
+    }
+    ctx.restore();
+  }
+
   _renderHudOverlay() {
     const ctx = this.hudCtx;
     if (!ctx || !this.hudCanvas) return;
@@ -4551,18 +4566,23 @@ export class BattleRenderer {
 
     this.activeCamera.updateMatrixWorld();
 
+    const tags = [];
+    this._drawRoutes(ctx,tags);
+
+    const blocked = [...(this.hudObstacles || [])];
     // 1. Victory Location floating tactical badges
     ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
     for (const vl of this._vlRecords.values()) {
       const scr = this.worldToScreen(vl.x, vl.y + 8.6, vl.z);
       if (!scr.visible || scr.x < -80 || scr.x > W + 80 || scr.y < -40 || scr.y > H + 40) continue;
 
-      const label = `VL${vl.index + 1} · ${vl.name.toUpperCase()}`;
+      const label = `${vl.name.toUpperCase()}  +${vl.points}${vl.contested ? '  /  CONTESTED' : ''}`;
       const tw = ctx.measureText(label).width;
       const bw = tw + 16;
       const bh = 18;
       const bx = Math.round(scr.x - bw * 0.5);
       const by = Math.round(scr.y - bh * 0.5);
+      blocked.push({x:bx,y:by,w:bw,h:bh+3});
 
       ctx.fillStyle = 'rgba(14, 18, 22, 0.82)';
       ctx.fillRect(bx, by, bw, bh);
@@ -4578,83 +4598,63 @@ export class BattleRenderer {
       ctx.strokeRect(bx, by, bw, bh);
       ctx.fillStyle = '#e8eef5';
       ctx.fillText(label, bx + 8, by + 12.5);
+      ctx.fillStyle = factionPalette(vl.capture > 0 ? 'orelia' : 'severia').css;
+      ctx.fillRect(bx, by + bh, bw * Math.abs(vl.capture) / 100, 3);
     }
 
-    // 2. Unit Tactical HUD Plates (IFF bar, short name, morale state pill, suppression bar, alive/ERA pips)
-    const compact = this.camHeight > 165;
-    for (const rec of this._unitRecords.values()) {
-      if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
-      const u = rec.unitData;
-      const yOff = rec.isVehicle ? 3.8 : rec.modelKey === 'officer_drone' ? 3.4 : 2.65;
-      const scr = this.worldToScreen(rec.root.position.x, rec.root.position.y + yOff, rec.root.position.z);
-      if (!scr.visible || scr.x < -90 || scr.x > W + 90 || scr.y < -40 || scr.y > H + 40) continue;
+    drawUnitPlates(this, ctx, blocked, W, H);
 
-      const pal = factionPalette(u.faction);
-      const isSel = rec.selected;
-      const shortName = String(u.shortName || u.name || u.typeId || 'UNIT')
-        .replace(/^(OTF|SGA)\s+/i, '')
-        .slice(0, 14)
-        .toUpperCase();
-      const morale = String(u.moraleState || 'Stable').toUpperCase();
-      const supp = clamp((u.suppression ?? 0) / 100, 0, 1);
+    // Keep existing cards stationary under the cursor while aiming.
+    ctx.font = 'bold 12px monospace';
+    for (const {p,label,color,risk,gap} of tags) {
+      const width = Math.min(W-6,Math.ceil(ctx.measureText(label).width) + 18);
+      const box = placePlate(p,width,23,gap,{w:W,h:H},blocked,[]);
+      if (!box) continue;
+      blocked.push(box);
+      ctx.fillStyle = risk ? '#741d13' : '#101618ed';
+      ctx.fillRect(box.x,box.y,width,23);
+      ctx.fillStyle = color;
+      ctx.fillRect(box.x,box.y,3,23);
+      ctx.fillStyle = risk ? '#fff7e3' : color;
+      ctx.fillText(label,box.x+10,box.y+16,width-17);
+    }
 
-      const pw = compact && !isSel ? 82 : 112;
-      const ph = compact && !isSel ? 20 : 30;
-      const px = Math.round(scr.x - pw * 0.5);
-      const py = Math.round(scr.y - ph);
-
-      // Plate background + IFF left accent bar
-      ctx.fillStyle = isSel ? 'rgba(18, 24, 30, 0.94)' : 'rgba(14, 17, 21, 0.80)';
-      ctx.fillRect(px, py, pw, ph);
-      ctx.fillStyle = pal.css;
-      ctx.fillRect(px, py, 3.5, ph);
-
-      ctx.strokeStyle = isSel ? '#ffffff' : pal.css;
-      ctx.lineWidth = isSel ? 1.5 : 0.85;
-      ctx.strokeRect(px, py, pw, ph);
-
-      // Unit callsign
-      ctx.font = '700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = '#f2f5f8';
-      ctx.fillText(shortName, px + 7, py + 11);
-
-      if (!compact || isSel) {
-        // Morale badge pill
-        const mCol =
-          morale.startsWith('ROUT') || morale.startsWith('PANIC')
-            ? '#ff4d4d'
-            : morale.startsWith('PIN') || morale.startsWith('COWER')
-              ? '#f5b82e'
-              : '#42e884';
-        ctx.fillStyle = mCol;
-        ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
-        const tag = u.holdFire ? 'AMBUSH' : morale.slice(0, 6);
-        ctx.fillText(tag, px + 7, py + 22);
-
-        // Alive soldier pips or vehicle HP/ERA pips on right side
-        if (rec.isVehicle) {
-          const hpFrac = clamp((u.hp ?? 100) / Math.max(1, u.maxHp ?? 100), 0, 1);
-          ctx.fillStyle = 'rgba(255,255,255,0.18)';
-          ctx.fillRect(px + 54, py + 16, 50, 4);
-          ctx.fillStyle = hpFrac > 0.5 ? '#48e884' : hpFrac > 0.25 ? '#f5b82e' : '#ff4d4d';
-          ctx.fillRect(px + 54, py + 16, Math.round(50 * hpFrac), 4);
-        } else {
-          const soldiers = Array.isArray(u.soldiers) ? u.soldiers : [];
-          const total = Math.min(8, soldiers.length || 6);
-          const alive = soldiers.length ? soldiers.filter((s) => s.alive !== false).length : total;
-          for (let p = 0; p < total; p++) {
-            ctx.fillStyle = p < alive ? pal.css : 'rgba(255,255,255,0.18)';
-            ctx.fillRect(px + 54 + p * 6.2, py + 16, 4.5, 5);
-          }
+    // A short-lived destination mark also confirms orders queued during tactical pause.
+    const mark = this._orderMark;
+    if (mark && performance.now() < mark.until) {
+      const p = this.worldToScreen(mark.x, getSurfaceY(mark.x, mark.z) + 0.5, mark.z);
+      if (p.visible) {
+        const age = 1 - (mark.until - performance.now()) / 1150;
+        const color = /ASSAULT|ATTACK|HE$/.test(mark.label) ? '#ff946e' : '#bfefc9';
+        ctx.save();
+        ctx.globalAlpha = Math.min(1,(1 - age) * 4);
+        ctx.translate(p.x, p.y);
+        for (let i=0; i<4; i++) {
+          ctx.rotate(Math.PI / 2);
+          const d = 7 + 12 * (1-age)**4;
+          ctx.beginPath();
+          ctx.moveTo(d+7,-4);
+          ctx.lineTo(d,0);
+          ctx.lineTo(d+7,4);
+          ctx.strokeStyle = '#151a17';
+          ctx.lineWidth = 5;
+          ctx.stroke();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
         }
-
-        // Bottom suppression micro-bar
-        if (supp > 0.03) {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-          ctx.fillRect(px + 4, py + ph - 3, pw - 5, 2.2);
-          ctx.fillStyle = supp > 0.65 ? '#ff4a3d' : '#f5b82e';
-          ctx.fillRect(px + 4, py + ph - 3, Math.round((pw - 5) * supp), 2.2);
-        }
+        ctx.restore();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5 + (mark.until - performance.now()) * 0.001, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = 'bold 11px monospace';
+        ctx.fillStyle = '#131817';
+        const width = ctx.measureText(mark.label).width + 14;
+        ctx.fillRect(p.x - width/2, p.y + 18, width, 20);
+        ctx.fillStyle = '#ffe8ab';
+        ctx.fillText(mark.label, p.x - width/2 + 7, p.y + 32);
       }
     }
 
@@ -4706,11 +4706,24 @@ export class BattleRenderer {
   // MODERN RTT CAMERA CONTROLS, BOX-SELECTION & RIGHT-CLICK-DRAG ORDERS
   // ============================================================================
 
+  cancelGesture() {
+    const drag = this._panDrag || this._leftDrag || this._rightDrag;
+    if (!drag) return false;
+    this._redraw = true;
+    this._leftDrag = this._rightDrag = this._panDrag = null;
+    if (this.canvas.hasPointerCapture?.(drag.pointerId)) this.canvas.releasePointerCapture(drag.pointerId);
+    this._updateRightDragGizmos();
+    return true;
+  }
+
   _bindInputEvents() {
     this._onContextMenu = (e) => e.preventDefault();
 
     this._onPointerDown = (e) => {
-      this.canvas.focus?.();
+      if (this.inMenu || this.suspended) return;
+      if (e.isPrimary === false) return;
+      if (this.cancelGesture()) return;
+      this.canvas.focus?.({ preventScroll: true });
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -4718,7 +4731,9 @@ export class BattleRenderer {
       // Middle-mouse OR Alt+Left-Drag camera pan
       if (e.button === 1 || (e.button === 0 && e.altKey)) {
         e.preventDefault();
-        this._panDrag = { lastX: e.clientX, lastY: e.clientY };
+        this.followId = null;
+        this._desiredCamTarget.copy(this.camTarget);
+        this._panDrag = { pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
         this.canvas.setPointerCapture?.(e.pointerId);
         return;
       }
@@ -4727,12 +4742,14 @@ export class BattleRenderer {
       if (e.button === 0) {
         if (this.targetingMode) {
           const hit = this.screenToWorld(e.clientX, e.clientY);
-          const pickedUnit = this._pickUnitAtScreen(lx, ly, false);
+          const attack = this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
+          const pickedUnit = attack ? this._pickUnitAtScreen(lx, ly, true) : null;
+          if (this.targetingMode.startsWith('OFFMAP_')) Object.assign(hit,MapData.clampToMap(hit.x,hit.z));
           const pickedBldg = this._pickBuildingAtWorld(hit.x, hit.z);
           this.callbacks.onWorldClick?.({
-            x: hit.x,
+            x: pickedUnit?.unitData.x ?? hit.x,
             y: hit.y,
-            z: hit.z,
+            z: pickedUnit?.unitData.z ?? hit.z,
             targetingMode: this.targetingMode,
             targetUnitId: pickedUnit?.id || null,
             buildingId: pickedBldg?.id || null,
@@ -4743,6 +4760,9 @@ export class BattleRenderer {
         }
 
         this._leftDrag = {
+          // Lock a click to what was under the cursor at press time. Fast
+          // vehicles can travel past their own plate before pointerup.
+          picked: this._pickUnitAtScreen(lx, ly),
           pointerId: e.pointerId,
           startX: lx,
           startY: ly,
@@ -4767,14 +4787,26 @@ export class BattleRenderer {
           return;
         }
 
+        if (![...this.selectedUnitIds].some(id => this._unitRecords.get(id)?.faction === this.playerFaction)) {
+          this.callbacks.onEmptyOrder?.();
+          return;
+        }
         const hit = this.screenToWorld(e.clientX, e.clientY);
         const enemyUnit = this._pickUnitAtScreen(lx, ly, true);
-        const bldg = this._pickBuildingAtWorld(hit.x, hit.z);
+        const bldg = !enemyUnit && this._pickBuildingAtWorld(hit.x, hit.z);
+        if (enemyUnit || bldg) {
+          // Aim at the unit or structure behind a projected label or roof.
+          hit.x = enemyUnit?.unitData.x ?? bldg.x;
+          hit.z = enemyUnit?.unitData.z ?? bldg.z;
+          hit.y = getSurfaceY(hit.x, hit.z);
+        }
         const defaultYaw = this._computeDefaultOrderYaw(hit.x, hit.z);
         const selCount = Math.max(1, this._getSelectedSoldierOrUnitCount());
 
         this._rightDrag = {
           pointerId: e.pointerId,
+          startX: lx,
+          startY: ly,
           anchorX: hit.x,
           anchorY: hit.y,
           anchorZ: hit.z,
@@ -4793,6 +4825,11 @@ export class BattleRenderer {
     };
 
     this._onPointerMove = (e) => {
+      if (this.inMenu || this.suspended) return;
+      const drag = this._panDrag || this._leftDrag || this._rightDrag;
+      if (drag ? drag.pointerId !== e.pointerId : e.target !== this.canvas) return;
+      this._redraw = true;
+      this._pointer = { x: e.clientX, y: e.clientY };
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -4802,8 +4839,10 @@ export class BattleRenderer {
         const dy = e.clientY - this._panDrag.lastY;
         this._panDrag.lastX = e.clientX;
         this._panDrag.lastY = e.clientY;
-        const metersPerPx = (this.camHeight * 1.15) / Math.max(240, this._viewH || 600);
-        this._nudgeCameraTarget(-dx * metersPerPx, -dy * metersPerPx);
+        const before = this.screenToWorld(e.clientX - dx, e.clientY - dy);
+        const after = this.screenToWorld(e.clientX, e.clientY);
+        this.focusWorldPos(this._desiredCamTarget.x + before.x - after.x,
+          this._desiredCamTarget.z + before.z - after.z);
         return;
       }
 
@@ -4821,7 +4860,8 @@ export class BattleRenderer {
         this._rightDrag.curZ = hit.z;
         const vx = hit.x - this._rightDrag.anchorX;
         const vz = hit.z - this._rightDrag.anchorZ;
-        if (vx * vx + vz * vz > 6.25) {
+        // Screen-space threshold works at both aerial and ground-level zoom.
+        if (Math.hypot(lx - this._rightDrag.startX, ly - this._rightDrag.startY) > 6 && vx*vx + vz*vz > .01) {
           this._rightDrag.dragged = true;
           this._rightDrag.facingYaw = Math.atan2(vx, vz);
           const selCount = Math.max(1, this._getSelectedSoldierOrUnitCount());
@@ -4836,10 +4876,16 @@ export class BattleRenderer {
         return;
       }
 
-      // Passive battlefield hover update
-      const hit = this.screenToWorld(e.clientX, e.clientY);
-      const hoverUnit = this._pickUnitAtScreen(lx, ly, false);
+      this._updateHover(e.clientX, e.clientY, lx, ly);
+    };
+
+    this._updateHover = (x, y, lx, ly) => {
+      const hit = this.screenToWorld(x, y);
+      const attack = this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
+      const hoverUnit = !this.targetingMode || attack ? this._pickUnitAtScreen(lx,ly,attack) : null;
       const hoverBldg = this._pickBuildingAtWorld(hit.x, hit.z);
+      this.canvas.style.cursor = this.targetingMode ? 'crosshair' : hoverUnit ? 'pointer' : 'default';
+      const changedBuilding = this._hoverWorld.buildingId !== (hoverBldg?.id || null);
       this._hoverWorld = {
         x: hit.x,
         y: hit.y,
@@ -4850,11 +4896,23 @@ export class BattleRenderer {
         buildingId: hoverBldg?.id || null
       };
       this._updateTargetingGizmo();
-      this.callbacks.onHoverWorld?.(this._hoverWorld);
+      if (changedBuilding && this._latestState) this._syncBuildingsAndForests(this._latestState);
+      // Avoid rewriting the coordinate HUD every rendered frame on a stationary aim.
+      const cellX = Math.round(hit.x), cellZ = Math.round(hit.z);
+      if (this._hoverCellX !== cellX || this._hoverCellZ !== cellZ) {
+        this._hoverCellX = cellX;
+        this._hoverCellZ = cellZ;
+        this.callbacks.onHoverWorld?.(this._hoverWorld);
+      }
     };
 
     this._onPointerUp = (e) => {
-      this.canvas.releasePointerCapture?.(e.pointerId);
+      const drag = this._panDrag || this._leftDrag || this._rightDrag;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      this._redraw = true;
+      if (this.inMenu || this.suspended) { this.cancelGesture(); return; }
+      if (this._leftDrag || this._rightDrag) this._onPointerMove(e);
+      if (this.canvas.hasPointerCapture?.(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -4875,25 +4933,22 @@ export class BattleRenderer {
           const minY = Math.min(ld.startY, ld.curY);
           const maxY = Math.max(ld.startY, ld.curY);
           const ownHits = [];
-          const anyHits = [];
-
           for (const rec of this._unitRecords.values()) {
-            if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
-            const scr = this.worldToScreen(rec.root.position.x, rec.root.position.y + 1.0, rec.root.position.z);
-            if (scr.visible && scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
-              anyHits.push(rec.id);
-              if (rec.faction === this.playerFaction) ownHits.push(rec.id);
-            }
+            if (!rec.root.visible || rec.isDead || !rec.unitData || rec.faction !== this.playerFaction) continue;
+            const inside = this._unitTouches(rec, (x,y) =>
+              x >= minX-3 && x <= maxX+3 && y >= minY-3 && y <= maxY+3);
+            if (inside || this._plateHits.some(h => h.rec === rec &&
+                h.x + h.w/2 >= minX && h.x + h.w/2 <= maxX &&
+                h.y + h.h/2 >= minY && h.y + h.h/2 <= maxY)) ownHits.push(rec.id);
           }
-          const chosen = ownHits.length > 0 ? ownHits : anyHits;
-          this.callbacks.onSelectUnits?.(chosen, {
+          this.callbacks.onSelectUnits?.(ownHits, {
             additive: e.shiftKey || ld.shiftKey,
             toggle: false,
             box: true
           });
         } else {
-          // Single unit click
-          const picked = this._pickUnitAtScreen(lx, ly, false);
+          const picked = ld.picked;
+          if (picked && (!picked.root.visible || picked.isDead || this._unitRecords.get(picked.id) !== picked)) return;
           if (picked) {
             this.callbacks.onSelectUnits?.([picked.id], {
               additive: e.shiftKey || ld.shiftKey,
@@ -4929,7 +4984,7 @@ export class BattleRenderer {
 
     // Double-Click selects all visible friendly units of the same type on screen!
     this._onDblClick = (e) => {
-      if (this.targetingMode) return;
+      if (this.inMenu || this.suspended || this.targetingMode) return;
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -4946,7 +5001,8 @@ export class BattleRenderer {
         if (!rec.root.visible || rec.isDead || rec.faction !== targetFac || !rec.unitData) continue;
         const t = rec.unitData.typeId || rec.modelKey;
         if (t !== targetType) continue;
-        const scr = this.worldToScreen(rec.root.position.x, rec.root.position.y + 1.0, rec.root.position.z);
+        const center = rec.displayCenter || rec.root.position;
+        const scr = this.worldToScreen(center.x, center.y + 1.0, center.z);
         if (scr.visible && scr.x >= 0 && scr.x <= W && scr.y >= 0 && scr.y <= H) {
           sameTypeIds.push(rec.id);
         }
@@ -4962,19 +5018,36 @@ export class BattleRenderer {
 
     this._onWheel = (e) => {
       e.preventDefault();
-      const factor = e.deltaY > 0 ? 1.13 : 1 / 1.13;
-      this._desiredCamHeight = clamp(this._desiredCamHeight * factor, 28, 240);
+      if (this.inMenu || this.suspended) return;
+      const following = this.followId;
+      const amount = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this._viewH : 1);
+      const height = clamp(this._desiredCamHeight * Math.exp(clamp(amount * 0.0017, -0.36, 0.36)), 22, 550);
+      const point = this.screenToWorld(e.clientX, e.clientY);
+      // Multiple wheel events may arrive before the camera advances. Use
+      // the rendered scale for each delta, never the already queued scale.
+      const k = (this._desiredCamHeight - height) / this.camHeight;
+      this.focusWorldPos(this._desiredCamTarget.x + (point.x - this.camTarget.x) * k,
+        this._desiredCamTarget.z + (point.z - this.camTarget.z) * k, height);
+      this.followId = following;
     };
 
     this._onKeyDown = (e) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || this.inMenu || this.suspended) return;
       const tag = (e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
       // Plain WASD (without Shift/Ctrl/Alt so tactical Shift+WASD hotkeys never pan!) + Arrow keys
       const k = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === '[' || k === ']' || k === 'n') {
+        if (!e.repeat && this.renderStyle !== 'cc2') {
+          this._desiredYaw = k === 'n' ? 0 : this._desiredYaw + (k === ']' ? 1 : -1) * Math.PI / 8;
+        }
+        return;
+      }
       if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
+        e.preventDefault();
         this._keys.add(k);
-      } else if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (k === 'w' || k === 'a' || k === 's' || k === 'd')) {
+      } else if (!e.repeat && !e.shiftKey && (k === 'w' || k === 'a' || k === 's' || k === 'd')) {
         this._keys.add(k);
       }
     };
@@ -4982,14 +5055,24 @@ export class BattleRenderer {
     this._onKeyUp = (e) => {
       const k = e.key.toLowerCase();
       this._keys.delete(k);
-      if (e.key === 'Shift') {
-        ['w', 'a', 's', 'd'].forEach((wk) => this._keys.delete(wk));
-      }
     };
 
     this._onBlur = () => {
       this._keys.clear();
-      this._panDrag = null;
+      this.cancelGesture();
+      this._onPointerLeave();
+    };
+    this._onPointerLeave = () => {
+      this._pointer = null;
+      this.canvas.style.cursor = this.targetingMode ? 'crosshair' : 'default';
+      this._hoverWorld.hoverUnitId = null;
+      if (this._hoverWorld.buildingId) {
+        this._hoverWorld.buildingId = null;
+        if (this._latestState) this._syncBuildingsAndForests(this._latestState);
+      }
+      this._hoverCellX = this._hoverCellZ = null;
+      this._targetRingGroup.visible = false;
+      this._redraw = true;
     };
 
     this.canvas.addEventListener('contextmenu', this._onContextMenu);
@@ -5001,6 +5084,8 @@ export class BattleRenderer {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
+    this.canvas.addEventListener('pointercancel', this._onBlur);
+    this.canvas.addEventListener('pointerleave', this._onPointerLeave);
   }
 
   screenToWorld(clientX, clientY) {
@@ -5028,33 +5113,62 @@ export class BattleRenderer {
     return { x: cx, y: getSurfaceY(cx, cz), z: cz };
   }
 
+  // Test actual visible squad members and the length of the hull, not
+  // just the invisible simulation pivot a few metres behind cover.
+  _unitTouches(rec, test) {
+    const root = rec.root.position;
+    const point = (x,y,z) => {
+      const screen = this.worldToScreen(x,y,z);
+      return screen.visible && test(screen.x, screen.y);
+    };
+    const center = rec.displayCenter || root;
+    if (point(center.x,center.y+1,center.z)) return true;
+    if (rec.isVehicle) {
+      const x = Math.sin(rec.visualHullYaw)*2.5, z = Math.cos(rec.visualHullYaw)*2.5;
+      return point(root.x+x,root.y+1,root.z+z) || point(root.x-x,root.y+1,root.z-z);
+    }
+    return rec.soldierSlots.some(slot => {
+      const p = slot.position;
+      return slot.visible && point(root.x+p.x,root.y+p.y+.9,root.z+p.z);
+    });
+  }
+
   _pickUnitAtScreen(localX, localY, enemiesOnly = false) {
     let best = null;
-    let bestDistSq = 28 * 28;
+    for (const plate of this._plateHits) {
+      const {rec, x, y, w, h} = plate;
+      if (rec.root.visible && !rec.isDead && (!enemiesOnly || rec.faction !== this.playerFaction) &&
+          localX >= x && localX <= x + w && localY >= y && localY <= y + h) return rec;
+    }
+    let bestDistSq = 24 * 24;
 
     for (const rec of this._unitRecords.values()) {
       if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
       if (enemiesOnly && rec.faction === this.playerFaction) continue;
-      const scr = this.worldToScreen(rec.root.position.x, rec.root.position.y + 1.2, rec.root.position.z);
-      if (!scr.visible) continue;
-      const dSq = (scr.x - localX) ** 2 + (scr.y - localY) ** 2;
-      // Slightly prioritize friendly units on close overlaps when selecting
-      const bias = !enemiesOnly && rec.faction === this.playerFaction ? 0.85 : 1.0;
-      if (dSq * bias < bestDistSq) {
-        bestDistSq = dSq * bias;
-        best = rec;
-      }
+      const bias = !enemiesOnly && rec.faction === this.playerFaction ? .85 : 1;
+      this._unitTouches(rec, (x,y) => {
+        const score = ((x-localX)**2 + (y-localY)**2) * bias;
+        if (score < bestDistSq) { bestDistSq = score; best = rec; }
+        return false;
+      });
     }
     return best;
   }
 
   _pickBuildingAtWorld(wx, wz) {
     const buildings = this._latestState?.buildings || MapData.INITIAL_BUILDINGS || [];
+    // screenToWorld has already established the pointer ray. Test the actual
+    // envelope as well as the footprint, especially at low camera angles.
     for (const b of buildings) {
       if (b.garrisonable === false || b.state === 'rubbled' || b.rubbled) continue;
-      const hw = (b.width || 20) * 0.5 + 1.5;
-      const hd = (b.depth || 14) * 0.5 + 1.5;
-      if (Math.abs(wx - b.x) <= hw && Math.abs(wz - b.z) <= hd) {
+      const c = Math.abs(Math.cos(b.rotY || 0)), s = Math.abs(Math.sin(b.rotY || 0));
+      const hw = (b.width * c + b.depth * s) * .5 + .75;
+      const hd = (b.depth * c + b.width * s) * .5 + .75;
+      const y = getSurfaceY(b.x, b.z);
+      this._pickBox.min.set(b.x - hw, y, b.z - hd);
+      this._pickBox.max.set(b.x + hw, y + b.height, b.z + hd);
+      if (this._raycaster.ray.intersectsBox(this._pickBox) ||
+          (Math.abs(wx - b.x) <= hw && Math.abs(wz - b.z) <= hd)) {
         return b;
       }
     }
@@ -5115,13 +5229,13 @@ export class BattleRenderer {
     if (this.sun?.shadow) {
       this.sun.shadow.radius = isCC2 ? 1.0 : 1.8;
     }
-    this.sun.intensity = isCC2 ? 2.42 : 2.05;
+    this.sun.intensity = isCC2 ? 2.42 : 2.6;
     this.hemiLight.intensity = isCC2 ? 0.44 : 0.56;
     if (this.bloomPass) {
       this.bloomPass.strength = isCC2 ? 0.2 : 0.36;
     }
     this.scene.background.setHex(isCC2 ? 0x1b211d : 0x181e24);
-    if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : 0x1c2329);
+    if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : 0xb7b4a6);
 
     this._updateCameraTransform();
     this.resize();
@@ -5133,6 +5247,7 @@ export class BattleRenderer {
   }
 
   setCutawayAll(flag) {
+    this._redraw = true;
     this.cutawayAll = Boolean(flag);
     if (this._latestState) {
       this._syncBuildingsAndForests(this._latestState);
@@ -5144,7 +5259,25 @@ export class BattleRenderer {
     return this.cutawayAll;
   }
 
+  acknowledgeOrder(x, z, label) {
+    this._redraw = true;
+    this._orderMark = { x, z, label, until: performance.now() + 1150 };
+  }
+
+  setMenu(open, liveCamera = false) {
+    this.inMenu = open;
+    this.liveCamera = liveCamera;
+    this._redraw = true;
+    this._onBlur();
+    this.vlsGroup.visible = !open;
+    this.hudCanvas.hidden = open;
+    this.hudCanvas.style.visibility = open ? 'hidden' : 'visible';
+    if (!open) this._orderMark = null;
+  }
+
   setTargetingMode(mode) {
+    this._redraw = true;
+    this.cancelGesture();
     this.targetingMode = mode || null;
     this._updateTargetingGizmo();
     if (this.canvas) {
@@ -5153,12 +5286,12 @@ export class BattleRenderer {
   }
 
   setSelectedUnits(unitIds) {
+    this._redraw = true;
     this.selectedUnitIds = new Set(Array.isArray(unitIds) ? unitIds : unitIds || []);
     for (const rec of this._unitRecords.values()) {
       const sel = this.selectedUnitIds.has(rec.id);
       rec.selected = sel;
-      rec.outerSelRing.visible = sel && !rec.isDead;
-      rec.selRingMat.opacity = sel ? 0.92 : 0.42;
+
     }
   }
 
@@ -5173,13 +5306,31 @@ export class BattleRenderer {
   }
 
   focusWorldPos(x, z, height = null) {
+    this.followId = null;
     const bounds = getMapBounds();
     const cx = clamp(Number(x) || 0, bounds.minX + 20, bounds.maxX - 20);
     const cz = clamp(Number(z) || 0, bounds.minZ + 20, bounds.maxZ - 20);
     this._desiredCamTarget.set(cx, getSurfaceY(cx, cz), cz);
     if (Number.isFinite(height)) {
-      this._desiredCamHeight = clamp(height, 28, 240);
+      this._desiredCamHeight = clamp(height, 22, 550);
     }
+  }
+
+  framePosition(x, z, height, yaw) {
+    this._redraw = true;
+    this.focusWorldPos(x, z, height);
+    this.camTarget.copy(this._desiredCamTarget);
+    this.camHeight = this._desiredCamHeight;
+    this._desiredYaw = yaw;
+    this.camYaw = this.renderStyle === 'cc2' ? 0 : yaw;
+    this._updateCameraTransform();
+    this.activeCamera.updateMatrixWorld();
+  }
+
+  viewFootprint() {
+    const { left, top, right, bottom } = this.canvas.getBoundingClientRect();
+    return [[left, top], [right, top], [right, bottom], [left, bottom]]
+      .map(([x, y]) => this.screenToWorld(x, y));
   }
 
   getCameraFocus() {
@@ -5188,19 +5339,23 @@ export class BattleRenderer {
       y: this.camTarget.y,
       z: this.camTarget.z,
       height: this.camHeight,
+      yaw: this.camYaw,
       renderStyle: this.renderStyle
     };
   }
 
   _nudgeCameraTarget(dx, dz) {
+    this.followId = null;
     const bounds = getMapBounds();
-    const nx = clamp(this._desiredCamTarget.x + dx, bounds.minX + 18, bounds.maxX - 18);
-    const nz = clamp(this._desiredCamTarget.z + dz, bounds.minZ + 18, bounds.maxZ - 18);
+    const c = Math.cos(this.camYaw), s = Math.sin(this.camYaw);
+    const nx = clamp(this._desiredCamTarget.x + dx * c + dz * s, bounds.minX + 18, bounds.maxX - 18);
+    const nz = clamp(this._desiredCamTarget.z + dz * c - dx * s, bounds.minZ + 18, bounds.maxZ - 18);
     this._desiredCamTarget.set(nx, getSurfaceY(nx, nz), nz);
   }
 
   _updateCameraTransform() {
-    const pitch = this.renderStyle === 'cc2' ? THREE.MathUtils.degToRad(68) : this.camPitch;
+    const pitch = this.renderStyle === 'cc2' ? THREE.MathUtils.degToRad(72)
+      : this.camPitch + THREE.MathUtils.degToRad(21) * clamp((this.camHeight - 70) / 240, 0, 1);
     const horizBack = this.camHeight / Math.tan(pitch);
 
     const camX = this.camTarget.x + Math.sin(this.camYaw) * horizBack;
@@ -5227,7 +5382,7 @@ export class BattleRenderer {
   }
 
   resize() {
-    if (this._disposed) return;
+    if (this._disposed || this.suspended) return;
     const parent = this.canvas.parentElement;
     if (!parent) return;
 
@@ -5253,8 +5408,12 @@ export class BattleRenderer {
     this._viewH = h;
 
     const isCC2 = this.renderStyle === 'cc2';
-    // CC2 Classic uses 0.62 quantized pixel-crisp buffer; PBR uses native HiDPI up to 2x
-    const pr = isCC2 ? 0.62 : Math.min(window.devicePixelRatio || 1, 2);
+    // The overhead view uses a smaller quantized buffer. Cap PBR at 3.6 MP.
+    const pr = isCC2 ? 0.8 : Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3600000 / (w * h)));
+    const bufferSize = [w,h,pr,window.devicePixelRatio,isCC2].join('|');
+    if (this._bufferSize === bufferSize) return;
+    this._bufferSize = bufferSize;
+    this._redraw = true;
     const bufW = Math.max(2, Math.floor(w * pr));
     const bufH = Math.max(2, Math.floor(h * pr));
     this.renderer.setPixelRatio(pr);
@@ -5284,14 +5443,41 @@ export class BattleRenderer {
   // MAIN 60 FPS ANIMATION, VFX SIMULATION & RENDER LOOP
   // ============================================================================
 
+  _canDeferFrame(deltaMs) {
+    if (this._redraw) return false;
+    // The briefing covers the world. Render changes to streamed assets once
+    // and animate only when the player opens the live bridge camera.
+    if (this.inMenu) return !this.liveCamera || deltaMs < 65;
+    const idleLimit = this.timeScale === 0 ? 100 : this._latestState?.done ? 50 : 0;
+    if (deltaMs >= idleLimit) return false;
+    // Keep controls and damping at display speed. A static tactical pause
+    // only needs periodic redraws for streaming models and HUD changes.
+    if (this._keys.size || this._leftDrag || this._panDrag || this._rightDrag) return false;
+    if (this.rosterHoverId !== this._lastRosterHover || this.followId !== this._lastFollow) return false;
+    const yaw = this.renderStyle === 'cc2' ? 0 : this._desiredYaw;
+    return Math.abs(this.camHeight - this._desiredCamHeight) < .001 &&
+      Math.abs(lerpAngle(this.camYaw,yaw,1) - this.camYaw) < .00001 &&
+      this.camTarget.distanceToSquared(this._desiredCamTarget) < .000001;
+  }
+
   _loop() {
     if (this._disposed) return;
     this._raf = requestAnimationFrame(() => this._loop());
-    if (this._contextLost) return;
-
+    if (this._contextLost || this.suspended) return;
     const now = performance.now();
-    const dt = clamp((now - this._lastTime) * 0.001, 0, 0.05);
+    const delta = now - this._lastTime;
+    if (this._canDeferFrame(delta)) {
+      this._wasDeferred = true;
+      return;
+    }
+    // A new pan after an idle pause must not inherit the idle interval.
+    const cameraDt = clamp(delta * .001, 0, this._wasDeferred && !this.inMenu ? 1/60 : .075);
+    // Resuming a stationary pause should not advance effects by time spent frozen.
+    const dt = (this._latestState?.done ? clamp(delta * .001, 0, .075) : cameraDt) * (this.timeScale ?? 1);
+    this._redraw = this._wasDeferred = false;
     this._lastTime = now;
+    this._lastRosterHover = this.rosterHoverId;
+    this._lastFollow = this.followId;
     this._elapsed += dt;
     const t = this._elapsed;
 
@@ -5305,15 +5491,31 @@ export class BattleRenderer {
       if (this._keys.has('d') || this._keys.has('arrowright')) kx += 1;
       if (kx !== 0 || kz !== 0) {
         const invLen = 1 / Math.hypot(kx, kz);
-        const panSpeed = clamp(this.camHeight * 1.45, 52, 260) * dt;
+        const panSpeed = clamp(this.camHeight * 1.45, 52, 345) * cameraDt;
         this._nudgeCameraTarget(kx * invLen * panSpeed, kz * invLen * panSpeed);
       }
     }
 
-    const camLerp = 1 - Math.exp(-12 * dt);
+    const follow = this._unitRecords.get(this.followId);
+    if (follow && !follow.isDead && follow.root.visible && follow.faction === this.playerFaction) {
+      this._desiredCamTarget.copy(follow.targetPos);
+    } else {
+      this.followId = null;
+    }
+    const camLerp = this._panDrag ? 1 : 1 - Math.exp(-16 * cameraDt);
+    this.camYaw = lerpAngle(this.camYaw, this.renderStyle === 'cc2' ? 0 : this._desiredYaw, camLerp);
     this.camTarget.lerp(this._desiredCamTarget, camLerp);
     this.camHeight += (this._desiredCamHeight - this.camHeight) * camLerp;
     this._updateCameraTransform();
+
+    if (this._pointer && !this._leftDrag && !this._rightDrag && !this._panDrag &&
+        (this.targetingMode || now - (this._lastHover || 0) >= 65)) {
+      this._lastHover = now;
+      this.activeCamera.updateMatrixWorld();
+      const { x, y } = this._pointer;
+      const rect = this.canvas.getBoundingClientRect();
+      this._updateHover(x, y, x - rect.left, y - rect.top);
+    }
 
     // 2. Water shader time & strongest active blast reflection
     if (this._waterUniforms) {
@@ -5335,6 +5537,7 @@ export class BattleRenderer {
       rec.root.position.lerp(rec.targetPos, unitLerp);
       rec.visualHullYaw = lerpAngle(rec.visualHullYaw, rec.targetHullYaw, unitLerp);
       rec.visualTurretYaw = lerpAngle(rec.visualTurretYaw, rec.targetTurretYaw, turretLerp);
+      if (!rec.isVehicle && dt > 0) this._animateFormation(rec, dt);
 
       if (rec.isVehicle) {
         rec.bodyGroup.rotation.y = rec.visualHullYaw;
@@ -5342,7 +5545,7 @@ export class BattleRenderer {
           rec.turretObj.rotation.y = rec.visualTurretYaw - rec.visualHullYaw;
         }
         // Stamp persistent normal-mapped mud track-cleat ruts behind tanks, IFVs & BTRs moving off-road!
-        if (!rec.markedWreck) {
+        if (!rec.markedWreck && this._latestState?.phase === 'battle' && rec.unitData.speed > 0.1) {
           this._maybeStampVehicleTrackRut(rec);
         }
         // Continuous rising black smoke plume from knocked-out vehicle wrecks
@@ -5362,17 +5565,15 @@ export class BattleRenderer {
           Math.sin(t * 0.9 + rec.root.position.z) * 1.1
         );
       }
+      this._updateUnitReadability(rec);
     }
 
-    // 5. Animate VL floating objective gems & tactical smoke clouds
+    // Only highlight the capture radius while it affects an order or fight.
     for (const vl of this._vlRecords.values()) {
-      vl.gem.rotation.y = t * 1.1 + vl.index;
-      vl.gem.position.y = 6.2 + Math.sin(t * 2.0 + vl.index) * 0.45;
-      if (vl.contested) {
-        vl.ringMat.opacity = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(t * 6.5));
-      } else {
-        vl.ringMat.opacity = 0.72;
-      }
+      vl.gem.visible = false;
+      vl.beaconMat.visible = false;
+      vl.fillMat.visible = false;
+      vl.ringMat.opacity = vl.contested ? 0.52 + 0.25 * Math.sin(t * 6.5) : this.targetingMode ? 0.32 : 0.09;
     }
 
     for (const sm of this._smokeRecords.values()) {
@@ -5434,12 +5635,19 @@ export class BattleRenderer {
       this.muzzleLight.intensity = 0;
     }
 
+    if (this._latestState?.phase === 'preview' && this.isWebGL) {
+      this._smokeTimer = (this._smokeTimer || 0) - dt;
+      if (this._smokeTimer <= 0) {
+        this._smokeTimer = .24;
+        this._spawnWreckSmokePuff({ x: -14.4, y: getSurfaceY(-14.4,64), z: 64 }, t);
+      }
+    }
     // 7. Step all active custom GLSL combat VFX items
     this._stepVfxItems(dt, t);
 
     // 8. Concussive screen-plane camera shake (restored cleanly after render for zero drift!)
     let shook = false;
-    if (this.shakeIntensity > 0.01) {
+    if (dt > 0 && this.shakeIntensity > 0.01) {
       this.activeCamera.updateMatrixWorld();
       this._camRight.setFromMatrixColumn(this.activeCamera.matrixWorld, 0);
       this._camUp.setFromMatrixColumn(this.activeCamera.matrixWorld, 1);
@@ -5454,7 +5662,8 @@ export class BattleRenderer {
     }
 
     // 9. Render 3D WebGL HDR Bloom Pipeline + 2D Tactical HUD Overlay
-    if (this.composer && this.isWebGL) {
+    if (this.composer && this.isWebGL && this.renderStyle !== 'cc2' &&
+        this.vfxItems.some(item => item.kind === 'flash' || item.kind === 'fireball')) {
       this.renderPass.camera = this.activeCamera;
       this.composer.render();
     } else {
@@ -5465,7 +5674,7 @@ export class BattleRenderer {
       this.activeCamera.position.sub(this._shakeOffset);
     }
 
-    this._renderHudOverlay();
+    if (!this.inMenu) this._renderHudOverlay();
   }
 
   _maybeStampVehicleTrackRut(rec) {
@@ -5667,6 +5876,15 @@ export class BattleRenderer {
   // CLEAN GPU RESOURCE DISPOSAL
   // ============================================================================
 
+  // These placeholders are built for exactly one use. GLB clones and
+  // specialist kits, by contrast, retain shared geometry across matches.
+  _privateModel(group) {
+    group.traverse(obj => {
+      if (obj.isMesh) obj.userData.privateModel = true;
+    });
+    return group;
+  }
+
   _clearGroup(group) {
     while (group.children.length > 0) {
       const child = group.children[0];
@@ -5679,12 +5897,13 @@ export class BattleRenderer {
     const geos = new Set();
     const mats = new Set();
     root.traverse((obj) => {
-      if (!keepSharedGltf && obj.geometry) geos.add(obj.geometry);
+      const owned = !keepSharedGltf || obj.userData.privateModel;
+      if (owned && obj.geometry) geos.add(obj.geometry);
       if (obj.material) {
         const list = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of list) {
           if (!m) continue;
-          if (!keepSharedGltf || m.userData?.clonedForInstance) mats.add(m);
+          if (owned || m.userData?.clonedForInstance) mats.add(m);
         }
       }
     });
@@ -5708,6 +5927,8 @@ export class BattleRenderer {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onBlur);
+    this.canvas.removeEventListener('pointercancel', this._onBlur);
+    this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
     if (this._onContextLost) this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
     if (this._onContextRestored) this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
     if (this._onWindowResize) window.removeEventListener('resize', this._onWindowResize);

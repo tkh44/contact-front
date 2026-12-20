@@ -1,0 +1,154 @@
+// Unit cards use the same designators as the roster. Resolve their screen-space
+// footprints before drawing leaders so a dense formation stays selectable.
+const ink = '#101718';
+const paper = '#fff9e7';
+const font = '700 12px system-ui, sans-serif';
+const widths = new Map();
+const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
+const intersects = (a,b) => a.x < b.x+b.w+3 && a.x+a.w+3 > b.x && a.y < b.y+b.h+3 && a.y+a.h+3 > b.y;
+const roleNames = {
+  officer_drone: 'Command', infantry: 'Rifles', breach: 'Breach', atgm: 'ATGM', btr: 'Carrier',
+  ifv: 'IFV', tank: 'Tank', scout: 'Scouts', support: 'MG team', recon: 'Recon car', engineer: 'Engineers'
+};
+
+const codes = {
+  officer_drone: 'HQ', infantry: 'RFL', breach: 'CQB', atgm: 'AT', btr: 'APC',
+  ifv: 'IFV', tank: 'MBT', scout: 'SCT', support: 'MG', recon: 'REC', engineer: 'ENG'
+};
+
+export function unitLabel(u) {
+  return roleNames[u.variant || u.modelKey] || u.shortName;
+}
+
+// Search nearest to the unit first. If all nearby positions are busy, prefer
+// a free position further out to an overlapping or unclickable marker.
+export function placePlate(point, w, h, gap, screen, blocked, centers) {
+  if (w+6 > screen.w || h+6 > screen.h) return;
+  const box = { x: 0, y: 0, w, h };
+  let fallback;
+  const fit = (x,y) => {
+    if (y < 3 || y+h > screen.h-3) return false;
+    box.x = Math.round(clamp(x,3,screen.w-w-3));
+    box.y = Math.round(y);
+    if (blocked.some(b => intersects(b,box))) return false;
+    if (!centers.some(b => intersects(b,box))) return true;
+    fallback ??= { ...box };
+    return false;
+  };
+  // Try beside the unit as well as above/below, especially when a bottom
+  // command panel or minimap would otherwise force a long vertical leader.
+  for (let i=0; i<9; i++) {
+    const offset = (h+4) * i;
+    for (const side of [-1,1]) {
+      const y = point.y + side * (gap + offset) - (side < 0 ? h : 0);
+      if (fit(point.x-w/2,y)) return box;
+      for (const sign of [-1,1]) {
+        if (fit(point.x-w/2+sign*w*.72,y)) return box;
+        const x = point.x + sign*gap - (sign < 0 ? w : 0);
+        if ((i || side < 0) && fit(x,point.y-h/2+side*offset)) return box;
+      }
+    }
+  }
+  // A group can be behind a HUD panel. Search outward in columns before
+  // sacrificing a model centre or dropping a clickable unit altogether.
+  for (let col=1; col<=4; col++) {
+    for (const sign of [-1,1]) {
+      const x = point.x + sign*(gap+col*(w+4)) - (sign < 0 ? w : 0);
+      for (let j=0; j<15; j++) {
+        const dy = Math.ceil(j/2)*(j%2 ? -1 : 1)*(h+4);
+        if (fit(x,point.y-h/2+dy)) return box;
+      }
+    }
+  }
+  return fallback;
+}
+
+export function drawUnitPlates(view, ctx, blocked, w, h) {
+  const screen = { w,h };
+  const entries = [];
+  const centers = [];
+  const hovered = view.rosterHoverId || view._hoverWorld.hoverUnitId;
+  const scale = h / Math.max(24,view.camHeight);
+  for (const rec of view._unitRecords.values()) {
+    if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
+    const u = rec.unitData;
+    const p = rec.displayCenter || rec.root.position;
+    const point = view.worldToScreen(p.x,p.y+1,p.z);
+    if (!point.visible || point.x < -6 || point.x > w+6 || point.y < -6 || point.y > h+6) continue;
+    const radius = clamp(scale * (u.isVehicle ? 5.2 : 3.5),13,86);
+    centers.push({ x:point.x-radius, y:point.y-radius, w:2*radius, h:2*radius });
+    entries.push({ rec, u, point, radius });
+  }
+  // Keep draw order stable across mouse movement. A hover must never move
+  // or resize the button under the pointer.
+  entries.sort((a,b) => Number(b.rec.selected)-Number(a.rec.selected));
+  const plates = view._plateHits;
+  plates.length = 0;
+  ctx.save();
+  ctx.font = font;
+  ctx.textBaseline = 'middle';
+  for (const {rec, u, point, radius} of entries) {
+    const own = u.faction === view.playerFaction;
+    const color = u.faction === 'orelia' ? '#ffce4a' : '#ff7769';
+    const callsign = own ? u.id.split('_').pop().padStart(2,'0') : 'EN';
+    let compact = view.camHeight >= 175 && !rec.selected;
+    if (!compact && !rec.selected && entries.length >= 9) {
+      let nearby = 0;
+      for (const entry of entries) {
+        if (Math.abs(entry.point.x-point.x)<105 && Math.abs(entry.point.y-point.y)<75 && ++nearby >= 4) {
+          compact = true;
+          break;
+        }
+      }
+    }
+    const alert = !own ? '' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '';
+    const label = compact ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u) + (alert ? ' · ' + alert : '');
+    if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
+    const box = placePlate(point, widths.get(label) + 42, 26, radius + 7, screen, blocked, centers);
+    if (!box) continue;
+    blocked.push(box);
+    const {x,y,w:width,h:height} = box;
+    const hot = rec.selected || hovered === u.id;
+    const tx = clamp(point.x,x,x+width);
+    const ty = clamp(point.y,y,y+height);
+    const distance = Math.max(1,Math.hypot(tx-point.x,ty-point.y));
+    const inset = Math.min(radius * .66,distance-1)/distance;
+    ctx.beginPath();
+    ctx.moveTo(point.x+(tx-point.x)*inset,point.y+(ty-point.y)*inset);
+    ctx.lineTo(tx,ty);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#101313be';
+    ctx.stroke();
+    ctx.strokeStyle = hot ? paper : color;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    plates.push({...box, rec, label, callsign, color, hot});
+  }
+
+  for (const {x,y,w,rec,label,callsign,color,hot} of plates) {
+    const u = rec.unitData;
+    ctx.fillStyle = '#05080890';
+    ctx.fillRect(x-2,y-1,w+4,30);
+    ctx.fillStyle = hot ? paper : ink;
+    ctx.fillRect(x,y,w,26);
+    ctx.fillStyle = color;
+    ctx.fillRect(x+1,y+1,26,21);
+    ctx.fillStyle = ink;
+    ctx.textAlign = 'center';
+    ctx.fillText(callsign,x+14,y+11.5);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hot ? ink : paper;
+    ctx.fillText(label,x+33,y+11.5);
+    const health = u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount;
+    ctx.fillStyle = '#384040';
+    ctx.fillRect(x,y+23,w,3);
+    ctx.fillStyle = u.suppression > 55 || health < .3 ? '#ff603d' : color;
+    ctx.fillRect(x,y+23,Math.round(w*clamp(health,0,1)),3);
+    if (rec.selected) {
+      ctx.strokeStyle = paper;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x-1,y-1,w+2,28);
+    }
+  }
+  ctx.restore();
+}

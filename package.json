@@ -5,10 +5,16 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
+    "build:offline": "node scripts/build_offline.mjs",
     "build:dist": "node ./scripts/build_dist.mjs",
+    "build:solo": "node scripts/build_dist.mjs --solo",
+    "preview:solo": "wrangler dev --cwd solo --local",
+    "check:solo": "wrangler deploy --cwd solo --dry-run",
+    "deploy:solo": "wrangler deploy --cwd solo",
     "cf:build": "cf build",
     "cf:deploy": "cf deploy",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test:controller": "node scripts/controller_smoke.cjs",
+    "test": "node --test src/game/*.test.cjs && node src/game/runSimCli.js 5"
   },
   "keywords": [],
   "type": "commonjs",
@@ -21,6 +27,7 @@
   },
   "devDependencies": {
     "cf": "^1.2.0",
+    "esbuild": "0.28.2",
     "wrangler": "^4.176.0"
   }
 }

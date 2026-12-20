@@ -3,6 +3,7 @@
 
 import {
   MAP_BOUNDS,
+  INITIAL_BUILDINGS,
   SETUP_ZONES,
   BRIDGE_BOUNDS,
   FORD_BOUNDS,
@@ -21,10 +22,56 @@ import {
   normalizeMobilityType,
   createInitialMapObjects
 } from './mapData.js';
+import { strikeProfile } from './strikeProfile.js';
 
 export const SIM_TICK_RATE = 30;
 export const SIM_DT = 1 / SIM_TICK_RATE;
 export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * 15; // 15:00 tactical battle clock
+
+export const FORCE_BUDGET = 1650;
+
+// Both armies have access to the same specialist roles. The chassis and infantry
+// kits come from their own faction. Shared handling keeps each role recognizable.
+function specialistTeams(faction) {
+  const south = faction === 'orelia';
+  const prefix = south ? 'otf_' : 'sga_';
+  const infantry = {
+    faction, category: 'infantry', isVehicle: false, modelKey: 'infantry', mobility: 'infantry',
+    baseMorale: 80, breachCharges: 0, atgmAmmo: 0, smokeCharges: 1
+  };
+  return [
+    Object.freeze({
+      ...infantry, id: prefix + 'scout', variant: 'scout', name: south ? 'Pathfinder Patrol' : 'Ranger Patrol',
+      shortName: 'Scouts', role: 'Fast, concealed spotters · 305 m sight', weapons: 'Carbines, binoculars, 2× smoke',
+      cost: 75, squadSize: 3, roles: Object.freeze(['leader', 'spotter', 'rifle']),
+      moveSpeed: 3.65, sprintSpeed: 6.1, sightRange: 305, maxAmmo: 64, smokeCharges: 2,
+      rifleRange: 140, rifleDps: 2.1, suppressionPower: 3.2, stealth: 0.48
+    }),
+    Object.freeze({
+      ...infantry, id: prefix + 'support', variant: 'support', name: south ? 'Bastion Machine Gun Section' : 'Anvil Machine Gun Section',
+      shortName: 'MG team', role: 'Long-range suppression · brace when stationary', weapons: '2× belt-fed machine guns',
+      cost: 110, squadSize: 5, roles: Object.freeze(['leader', 'mg', 'mg', 'loader', 'rifle']),
+      moveSpeed: 2.7, sprintSpeed: 4.6, sightRange: 222, maxAmmo: 220,
+      rifleRange: 244, rifleDps: 4.7, suppressionPower: 12.5, stealth: 0.21
+    }),
+    Object.freeze({
+      ...infantry, id: prefix + 'engineer', variant: 'engineer', name: south ? 'Field Engineers' : 'Guards Sappers',
+      shortName: 'Engineers', role: 'Repair halted armor within 14 m · 90 spare parts', weapons: 'Rifles, repair kit, 3× smoke',
+      cost: 100, squadSize: 5, roles: Object.freeze(['leader', 'engineer', 'engineer', 'rifle', 'rifle']),
+      moveSpeed: 3.05, sprintSpeed: 5.05, sightRange: 178, maxAmmo: 100, smokeCharges: 3,
+      rifleRange: 150, rifleDps: 3.65, suppressionPower: 5.5, stealth: 0.23, repairParts: 90
+    }),
+    Object.freeze({
+      id: prefix + 'recon', faction, variant: 'recon', category: 'vehicle', modelKey: 'btr',
+      mobility: 'wheeled', isVehicle: true, name: south ? 'Kite Recon Carrier' : 'Lynx Recon Carrier',
+      shortName: 'Recon car', role: 'Fast road scout · 295 m sight · light armor', weapons: '30mm cannon, sensor mast, 3× smoke',
+      cost: 155, squadSize: 1, baseMorale: 74, moveSpeed: 11.2, sprintSpeed: 12, reverseSpeed: 6.8,
+      sightRange: 295, maxHp: 105, armor: Object.freeze({front: 24, side: 12, rear: 8}), eraBlocks: 0,
+      turretTraverse: 2.25, maxAmmo: 96, atgmAmmo: 0, smokeCharges: 3,
+      mainWeapon: 'autocannon_30mm', mainRange: 190, mainPen: 42, mainDamage: 16, suppressionPower: 8, stealth: 0.14
+    })
+  ];
+}
 
 export const UNIT_CATALOG = Object.freeze({
   orelia: Object.freeze([
@@ -43,8 +90,8 @@ export const UNIT_CATALOG = Object.freeze({
       squadSize: 7,
       roles: Object.freeze(['leader', 'mg', 'at', 'rifle', 'rifle', 'rifle', 'rifle']),
       baseMorale: 78,
-      moveSpeed: 4.2,
-      sprintSpeed: 5.8,
+      moveSpeed: 3.1,
+      sprintSpeed: 5.15,
       sightRange: 190,
       maxAmmo: 140,
       atgmAmmo: 0,
@@ -72,7 +119,7 @@ export const UNIT_CATALOG = Object.freeze({
       squadSize: 3,
       roles: Object.freeze(['gunner', 'loader', 'spotter']),
       baseMorale: 84,
-      moveSpeed: 3.8,
+      moveSpeed: 2.85,
       sprintSpeed: 5.2,
       sightRange: 235,
       maxAmmo: 48,
@@ -106,8 +153,8 @@ export const UNIT_CATALOG = Object.freeze({
       isOfficer: true,
       commandRadius: 55,
       hasReconDrone: true,
-      moveSpeed: 4.2,
-      sprintSpeed: 5.7,
+      moveSpeed: 3.1,
+      sprintSpeed: 5.05,
       sightRange: 260,
       maxAmmo: 92,
       atgmAmmo: 0,
@@ -133,8 +180,8 @@ export const UNIT_CATALOG = Object.freeze({
       squadSize: 5,
       roles: Object.freeze(['leader', 'breacher', 'thermobaric', 'assault', 'assault']),
       baseMorale: 86,
-      moveSpeed: 4.4,
-      sprintSpeed: 6.0,
+      moveSpeed: 3.3,
+      sprintSpeed: 5.4,
       sightRange: 185,
       maxAmmo: 115,
       atgmAmmo: 0,
@@ -200,7 +247,7 @@ export const UNIT_CATALOG = Object.freeze({
       reverseSpeed: 4.2,
       sightRange: 245,
       maxHp: 268,
-      armor: Object.freeze({ front: 595, side: 118, rear: 45 }),
+      armor: Object.freeze({ front: 610, side: 118, rear: 45 }),
       eraBlocks: 4,
       turretTraverse: 1.2,
       maxAmmo: 28,
@@ -208,11 +255,12 @@ export const UNIT_CATALOG = Object.freeze({
       smokeCharges: 2,
       mainWeapon: 'cannon_125mm',
       mainRange: 288,
-      mainPen: 620,
-      mainDamage: 138,
+      mainPen: 645,
+      mainDamage: 145,
       suppressionPower: 18.0,
       stealth: 0.03
     }),
+    ...specialistTeams('orelia'),
     Object.freeze({
       id: 'otf_mortar_he',
       faction: 'orelia',
@@ -256,8 +304,8 @@ export const UNIT_CATALOG = Object.freeze({
       squadSize: 8,
       roles: Object.freeze(['leader', 'mg', 'at', 'rifle', 'rifle', 'rifle', 'rifle', 'rifle']),
       baseMorale: 73,
-      moveSpeed: 4.2,
-      sprintSpeed: 5.8,
+      moveSpeed: 3.1,
+      sprintSpeed: 5.15,
       sightRange: 190,
       maxAmmo: 160,
       atgmAmmo: 0,
@@ -285,7 +333,7 @@ export const UNIT_CATALOG = Object.freeze({
       squadSize: 3,
       roles: Object.freeze(['gunner', 'loader', 'spotter']),
       baseMorale: 78,
-      moveSpeed: 3.7,
+      moveSpeed: 2.8,
       sprintSpeed: 5.1,
       sightRange: 235,
       maxAmmo: 48,
@@ -318,8 +366,8 @@ export const UNIT_CATALOG = Object.freeze({
       isOfficer: true,
       commandRadius: 55,
       hasReconDrone: true,
-      moveSpeed: 4.2,
-      sprintSpeed: 5.7,
+      moveSpeed: 3.1,
+      sprintSpeed: 5.05,
       sightRange: 260,
       maxAmmo: 92,
       atgmAmmo: 0,
@@ -345,8 +393,8 @@ export const UNIT_CATALOG = Object.freeze({
       squadSize: 5,
       roles: Object.freeze(['leader', 'thermobaric', 'breacher', 'assault', 'assault']),
       baseMorale: 88,
-      moveSpeed: 4.3,
-      sprintSpeed: 5.9,
+      moveSpeed: 3.25,
+      sprintSpeed: 5.3,
       sightRange: 185,
       maxAmmo: 115,
       atgmAmmo: 0,
@@ -428,6 +476,7 @@ export const UNIT_CATALOG = Object.freeze({
       suppressionPower: 18.8,
       stealth: 0.03
     }),
+    ...specialistTeams('severia'),
     Object.freeze({
       id: 'sga_mortar_he',
       faction: 'severia',
@@ -457,7 +506,7 @@ export const UNIT_CATALOG = Object.freeze({
   ])
 });
 
-// Balanced 1,180pt vs 1,190pt combined-arms presets featuring all unit & support archetypes
+// Ten maneuver elements per side plus off-map support.
 export const PRESET_LOADOUTS = Object.freeze({
   orelia: Object.freeze([
     'otf_command',
@@ -466,6 +515,10 @@ export const PRESET_LOADOUTS = Object.freeze({
     'otf_atgm',
     'otf_btr',
     'otf_tank',
+    'otf_scout',
+    'otf_support',
+    'otf_engineer',
+    'otf_recon',
     'otf_mortar_he',
     'otf_mortar_smoke',
     'otf_mortar_smoke'
@@ -477,10 +530,32 @@ export const PRESET_LOADOUTS = Object.freeze({
     'sga_atgm',
     'sga_ifv',
     'sga_tank',
+    'sga_scout',
+    'sga_support',
+    'sga_engineer',
+    'sga_recon',
     'sga_mortar_he',
     'sga_mortar_smoke'
   ])
 });
+
+// Force builder starting points. Support packages count toward the same cap.
+export function buildTaskForce(faction, scheme) {
+  const south = faction === 'orelia';
+  const prefix = south ? 'otf_' : 'sga_';
+  const carrier = south ? 'btr' : 'ifv';
+  let roles;
+  if (scheme === 'armor') {
+    roles = ['command','rifle','support','atgm',carrier,'tank','scout','engineer','tank','mortar_smoke'];
+    if (south) roles.push('mortar_he');
+  } else if (scheme === 'infantry') {
+    roles = ['command','rifle','breach','atgm','support','rifle','scout','support','engineer','recon',
+      'breach','atgm','scout','mortar_he','mortar_smoke','mortar_smoke'];
+  } else {
+    return [...PRESET_LOADOUTS[faction]];
+  }
+  return roles.map(role => prefix + role);
+}
 
 const UNIT_DEF_MAP = Object.create(null);
 for (const faction of ['orelia', 'severia']) {
@@ -562,15 +637,15 @@ function pushOutOfBuilding(b, x, z, pad = 2.4) {
   };
 }
 
-function segmentIntersectsBox2D(x1, z1, x2, z2, b) {
+function segmentIntersectsBox2D(x1, z1, x2, z2, b, pad = 0) {
   const cosR = Math.cos(-b.rotY || 0);
   const sinR = Math.sin(-b.rotY || 0);
   const ax = (x1 - b.x) * cosR - (z1 - b.z) * sinR;
   const az = (x1 - b.x) * sinR + (z1 - b.z) * cosR;
   const bx = (x2 - b.x) * cosR - (z2 - b.z) * sinR;
   const bz = (x2 - b.x) * sinR + (z2 - b.z) * cosR;
-  const hw = b.width * 0.5;
-  const hd = b.depth * 0.5;
+  const hw = b.width * 0.5 + pad;
+  const hd = b.depth * 0.5 + pad;
 
   let tmin = 0;
   let tmax = 1;
@@ -634,6 +709,20 @@ export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
   const fwdX = Math.sin(facingYaw);
   const fwdZ = Math.cos(facingYaw);
 
+  // Do not fan a halted fireteam out through the neighbouring lane. Keep
+  // the two-file marching footprint even when looking across the bridge.
+  const crossing = isOnBridge(cx, cz) ? BRIDGE_BOUNDS : isOnFord(cx, cz) ? FORD_BOUNDS : null;
+  if (crossing) {
+    const sign = fwdZ >= 0 ? 1 : -1;
+    const rows = Math.ceil(n / 2);
+    const centerX = Math.max(crossing.minX + 2.6, Math.min(crossing.maxX - 2.6, cx));
+    return Array.from({length:n}, (_,i) => ({
+      x: centerX + (n === 1 ? 0 : (i % 2 ? 1.2 : -1.2) * sign),
+      z: cz + ((rows-1)/2 - Math.floor(i/2)) * 2.1 * sign,
+      coverQuality: 'medium'
+    }));
+  }
+
   const buildings = state?.buildings || [];
   const props = state?.props || [];
   const craters = state?.craters || [];
@@ -650,7 +739,7 @@ export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
   }
 
   const spots = [];
-  const usedPropIdx = new Set();
+  const propOccupancy = new Map();
 
   for (let i = 0; i < n; i++) {
     const centeredIdx = i - (n - 1) * 0.5;
@@ -673,7 +762,7 @@ export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
     let bestProp = -1;
     let bestDist = 7.5;
     for (let p = 0; p < props.length; p++) {
-      if (usedPropIdx.has(p) && n <= 4) continue;
+      if ((propOccupancy.get(p) || 0) >= 3) continue;
       const pr = props[p];
       if (pr.cover < 0.4) continue;
       const d = dist2D(sx, sz, pr.x, pr.z);
@@ -685,8 +774,9 @@ export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
 
     if (bestProp >= 0) {
       const pr = props[bestProp];
-      usedPropIdx.add(bestProp);
-      const jitter = ((i % 3) - 1) * 1.15;
+      const slot = propOccupancy.get(bestProp) || 0;
+      propOccupancy.set(bestProp, slot + 1);
+      const jitter = [0, -1.6, 1.6][slot];
       sx = pr.x - fwdX * 1.35 + rightX * jitter;
       sz = pr.z - fwdZ * 1.35 + rightZ * jitter;
       coverQuality = 'high';
@@ -734,7 +824,8 @@ export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
       }
     }
 
-    // Keep dry: never place preview dot in deep river water
+    // Keep the squad on the deck. Snapping a soldier over the railing
+    // to the nearest bank can otherwise separate him by thirty metres.
     if (isWaterAt(sx, sz)) {
       const zc = getRiverZCenter(sx);
       const hw = getRiverHalfWidth(sx) + 2.5;
@@ -765,14 +856,21 @@ function updateSoldierPositions(state, unit) {
     const fwdZ = Math.cos(unit.hullYaw);
     for (let k = 0; k < aliveIndices.length; k++) {
       const s = unit.soldiers[aliveIndices[k]];
-      const col = k - (aliveIndices.length - 1) * 0.5;
-      const row = k % 2 === 0 ? 0.5 : -1.1;
+      // Stagger two files on narrow crossings and spread out on open ground.
+      const crossing = isOnBridge(unit.x, unit.z) || isOnFord(unit.x, unit.z);
+      const col = crossing ? (k % 2 ? 0.8 : -0.8) : k - (aliveIndices.length - 1) * 0.5;
+      const row = crossing ? (Math.floor((aliveIndices.length - 1) / 2) / 2 - Math.floor(k / 2)) * 2.1
+        : (k % 2 === 0 ? 0.5 : -1.1);
       let wx = unit.x + rightX * (col * 1.65) + fwdX * row;
       let wz = unit.z + rightZ * (col * 1.65) + fwdZ * row;
       if (isOnBridge(unit.x, unit.z)) {
         wx = Math.max(BRIDGE_BOUNDS.minX + 1.2, Math.min(BRIDGE_BOUNDS.maxX - 1.2, wx));
       } else if (isOnFord(unit.x, unit.z)) {
         wx = Math.max(FORD_BOUNDS.minX + 1.2, Math.min(FORD_BOUNDS.maxX - 1.2, wx));
+      }
+      if (isWaterAt(wx, wz)) {
+        const side = Math.sign(unit.z - getRiverZCenter(unit.x)) || 1;
+        wz = getRiverZCenter(wx) + side * (getRiverHalfWidth(wx) + 0.8);
       }
       s.worldX = wx;
       s.worldZ = wz;
@@ -841,8 +939,9 @@ function evaluateUnitCover(state, unit) {
   unit.coverQuality = cov >= 0.52 ? 'high' : cov >= 0.22 ? 'medium' : 'open';
 }
 
-function getDefaultDeploySlot(faction, def, slotIdx) {
+function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
   const isSouth = faction === 'orelia';
+  const dir = isSouth ? 1 : -1;
   const zFront = isSouth ? 222 : -222;
   const zRear = isSouth ? 248 : -248;
   const facingYaw = isSouth ? Math.PI : 0; // Orelia faces North (-Z -> pi), Severia faces South (+Z -> 0)
@@ -878,14 +977,23 @@ function getDefaultDeploySlot(faction, def, slotIdx) {
 
   // Smart archetype matching first so tanks/BTRs start on roads & BMPs/ATGMs start on prime axes
   let preferred;
-  if (def.modelKey === 'tank') {
-    preferred = { x: isSouth ? -5 : 5, z: zRear };
+  if (def.variant) {
+    const positions = {
+      scout: [-300, 222], support: [32, 237], engineer: [-15, 258], recon: [0, 214]
+    };
+    const [x, z] = positions[def.variant];
+    return { x, z: z * dir, facingYaw };
+  } else if (def.modelKey === 'tank') {
+    // Keep road lanes independent of roster order. The lead tank and carrier
+    // flank the recon car and can leave without crossing another parked hull.
+    return !duplicate ? { x: -8 * dir, z: 235 * dir, facingYaw }
+      : { x: 0, z: 258 * dir, facingYaw };
   } else if (def.modelKey === 'btr') {
-    preferred = { x: isSouth ? 7 : -7, z: zRear - (isSouth ? 12 : -12) };
+    return { x: 8 * dir, z: 235 * dir, facingYaw };
   } else if (def.modelKey === 'ifv') {
-    preferred = isSouth ? { x: -308, z: zFront + 10 } : { x: -308, z: zFront - 10 };
+    return { x: -312, z: 215 * dir, facingYaw };
   } else if (def.modelKey === 'officer_drone') {
-    preferred = { x: -16 + (slotIdx % 2) * 10, z: isSouth ? zFront + 14 : zFront - 14 };
+    preferred = { x: -19 + (slotIdx % 2) * 10, z: isSouth ? zFront + 14 : zFront - 14 };
   } else if (def.modelKey === 'atgm') {
     preferred = isSouth ? { x: 138, z: zFront + 2 } : { x: -62, z: zFront + 2 };
   } else if (def.modelKey === 'breach') {
@@ -903,21 +1011,30 @@ function getDefaultDeploySlot(faction, def, slotIdx) {
   return { x: clamped.x, z: clamped.z, facingYaw };
 }
 
-function createUnitInstance(state, faction, def, seqNum, slotIdx) {
-  const slot = getDefaultDeploySlot(faction, def, slotIdx);
-  // Nudge slightly if another same-faction unit is already within 7m
-  let ux = slot.x;
-  let uz = slot.z;
-  for (let tries = 0; tries < 8; tries++) {
-    const clash = state.units.find(
-      (u) => u.faction === faction && dist2D(u.x, u.z, ux, uz) < 8.5
-    );
-    if (!clash) break;
-    const shift = (tries + 1) * 11 * (tries % 2 === 0 ? 1 : -1);
-    const nudged = clampToSetupZone(faction, slot.x + shift, slot.z + (faction === 'orelia' ? 6 : -6) * (tries >> 1));
-    ux = nudged.x;
-    uz = nudged.z;
+// A custom force can buy 22 copies of the same squad. Search successive
+// rings around its preferred lane instead of reusing the last occupied slot.
+function openDeploySlot(state, faction, def, slot) {
+  const free = (x, z) => isInSetupZone(faction, x, z) && getSpeedMultiplierAt(x, z, def) > 0 &&
+    !state.units.some(u => u.faction === faction && dist2D(u.x, u.z, x, z) < 8.5) &&
+    !state.props.some(p => dist2D(p.x, p.z, x, z) < p.radius + (def.isVehicle ? 3 : 2));
+  if (free(slot.x, slot.z)) return slot;
+  const step = 11;
+  const zone = SETUP_ZONES[faction];
+  for (let radius = step; radius <= zone.maxX - zone.minX; radius += step) {
+    for (let offset = -radius; offset < radius; offset += step) {
+      for (const [dx, dz] of [[radius, offset], [-offset, radius], [-radius, -offset], [offset, -radius]]) {
+        const x = slot.x + dx, z = slot.z + dz;
+        if (free(x, z)) return { x, z };
+      }
+    }
   }
+  throw new RangeError('No open deployment slot');
+}
+
+function createUnitInstance(state, faction, def, seqNum, slotIdx) {
+  const duplicate = state.units.some(u => u.faction === faction && u.typeId === def.id);
+  const slot = getDefaultDeploySlot(faction, def, slotIdx, duplicate);
+  const { x: ux, z: uz } = openDeploySlot(state, faction, def, slot);
 
   const soldiers = [];
   if (!def.isVehicle) {
@@ -949,6 +1066,9 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx) {
     category: def.category,
     isVehicle: Boolean(def.isVehicle),
     modelKey: def.modelKey,
+    variant: def.variant || null,
+    repairParts: def.repairParts || 0,
+    repairingId: null,
     mobility: def.mobility,
     cost: def.cost,
     x: ux,
@@ -1020,7 +1140,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx) {
   return unit;
 }
 
-export function applyLoadoutToFaction(state, faction, typeIds, budget = state.budget || 1200) {
+export function applyLoadoutToFaction(state, faction, typeIds, budget = state.budget || FORCE_BUDGET) {
   if (state.phase !== 'deploy') return state;
   if (faction !== 'orelia' && faction !== 'severia') return state;
 
@@ -1088,7 +1208,7 @@ export function createGameState(opts = {}) {
   const {
     seed = 2026,
     playerFaction = 'orelia',
-    budget = 1200,
+    budget = FORCE_BUDGET,
     oreliaLoadout = PRESET_LOADOUTS.orelia,
     severiaLoadout = PRESET_LOADOUTS.severia,
     autoStartBattle = false
@@ -1195,115 +1315,207 @@ export function createGameState(opts = {}) {
   return state;
 }
 
-// Smart cross-river route builder: NEVER lets any unit walk directly across deep river water!
-function buildTacticalWaypoints(unit, destX, destZ, orderType, facingYaw, buildingId = null) {
-  const clamped = clampToMap(destX, destZ, 6);
-  let tx = clamped.x;
-  let tz = clamped.z;
+// The map is static except for collapsed buildings. Sample terrain once and
+// keep a separate building mask so demolition opens routes immediately.
+const CELL = 6;
+const HALF_X = Math.floor((MAP_BOUNDS.maxX - 6) / CELL);
+const HALF_Z = Math.floor((MAP_BOUNDS.maxZ - 6) / CELL);
+const COLS = HALF_X * 2 + 1;
+const ROWS = HALF_Z * 2 + 1;
+const NODE_COUNT = COLS * ROWS;
+const gridX = i => (i % COLS - HALF_X) * CELL;
+const gridZ = i => (Math.floor(i / COLS) - HALF_Z) * CELL;
+const terrainGrid = new Array(NODE_COUNT);
+const buildingMasks = new Map();
+const wheelClearance = new Uint8Array(COLS * ROWS * 4);
 
-  // If destination itself is inside deep water, pull back onto nearest bank or crossing
-  if (isWaterAt(tx, tz)) {
-    if (Math.abs(tx - BRIDGE_BOUNDS.centerX) < 55) {
-      tx = Math.max(-6, Math.min(6, tx));
-    } else if (
-      (normalizeMobilityType(unit) === 'infantry' || normalizeMobilityType(unit) === 'amphibious') &&
-      Math.abs(tx - FORD_BOUNDS.centerX) < 65
-    ) {
-      tx = Math.max(FORD_BOUNDS.minX + 3, Math.min(FORD_BOUNDS.maxX - 3, tx));
+function getBuildingMask(pad) {
+  if (buildingMasks.has(pad)) return buildingMasks.get(pad);
+  const mask = new Uint32Array(NODE_COUNT);
+  for (let i = 0; i < NODE_COUNT; i++) {
+    const x = gridX(i), z = gridZ(i);
+    terrainGrid[i] ??= getTerrainTypeAt(x, z);
+    for (let j = 0; j < INITIAL_BUILDINGS.length; j++) {
+      const b = INITIAL_BUILDINGS[j];
+      if (Math.abs(x - b.x) < 45 && Math.abs(z - b.z) < 45 && isInsideBuilding(b, x, z, pad)) {
+        mask[i] |= 1 << j;
+      }
+    }
+  }
+  buildingMasks.set(pad, mask);
+  return mask;
+}
+
+// A* with a stable neighbor order. Only needed when a direct order would
+// cross water, a solid building or terrain impassable for this vehicle.
+function routeAroundObstacles(state, unit, start, goal, buildingId) {
+  const pad = unit.isVehicle ? 4.6 : 3;
+  const mobility = normalizeMobilityType(unit);
+  const canFord = mobility === 'infantry' || mobility === 'amphibious';
+  const wheeled = mobility === 'wheeled';
+  let blocked = 0;
+  const solids = state.buildings.filter((b, i) => {
+    if (b.passable || b.id === buildingId || b.state === 'rubbled') return false;
+    blocked |= 1 << i;
+    return true;
+  });
+
+  function traversable(x, z) {
+    if (Math.abs(z) < 49 && Math.abs(x) < 14) return Math.abs(x) <= 7;
+    if (Math.abs(z) < 47 && Math.abs(x - FORD_BOUNDS.centerX) < 14) return canFord && Math.abs(x - FORD_BOUNDS.centerX) <= 7;
+    if (Math.abs(z - getRiverZCenter(x)) <= getRiverHalfWidth(x) + 1.5) return false;
+    if (!wheeled) return true;
+    // The ridge road cuts through woodland. Sample the shoulders too, so a
+    // wheel does not snag the treeline as the vehicle rounds a waypoint.
+    return getTerrainTypeAt(x, z) !== 'forest' &&
+      getTerrainTypeAt(x - 1, z) !== 'forest' && getTerrainTypeAt(x + 1, z) !== 'forest' &&
+      getTerrainTypeAt(x, z - 1) !== 'forest' && getTerrainTypeAt(x, z + 1) !== 'forest';
+  }
+
+  function clear(a, b) {
+    for (const wall of solids) {
+      if (segmentIntersectsBox2D(a.x, a.z, b.x, b.z, wall, pad)) return false;
+    }
+    const n = Math.ceil(dist2D(a.x, a.z, b.x, b.z) / 2);
+    for (let j = 1; j <= n; j++) {
+      if (!traversable(a.x + (b.x - a.x) * j / n, a.z + (b.z - a.z) * j / n)) return false;
+    }
+    return true;
+  }
+
+  if (clear(start, goal)) return [goal];
+  const mask = getBuildingMask(pad);
+  function wheelCanPass(x, z) {
+    // Grid nodes and edge midpoints share a half-cell lattice.
+    const key = (z / (CELL / 2) + HALF_Z * 2) * COLS * 2 + x / (CELL / 2) + HALF_X * 2;
+    if (!wheelClearance[key]) wheelClearance[key] = traversable(x, z) ? 1 : 2;
+    return wheelClearance[key] === 1;
+  }
+  function passable(i) {
+    if ((mask[i] & blocked) !== 0) return false;
+    const terr = terrainGrid[i];
+    if (terr === 'water' || (terr === 'forest' && mobility === 'wheeled')) return false;
+    if (wheeled) return wheelCanPass(gridX(i), gridZ(i));
+    return Math.abs(gridZ(i)) > 55 || traversable(gridX(i), gridZ(i));
+  }
+
+  function nearest(p) {
+    const cx = Math.round(p.x / CELL) + HALF_X;
+    const cz = Math.round(p.z / CELL) + HALF_Z;
+    let best = -1, bestDist = Infinity;
+    for (let r = 0; r < Math.max(COLS, ROWS); r++) {
+      for (let x = Math.max(0, cx - r); x <= Math.min(COLS - 1, cx + r); x++) {
+        for (let z = Math.max(0, cz - r); z <= Math.min(ROWS - 1, cz + r); z++) {
+          if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) !== r) continue;
+          const i = z * COLS + x;
+          const d = (p.x - gridX(i)) ** 2 + (p.z - gridZ(i)) ** 2;
+          if (d < bestDist && passable(i)) { best = i; bestDist = d; }
+        }
+      }
+      if (bestDist < ((r + 0.5) * CELL) ** 2) break;
+    }
+    return best;
+  }
+
+  const first = nearest(start), last = nearest(goal);
+  if (first < 0 || last < 0) return [];
+  const distance = new Float64Array(NODE_COUNT).fill(Infinity);
+  const previous = new Int32Array(NODE_COUNT).fill(-1);
+  const closed = new Uint8Array(NODE_COUNT);
+  const heap = [];
+  const endX = gridX(last), endZ = gridZ(last);
+  function enqueue(i, cost, parent) {
+    if (cost >= distance[i]) return;
+    distance[i] = cost;
+    previous[i] = parent;
+    const priority = cost + Math.hypot(gridX(i) - endX, gridZ(i) - endZ);
+    let k = heap.length;
+    while (k > 0 && heap[(k - 1) >> 1].priority > priority) {
+      heap[k] = heap[(k - 1) >> 1];
+      k = (k - 1) >> 1;
+    }
+    heap[k] = { i, priority };
+  }
+  function dequeue() {
+    const i = heap[0].i;
+    const tail = heap.pop();
+    if (heap.length) {
+      let k = 0;
+      while (k * 2 + 1 < heap.length) {
+        let child = k * 2 + 1;
+        if (heap[child + 1]?.priority < heap[child].priority) child++;
+        if (tail.priority <= heap[child].priority) break;
+        heap[k] = heap[child];
+        k = child;
+      }
+      heap[k] = tail;
+    }
+    return i;
+  }
+
+  enqueue(first, 0, -1);
+  while (heap.length) {
+    const i = dequeue();
+    if (closed[i]) continue;
+    closed[i] = 1;
+    if (i === last) break;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const next = i + dz * COLS + dx;
+        if (next < 0 || next >= NODE_COUNT || i % COLS + dx < 0 || i % COLS + dx >= COLS) continue;
+        if (closed[next] || !passable(next)) continue;
+        // Do not squeeze diagonally through a blocked corner.
+        if (dx && dz && (!passable(i + dx) || !passable(i + dz * COLS))) continue;
+        if (wheeled && !wheelCanPass((gridX(i) + gridX(next)) / 2, (gridZ(i) + gridZ(next)) / 2)) continue;
+        enqueue(next, distance[i] + CELL * (dx && dz ? Math.SQRT2 : 1), i);
+      }
+    }
+  }
+  if (!closed[last]) return [];
+  const path = [];
+  for (let i = last; i !== -1; i = previous[i]) path.push({ x: gridX(i), z: gridZ(i) });
+  path.reverse();
+  // Retain exact legal click coordinates. Orders inside walls or dense woods
+  // terminate at the closest accessible cell instead of pushing indefinitely.
+  if (clear(path.at(-1), goal)) path.push(goal);
+  const corners = [];
+  let anchor = start;
+  for (let i = 0; i < path.length;) {
+    let j = path.length - 1;
+    while (j > i && !clear(anchor, path[j])) j--;
+    anchor = path[j];
+    corners.push(anchor);
+    i = j + 1;
+  }
+  return corners;
+}
+
+function buildTacticalWaypoints(state, unit, destX, destZ, orderType, facingYaw, buildingId = null, start = unit) {
+  // Queued orders after a garrison start at the same exit as ungarrisonUnit.
+  // Planning from the building centre can place the first waypoint across
+  // an impassable wall.
+  if (start.buildingId) {
+    const previousBuilding = state.buildings.find(b => b.id === start.buildingId);
+    if (previousBuilding) start = pushOutOfBuilding(previousBuilding, start.x, start.z, 3.25);
+  }
+  const goal = clampToMap(destX, destZ, 6);
+  if (isWaterAt(goal.x, goal.z) || isOnFord(goal.x, goal.z)) {
+    const canFord = !unit.isVehicle || unit.mobility === 'amphibious';
+    if (Math.abs(goal.x) < 55) goal.x = Math.max(-6, Math.min(6, goal.x));
+    else if (canFord && Math.abs(goal.x - FORD_BOUNDS.centerX) < 65) {
+      goal.x = Math.max(FORD_BOUNDS.minX + 4, Math.min(FORD_BOUNDS.maxX - 4, goal.x));
     } else {
-      const zc = getRiverZCenter(tx);
-      const hw = getRiverHalfWidth(tx) + 8;
-      tz = tz >= zc ? zc + hw : zc - hw;
+      const side = Math.sign(start.z - getRiverZCenter(start.x)) || 1;
+      goal.z = getRiverZCenter(goal.x) + side * (getRiverHalfWidth(goal.x) + 12);
     }
   }
-
-  const mob = normalizeMobilityType(unit);
-  const canUseFord = mob === 'infantry' || mob === 'amphibious';
-
-  const uRiverCenter = getRiverZCenter(unit.x);
-  const tRiverCenter = getRiverZCenter(tx);
-  const uSide = unit.z < uRiverCenter ? -1 : 1; // -1 = North, +1 = South
-  const tSide = tz < tRiverCenter ? -1 : 1;
-
-  const uInCrossing = isOnBridge(unit.x, unit.z) || (canUseFord && isOnFord(unit.x, unit.z));
-  const tInCrossing = isOnBridge(tx, tz) || (canUseFord && isOnFord(tx, tz));
-
-  // Check if direct line crosses river water outside valid crossing
-  let needsCrossing = uSide !== tSide;
-  if (!needsCrossing && !uInCrossing) {
-    // Also check midpoint for S-curve river bend
-    const mx = (unit.x + tx) * 0.5;
-    const mz = (unit.z + tz) * 0.5;
-    if (isWaterAt(mx, mz)) needsCrossing = true;
-  }
-
-  const finalYaw =
-    typeof facingYaw === 'number' && Number.isFinite(facingYaw)
-      ? normalizeAngle(facingYaw)
-      : Math.atan2(tx - unit.x, tz - unit.z);
-
-  if (!needsCrossing) {
-    // If already mid-bridge or mid-ford and moving onto a bank, exit straight off the end first!
-    if (isOnBridge(unit.x, unit.z) && !isOnBridge(tx, tz)) {
-      const exitZ = tz < 0 ? BRIDGE_BOUNDS.northEntryZ : BRIDGE_BOUNDS.southEntryZ;
-      const laneX = Math.max(-3.0, Math.min(3.0, unit.x));
-      return [
-        { x: laneX, z: exitZ, orderType, facingYaw: null, buildingId: null },
-        { x: tx, z: tz, orderType, facingYaw: finalYaw, buildingId }
-      ];
-    }
-    if (isOnFord(unit.x, unit.z) && !isOnFord(tx, tz)) {
-      const exitZ = tz < 0 ? FORD_BOUNDS.northEntryZ : FORD_BOUNDS.southEntryZ;
-      return [
-        { x: FORD_BOUNDS.centerX, z: exitZ, orderType, facingYaw: null, buildingId: null },
-        { x: tx, z: tz, orderType, facingYaw: finalYaw, buildingId }
-      ];
-    }
-    return [{ x: tx, z: tz, orderType, facingYaw: finalYaw, buildingId }];
-  }
-
-  // Evaluate Central Bridge vs Western Ford
-  // Keep vehicle lane strictly inside [-2.6, +2.6] so armor rolls cleanly between bridge shoulder wrecks!
-  const idHash = unit.id.charCodeAt(unit.id.length - 1) || 0;
-  const bridgeLaneX = unit.isVehicle
-    ? ((idHash % 3) - 1) * 1.8
-    : ((idHash % 5) - 2) * 1.6;
-
-  const bEntryZ = uSide < 0 ? BRIDGE_BOUNDS.northEntryZ : BRIDGE_BOUNDS.southEntryZ;
-  const bExitZ = tSide < 0 ? BRIDGE_BOUNDS.northEntryZ : BRIDGE_BOUNDS.southEntryZ;
-  const bridgeCost =
-    dist2D(unit.x, unit.z, bridgeLaneX, bEntryZ) +
-    Math.abs(bExitZ - bEntryZ) +
-    dist2D(bridgeLaneX, bExitZ, tx, tz);
-
-  let chosenEntry = { x: bridgeLaneX, z: bEntryZ };
-  let chosenExit = { x: bridgeLaneX, z: bExitZ };
-
-  if (canUseFord) {
-    const fordLaneX = FORD_BOUNDS.centerX + ((idHash % 5) - 2) * 2.2;
-    const fEntryZ = uSide < 0 ? FORD_BOUNDS.northEntryZ : FORD_BOUNDS.southEntryZ;
-    const fExitZ = tSide < 0 ? FORD_BOUNDS.northEntryZ : FORD_BOUNDS.southEntryZ;
-    const fordCost =
-      dist2D(unit.x, unit.z, fordLaneX, fEntryZ) +
-      Math.abs(fExitZ - fEntryZ) * 1.25 +
-      dist2D(fordLaneX, fExitZ, tx, tz);
-
-    if (fordCost < bridgeCost) {
-      chosenEntry = { x: fordLaneX, z: fEntryZ };
-      chosenExit = { x: fordLaneX, z: fExitZ };
-    }
-  }
-
-  const wps = [];
-  // Only add entry waypoint if not already on the crossing span
-  if (!uInCrossing) {
-    wps.push({ x: chosenEntry.x, z: chosenEntry.z, orderType, facingYaw: null, buildingId: null });
-  }
-  if (!tInCrossing) {
-    wps.push({ x: chosenExit.x, z: chosenExit.z, orderType, facingYaw: null, buildingId: null });
-  }
-  wps.push({ x: tx, z: tz, orderType, facingYaw: finalYaw, buildingId });
-  return wps;
+  const route = routeAroundObstacles(state, unit, start, goal, buildingId);
+  const yaw = Number.isFinite(facingYaw) ? normalizeAngle(facingYaw)
+    : Math.atan2(goal.x - start.x, goal.z - start.z) + (orderType === 'REVERSE' ? Math.PI : 0);
+  return route.map(({ x, z }, index) => {
+    const final = index === route.length - 1;
+    return { x, z, orderType, facingYaw: final ? normalizeAngle(yaw) : null, buildingId: final ? buildingId : null };
+  });
 }
 
 function ungarrisonUnit(state, unit) {
@@ -1311,12 +1523,38 @@ function ungarrisonUnit(state, unit) {
   const b = state.buildings.find((item) => item.id === unit.garrisonBuildingId);
   if (b) {
     b.garrisonIds = b.garrisonIds.filter((id) => id !== unit.id);
-    const pushed = pushOutOfBuilding(b, unit.x, unit.z, 2.8);
+    const pushed = pushOutOfBuilding(b, unit.x, unit.z, 3.25);
     unit.x = pushed.x;
     unit.z = pushed.z;
     unit.y = getElevationAt(unit.x, unit.z);
   }
   unit.garrisonBuildingId = null;
+}
+
+function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null) {
+  state.events.push({ type: 'ORDER_REJECTED', faction: unit.faction, unitId: unit.id, reason, targetUnitId, buildingId });
+}
+
+function activateLeg(unit, order, targetUnitId) {
+  unit.order = order;
+  unit.targetUnitId = targetUnitId;
+  if (targetUnitId || order === 'ATTACK_MOVE' || order === 'ASSAULT') unit.holdFire = false;
+}
+
+// A lost target or refused entry ends this leg early. Replan the following
+// order from the actual stop, not from the far side of a wall or river.
+function skipLeg(state, unit) {
+  const end = unit.waypoints.findIndex(w => w.facingYaw !== null);
+  unit.waypoints.splice(0, end < 0 ? unit.waypoints.length : end + 1);
+  unit.order = 'IDLE';
+  unit.targetUnitId = null;
+  if (!unit.waypoints.length) return;
+  const last = unit.waypoints.findIndex(w => w.facingYaw !== null);
+  const goal = unit.waypoints[last];
+  if (!goal) return;
+  const route = buildTacticalWaypoints(state, unit, goal.x, goal.z, goal.orderType, goal.facingYaw, goal.buildingId);
+  if (route.length) route[0].activate = unit.waypoints[0].activate;
+  unit.waypoints.splice(0, last + 1, ...route);
 }
 
 function processCommands(state, commands) {
@@ -1407,9 +1645,7 @@ function processCommands(state, commands) {
       }
 
       const pos = clampToMap(Number(cmdObj.x) || 0, Number(cmdObj.z) || 0, 8);
-      const caliberMm = faction === 'severia' ? 120 : 82;
-      const delaySec = strikeKind === 'smoke' ? 3.0 : caliberMm === 120 ? 4.2 : 3.4;
-      const shellsCount = strikeKind === 'smoke' ? 4 : caliberMm === 120 ? 4 : 5;
+      const { caliberMm, delaySec, shellsCount, radius, scatter } = strikeProfile(faction, strikeKind);
 
       state.pendingStrikes.push({
         id: `strike_${state.nextEntityId++}`,
@@ -1418,7 +1654,7 @@ function processCommands(state, commands) {
         caliberMm,
         x: pos.x,
         z: pos.z,
-        radius: strikeKind === 'smoke' ? 22 : caliberMm === 120 ? 22 : 15,
+        radius, scatter,
         shellsLeft: shellsCount,
         nextShellTick: state.tick + Math.round(delaySec * SIM_TICK_RATE)
       });
@@ -1439,9 +1675,12 @@ function processCommands(state, commands) {
     if (kind === 'ORDER_UNITS') {
       const ids = Array.isArray(cmdObj.unitIds) ? cmdObj.unitIds : [];
       const orderType = cmdObj.orderType || 'MOVE';
-      const targetUnit = cmdObj.targetUnitId
+      const focus = (orderType === 'ATTACK_MOVE' || orderType === 'MOVE') && cmdObj.targetUnitId;
+      const targetUnit = (focus || orderType === 'ASSAULT') && cmdObj.targetUnitId
         ? state.units.find((u) => u.id === cmdObj.targetUnitId && u.alive)
         : null;
+      if (focus && !targetUnit) continue;
+      if (state.phase === 'deploy' && !Number.isFinite(cmdObj.z)) continue;
 
       // Check if clicking near a garrisonable building
       const baseX = Number.isFinite(Number(cmdObj.x))
@@ -1455,13 +1694,9 @@ function processCommands(state, commands) {
           ? targetUnit.z
           : 0;
 
-      let clickedBuilding = null;
-      for (const b of state.buildings) {
-        if (b.garrisonable && b.state !== 'rubbled' && isInsideBuilding(b, baseX, baseZ, 3.5)) {
-          clickedBuilding = b;
-          break;
-        }
-      }
+      const clickedBuilding = state.buildings.find(b =>
+        b.garrisonable && b.state !== 'rubbled' &&
+        (cmdObj.buildingId ? b.id === cmdObj.buildingId : isInsideBuilding(b, baseX, baseZ, 3.5)));
 
       const selected = state.units.filter(
         (u) =>
@@ -1486,6 +1721,14 @@ function processCommands(state, commands) {
       for (let i = 0; i < selected.length; i++) {
         const u = selected[i];
 
+        if (orderType === 'STOP') {
+          u.order = 'IDLE';
+          u.waypoints.length = 0;
+          u.targetFacingYaw = u.hullYaw;
+          u.targetUnitId = null;
+          continue;
+        }
+
         // During deploy phase, right-click move inside setup zone repositions immediately!
         if (state.phase === 'deploy') {
           const offset = (i - (selected.length - 1) * 0.5) * 11;
@@ -1508,85 +1751,118 @@ function processCommands(state, commands) {
         let destZ = baseZ;
         let bldgId = null;
 
-        if (effectiveOrder === 'FALLBACK') {
+        const localRetreat = (orderType === 'FALLBACK' || orderType === 'REVERSE') &&
+          (!Number.isFinite(Number(cmdObj.x)) || !Number.isFinite(Number(cmdObj.z)));
+        if (effectiveOrder === 'FALLBACK' || effectiveOrder === 'REVERSE') {
           effectiveOrder = u.isVehicle ? 'REVERSE' : 'FALLBACK';
-          // If no explicit fallback coordinate far behind, retreat 55m toward friendly home edge
-          if (!Number.isFinite(Number(cmdObj.x)) || dist2D(u.x, u.z, baseX, baseZ) < 6) {
+          // A fallback without a waypoint retreats toward the friendly edge.
+          if (localRetreat) {
             const homeDirZ = u.faction === 'orelia' ? 1 : -1;
             destX = u.x;
             destZ = u.z + homeDirZ * 55;
           }
         }
 
-        if (
-          !u.isVehicle &&
-          (effectiveOrder === 'GARRISON' ||
-            (clickedBuilding && (effectiveOrder === 'MOVE' || effectiveOrder === 'FAST_MOVE')))
-        ) {
-          const bTarget =
-            clickedBuilding ||
-            state.buildings.find(
-              (b) => b.garrisonable && b.state !== 'rubbled' && dist2D(b.x, b.z, destX, destZ) < 28
-            );
-          if (bTarget) {
-            effectiveOrder = 'GARRISON';
-            bldgId = bTarget.id;
-            destX = bTarget.x;
-            destZ = bTarget.z;
-          }
-        } else {
-          const spread = (i - (selected.length - 1) * 0.5) * (u.isVehicle ? 13 : 9.5);
-          destX = baseX + rightX * spread;
-          destZ = baseZ + rightZ * spread;
-        }
-
-        if (u.garrisonBuildingId && u.garrisonBuildingId !== bldgId) {
-          ungarrisonUnit(state, u);
-        }
-
-        if (targetUnit && targetUnit.faction !== u.faction) {
-          u.targetUnitId = targetUnit.id;
-          u.holdFire = false;
-          // If pure right-click attack on enemy within weapon range, engage without running onto their lap unless ASSAULT
-          if (effectiveOrder === 'MOVE' && dist2D(u.x, u.z, targetUnit.x, targetUnit.z) <= getMaxWeaponRange(u) * 0.88) {
-            u.order = 'IDLE';
-            u.waypoints = [];
+        const enemy = targetUnit && targetUnit.faction !== u.faction ? targetUnit : null;
+        const queued = Boolean(cmdObj.queue && u.waypoints.length);
+        if (focus && enemy) {
+          // A focused attack closes to effective range, never to point-blank
+          // range with an unusable weapon. Preserve earlier orders on rejection.
+          const origin = queued ? u.waypoints.at(-1) : u;
+          const range = engagementRange(u, enemy, dist2D(origin.x, origin.z, enemy.x, enemy.z));
+          if (!range) {
+            rejectOrder(state, u, enemy.isVehicle && u.atgmAmmo > 0 ? 'MIN_RANGE' : 'NO_WEAPON', enemy.id);
             continue;
           }
-        } else if (!cmdObj.queue) {
-          u.targetUnitId = null;
+          effectiveOrder = 'ATTACK_MOVE';
+          destX = enemy.x;
+          destZ = enemy.z;
+          if (!queued && canEngage(state, u, enemy)) {
+            activateLeg(u, 'IDLE', enemy.id);
+            u.waypoints.length = 0;
+            u.targetFacingYaw = u.hullYaw;
+            continue;
+          }
+        } else if (!u.isVehicle && (effectiveOrder === 'GARRISON' ||
+            (clickedBuilding && effectiveOrder === 'MOVE'))) {
+          const bTarget = clickedBuilding || (!cmdObj.buildingId && state.buildings.find(
+            b => b.garrisonable && b.state !== 'rubbled' && dist2D(b.x, b.z, destX, destZ) < 28));
+          if (!bTarget) {
+            rejectOrder(state, u, 'GARRISON_UNAVAILABLE', null, cmdObj.buildingId);
+            continue;
+          }
+          // Reserve both places as orders are accepted. STOP, death and a
+          // change of orders free a place without a separate reservation list.
+          const occupants = state.units.filter(other => other !== u && other.alive && other.faction === u.faction &&
+            (other.garrisonBuildingId === bTarget.id || other.waypoints.some(w => w.buildingId === bTarget.id)));
+          if (occupants.length >= 2) {
+            rejectOrder(state, u, 'GARRISON_FULL', null, bTarget.id);
+            continue;
+          }
+          effectiveOrder = 'GARRISON';
+          bldgId = bTarget.id;
+          destX = bTarget.x;
+          destZ = bTarget.z;
+        } else if (!localRetreat) {
+          // Alternate short ranks around the requested point. The old
+          // single line placed a ten-unit force more than 100 m apart.
+          const columns = selected.length < 5 ? selected.length : Math.ceil(Math.sqrt(selected.length));
+          const rows = Math.ceil(selected.length / columns);
+          const row = Math.floor(i / columns);
+          const count = Math.min(columns, selected.length - row * columns);
+          const spread = (i % columns - (count-1) * .5) * 13;
+          const depth = ((rows-1) * .5 - row) * 12;
+          if (isOnBridge(baseX, baseZ) || isOnFord(baseX, baseZ)) {
+            // Compact two-abreast columns fit on the deck and stay inside the capture zone.
+            const cx = isOnBridge(baseX, baseZ) ? 0 : FORD_BOUNDS.centerX;
+            const rank = Math.floor(i / 2) - (Math.ceil(selected.length / 2) - 1) * 0.5;
+            destX = selected.length === 1 ? baseX : cx + (i % 2 ? 3.3 : -3.3);
+            destZ = baseZ + rank * 8;
+          } else {
+            destX += rightX * spread - rightZ * depth;
+            destZ += rightZ * spread + rightX * depth;
+          }
         }
 
-        if (effectiveOrder === 'ASSAULT' || effectiveOrder === 'ATTACK_MOVE') {
-          u.holdFire = false;
+        if (u.garrisonBuildingId === bldgId && bldgId) continue;
+        if (!enemy && !localRetreat && u.isVehicle && u.mobility !== 'amphibious' && isOnFord(baseX, baseZ)) {
+          rejectOrder(state, u, 'NO_ROUTE');
+          continue;
         }
-
-        const newWps = buildTacticalWaypoints(
-          u,
-          destX,
-          destZ,
-          effectiveOrder,
-          cmdObj.facingYaw,
-          bldgId
-        );
-
-        if (cmdObj.queue && u.waypoints.length > 0) {
+        const start = queued ? u.waypoints.at(-1) : u.garrisonBuildingId
+          ? { x: u.x, z: u.z, buildingId: u.garrisonBuildingId } : u;
+        const newWps = buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, cmdObj.facingYaw, bldgId, start);
+        if (!newWps.length) {
+          rejectOrder(state, u, 'NO_ROUTE', enemy?.id, bldgId);
+          continue;
+        }
+        if (queued) {
+          newWps[0].activate = { targetUnitId: enemy?.id || null };
           u.waypoints.push(...newWps);
         } else {
+          if (u.garrisonBuildingId) ungarrisonUnit(state, u);
           u.waypoints = newWps;
-          u.order = effectiveOrder;
+          activateLeg(u, effectiveOrder, enemy?.id || null);
         }
       }
     }
   }
 }
 
-function getMaxWeaponRange(unit) {
+// Allied spotting shares contacts, but the firing unit still needs a clear
+// line of fire, the correct ammunition and an appropriate weapon.
+export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, target.x, target.z)) {
   const def = getUnitDefinition(unit.typeId);
-  if (!def) return 160;
-  if (unit.atgmAmmo > 0 && def.atgmRange) return def.atgmRange;
-  if (def.isVehicle) return def.mainRange || 240;
-  return def.rifleRange || 175;
+  if (target.isVehicle && unit.atgmAmmo > 0 && distance >= 32 && def.atgmRange) return def.atgmRange;
+  if (unit.isVehicle) return unit.ammo > 0 ? def.mainRange : 0;
+  if (target.isVehicle) return unit.ammo >= 4 ? def.lightAtRange || 0 : 0;
+  if (unit.ammo > 0) return def.rifleRange;
+  return unit.breachCharges > 0 ? Math.min(59, def.breachRange) : 0;
+}
+
+export function canEngage(state, unit, target, distance = dist2D(unit.x, unit.z, target.x, target.z)) {
+  const range = engagementRange(unit, target, distance);
+  return range > 0 && distance <= range && hasClearShot(state, unit, target);
 }
 
 function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
@@ -1650,8 +1926,10 @@ function hasLineOfSight(state, viewer, target) {
 
   const effectiveSight = maxSight * (1 - Math.min(0.68, conceal));
   if (dist > effectiveSight) return false;
-  if (dist < 18) return true;
+  return hasClearShot(state, viewer, target);
+}
 
+export function hasClearShot(state, viewer, target) {
   // Smoke clouds block LOS cleanly across the bridge/approaches
   for (let i = 0; i < state.smokes.length; i++) {
     const sm = state.smokes[i];
@@ -1663,18 +1941,20 @@ function hasLineOfSight(state, viewer, target) {
   }
 
   // Multi-story intact/cutaway buildings block LOS unless viewer or target is inside that building or elevated above it
-  const viewerElev = viewer.y + (viewer.garrisonBuildingId ? 8.5 : 2.2);
-  const targetElev = target.y + (target.garrisonBuildingId ? 8.5 : 2.0);
-  const maxEndpointY = Math.max(viewerElev, targetElev);
+  const viewerElev = viewer.y + 2.2;
+  const targetElev = target.y + 2.0;
+  const dx = target.x - viewer.x, dz = target.z - viewer.z;
+  const rayLengthSq = dx * dx + dz * dz || 1;
 
   for (let i = 0; i < state.buildings.length; i++) {
     const b = state.buildings[i];
     if (b.passable || b.state === 'rubbled') continue;
     if (viewer.garrisonBuildingId === b.id || target.garrisonBuildingId === b.id) continue;
-    if (b.height + getElevationAt(b.x, b.z) < maxEndpointY - 2.0) continue;
-    if (segmentIntersectsBox2D(viewer.x, viewer.z, target.x, target.z, b)) {
-      return false;
-    }
+    if (!segmentIntersectsBox2D(viewer.x, viewer.z, target.x, target.z, b)) continue;
+    // Evaluate the sightline at the structure. A high observer cannot see
+    // through a roof immediately in front of a low target.
+    const t = Math.max(0, Math.min(1, ((b.x - viewer.x) * dx + (b.z - viewer.z) * dz) / rayLengthSq));
+    if (b.height + getElevationAt(b.x, b.z) >= viewerElev + t * (targetElev - viewerElev)) return false;
   }
 
   return true;
@@ -1810,8 +2090,9 @@ function updateMoraleAndStamina(state, unit) {
       }
       if (!unit.garrisonBuildingId) {
         const homeZ = unit.faction === 'orelia' ? Math.min(295, unit.z + 65) : Math.max(-295, unit.z - 65);
+        unit.targetUnitId = null;
         unit.order = unit.isVehicle ? 'REVERSE' : 'FALLBACK';
-        unit.waypoints = buildTacticalWaypoints(unit, unit.x, homeZ, unit.order, null, null);
+        unit.waypoints = buildTacticalWaypoints(state, unit, unit.x, homeZ, unit.order, null, null);
       }
     }
   }
@@ -1903,6 +2184,34 @@ function updateAmmoScavenging(state, unit) {
   }
 }
 
+// Speeds are metres/second. Decelerate along the old velocity when a
+// moving unit halts or receives a new order behind it. Even during braking
+// the hull cannot coast through a wall, off a crossing, or into deep water.
+function brakeUnit(state, unit) {
+  const braking = unit.isVehicle ? 6.5 : 8.5;
+  const remaining = Math.max(0, unit.speed - braking * SIM_DT);
+  const factor = remaining / (unit.speed || 1);
+  const x = unit.x + unit.vx * factor * SIM_DT;
+  const z = unit.z + unit.vz * factor * SIM_DT;
+  const pad = unit.isVehicle ? 3.6 : 2;
+  if (remaining === 0 || Math.abs(x) > MAP_BOUNDS.maxX - 5 || Math.abs(z) > MAP_BOUNDS.maxZ - 5 ||
+      !getSpeedMultiplierAt(x, z, unit) ||
+      (unit.isVehicle && unit.mobility !== 'amphibious' && isOnFord(x, z)) ||
+      (isOnBridge(x, z) && Math.abs(x) > BRIDGE_BOUNDS.maxX - 2.4) ||
+      state.buildings.some(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, x, z, pad))) {
+    unit.speed = unit.vx = unit.vz = 0;
+  } else {
+    unit.speed = remaining;
+    unit.vx *= factor;
+    unit.vz *= factor;
+    unit.x = x;
+    unit.z = z;
+    unit.y = getElevationAt(x, z);
+  }
+  updateSoldierPositions(state, unit);
+  evaluateUnitCover(state, unit);
+}
+
 function updateUnitMovement(state, unit) {
   const def = getUnitDefinition(unit.typeId);
   if (!def) return;
@@ -1910,7 +2219,7 @@ function updateUnitMovement(state, unit) {
   // Garrisoned infantry stay inside building until ordered out or building collapses
   if (unit.garrisonBuildingId) {
     const b = state.buildings.find((item) => item.id === unit.garrisonBuildingId);
-    if (!b || b.state === 'rubbled') {
+    if (!b || b.state === 'rubbled' || unit.waypoints.length) {
       ungarrisonUnit(state, unit);
     } else {
       unit.vx = 0;
@@ -1938,11 +2247,14 @@ function updateUnitMovement(state, unit) {
   }
 
   if (!unit.waypoints || unit.waypoints.length === 0) {
-    unit.vx = 0;
-    unit.vz = 0;
-    unit.speed = 0;
-    if (unit.order !== 'IDLE') unit.order = 'IDLE';
-    unit.hullYaw = rotateToward(unit.hullYaw, unit.targetFacingYaw, (unit.isVehicle ? 1.8 : 4.5) * SIM_DT);
+    unit.order = 'IDLE';
+    if (unit.speed > 0) {
+      brakeUnit(state, unit);
+      return;
+    }
+    if (!unit.autoTargetId || unit.isVehicle) {
+      unit.hullYaw = rotateToward(unit.hullYaw, unit.targetFacingYaw, (unit.isVehicle ? 1.8 : 4.5) * SIM_DT);
+    }
 
     if (!unit.isVehicle) {
       if (def.modelKey === 'atgm') unit.pose = 'atgm';
@@ -1957,22 +2269,56 @@ function updateUnitMovement(state, unit) {
 
   const wp = unit.waypoints[0];
   const activeOrder = wp.orderType || unit.order || 'MOVE';
+  unit.order = activeOrder;
 
-  // ATTACK_MOVE pauses briefly to fire when a spotted enemy is in optimal engagement range
-  if (
-    activeOrder === 'ATTACK_MOVE' &&
+  if (wp.activate) {
+    if (activeOrder === 'ATTACK_MOVE' && wp.activate.targetUnitId &&
+        !state.units.some(t => t.alive && t.id === wp.activate.targetUnitId)) {
+      skipLeg(state, unit);
+      brakeUnit(state, unit);
+      return;
+    }
+    activateLeg(unit, activeOrder, wp.activate.targetUnitId);
+    delete wp.activate;
+  }
+
+  // Focused fire stops at the first clear shot, including on a crossing.
+  // A ground attack-move continues across the deck to avoid blocking traffic.
+  if (activeOrder === 'ATTACK_MOVE' && unit.targetUnitId) {
+    const foe = state.units.find(t => t.id === unit.targetUnitId && t.alive);
+    const visible = foe && (unit.faction === 'orelia' ? foe.spottedByOrelia : foe.spottedBySeveria);
+    if (!foe || unit.holdFire || (visible && !engagementRange(unit, foe))) {
+      if (visible && !unit.holdFire) {
+        rejectOrder(state, unit, foe.isVehicle && unit.atgmAmmo > 0 ? 'MIN_RANGE' : 'NO_WEAPON', foe.id);
+      }
+      skipLeg(state, unit);
+      brakeUnit(state, unit);
+      return;
+    }
+    if (visible && canEngage(state, unit, foe)) {
+      // Once in position, an unqueued attack behaves exactly like a direct
+      // shot from rest. Losing sight must not send the squad into the smoke.
+      if (!unit.waypoints.some(w => w.activate)) {
+        unit.waypoints.length = 0;
+        unit.targetFacingYaw = unit.hullYaw;
+        unit.order = 'IDLE';
+      }
+      if (!unit.isVehicle && unit.speed < 0.5) unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
+      brakeUnit(state, unit);
+      return;
+    }
+  } else if (
+    activeOrder === 'ATTACK_MOVE' && !unit.holdFire &&
     unit.autoTargetId &&
     unit.weaponCooldown <= 0.35 &&
     !isOnBridge(unit.x, unit.z) &&
     !isOnFord(unit.x, unit.z)
   ) {
     const foe = state.units.find((u) => u.id === unit.autoTargetId && u.alive);
-    if (foe && dist2D(unit.x, unit.z, foe.x, foe.z) <= getMaxWeaponRange(unit) * 0.78) {
-      unit.vx = 0;
-      unit.vz = 0;
-      unit.speed = 0;
-      if (!unit.isVehicle) unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
-      evaluateUnitCover(state, unit);
+    const d = foe ? dist2D(unit.x, unit.z, foe.x, foe.z) : Infinity;
+    if (foe && canEngage(state, unit, foe, d) && d <= engagementRange(unit, foe, d) * 0.86) {
+      if (!unit.isVehicle && unit.speed < 0.5) unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
+      brakeUnit(state, unit);
       return;
     }
   }
@@ -2005,10 +2351,15 @@ function updateUnitMovement(state, unit) {
         evaluateUnitCover(state, unit);
         return;
       }
+      // Full or hostile garrison. Hold outside, never walk through the wall.
+      rejectOrder(state, unit, enemyInside ? 'GARRISON_UNAVAILABLE' : 'GARRISON_FULL', null, bTarget.id);
+      skipLeg(state, unit);
+      unit.vx = unit.vz = unit.speed = 0;
+      return;
     }
   }
 
-  const arriveRadius = unit.waypoints.length === 1 ? 2.4 : 4.2;
+  const arriveRadius = unit.waypoints.length === 1 ? 0.22 : 0.5;
   if (dist <= arriveRadius) {
     if (typeof wp.facingYaw === 'number' && Number.isFinite(wp.facingYaw)) {
       unit.targetFacingYaw = wp.facingYaw;
@@ -2033,7 +2384,7 @@ function updateUnitMovement(state, unit) {
     unit.moraleState === 'Routed';
   const isReverse = activeOrder === 'REVERSE' && unit.isVehicle;
 
-  let baseSpeed = isReverse
+  const baseSpeed = isReverse
     ? def.reverseSpeed || 4.2
     : isSprint
       ? def.sprintSpeed
@@ -2062,17 +2413,43 @@ function updateUnitMovement(state, unit) {
   }
   if (unit.moraleState === 'Cowering') condMult *= 0.65;
 
-  const moveSpeed = baseSpeed * terrMult * condMult;
-  let dirX = dx / dist;
-  let dirZ = dz / dist;
+  const cruiseSpeed = baseSpeed * terrMult * condMult;
+  const dirX = dx / dist;
+  const dirZ = dz / dist;
 
   // Desired hull yaw (REVERSE keeps front armor pointed AWAY from retreat direction!)
   const desiredHullYaw = isReverse
     ? normalizeAngle(Math.atan2(-dirX, -dirZ))
     : Math.atan2(dirX, dirZ);
 
-  const turnRate = unit.isVehicle ? 2.1 : 6.0;
+  const turnRate = unit.isVehicle ? (unit.modelKey === 'tank' ? 1.18 : 1.6) : 5.4;
+  const velocityAlignment = (unit.vx * dirX + unit.vz * dirZ) / (unit.speed || 1);
+  // A U-turn cannot flip a moving tank's velocity instantly. Bleed off
+  // momentum before pivoting. Reverse keeps the front armour facing out.
+  if (unit.speed > (unit.isVehicle ? 1.3 : 0.9) && velocityAlignment < (unit.isVehicle ? 0.72 : 0)) {
+    brakeUnit(state, unit);
+    return;
+  }
   unit.hullYaw = rotateToward(unit.hullYaw, desiredHullYaw, turnRate * SIM_DT);
+  const turnError = Math.abs(angleDiff(desiredHullYaw, unit.hullYaw));
+  const steeringError = turnError * (unit.isVehicle ? 1.65 : 0.95);
+  const alignment = steeringError >= Math.PI / 2 ? 0 : Math.cos(steeringError);
+  const acceleration = unit.isVehicle ? (unit.modelKey === 'tank' ? 2.6 : 3.7) : (isSprint ? 6.5 : 5.4);
+  const braking = unit.isVehicle ? 5.6 : 7.5;
+
+  // Brake in advance of the final waypoint and sharp corners. Preserve
+  // speed through straight queued legs, even with several control points.
+  const next = unit.waypoints[1];
+  let exitSpeed = 0;
+  if (next) {
+    const nx = next.x - wp.x, nz = next.z - wp.z;
+    const straight = Math.max(0, (nx * dirX + nz * dirZ) / (Math.hypot(nx, nz) || 1));
+    exitSpeed = cruiseSpeed * straight ** (unit.isVehicle ? 5 : 2);
+  }
+  const stoppingSpeed = Math.sqrt(exitSpeed ** 2 + 2 * braking * Math.max(0.01, dist - arriveRadius));
+  const desiredSpeed = Math.min(cruiseSpeed * alignment ** 2, stoppingSpeed);
+  const moveSpeed = Math.max(unit.speed - braking * SIM_DT,
+    Math.min(desiredSpeed, unit.speed + acceleration * SIM_DT));
 
   // Gentle unit-to-unit separation so squads/tanks don't stack identically
   let sepX = 0;
@@ -2086,14 +2463,18 @@ function updateUnitMovement(state, unit) {
     const odSq = ox * ox + oz * oz;
     if (odSq > 1e-4 && odSq < minSep * minSep) {
       const od = Math.sqrt(odSq);
-      const push = ((minSep - od) / minSep) * 0.48;
+      const push = ((minSep - od) / minSep) * 0.48 * Math.min(1, dist / minSep);
       sepX += (ox / od) * push;
       sepZ += (oz / od) * push;
     }
   }
 
-  let stepX = (dirX + sepX) * moveSpeed * SIM_DT;
-  let stepZ = (dirZ + sepZ) * moveSpeed * SIM_DT;
+  // While turning, follow the hull. Blend back onto the exact approach
+  // line at low speed to thread narrow road and bridge corners.
+  const steering = unit.isVehicle ? Math.min(1, dist / 6, moveSpeed / 2.5) : 0;
+  const gear = isReverse ? -1 : 1;
+  let stepX = (dirX * (1 - steering) + gear * Math.sin(unit.hullYaw) * steering + sepX) * moveSpeed * SIM_DT;
+  let stepZ = (dirZ * (1 - steering) + gear * Math.cos(unit.hullYaw) * steering + sepZ) * moveSpeed * SIM_DT;
   const stepLen = Math.hypot(stepX, stepZ);
   const maxStep = Math.min(dist, moveSpeed * SIM_DT);
   if (stepLen > maxStep && stepLen > 1e-5) {
@@ -2107,10 +2488,10 @@ function updateUnitMovement(state, unit) {
   // Crossing guardrails: keep units strictly on bridge deck / western ford while crossing river!
   const riverHalf = getRiverHalfWidth(nx);
   const nearRiverBand = Math.abs(nz - getRiverZCenter(nx)) <= riverHalf + 2.0;
-  if (isOnBridge(unit.x, unit.z) || (nearRiverBand && Math.abs(unit.x - BRIDGE_BOUNDS.centerX) <= 13)) {
+  if (isOnBridge(unit.x, unit.z) && nearRiverBand) {
     const pad = unit.isVehicle ? 2.4 : 1.5;
     nx = Math.max(BRIDGE_BOUNDS.minX + pad, Math.min(BRIDGE_BOUNDS.maxX - pad, nx));
-  } else if (isOnFord(unit.x, unit.z) || (nearRiverBand && Math.abs(unit.x - FORD_BOUNDS.centerX) <= 14)) {
+  } else if (isOnFord(unit.x, unit.z) && nearRiverBand) {
     const mob = normalizeMobilityType(unit);
     if (mob === 'infantry' || mob === 'amphibious') {
       nx = Math.max(FORD_BOUNDS.minX + 1.8, Math.min(FORD_BOUNDS.maxX - 1.8, nx));
@@ -2124,39 +2505,21 @@ function updateUnitMovement(state, unit) {
     if (wp.buildingId === b.id) continue;
     const pad = unit.isVehicle ? 3.6 : 2.0;
     if (isInsideBuilding(b, nx, nz, pad)) {
-      const pushed = pushOutOfBuilding(b, nx, nz, pad + 0.25);
+      const pushed = pushOutOfBuilding(b, nx, nz, pad + 0.001);
       nx = pushed.x;
       nz = pushed.z;
     }
   }
 
-  // Wheeled BTR forest avoidance slide
-  if (normalizeMobilityType(unit) === 'wheeled' && getTerrainTypeAt(nx, nz) === 'forest') {
-    for (let i = 0; i < state.forests.length; i++) {
-      const f = state.forests[i];
-      const fx = nx - f.x;
-      const fz = nz - f.z;
-      const fd = Math.hypot(fx, fz);
-      if (fd < f.radius + 1.5 && fd > 0.1) {
-        nx = f.x + (fx / fd) * (f.radius + 1.6);
-        nz = f.z + (fz / fd) * (f.radius + 1.6);
-      }
-    }
-  }
-
   // Hard dry-land invariant: NEVER enter deep water or disallowed ford!
   const nextTerr = getTerrainTypeAt(nx, nz);
-  if (nextTerr === 'water' || getTerrainSpeedMultiplierSafe(nextTerr, unit) <= 0) {
-    // Re-route cleanly over valid crossing
-    const targetWp = unit.waypoints[unit.waypoints.length - 1];
-    unit.waypoints = buildTacticalWaypoints(
-      unit,
-      targetWp.x,
-      targetWp.z,
-      activeOrder,
-      targetWp.facingYaw,
-      targetWp.buildingId
-    );
+  if (isWaterAt(nx, nz) || getTerrainSpeedMultiplierSafe(nextTerr, unit) <= 0 ||
+      (unit.mobility === 'wheeled' && nextTerr === 'forest' && terrType !== 'forest')) {
+    // Replan only the current leg, preserving queued orders beyond it.
+    const leg = unit.waypoints.findIndex(p => p.facingYaw !== null);
+    const end = unit.waypoints[leg] || wp;
+    const route = buildTacticalWaypoints(state, unit, end.x, end.z, activeOrder, end.facingYaw, end.buildingId);
+    unit.waypoints.splice(0, Math.max(1, leg + 1), ...route);
     nx = unit.x;
     nz = unit.z;
   }
@@ -2170,7 +2533,7 @@ function updateUnitMovement(state, unit) {
   unit.y = getElevationAt(unit.x, unit.z);
 
   if (!unit.isVehicle) {
-    unit.pose = isSprint ? 'sprint' : terrType === 'ford' ? 'crouched' : 'standing';
+    unit.pose = isSprint && unit.speed > 2.6 ? 'sprint' : terrType === 'ford' ? 'crouched' : 'standing';
   }
   updateSoldierPositions(state, unit);
   evaluateUnitCover(state, unit);
@@ -2457,12 +2820,12 @@ function selectTargetForUnit(state, unit) {
   const enemyFaction = unit.faction === 'orelia' ? 'severia' : 'orelia';
   const isSpotted = (foe) => (unit.faction === 'orelia' ? foe.spottedByOrelia : foe.spottedBySeveria);
   const def = getUnitDefinition(unit.typeId);
-  const maxR = getMaxWeaponRange(unit);
 
   // Validate explicit player/AI focus target first
   if (unit.targetUnitId) {
     const t = state.units.find((u) => u.id === unit.targetUnitId && u.alive && u.faction === enemyFaction);
-    if (t && isSpotted(t) && dist2D(unit.x, unit.z, t.x, t.z) <= maxR * 1.05) {
+    if (!t && !unit.waypoints.length) unit.targetUnitId = null;
+    if (t && isSpotted(t) && canEngage(state, unit, t)) {
       return t;
     }
   }
@@ -2474,7 +2837,7 @@ function selectTargetForUnit(state, unit) {
     const foe = state.units[i];
     if (!foe.alive || foe.faction !== enemyFaction || !isSpotted(foe)) continue;
     const d = dist2D(unit.x, unit.z, foe.x, foe.z);
-    if (d > maxR) continue;
+    if (!canEngage(state, unit, foe, d)) continue;
 
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
     let score = -d * 0.6;
@@ -2558,8 +2921,8 @@ function updateUnitCombat(state, unit) {
     }
   }
 
-  const muzzleY = unit.y + (unit.garrisonBuildingId ? 6.5 : unit.isVehicle ? 2.1 : 1.3);
-  const targetY = target.y + (target.garrisonBuildingId ? 5.5 : target.isVehicle ? 1.5 : 1.0);
+  const muzzleY = unit.y + (unit.isVehicle ? 2.1 : 1.3);
+  const targetY = target.y + (target.isVehicle ? 1.5 : 1.0);
 
   // 1. Guided ATGM Launch (Spear-2 / Rubezh / BMP-9 ATGM against enemy vehicles)
   if (
@@ -2617,7 +2980,7 @@ function updateUnitCombat(state, unit) {
     return;
   }
 
-  if (unit.weaponCooldown > 0) return;
+  if (unit.weaponCooldown > 0 || (unit.isVehicle && dist > def.mainRange)) return;
 
   // 2. Breach Team Thermobaric Rocket against garrisoned buildings / close entrenched infantry
   if (
@@ -2823,7 +3186,8 @@ function updateUnitCombat(state, unit) {
 
   // Rifle + LMG firefight burst
   unit.ammo = Math.max(0, unit.ammo - 2);
-  unit.weaponCooldown = 0.72 + nextRand(state) * 0.25;
+  const braced = unit.variant === 'support' && unit.speed < 0.25;
+  unit.weaponCooldown = (braced ? 0.48 : 0.72) + nextRand(state) * 0.25;
   unit.firingRevealTicks = SIM_TICK_RATE * 2;
   state.factions[unit.faction].stats.shotsFired += 2;
 
@@ -2896,9 +3260,9 @@ function stepProjectiles(state) {
       const d = Math.hypot(dx, dy, dz);
       if (d <= p.speed * SIM_DT * 1.35 || d < 3.0) {
         const attacker = state.units.find((u) => u.id === p.attackerId);
-        // Top-attack Spear-2 strikes angled upper turret roof (~370mm eq) instead of thick 620mm frontal glacis!
+        // Spear-2 top attack is resolved against the thinner turret roof.
         const savedFront = target.armor.front;
-        if (p.topAttack) target.armor.front = Math.min(target.armor.front, 370);
+        if (p.topAttack) target.armor.front = Math.min(target.armor.front, 180);
         applyVehicleHit(state, target, p.x - p.vx, p.z - p.vz, p.penMm, p.damage, true, attacker);
         target.armor.front = savedFront;
         state.events.push({
@@ -2954,7 +3318,7 @@ function stepOffmapStrikesAndSmokes(state) {
     if (state.tick < st.nextShellTick) continue;
 
     const angle = nextRand(state) * Math.PI * 2;
-    const rad = nextRand(state) * (st.strikeKind === 'smoke' ? 14 : 16);
+    const rad = nextRand(state) * st.scatter;
     const ix = clampToMap(st.x + Math.cos(angle) * rad, st.z + Math.sin(angle) * rad, 6);
 
     if (st.strikeKind === 'smoke') {
@@ -3135,6 +3499,29 @@ function stepVictoryLocationsAndWinConditions(state) {
   }
 }
 
+// A stopped crew can patch one nearby hull. No repair through walls, while
+// suppressed, or beyond 85% hull strength. Parts are spent once per second.
+function serviceArmor(state, crew) {
+  crew.repairingId = null;
+  if (!crew.repairParts || crew.speed > 0.1 || crew.suppression > 25 || crew.garrisonBuildingId ||
+      crew.moraleState !== 'Stable' || crew.waypoints.length) return;
+  let target = null;
+  let nearest = 14;
+  for (const u of state.units) {
+    if (!u.alive || !u.isVehicle || u.faction !== crew.faction || u.speed > 0.1 ||
+        u.hp >= Math.floor(u.maxHp * 0.85) || u.waypoints.length) continue;
+    const range = dist2D(u.x, u.z, crew.x, crew.z);
+    if (range > nearest || !hasClearShot(state, crew, u)) continue;
+    nearest = range;
+    target = u;
+  }
+  if (!target) return;
+  crew.repairingId = target.id;
+  const restored = Math.min(6, crew.repairParts, Math.floor(target.maxHp * 0.85) - target.hp);
+  target.hp += restored;
+  crew.repairParts -= restored;
+}
+
 export function stepGameState(state, commands = []) {
   state.events = [];
   if (state.done) return state;
@@ -3161,6 +3548,7 @@ export function stepGameState(state, commands = []) {
     updateMoraleAndStamina(state, u);
     updateUnitMovement(state, u);
     updateAmmoScavenging(state, u);
+    if (u.variant === 'engineer' && state.tick % SIM_TICK_RATE === 0) serviceArmor(state, u);
   }
 
   refreshSpotting(state);
@@ -3232,6 +3620,7 @@ export function computeStateHash(state) {
     mixInt(u.ammo);
     mixInt(u.atgmAmmo);
     mixInt(u.eraBlocks);
+    if (u.variant === 'engineer') mixInt(Math.round(u.repairParts * 10));
   }
 
   return '0x' + h.toString(16).padStart(8, '0').toUpperCase();
@@ -3242,7 +3631,7 @@ export function createReplayRecorder(initialOpts = {}) {
   const cleanOpts = {
     seed: (initialOpts.seed ?? 2026) >>> 0,
     playerFaction: initialOpts.playerFaction || 'orelia',
-    budget: initialOpts.budget || 1200,
+    budget: initialOpts.budget || FORCE_BUDGET,
     oreliaLoadout: [...(initialOpts.oreliaLoadout || PRESET_LOADOUTS.orelia)],
     severiaLoadout: [...(initialOpts.severiaLoadout || PRESET_LOADOUTS.severia)],
     autoStartBattle: Boolean(initialOpts.autoStartBattle)
@@ -3301,7 +3690,7 @@ export function stepReplayPlayback(replay, targetTick, cachedState = null) {
   let st = cachedState;
 
   if (!st || st.tick > targetTick) {
-    st = createGameState({ ...(replay?.initialOpts || {}), autoStartBattle: true });
+    st = createGameState(replay?.initialOpts || {});
     const preCmds = frameMap.get(0);
     if (preCmds && preCmds.length > 0) {
       processCommands(st, preCmds);

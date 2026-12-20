@@ -1,0 +1,150 @@
+import { multiplayerEnabled } from './features.js';
+import { missionFor } from './mission.js';
+import { INITIAL_VLS } from './mapData.js';
+
+// The reconnaissance illustration is a perspective reference. These anchors
+// are in the artwork's 1600 x 900 space, not the simulation's metre grid.
+const sites = [
+  ['Steel span',800,466, 'The only crossing for heavy armor. Smoke breaks sightlines along the highway.'],
+  ['North bridgehead',800,281, 'The road junction controls the northern end of the bridge. Cover it from the flats.'],
+  ['Town square flats',543,191, 'Garrison the apartments for protection and a clear view of the northern approach.'],
+  ['Grain silo',1072,632, 'A high position above the supply road. Station an anti-tank team here to watch the bridge.'],
+  ['Pine ridge',1344,241, 'The high ground overlooks the eastern approach. Trees conceal scouts and missile teams.'],
+  ['Western ford',184,447, 'A shallow route under the broken trestle. Infantry and amphibious vehicles can cross.']
+];
+const lanes = {
+  orelia:['M816 888 Q786 742 800 516', '', '', 'M913 889 Q941 780 1044 676', '', 'M389 872 Q310 694 235 618 Q177 570 184 494'],
+  severia:['M798 309 L800 417', 'M818 5 Q820 112 800 226', 'M609 5 Q545 78 543 143','','','']
+};
+const paths = {
+  book:'M3 4Q7 3 12 6Q17 3 21 4V20Q17 19 12 21Q7 19 3 20ZM12 6V21',
+  replay:'M4 11a8 8 0 1 1 2 7M4 5v6h6 M11 9l5 3-5 3Z',
+  players:'M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 5a3.5 3.5 0 0 1 0 7M18 14q4 1 4 7',
+  arrow:'M3 12h17m-7-7 7 7-7 7',
+  guide:'M12 2 2 7l10 5 10-5ZM6 10v6q6 5 12 0v-6M22 7v9',
+  sliders:'M2 6h6m4 0h10M2 18h11m4 0h5M8 3h4v6H8ZM13 15h4v6h-4Z',
+  view:'M2 9V3h6M16 3h6v6M22 15v6h-6M8 21H2v-6M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+  intel:'M4 18h16M6 18v-8a6 6 0 0 1 12 0v8M12 1v3M12 8v4m0 2v1M2 21h20',
+  clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 6v6l4 2',
+  load:'M4 12h4l3 4h2l3-4h4M3 13l3-9h12l3 9v7H3Z'
+};
+function icon(key) {
+  return `<svg class="brief-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+}
+
+function badge(side) {
+  // Distinct heraldry keeps the two banks recognizable without relying on colour.
+  const shape = side === 'orelia'
+    ? '<path d="M6 9h5l7 6 7-6h5L18 24ZM8 15l10 12 10-12-3 9-7 6-7-6Z"/><path d="m18 5 3 4-3 3-3-3Z"/>'
+    : '<path d="m18 5 3.3 7.7 8.3.8-6.2 5.6 1.9 8.2-7.3-4.5-7.3 4.5 1.9-8.2-6.2-5.6 8.3-.8Z"/>';
+  return `<svg class="branch-mark" viewBox="0 0 36 39" fill="currentColor" aria-hidden="true">
+    <path d="M2 2h32v17q0 10-16 18Q2 29 2 19Z" stroke="currentColor" stroke-width="1.6" fill="none"/>${shape}</svg>`;
+}
+
+const number = n => String(n+1).padStart(2, '0');
+export function boardMarkup(side, saveLabel, locations = null) {
+  const reviewing = locations !== null;
+  const status = index => {
+    if (!reviewing) return '';
+    const site = locations[index];
+    const control = site.owner === side ? 'Held' : site.owner ? 'Enemy' : 'Neutral';
+    return `<small class="site-status" data-control="${control}">${site.contested ? 'Contested' : control}</small>`;
+  };
+  const brief = missionFor(side);
+  const held = reviewing ? brief.tasks.filter(t => locations[t.vl].owner === side).length : 0;
+  const points = brief.tasks.reduce((sum,t)=>sum + INITIAL_VLS[t.vl].points, 0);
+  return `
+    <section class="brief-board" data-faction="${side}" aria-label="Mission briefing">
+      <header class="brief-head">
+        <img src="./src/game/wordmark.svg" width="112" height="45" alt="Contact Front">
+        <div class="brief-operation">Mission brief <i></i> 01</div>
+        <nav aria-label="Game modes">
+          ${reviewing ? '<button data-return>Back to menu</button>' : `
+            ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
+            ${!multiplayerEnabled ? '' : `<button data-choice="mp">${icon('players')}Multiplayer</button>`}
+            <button data-choice="replay">${icon('replay')}Replays</button>
+            <button data-jump-tab="overview">${icon('book')}Field manual</button>`}
+        </nav>
+      </header>
+      <div class="brief-map" aria-label="Siversk reconnaissance map">
+        <div class="brief-photo">
+          <div class="recon-print"></div>
+          <svg class="recon-ink" viewBox="0 0 1600 900" preserveAspectRatio="none" fill="none" aria-hidden="true">
+            <defs>
+              <pattern id="survey-grid" width="100" height="100" patternUnits="userSpaceOnUse">
+                <path d="M0 100V0H100" stroke="#f6f5dd" stroke-opacity=".16"/>
+                <path d="M0 6V0H6M94 0h6v6M100 94v6h-6M0 94v6h6" stroke="#ebe8ce" stroke-opacity=".5"/>
+              </pattern>
+              <marker id="direction" orient="auto" markerWidth="24" markerHeight="24" refX="8" refY="5" viewBox="0 0 10 10" markerUnits="userSpaceOnUse"><path d="M0 0 10 5 0 10 2.5 5Z" fill="currentColor"/></marker>
+            </defs>
+            <rect width="1600" height="900" fill="url(#survey-grid)"/>
+            ${lanes[side].map((path,i)=>path ? `<path d="${path}" data-lane="${i}" stroke="currentColor" stroke-width="4" stroke-dasharray="13 9" marker-end="url(#direction)"/>` : '').join('')}
+            <g fill="none" stroke="#f5edce" stroke-width="1.5" opacity=".6">
+              <path d="M16 58V16H61M1539 16H1584V58M16 842V884H61M1539 884H1584V842"/>
+            </g>
+          </svg>
+          ${sites.map(([name,x,y],vl)=>{
+            const index = brief.tasks.findIndex(t=>t.vl===vl);
+            return `<button type="button" style="--x:${x/16}%;--y:${y/9}%" class="map-site ${index>=0?'assigned':''}" data-site="${vl}" aria-label="${name}, ${INITIAL_VLS[vl].points} points" aria-pressed="false">
+              <i>${index>=0?number(index):''}</i><span>${name} <b>${INITIAL_VLS[vl].points}</b></span></button>`;
+          }).join('')}
+          <div class="north-arrow" aria-hidden="true">N<svg viewBox="0 0 32 44"><path fill="currentColor" d="M16 2 30 42 16 31 2 42Z"/><path d="M16 8v22l10 8Z" fill="#263031"/></svg></div>
+          <div class="river-label">Siversk River</div>
+        </div>
+        <div class="recon-tip" aria-live="polite">${icon('intel')}<div><b>Field intelligence</b><p>${brief.intel}</p></div></div>
+        ${reviewing ? '' : `<button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>Bridge camera</span></button>`}
+      </div>
+      <div class="brief-copy">
+        <div class="brief-metadata"><span>${brief.sector}</span><span>${icon('clock')}${brief.time} local</span></div>
+        <h1>${brief.operation}</h1>
+        ${reviewing ? '' : `<div class="choose-bank" role="group" aria-label="Choose a side">
+          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${badge(f)}<span>${f}<small>${f==='orelia'?'South bank':'North bank'}</small></span></button>`).join('')}
+        </div>`}
+        <div class="brief-story"><h2>${brief.heading}</h2><p>${brief.situation}</p></div>
+        <div class="task-heading"><span>Suggested objectives</span><span>${reviewing ? held + ' / ' + brief.tasks.length + ' held' : points + ' pts'}</span></div>
+        <div class="brief-tasks">
+          ${brief.tasks.map((t,i)=>`<button data-task="${t.vl}" type="button" aria-pressed="false">
+            <span>${number(i)}</span><div><b>${t.label}${status(t.vl)}</b><p>${t.detail}</p></div><em>+${INITIAL_VLS[t.vl].points}</em>
+          </button>`).join('')}
+        </div>
+        <p class="brief-intent">${brief.intent}</p>
+        <div class="launch-orders">
+          ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : `
+            <button class="launch" id="quick-battle">Deploy platoon ${icon('arrow')}</button>
+            <button id="custom-battle">${icon('sliders')}Plan deployment</button>
+            <button id="guided-battle">${icon('guide')}Guided battle</button>`}
+        </div>
+      </div>
+    </section>`;
+}
+
+export function connectBoard(root, side, onCameraChange) {
+  const board = root.querySelector('.brief-board');
+  const view = board.querySelector('.recon-switch');
+  const brief = missionFor(side);
+  const text = board.querySelector('.recon-tip p');
+  const heading = board.querySelector('.recon-tip b');
+  let active = null;
+  function switchView(live) {
+    if (!view) return;
+    onCameraChange?.(live);
+    board.classList.toggle('bridge-feed', live);
+    view.setAttribute('aria-pressed',String(live));
+    view.querySelector('span').textContent = live ? 'Mission map' : 'Bridge camera';
+    board.querySelector('.brief-photo').inert = live;
+  }
+  if (view) view.onclick = () => switchView(!board.classList.contains('bridge-feed'));
+  const controls = board.querySelectorAll('[data-task],[data-site]');
+  for (const control of controls) control.onclick = () => {
+    switchView(false);
+    const id = control.dataset.task ?? control.dataset.site;
+    active = active === id ? null : id;
+    for (const c of controls) c.setAttribute('aria-pressed', String(active === (c.dataset.task ?? c.dataset.site)));
+    for (const lane of board.querySelectorAll('[data-lane]')) lane.classList.toggle('faint', active !== null && active !== lane.dataset.lane);
+    heading.textContent = active === null ? 'Field intelligence' : sites[active][0] + '  /  ' + INITIAL_VLS[active].points + ' pts';
+    text.textContent = active === null ? brief.intel : sites[active][3];
+    if (control.hasAttribute('data-task') && window.getComputedStyle(board.querySelector('.brief-map')).position === 'relative') {
+      board.querySelector('.brief-map').scrollIntoView({block:'nearest'});
+    }
+  };
+}

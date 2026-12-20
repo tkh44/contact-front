@@ -4,59 +4,50 @@ export const GAME_CONCEPT = {
   tagline: 'Platoon-scale modern combined arms. Every soldier has a pulse, a breaking point, and a finite magazine.',
   pillars: [
     {
-      code: 'PILLAR 01',
-      title: '3D Rendered-Down + Custom WebGL Shaders',
-      summary:
-        'Steep 68° orthographic diorama camera that preserves iconic Close Combat II charm, supercharged with custom GLSL WebGL shaders: dynamic explosion light pulsing off concrete walls, incandescent spark showers, billowing smoke plumes, and instant building roof cutaways.',
-      specs: ['68°–75° Orthographic Diorama Cam', 'Dynamic Wall-Bounce Explosion Lighting', 'Custom GLSL Smoke & Spark Shaders', 'Instant Interior Roof Cutaways']
+      code: 'RECON',
+      title: 'Read the ground',
+      summary: 'Check the overhead map for cover. Follow a squad as it approaches the river.',
+      specs: ['O · Command map', 'V · Change view', 'T · Follow', 'C · Cutaway', 'N · North up']
     },
     {
-      code: 'PILLAR 02',
-      title: 'Fast Modern RTT Pacing & Controls',
-      summary:
-        '30 years of RTS/RTT lessons applied to the 1997 Close Combat formula. Keep the tactical budget, force selection, morale, and cover — ditch the clunky slow menus. Box-select, right-click-drag cover facing, smart wall snapping, crisp hotkeys, and punchy 12–18 min skirmishes.',
-      specs: ['Drag-to-Orient Cover & Armor Facing', 'Smart Cover Snap Dots (Green/Amber)', 'Snappy Q/W/E/R Tactical Hotkeys', 'High-Tempo 12–18 Min Battles']
+      code: 'MOVEMENT',
+      title: 'Leave room to turn',
+      summary: 'Right-click to move. Drag with the right button to set the direction your unit will face.',
+      specs: ['Q · Advance', 'J · Rush', 'X · Assault', 'H · Halt', 'R · Fall back']
     },
     {
-      code: 'PILLAR 03',
-      title: 'Visceral Combat & Soldier Psychology',
-      summary:
-        'Every soldier still tracks morale, suppression, wounds, and finite ammo — but feedback is immediate and visceral. Heavy shells shake the camera, light up walls, gouge craters, kick up ember-lit smoke columns, and shatter enemy nerve in real time.',
-      specs: ['6 Mental States (Stable → Berserk)', 'Realistic Gunfire Tracers & Sparks', 'Ammo Depletion & Scavenging', 'Side/Rear Armor Penetration']
+      code: 'CONTACT',
+      title: 'Break the sightline',
+      summary: 'Smoke blocks both sides’ view. Move while the screen holds and watch your ammunition.',
+      specs: ['G · Unit smoke', 'B · Smoke barrage', 'E · Mortar fire', 'F · Hold fire', 'L · Last alert']
     },
     {
-      code: 'PILLAR 04',
-      title: '100% Headless State-Machine Core',
-      summary:
-        'Zero-DOM, deterministic pure state machine: nextState = step(state, commands, seed). Run thousands of headless battles/sec for AI & unit-cost balancing, power rock-solid 1v1/2v2 multiplayer lockstep, and save entire matches as tiny 15 KB replay logs.',
-      specs: ['Pure step(state, cmds) Core', '10,000+ Headless Sims / Min', '15 KB Full Match Replays', 'Renderer = Read-Only WebGL View']
+      code: 'COMMAND',
+      title: 'Plan the next bound',
+      summary: 'Drag to select several units. In solo play, pause to give each squad a route.',
+      specs: ['P · Opening plans', 'Space · Pause', 'Backspace · Undo order', 'Shift · Queue', 'Z · Select all']
     }
   ],
   controlsComparison: [
     {
-      area: 'Unit Selection & Movement',
-      cc1997: 'Single-squad click + sluggish right-click popup context menu for every move order.',
-      modern: 'Fluid box-select, control groups (1–9), instant right-click move, double-click sprint/assault, Shift-queued waypoints.'
+      area: 'Movement',
+      cc1997: 'Choose a squad and select a move order from its menu.',
+      modern: 'Drag to select several units. Right-click to move and hold Shift to add a waypoint.'
     },
     {
-      area: 'Cover & Armor Facing',
-      cc1997: 'Manual finicky positioning; hard to predict which soldiers actually get wall cover.',
-      modern: 'Right-click & drag shows glowing tactical cover dots behind sandbags/walls and tank front-armor arc cones before releasing.'
+      area: 'Facing',
+      cc1997: 'Position a squad and choose its defensive arc.',
+      modern: 'Drag with the right mouse button to preview nearby cover and set the final facing.'
     },
     {
-      area: 'Pacing & Engagement Tempo',
-      cc1997: 'Very slow crawling infantry, long quiet pauses, 40+ minute drawn-out stalemates.',
-      modern: 'Snappy tactical tempo (1.4× infantry bound speed), responsive suppression recovery with officers, decisive 12–18 minute VL battles.'
+      area: 'Tempo',
+      cc1997: 'Give individual orders as the engagement develops.',
+      modern: 'Pause to coordinate moves or slow the battle to half speed while you watch an approach.'
     },
     {
-      area: 'Fire, Smoke & Ambush',
-      cc1997: 'Buried menu items for Smoke, Defend, Ambush, and Fire arcs.',
-      modern: 'One-key QWER / tactical bar: [A] Assault, [F] Hold-Fire Ambush, [S] Pop Smoke, [G] ATGM/Frag, [R] Tactical Fallback.'
-    },
-    {
-      area: 'Audio-Visual Feedback',
-      cc1997: 'Tiny 2D sprite puffs and static sound clips.',
-      modern: 'Custom GLSL explosion shaders, dynamic light pulsing across apartment facades, rising ember-lit smoke columns, ballistic spark showers, tracer streaks, and punchy concussive audio.'
+      area: 'Fire and smoke',
+      cc1997: 'Select smoke or ambush from the squad menu.',
+      modern: 'Press F to hold fire, G for local smoke or B to target an off-map screen.'
     }
   ],
   vfxSpecs: [
@@ -88,7 +79,7 @@ export const FACTIONS = [
     accentVar: 'var(--faction-orelia)',
     camo: 'Olive-drab / autumn woodland digital multicam with high-visibility amber-yellow sleeve & helmet IFF tape.',
     doctrine:
-      'Flexible combined-arms defense and rapid counter-thrusts. Slightly superior small-unit initiative, strong man-portable ATGM ambushes, and agile recon drone spotting to compensate for lighter heavy-armor numbers.',
+      'Use drone scouts to find armor, then set up anti-tank teams in cover.',
     moraleTrait: 'Home-Soil Grit: +12% resistance to Rout when holding buildings or trenches inside friendly Victory Locations.',
     units: [
       {
@@ -162,7 +153,7 @@ export const FACTIONS = [
     accentVar: 'var(--faction-severia)',
     camo: 'Deep pine-green EMR micro-pixel camo with crimson-red armbands and crisp white painted hull stripes.',
     doctrine:
-      'Armored spearhead supported by overwhelming suppressive firepower, tracked amphibious IFVs, heavy breaching squads, and devastating thermobaric / artillery fire support to shatter entrenched defenders.',
+      'Keep infantry near the armor. Send a breach team ahead to clear buildings.',
     moraleTrait: 'Shock Momentum: +15% suppression output when infantry advance within 45m of friendly armor.',
     units: [
       {
@@ -263,11 +254,11 @@ export const SIMULATION_SYSTEMS = [
 export const MAPS = [
   {
     id: 'map01',
-    code: 'MAP 01 — VERTICAL SLICE (BUILD FIRST)',
+    code: 'Map 01',
     name: 'Siversk Steel Bridge',
     subtitle: 'Modern Homage to "A Bridge Too Far" — Autumn River Crossing',
     status: 'Primary Design Lock',
-    size: '960m × 640m (1v1 / 2v2)',
+    size: '960 × 640 m',
     weather: 'Overcast Autumn — Wet Roads, Light River Mist',
     summary:
       'A riveted two-lane steel road bridge spans the dark Siversk River between a weathered Soviet residential district on the north bank and an industrial grain-silo / birch-forest agricultural bank to the south. Direct frontal bridge rushes are suicide without mortar smoke and armored overwatch — victory requires fighting simultaneously for the riverfront buildings, silo sniper towers, and wooded flanks.',
@@ -276,61 +267,61 @@ export const MAPS = [
         id: 'vl1',
         name: 'Central Steel Span',
         x: 50,
-        y: 53,
-        value: '25 pts (Key Objective)',
-        elevation: '+8m Deck',
-        cover: 'Medium (Steel girders, wrecked vehicles, sandbags)',
-        notes: 'Exposed from both riverbanks. Must be crossed under mortar smoke or after suppressing the Town Square Flats & Grain Silo.'
+        y: 51.8,
+        value: '25 pts',
+        elevation: '+4.5 m deck',
+        cover: 'Girders and sandbags',
+        notes: 'Both banks overlook the deck. Screen the bridge with smoke before crossing.'
       },
       {
         id: 'vl2',
-        name: 'North Bridgehead Intersection',
+        name: 'North Bridgehead',
         x: 50,
-        y: 34,
+        y: 31.2,
         value: '20 pts',
         elevation: '+6m Embankment',
-        cover: 'High (Corner brick houses, roadblocks)',
-        notes: 'Primary defender anchor on the north ramp. Controls armor exit off the bridge onto the main paved highway.'
+        cover: 'Brick houses and roadblocks',
+        notes: 'Hold this junction to control the route from the bridge into town.'
       },
       {
         id: 'vl3',
-        name: 'Town Square & Khrushchyovka Flats',
-        x: 41,
-        y: 23,
+        name: 'Town Square Flats',
+        x: 33.94,
+        y: 21.2,
         value: '20 pts',
         elevation: '+14m (4-Story Cutaway)',
-        cover: 'Very High (Concrete interior rooms, courtyard walls)',
-        notes: 'Multi-story infantry meatgrinder. Upper-floor windows overlook the western rail ruins and northern bridge approach.'
+        cover: 'Concrete and courtyard walls',
+        notes: 'Upper windows overlook the rail ruins to the west and the northern approach.'
       },
       {
         id: 'vl4',
-        name: 'Riverside Grain Silo Complex',
-        x: 65,
-        y: 68,
+        name: 'Riverside Grain Silo',
+        x: 67,
+        y: 70.2,
         value: '20 pts',
         elevation: '+16m Silo Tower',
-        cover: 'Very High (Reinforced concrete silos & warehouses)',
-        notes: 'South bank fortress directly east of the highway. Prime ATGM & Recon Drone perch with dominating river sightlines.'
+        cover: 'Silos and warehouses',
+        notes: 'The silo overlooks the south bank. Watch for anti-tank teams beside the warehouses.'
       },
       {
         id: 'vl5',
-        name: 'Northeast Pine & Birch Ridge',
+        name: 'Northeast Pine Ridge',
         x: 84,
-        y: 24,
-        value: '15 pts (Flank)',
+        y: 26.8,
+        value: '15 pts',
         elevation: '+18m Wooded Hill',
-        cover: 'Concealment + Soft Cover (Pine/Birch trees, rocky trails)',
-        notes: 'High wooded flank overlooking the eastern bend of the river. Ideal hull-down tank overwatch targeting the silo.'
+        cover: 'Pines and rocks',
+        notes: 'The trees conceal units watching the eastern bend and the silo.'
       },
       {
         id: 'vl6',
-        name: 'Ruined Rail Trestle & South Sandbags',
-        x: 13,
-        y: 52,
-        value: '15 pts (Flank)',
+        name: 'Western Ford',
+        x: 11.5,
+        y: 49.7,
+        value: '15 pts',
         elevation: '+3m River Ford',
-        cover: 'Medium (Collapsed steel piers, riverbank embankments)',
-        notes: 'Infantry & amphibious BMP flanking corridor away from the central bridge killzone; connects birch woods to western town.'
+        cover: 'Piers and embankments',
+        notes: 'Infantry and amphibious vehicles can ford the river beneath the ruined trestle. Tanks and wheeled carriers need the bridge.'
       }
     ]
   },

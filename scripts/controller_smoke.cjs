@@ -1,0 +1,531 @@
+// Run from the checkout with Node 24+ and optional jsdom + @napi-rs/canvas
+// available locally or on NODE_PATH. The WebSocket peer is an in-memory stub.
+// For an isolated install, use
+//   npm install --prefix /tmp/cf-qa jsdom@31 @napi-rs/canvas@0.1
+//   NODE_PATH=/tmp/cf-qa/node_modules node scripts/controller_smoke.cjs
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { JSDOM, VirtualConsole } = require('jsdom');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const root = path.resolve(__dirname, '..');
+const read = name => fs.readFileSync(path.join(root, name));
+
+// The real field map runs on the Canvas fallback. JSDOM has no layout, pointer
+// capture or network, so supply a stable viewport and local asset reader.
+const errors = [];
+const virtualConsole = new VirtualConsole();
+virtualConsole.on('jsdomError', error => errors.push(error.cause || error));
+const { window } = new JSDOM(read('index.html'), {
+  virtualConsole, url: 'http://localhost/#play', pretendToBeVisual: true
+});
+const { document } = window;
+const nativeFetch = globalThis.fetch;
+const callbacks = new Map();
+let raf = 0, clock = performance.now();
+Object.assign(globalThis, {
+  document, window, self: window, getComputedStyle: window.getComputedStyle,
+  ProgressEvent: window.ProgressEvent,
+  requestAnimationFrame(fn) { callbacks.set(++raf, fn); return raf; },
+  cancelAnimationFrame(id) { callbacks.delete(id); },
+  Request: class extends Request {
+    constructor(input, init) {
+      super(typeof input === 'string' ? new URL(input, window.location.href) : input, init);
+    }
+  },
+  async fetch(input) {
+    const url = new URL(input.url || input, window.location.href);
+    if (url.protocol === 'blob:') return nativeFetch(input);
+    assert.equal(url.origin, window.location.origin);
+    return new Response(read(url.pathname));
+  },
+  async createImageBitmap(blob) { return loadImage(Buffer.from(await blob.arrayBuffer())); },
+  OffscreenCanvas: class { constructor(w, h) { return createCanvas(w, h); } }
+});
+window.URL.createObjectURL = URL.createObjectURL;
+window.URL.revokeObjectURL = URL.revokeObjectURL;
+for (const size of ['width', 'height']) {
+  const proto = window.HTMLCanvasElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, size);
+  Object.defineProperty(proto, size, {
+    ...descriptor, set(value) {
+      descriptor.set.call(this, value);
+      if (this.surface) this.surface[size] = this[size];
+    }
+  });
+}
+window.HTMLCanvasElement.prototype.getContext = function (type) {
+  if (type !== '2d') return null;
+  this.surface ??= createCanvas(this.width, this.height);
+  return this.surface.getContext('2d');
+};
+window.HTMLElement.prototype.getBoundingClientRect = function () {
+  return new window.DOMRect(0, 0, 1366, 768);
+};
+
+class Peer extends window.EventTarget {
+  static OPEN = 1;
+  constructor() { super(); Peer.socket = this; }
+  open() { this.readyState = Peer.OPEN; this.dispatchEvent(new window.Event('open')); }
+  send(json) { this.sent = JSON.parse(json); }
+  receive(data) { this.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify(data) })); }
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    queueMicrotask(() => this.dispatchEvent(new window.Event('close')));
+  }
+}
+globalThis.WebSocket = Peer;
+require('../src/game/runSimCli.js'); // The same ESM loader used by the simulation tests.
+const { initPlayableGame } = require('../src/game/gameController.js');
+const { createReplayRecorder, stepReplayPlayback, computeStateHash } = require('../src/game/simCore.js');
+
+function el(selector) {
+  const result = document.querySelector(selector);
+  assert.ok(result, 'Missing ' + selector);
+  return result;
+}
+function check() { if (errors.length) throw errors.shift(); }
+function click(selector) {
+  const button = el(selector);
+  assert.ok(!button.closest('[hidden]') && !button.disabled, 'Unavailable ' + selector);
+  button.click();
+  check();
+}
+function key(key, options = {}) {
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key, cancelable: true, ...options }));
+  check();
+}
+function pointer(type, x, y, button = 0) {
+  const event = new window.MouseEvent(type, {
+    bubbles: true, cancelable: true, clientX: x, clientY: y, button
+  });
+  Object.defineProperty(event, 'pointerId', { value: 1 });
+  el('#game-battle-canvas').dispatchEvent(event);
+  check();
+}
+function frames(count = 3) {
+  for (let i = 0; i < count; i++) {
+    clock += 34;
+    const frame = Array.from(callbacks.values());
+    callbacks.clear();
+    for (const callback of frame) callback(clock);
+    check();
+  }
+}
+async function upload(replay) {
+  const input = el('#replay-file-input');
+  const file = new window.File([JSON.stringify(replay)], 'fixture.json', { type: 'application/json' });
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Replay file was not read')), 2000);
+    globalThis.FileReader = class extends window.FileReader {
+      constructor() { super(); this.addEventListener('loadend', () => { clearTimeout(timer); resolve(); }); }
+    };
+    input.dispatchEvent(new window.Event('change'));
+    check();
+  });
+  check();
+}
+
+async function run(game) {
+  // Three probes multiple contexts before falling back to the chart.
+  const logError = console.error;
+  console.error = (...args) => {
+    if (!args.join(' ').includes('Error creating WebGL context')) logError(...args);
+  };
+  try { game.setActive(true); } finally { console.error = logError; }
+  frames(1);
+  const state = () => game.getState();
+  const renderer = game.getRenderer();
+  assert.ok(renderer, el('#game-error-detail').textContent);
+  await Promise.all(renderer._gltfPromises.values());
+  frames();
+  assert.equal(state().phase, 'preview');
+  assert.ok(el('#game-battle-canvas').getContext('2d').getImageData(682, 384, 1, 1).data[3],
+    'Field map should paint the center of the canvas');
+  assert.match(el('.brief-story').textContent, /fuel convoy/);
+  const tasks = () => [...document.querySelectorAll('[data-task]')].map(n => n.dataset.task);
+  assert.deepEqual(tasks(), ['3','5','0']);
+  assert.match(el('.task-heading').textContent, /60 pts/);
+  click('[data-task="5"]');
+  assert.equal(el('[data-site="5"]').getAttribute('aria-pressed'), 'true');
+  assert.match(el('.recon-tip').textContent, /shallow route/);
+  click('[data-site="4"]');
+  assert.match(el('.recon-tip').textContent, /high ground/);
+  click('.recon-switch');
+  assert.equal(el('.brief-photo').inert, true);
+  assert.equal(renderer.liveCamera, true);
+  key('Escape');
+  assert.equal(el('.brief-photo').inert, false);
+  assert.equal(renderer.liveCamera, false);
+  click('[data-side="severia"]');
+  frames();
+  assert.deepEqual(tasks(), ['2','1','0']);
+  assert.match(el('.task-heading').textContent, /65 pts/);
+  assert.equal(el('[data-site="2"] i').textContent, '01');
+  assert.equal(state().tick, 0);
+  click('[data-side="orelia"]');
+  console.log('PASS  Two-sided mission, map links, objective values and bridge camera');
+  click('#custom-battle');
+  click('[data-req-remove="otf_rifle"]');
+  assert.equal(el('[data-req-remove="otf_rifle"]').disabled, true);
+  click('[data-req-add="otf_rifle"]');
+  assert.equal(el('[data-req-remove="otf_rifle"]').disabled, false);
+  const volume = el('#mix-volume');
+  volume.value = '37';
+  volume.dispatchEvent(new window.Event('input'));
+  click('[data-set-faction="severia"]');
+  assert.equal(el('#mix-volume').value, '37', 'Volume survives a planner refresh');
+  click('#btn-req-clear');
+  assert.ok(el('#btn-deploy-launch').disabled);
+  click('[data-req-add="sga_mortar_smoke"]');
+  assert.ok(el('#btn-deploy-arrange').disabled, 'Support alone cannot deploy');
+  click('[data-req-add="sga_tank"]');
+  click('#btn-deploy-arrange');
+  frames();
+  const own = state().units.filter(u => u.faction === 'severia');
+  assert.equal(own.length, 1);
+  const tank = own[0];
+  assert.equal(state().phase, 'deploy');
+  assert.equal(state().tick, 0);
+  assert.ok(el('[data-cmd="ATTACK_MOVE"]').disabled);
+  const { getElevationAt } = require('../src/game/mapData.js');
+  const point = renderer.worldToScreen(33, getElevationAt(33, -230), -230);
+  assert.ok(point.visible);
+  pointer('pointerdown', point.x, point.y, 2);
+  pointer('pointerup', point.x, point.y, 2);
+  frames();
+  renderer.callbacks.onRightClickOrder({ x: 0, z: 0 });
+  frames();
+  assert.deepEqual([Math.round(tank.x), Math.round(tank.z)], [33, -230], 'Reject invalid placement without moving unit');
+  click('#btn-start-battle-now');
+  frames();
+  assert.equal(state().phase, 'battle');
+  assert.ok(el('#game-deploy-bar').hidden);
+  console.log('PASS  Force builder, placement, battle start');
+
+  key('q');
+  pointer('pointerdown', 603, 410, 2);
+  pointer('pointerup', 603, 410, 2);
+  assert.equal(renderer.targetingMode, null, 'Right-click cancels targeting');
+  assert.equal(tank.waypoints.length, 0);
+  key(' ');
+  const pausedAt = state().tick;
+  key('q');
+  click('[data-focus-vl="0"]');
+  frames();
+  assert.equal(state().tick, pausedAt);
+  assert.equal(renderer.plannedOrders.length, 1);
+  key('Backspace');
+  assert.equal(renderer.plannedOrders.length, 0);
+  key('f'); key('f');
+  key('g'); key('g');
+  assert.equal(renderer.plannedOrders.filter(c => c.cmd === 'POP_UNIT_SMOKE').length, 1);
+  key('q');
+  click('#btn-hud-briefing');
+  assert.equal(document.querySelector('#btn-deploy-launch'), null, 'Battle menu keeps restart separate');
+  click('#review-mission');
+  frames();
+  assert.match(el('.brief-story').textContent, /Force the crossing/);
+  assert.equal(document.querySelectorAll('.site-status').length, 3);
+  assert.match(el('.task-heading').textContent, /3 held/);
+  assert.equal(document.querySelector('[data-side], #quick-battle'), null);
+  assert.equal(state().tick, pausedAt);
+  key('Escape');
+  assert.ok(el('#review-mission'));
+  click('#btn-change-battle');
+  click('[data-set-faction="orelia"]');
+  click('[data-set-mode="replay"]');
+  key('Escape');
+  frames();
+  assert.equal(renderer.targetingMode, null);
+  assert.equal(renderer.playerFaction, 'severia');
+  assert.equal(state().tick, pausedAt);
+  key(' ');
+  frames();
+  assert.equal(tank.holdFire, false, 'Two toggles must cancel while paused');
+  assert.ok(state().tick > pausedAt);
+  game.setActive(false);
+  const inactiveAt = state().tick;
+  frames();
+  assert.equal(state().tick, inactiveAt);
+  game.setActive(true);
+  frames();
+  assert.ok(state().tick > inactiveAt);
+  console.log('PASS  Tactical pause, undo, menu resume, studio suspension');
+
+  // Shorten only this live match to exercise the after-action UI promptly.
+  state().maxTicks = state().tick + 1;
+  frames();
+  assert.equal(state().phase, 'ended');
+  assert.match(el('#game-aar-modal .dispatch').textContent, /convoy|fuel trucks/);
+  click('#btn-aar-inspect');
+  assert.ok(el('#game-aar-modal').hidden);
+  click('#btn-hud-briefing');
+  click('#btn-aar-rematch');
+  frames();
+  assert.equal(state().phase, 'deploy');
+  assert.deepEqual(state().units.filter(u => u.faction === 'severia').map(u => u.modelKey), ['tank']);
+  assert.equal(state().factions.severia.offmap.smoke, 3, 'Rematch must retain purchased support');
+  renderer.callbacks.onRightClickOrder({ x: 33, z: -230 });
+  frames();
+  click('#btn-start-battle-now');
+  frames();
+  state().maxTicks = state().tick + 1;
+  frames();
+  assert.equal(state().phase, 'ended');
+  click('#btn-aar-watch');
+  assert.ok(el('#game-deploy-bar').hidden, 'Replay should have no placement UI');
+  frames();
+  assert.equal(Math.round(state().units.find(u => u.id === tank.id).x), 33);
+  assert.ok(el('[data-cmd="ATTACK_MOVE"]').disabled);
+  key(' ');
+  assert.doesNotMatch(el('#field-hint').textContent, /planned|undo/i);
+  const replayAt = state().tick;
+  frames();
+  assert.equal(state().tick, replayAt);
+  click('#btn-hud-briefing');
+  click('#btn-main-menu');
+  assert.equal(state().phase, 'preview');
+  console.log('PASS  Inspect, rematch, read-only replay deployment, pause and exit');
+
+  click('[data-choice="replay"]');
+  await upload({ format: 'unrelated', frames: [] });
+  assert.equal(state().phase, 'preview');
+  // Empty opposing side creates an actual one-tick elimination. Use a distinct
+  // seed and faction to detect accidental playback of the earlier match.
+  const recording = createReplayRecorder({ playerFaction: 'orelia', seed: 1128,
+    oreliaLoadout: ['otf_tank'], severiaLoadout: [], autoStartBattle: true });
+  const replay = recording.finalize(stepReplayPlayback(recording, 1));
+  await upload({ ...replay, frames: [null] });
+  assert.ok(el('#replay-file-input').validity.customError);
+  assert.equal(state().phase, 'preview');
+  await upload(replay);
+  assert.ok(!el('#replay-file-input').validity.customError);
+  frames();
+  assert.equal(computeStateHash(state()), replay.finalHash);
+  assert.equal(state().phase, 'ended');
+  click('#btn-aar-inspect');
+  assert.ok(el('#game-aar-modal').hidden);
+  click('#btn-hud-briefing');
+  assert.ok(!el('#game-aar-modal').hidden, 'Report reopens after inspecting the field');
+  // Resolve the blob synchronously before the download handler revokes its URL.
+  let download;
+  const clickLink = window.HTMLAnchorElement.prototype.click;
+  window.HTMLAnchorElement.prototype.click = function () {
+    download = nativeFetch(this.href).then(response => response.json());
+  };
+  try { click('#btn-aar-download'); } finally { window.HTMLAnchorElement.prototype.click = clickLink; }
+  assert.equal((await download).finalHash, replay.finalHash, 'Download must match the imported replay');
+  click('#btn-aar-watch');
+  frames();
+  assert.equal(computeStateHash(state()), replay.finalHash, 'Watch again must use the imported match');
+  click('#btn-aar-again');
+  assert.equal(state().phase, 'preview');
+  assert.ok(el('.brief-board'));
+  console.log('PASS  Invalid import, valid import and Watch Again');
+
+  click('#guided-battle');
+  frames();
+  assert.equal(state().tick, 0, 'Guided battle should start paused');
+  assert.ok(!el('#coach-close').closest('[hidden]'));
+  key('o');
+  assert.equal(el('#map-toggle').getAttribute('aria-expanded'), 'true');
+  el('#game-minimap-canvas').dispatchEvent(new window.MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: 683, clientY: 384, button: 2
+  }));
+  check();
+  assert.equal(renderer.plannedOrders[0].orderType, 'MOVE');
+  assert.equal(renderer.plannedOrders[0].x, 0);
+  assert.equal(renderer.plannedOrders[0].z, 0);
+  key('Backspace');
+  // The Span label is left of the river crossing. It should send the order
+  // to the middle of the bridge, even though the text is over water.
+  el('#game-minimap-canvas').dispatchEvent(new window.MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: 398 / 960 * 1366, clientY: 384, button: 2
+  }));
+  assert.equal(renderer.plannedOrders[0].x, 0, 'Map label must snap to its objective');
+  key('Backspace');
+  key('Escape');
+  assert.equal(el('#map-toggle').getAttribute('aria-expanded'), 'false');
+  const { drawOperations } = require('../src/game/operationsMap.js');
+  const ctx = createCanvas(960, 640).getContext('2d');
+  for (const displayWidth of [440, 640, 960]) {
+    const marks = drawOperations(ctx, state(), {
+      side:'orelia', selected:new Set(), pending:[], width:960, displayWidth
+    }, (x,z) => [480+x,320+z]);
+    assert.equal(marks.length, 16);
+    for (const [i,a] of marks.entries()) for (const b of marks.slice(i+1)) {
+      assert.ok(Math.abs(a.x-b.x) >= a.hw+b.hw || Math.abs(a.y-b.y) >= a.hh+b.hh,
+        'Unobstructed command map markers at ' + displayWidth);
+    }
+  }
+  const guideStep = n => assert.ok(el('#coach-step').textContent.startsWith(n + ' / 4'), el('#coach-step').textContent);
+  guideStep(1);
+  key('b');
+  click('[data-focus-vl="0"]');
+  frames();
+  guideStep(2);
+  key('6');
+  key('q');
+  click('[data-focus-vl="0"]');
+  frames();
+  guideStep(3);
+  key(' ');
+  frames(5);
+  guideStep(4);
+  click('#coach-close');
+  assert.ok(el('#field-coach').hidden);
+  assert.ok(state().tick > 0);
+  key(' ');
+  key('z');
+  const selected = state().units.filter(u => renderer.selectedUnitIds.has(u.id));
+  assert.ok(selected.some(u => u.isVehicle) && selected.some(u => !u.isVehicle));
+  const house = state().buildings.find(b => b.garrisonable);
+  renderer.callbacks.onRightClickOrder({ x: house.x, z: house.z, buildingId: house.id });
+  assert.deepEqual(renderer.plannedOrders.map(c => c.orderType), ['GARRISON', 'MOVE']);
+  key('Backspace');
+  assert.equal(renderer.plannedOrders.length, 0, 'Undo must remove both halves of one garrison command');
+  key('1');
+  key('j');
+  assert.equal(renderer.targetingMode, 'FAST_MOVE');
+  click('[data-focus-vl="0"]');
+  assert.equal(renderer.plannedOrders[0].orderType, 'FAST_MOVE');
+  const lead = selected.find(u => renderer.selectedUnitIds.has(u.id));
+  key(' ');
+  frames(5);
+  assert.equal(lead.order, 'FAST_MOVE');
+  click('#btn-hud-briefing');
+  click('#btn-main-menu');
+  console.log('PASS  Guided battle, mixed garrison undo and rush command');
+
+  click('[data-side="severia"]');
+  key('Enter');
+  frames();
+  assert.equal(state().phase, 'battle');
+  assert.equal(renderer.playerFaction, 'severia');
+  assert.ok(state().units.filter(u => u.faction === 'severia').length > 1, 'Quick battle must restore starting force');
+  key('1');
+  key('@', { code: 'Digit2', shiftKey: true });
+  assert.equal(renderer.selectedUnitIds.size, 2, 'Shift+digit should extend the selection');
+  key('0', { altKey: true });
+  key('Escape');
+  key('0');
+  assert.equal(renderer.selectedUnitIds.size, 2, 'Custom group should restore both units');
+  const backgroundTick = state().tick;
+  for (const hidden of [true, false]) {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    frames();
+    assert.equal(state().tick, backgroundTick, 'Returning from a hidden tab should leave the battle paused');
+  }
+  // Inject a single sighting while paused so spotting rolls cannot move it
+  // before the next HUD refresh. L should preserve the custom group.
+  const contact = state().units.find(u => u.faction === 'orelia');
+  contact.spottedBySeveria = true;
+  frames(8);
+  const group = [...renderer.selectedUnitIds];
+  key('o');
+  key('l');
+  assert.equal(el('#map-toggle').getAttribute('aria-expanded'), 'false');
+  assert.equal(renderer._desiredCamTarget.x, contact.x);
+  assert.equal(renderer._desiredCamTarget.z, contact.z);
+  assert.deepEqual([...renderer.selectedUnitIds], group);
+  click('#game-radio-feed button');
+  assert.deepEqual([...renderer.selectedUnitIds], group);
+  key(' ');
+  frames();
+  assert.ok(state().tick > backgroundTick);
+  click('#btn-hud-briefing');
+  click('#btn-main-menu');
+  console.log('PASS  Quick battle, control groups, tab visibility and radio focus');
+
+  // A click on an opening is a preview until the player accepts it.
+  click('#quick-battle');
+  frames(8);
+  key(' ');
+  key('6');
+  key('q');
+  click('[data-focus-vl="0"]');
+  key('p');
+  assert.equal(el('#orders-desk').hidden, false);
+  click('[data-opening="ford"]');
+  assert.equal(renderer.plannedOrders.length, 1);
+  click('#orders-apply');
+  const drafted = renderer.plannedOrders.flatMap(c=>c.unitIds);
+  assert.equal(drafted.length, 10);
+  assert.equal(new Set(drafted).size, 10, 'Player order respected by opening plan');
+  key('Backspace');
+  assert.equal(renderer.plannedOrders.length, 1, 'One undo removes entire opening plan');
+  key('p');
+  click('#orders-apply');
+  key(' ');
+  frames(16);
+  assert.equal(state().units.filter(u=>u.faction === 'severia' && u.waypoints.length).length, 10);
+  key(' ');
+  key('1');
+  key('@', { code:'Digit2', shiftKey:true });
+  key('8', {altKey:true});
+  key('f');
+  const savedTick = state().tick;
+  const savedHash = computeStateHash(state());
+  click('#btn-hud-briefing');
+  click('#save-battle');
+  assert.equal(state().phase, 'preview');
+  click('#continue-battle');
+  frames(3);
+  await Promise.resolve();
+  frames(4);
+  assert.equal(state().phase, 'battle');
+  assert.equal(state().tick, savedTick);
+  assert.equal(computeStateHash(state()), savedHash);
+  assert.equal(renderer.plannedOrders[0].cmd, 'SET_HOLD_FIRE');
+  key('Backspace');
+  key('Escape');
+  key('8');
+  assert.equal(renderer.selectedUnitIds.size, 2, 'Custom groups restored');
+  key(' ');
+  frames();
+  assert.ok(state().tick > savedTick);
+  click('#btn-hud-briefing');
+  click('#btn-main-menu');
+  console.log('PASS  Opening plan preview, undo, save and continue with pending orders and groups');
+
+  click('[data-side="orelia"]');
+  click('[data-choice="mp"]');
+  click('#btn-mp-create');
+  const peer = Peer.socket;
+  peer.open();
+  assert.equal(peer.sent.type, 'CREATE_ROOM');
+  peer.receive({ type: 'ROOM_JOINED', faction: 'orelia', roomCode: 'QA', seed: 479, isHost: true });
+  peer.receive({ type: 'PEER_JOINED', players: { orelia: true, severia: true } });
+  click('#btn-mp-ready');
+  assert.equal(peer.sent.type, 'SET_LOADOUT');
+  assert.ok(peer.sent.ready && peer.sent.loadout.length);
+  peer.receive({ type: 'MATCH_START', seed: 479,
+    loadouts: { orelia: peer.sent.loadout, severia: ['sga_rifle'] } });
+  frames(8);
+  assert.equal(state().units.filter(u => u.faction === 'severia').length, 1);
+  assert.equal(peer.sent.type, 'TICK_CMDS');
+  const waitingAt = state().tick;
+  frames(3);
+  assert.equal(state().tick, waitingAt, 'Lockstep waits for the peer');
+  peer.receive({ type: 'TICK_CMDS', tick: waitingAt, cmds: [] });
+  frames(3);
+  assert.equal(state().tick, waitingAt + 1);
+  assert.ok(el('#btn-hud-briefing').disabled, 'Connected match must not exit silently');
+  peer.receive({ type: 'PEER_LEFT', players: { orelia: true }, roomCode: 'QA' });
+  frames();
+  if (el('#game-briefing-modal').hidden) click('#btn-hud-briefing');
+  const back = document.querySelector('#btn-close-briefing');
+  assert.ok(!back || back.disabled || !/resume/i.test(back.textContent), 'No Resume on disconnected match');
+  check();
+  console.log('PASS  Multiplayer connection and peer-loss recovery');
+}
+
+el('#panel-play').hidden = false;
+const game = initPlayableGame(el('#panel-play'));
+run(game).catch(error => { console.error(error); process.exitCode = 1; })
+  .finally(() => { game.destroy(); window.close(); });

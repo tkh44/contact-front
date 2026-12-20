@@ -31,18 +31,14 @@ function hasPendingHeNear(state, x, z, tol = 36) {
   return false;
 }
 
-function findBestGarrisonBuilding(state, faction, preferKind, nearX, nearZ) {
+function findBestGarrisonBuilding(state, preferKind, nearX, nearZ) {
   let best = null;
   let bestScore = -1e9;
   for (let i = 0; i < state.buildings.length; i++) {
     const b = state.buildings[i];
     if (!b.garrisonable || b.state === 'rubbled') continue;
-    // Skip if already full or occupied by enemy
-    const friendlyCount = b.garrisonIds.filter((gid) => {
-      const u = state.units.find((item) => item.id === gid && item.alive);
-      return u && u.faction === faction;
-    }).length;
-    if (friendlyCount >= 1) continue;
+    // Leave occupied structures to their current defenders.
+    if (b.garrisonIds.length) continue;
 
     let score = -dist2D(b.x, b.z, nearX, nearZ);
     if (preferKind && b.kind === preferKind) score += 85;
@@ -89,7 +85,7 @@ export function computeAiCommands(state, faction) {
   if (
     offmap.smoke > 0 &&
     offmap.smokeCooldown <= 0 &&
-    (spearheadNearBridge || state.tick >= SIM_TICK_RATE * 12)
+    spearheadNearBridge
   ) {
     const smokeTargetZ = isSouth ? -32 : 32; // Drop smoke across far end of bridge span to blind defenders!
     if (!hasActiveSmokeNear(state, 0, smokeTargetZ, 38)) {
@@ -150,7 +146,9 @@ export function computeAiCommands(state, faction) {
       continue;
     }
 
-    if (u.isVehicle && u.hp < u.maxHp * 0.36) {
+    // A disabled spearhead pulls back under fire, then rejoins the fight.
+    // Permanent hull damage by itself must not trigger endless reverse orders.
+    if (u.isVehicle && u.hp < u.maxHp * 0.36 && u.suppression > 8 && Math.abs(u.z) < 180) {
       if (u.smokeCharges > 0 && u.smokeCooldown <= 0) {
         cmds.push({
           cmd: 'POP_UNIT_SMOKE',
@@ -161,7 +159,7 @@ export function computeAiCommands(state, faction) {
         });
       }
       if (u.order !== 'REVERSE') {
-        const backZ = isSouth ? Math.min(240, u.z + 48) : Math.max(-240, u.z - 48);
+        const backZ = u.z + (isSouth ? 48 : -48);
         cmds.push({
           cmd: 'ORDER_UNITS',
           faction,
@@ -193,47 +191,44 @@ export function computeAiCommands(state, faction) {
     }
   }
 
-  // 4. Role-Based Combined-Arms Unit Assignments
-  // Identify Western Ford flankers (amphibious BMP-9 IFV + 1 infantry/breach flanker)
-  const fordFlankers = [];
-  for (const u of myUnits) {
-    if (u.modelKey === 'ifv') {
-      fordFlankers.push(u.id);
-    }
-  }
-  // Assign westernmost rifle or breach squad (or 1 squad if no amphibious IFV) to Western Trestle Ford (`vl6`)
-  const infCandidates = myUnits
-    .filter((u) => !u.isVehicle && !u.isOfficer && u.modelKey !== 'atgm')
-    .sort((a, b) => a.x - b.x);
-  if (infCandidates.length > 0) {
-    fordFlankers.push(infCandidates[0].id);
-  }
-  const fordSet = new Set(fordFlankers);
-
-  // Track frontline assault centroid for the Officer Command Section
-  let assaultSumX = 0;
-  let assaultSumZ = 0;
-  let assaultCount = 0;
-
-  for (const u of myUnits) {
-    if (!u.isOfficer && !fordSet.has(u.id)) {
-      assaultSumX += u.x;
-      assaultSumZ += u.z;
-      assaultCount += 1;
-    }
-  }
+  // Keep the original flank detail stable. Reassigning the westernmost
+  // survivor each cycle pulls the last defenders off the bridge.
+  const wing = state.units.find(u => u.faction === faction && u.modelKey === 'infantry');
+  const trestle = state.vls.find(v => v.id === 'vl6');
+  // Vary the opening without rerolling orders at every planning tick.
+  // One plan sends a second team west, the other commits the recon car
+  // to the highway rather than doubling up on the silo.
+  const reinforceFord = (state.seed & 1) === 0;
+  const hasScout = myUnits.some(v => v.variant === 'scout');
+  const flank = myUnits.filter(u => u.variant === 'scout' || u.modelKey === 'ifv' ||
+    (u === wing && (isSouth ? reinforceFord : !hasScout)));
+  const main = myUnits.filter(u => !u.isOfficer && u.modelKey !== 'atgm' && !flank.includes(u));
+  const supportOnly = myUnits.every(u => u.isOfficer || u.modelKey === 'atgm');
 
   for (const u of myUnits) {
     if (busyIds.has(u.id)) continue;
 
+    // Keep repair crews close to a damaged vehicle rather than sacrificing
+    // them to the bridge fight. The vehicle only receives parts while halted.
+    if (u.variant === 'engineer' && u.repairParts > 0) {
+      const damaged = myUnits.find(v => v.isVehicle && v.hp < v.maxHp * 0.85 && v.speed < 0.1 && !v.waypoints.length);
+      if (damaged && dist2D(u.x, u.z, damaged.x, damaged.z) <= 105) {
+        if (!u.waypoints.length && dist2D(u.x, u.z, damaged.x, damaged.z) > 13) {
+          cmds.push({cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'MOVE',
+            x: damaged.x, z: damaged.z + (isSouth ? 7 : -7)});
+        }
+        continue;
+      }
+    }
+
     // A) ATGM Team: garrison Grain Silo (Orelia) or Town Square / Riverfront Apartments (Severia)!
-    if (u.modelKey === 'atgm') {
+    if (u.modelKey === 'atgm' && !supportOnly && u.atgmAmmo > 0) {
       if (u.garrisonBuildingId || (u.waypoints.length > 0 && u.order === 'GARRISON')) continue;
       const bldg = isSouth
-        ? findBestGarrisonBuilding(state, faction, 'silo', 140, 115) ||
-          findBestGarrisonBuilding(state, faction, 'house', -34, 84)
-        : findBestGarrisonBuilding(state, faction, 'apartment', -50, -130) ||
-          findBestGarrisonBuilding(state, faction, 'house', 32, -80);
+        ? findBestGarrisonBuilding(state, 'silo', 140, 115) ||
+          findBestGarrisonBuilding(state, 'house', -34, 84)
+        : findBestGarrisonBuilding(state, 'apartment', -50, -130) ||
+          findBestGarrisonBuilding(state, 'house', 32, -80);
 
       if (bldg) {
         cmds.push({
@@ -249,61 +244,43 @@ export function computeAiCommands(state, faction) {
       continue;
     }
 
-    // B) Officer + Recon Drone Section: stay ~28m behind frontline assault centroid to provide +35% morale aura!
-    if (u.isOfficer) {
-      const cx = assaultCount > 0 ? assaultSumX / assaultCount : 0;
-      const cz = assaultCount > 0 ? assaultSumZ / assaultCount : isSouth ? 90 : -90;
-      const desiredX = Math.max(-95, Math.min(140, cx));
-      const desiredZ = isSouth ? Math.max(58, cz + 28) : Math.min(-58, cz - 28);
-      if (u.waypoints.length === 0 && dist2D(u.x, u.z, desiredX, desiredZ) > 26) {
+    // Follow the lead element, keeping the command aura on the approach.
+    // When only support teams remain, commit them to capturing objectives.
+    if (u.isOfficer && main.length) {
+      const lead = main.reduce((a, b) => (isSouth ? a.z < b.z : a.z > b.z) ? a : b);
+      const desiredZ = lead.z + (isSouth ? 28 : -28);
+      const desiredX = Math.abs(desiredZ) < 50 ? 0 : lead.x;
+      if (!u.waypoints.length && dist2D(u.x, u.z, desiredX, desiredZ) > 28) {
         cmds.push({
-          cmd: 'ORDER_UNITS',
-          faction,
-          unitIds: [u.id],
-          orderType: 'ATTACK_MOVE',
-          x: Math.round(desiredX),
-          z: Math.round(desiredZ),
-          facingYaw: Number(forwardFacing.toFixed(2))
+          cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE',
+          x: Math.round(desiredX), z: Math.round(desiredZ), facingYaw: forwardFacing
         });
       }
       continue;
     }
 
-    // C) Western Ruined Rail Trestle Ford Flankers (BMP-9 & flank infantry)
-    if (fordSet.has(u.id)) {
-      if (u.waypoints.length > 0) continue;
-      const vlTrestle = state.vls.find((v) => v.id === 'vl6');
-      const vlTown = state.vls.find((v) => v.id === 'vl3');
-      const vlBridgehead = state.vls.find((v) => v.id === 'vl2');
-
-      let goalX = -312;
-      let goalZ = 8;
-      if (vlTrestle && vlTrestle.owner === faction) {
-        // Once Western Trestle VL6 is secured, hook east into enemy rear/flank!
-        if (isSouth) {
-          goalX = vlTown && vlTown.owner !== faction ? vlTown.x : 0;
-          goalZ = vlTown && vlTown.owner !== faction ? vlTown.z : -78;
-        } else {
-          goalX = -24;
-          goalZ = 86;
+    // Take the ford, then push through to a real objective. A flank that
+    // has reached the far bank rejoins the central force.
+    if (flank.includes(u) && trestle && !u.waypoints.length) {
+      if (trestle.owner !== faction && (state.timeSec < 100 || u.x < -180)) {
+        if (dist2D(u.x, u.z, trestle.x, trestle.z) > trestle.radius * 0.8) {
+          cmds.push({
+            cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE',
+            x: trestle.x, z: trestle.z, facingYaw: forwardFacing
+          });
         }
-      } else if (!isSouth && vlBridgehead && state.tick > SIM_TICK_RATE * 110 && vlTrestle?.contested) {
-        goalX = -312;
-        goalZ = 14;
+        continue;
       }
-
-      if (dist2D(u.x, u.z, goalX, goalZ) > 24) {
-        cmds.push({
-          cmd: 'ORDER_UNITS',
-          faction,
-          unitIds: [u.id],
-          orderType: 'ATTACK_MOVE',
-          x: Math.round(goalX),
-          z: Math.round(goalZ),
-          facingYaw: Number(forwardFacing.toFixed(2))
-        });
+      if (trestle.owner === faction && u.x < -200) {
+        const goal = state.vls.find(v => v.id === (isSouth ? 'vl3' : 'vl4'));
+        if (goal && goal.owner !== faction) {
+          cmds.push({
+            cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE',
+            x: goal.x, z: goal.z, facingYaw: forwardFacing
+          });
+          continue;
+        }
       }
-      continue;
     }
 
     // D) Main Combined-Arms Spearhead (MBTs, BTR-V4, Rifle & Breach Squads)
@@ -319,7 +296,7 @@ export function computeAiCommands(state, faction) {
     let targetVl = null;
     if (isSouth) {
       // Orelia (South -> North): secure Silo (VL4) if completely empty early, then seize Central Span (VL1) -> North Bridgehead (VL2) -> Town Square (VL3)
-      if (vlSilo && vlSilo.owner !== 'orelia' && u.modelKey === 'btr' && state.tick < SIM_TICK_RATE * 45) {
+      if (vlSilo && vlSilo.owner !== 'orelia' && u.modelKey === 'btr' && (u.variant !== 'recon' || reinforceFord) && state.timeSec < 45) {
         targetVl = vlSilo;
       } else if (vlBridge && vlBridge.owner !== 'orelia') {
         // Stage at South Bridgehead sandbags for hull-down overwatch while Grain Silo ATGM & 82mm mortars soften North Bridgehead!
@@ -343,6 +320,8 @@ export function computeAiCommands(state, faction) {
         targetVl = vlNorthBh;
       } else if (vlTown && vlTown.owner !== 'orelia') {
         targetVl = vlTown;
+      } else if (vlSilo && vlSilo.owner !== 'orelia') {
+        targetVl = vlSilo;
       } else if (vlRidge && vlRidge.owner !== 'orelia') {
         targetVl = vlRidge;
       } else {
@@ -358,6 +337,8 @@ export function computeAiCommands(state, faction) {
         targetVl = vlBridge;
       } else if (vlSilo && vlSilo.owner !== 'severia') {
         targetVl = vlSilo;
+      } else if (vlTown && vlTown.owner !== 'severia') {
+        targetVl = vlTown;
       } else if (vlRidge && vlRidge.owner !== 'severia') {
         targetVl = vlRidge;
       } else {
