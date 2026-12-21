@@ -1,3 +1,4 @@
+import { isOrchard, mapName } from './game/scenario.js';
 import { UNIT_CATALOG, PRESET_LOADOUTS, FORCE_BUDGET as BUDGET_CAP } from './game/simCore.js';
 import { GAME_CONCEPT, FACTIONS } from './data.js';
 import { STUDIO_ASSETS, INFANTRY_POSES, CAMERA_PRESETS, Studio3D } from './studio3d.js';
@@ -5,7 +6,24 @@ import { TERRAIN_MATERIALS, renderMaterialCanvas } from './textures.js';
 import { initMapPlanner } from './mapPlanner.js';
 import { runHeadlessBatch } from './headlessSim.js';
 
-const FIELD_VIEWS = [
+if (isOrchard) {
+  document.title = 'CONTACT FRONT: FIRST LIGHT';
+  document.querySelector('.dashboard-footer span').textContent = 'Contact Front · First Light';
+  document.querySelector('.dashboard-footer span:last-child').textContent = mapName;
+}
+
+const FIELD_VIEWS = isOrchard ? [
+  {
+    id: 'valley', src: './assets/previews/orchard-vale.jpg',
+    tag: 'Map study', title: 'Orchard Vale',
+    notes: 'Press 3 to select scouts, then Q and the nearest flag at the top of the screen. Press P and confirm Secure two to send the other four units to the Junction.'
+  },
+  {
+    id: 'mill', src: './assets/previews/mill-road.jpg',
+    tag: 'Gameplay', title: 'Mill road',
+    notes: 'The windmill marks the Junction. Send infantry into Mill House or the Old Post Office for cover inside the capture circle. Keep your tank close enough to support them.'
+  }
+] : [
   {
     id: 'bridge', src: './assets/previews/field-bridge.jpg',
     tag: 'Gameplay · 01', title: 'Bridge approach',
@@ -185,7 +203,7 @@ async function ensureGameController() {
     root.innerHTML = `
       <div class="game-shell field-loading" role="status">
         <img src="./src/game/wordmark.svg" width="152" height="61" alt="Contact Front">
-        <span>Preparing the Siversk crossing…</span>
+        <span>Preparing ${mapName}…</span>
       </div>
     `;
     gameLoadingPromise = import('./game/gameController.js')
@@ -261,8 +279,8 @@ function initOverviewTab() {
   root.innerHTML = `
     <section class="field-spread" aria-labelledby="guide-title">
       <div class="field-copy">
-        <p class="eyebrow">Field manual &nbsp; / &nbsp; Siversk</p>
-        <h1 id="guide-title">Your first<br>crossing</h1>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; ${isOrchard ? mapName : 'Siversk'}</p>
+        <h1 id="guide-title">${isOrchard ? 'Take the<br>Junction' : 'Your first<br>crossing'}</h1>
         <p id="field-note" aria-live="polite">${FIELD_VIEWS[0].notes}</p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="field-build">Build a platoon</button>

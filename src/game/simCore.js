@@ -1,3 +1,5 @@
+import { ticketRate, observeFlag } from './battleHistory.js';
+import { isOrchard, mapId, mapName } from './scenario.js';
 // 100% Pure Zero-DOM Deterministic Headless State-Machine Core for CONTACT FRONT: THE LAST SPAN
 // Zero window, document, THREE, or WebGL imports. Runs identically in Browser ES Modules, Web Workers, and Node CLI.
 
@@ -22,11 +24,13 @@ import {
   normalizeMobilityType,
   createInitialMapObjects
 } from './mapData.js';
+import { terrainObstruction } from './terrainSight.js';
 import { strikeProfile } from './strikeProfile.js';
 
 export const SIM_TICK_RATE = 30;
 export const SIM_DT = 1 / SIM_TICK_RATE;
-export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * 15; // 15:00 tactical battle clock
+export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * (isOrchard ? 8 : 15);
+export const START_TICKETS = isOrchard ? 160 : 500;
 
 export const FORCE_BUDGET = 1650;
 
@@ -506,8 +510,11 @@ export const UNIT_CATALOG = Object.freeze({
   ])
 });
 
-// Ten maneuver elements per side plus off-map support.
-export const PRESET_LOADOUTS = Object.freeze({
+// First Light deploys a half platoon. The Last Span uses the full roster.
+export const PRESET_LOADOUTS = Object.freeze(isOrchard ? {
+  orelia: Object.freeze(['otf_command','otf_rifle','otf_scout','otf_support','otf_tank','otf_mortar_smoke']),
+  severia: Object.freeze(['sga_command','sga_rifle','sga_scout','sga_support','sga_tank','sga_mortar_smoke'])
+} : {
   orelia: Object.freeze([
     'otf_command',
     'otf_rifle',
@@ -903,40 +910,156 @@ function evaluateUnitCover(state, unit) {
     }
   }
 
-  const terr = getTerrainTypeAt(unit.x, unit.z);
-  let cov = TERRAIN_COVER[terr] ?? 0.12;
-
+  let cov;
   if (!unit.isVehicle) {
-    // Check nearby cover props, craters, or rubbled buildings
-    for (let i = 0; i < state.props.length; i++) {
-      const p = state.props[i];
-      if (dist2D(unit.x, unit.z, p.x, p.z) <= p.radius + 4.5) {
-        if (p.cover > cov) cov = p.cover;
-      }
-    }
-    for (let i = 0; i < state.craters.length; i++) {
-      const c = state.craters[i];
-      if (dist2D(unit.x, unit.z, c.x, c.z) <= c.radius + 2.5) {
-        if (c.cover > cov) cov = c.cover;
-      }
-    }
-    for (let i = 0; i < state.buildings.length; i++) {
-      const b = state.buildings[i];
-      if (b.state === 'rubbled' && isInsideBuilding(b, unit.x, unit.z, 3.0)) {
-        cov = Math.max(cov, 0.58);
-      } else if (b.passable && isInsideBuilding(b, unit.x, unit.z, 2.0)) {
-        cov = Math.max(cov, b.cover);
-      }
-    }
+    cov = infantryCoverAt(state, unit.x, unit.z);
     if (unit.pose === 'prone') cov = Math.min(0.88, cov + 0.18);
     else if (unit.pose === 'crouched') cov = Math.min(0.85, cov + 0.08);
   } else {
     // Vehicles benefit moderately from hull-down ridge crests & urban walls
-    cov = Math.min(0.45, cov * 0.6);
+    cov = Math.min(0.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
   }
 
   unit.cover = cov;
-  unit.coverQuality = cov >= 0.52 ? 'high' : cov >= 0.22 ? 'medium' : 'open';
+  unit.coverQuality = coverGrade(cov);
+}
+
+function coverGrade(cover) {
+  return cover >= .52 ? 'high' : cover >= .22 ? 'medium' : 'open';
+}
+
+// Both movement previews and damage resolution use this protection value.
+// Temporary pose bonuses are applied separately after arrival.
+function infantryCoverAt(state, x, z) {
+  const terr = getTerrainTypeAt(x, z);
+  let cov = TERRAIN_COVER[terr] ?? 0.12;
+
+  // Check nearby cover props, craters, or rubbled buildings
+  for (let i = 0; i < state.props.length; i++) {
+    const p = state.props[i];
+    if (dist2D(x, z, p.x, p.z) <= p.radius + 4.5) {
+      if (p.cover > cov) cov = p.cover;
+    }
+  }
+  for (let i = 0; i < state.craters.length; i++) {
+    const c = state.craters[i];
+    if (dist2D(x, z, c.x, c.z) <= c.radius + 2.5) {
+      if (c.cover > cov) cov = c.cover;
+    }
+  }
+  for (let i = 0; i < state.buildings.length; i++) {
+    const b = state.buildings[i];
+    if (b.state === 'rubbled' && isInsideBuilding(b, x, z, 3.0)) {
+      cov = Math.max(cov, 0.58);
+    } else if (b.passable && isInsideBuilding(b, x, z, 2.0)) {
+      cov = Math.max(cov, b.cover);
+    }
+  }
+  return cov;
+}
+
+export const SEEK_COVER_RADIUS = 18;
+
+// Sample a small disk around the click once for the entire group. Resolve in
+// roster order even when the UI selected units in a different order. The
+// search never consults hidden units or enters a building on its own.
+export function seekCoverPoints(state, group, x, z) {
+  const result = new Map();
+  if (!Number.isFinite(x) || !Number.isFinite(z) || isWaterAt(x, z)) return result;
+  const ids = new Set(group.map(u => u.id));
+  const squads = state.units.filter(u => ids.has(u.id) && u.alive && !u.isVehicle &&
+    u.moraleState !== 'Routed' && u.moraleState !== 'Panicked');
+  if (!squads.length) return result;
+
+  const sites = [];
+  for (let dz = -SEEK_COVER_RADIUS; dz <= SEEK_COVER_RADIUS; dz += 3) {
+    for (let dx = -SEEK_COVER_RADIUS; dx <= SEEK_COVER_RADIUS; dx += 3) {
+      const distance = Math.hypot(dx, dz);
+      if (distance > SEEK_COVER_RADIUS) continue;
+      const px = x + dx, pz = z + dz;
+      if (px < MAP_BOUNDS.minX + 6 || px > MAP_BOUNDS.maxX - 6 ||
+          pz < MAP_BOUNDS.minZ + 6 || pz > MAP_BOUNDS.maxZ - 6) continue;
+      // Stay inside the pathfinder's dry margin. Cover on a remote bank
+      // must never turn a short hop into an order to cross the river.
+      if (isOnBridge(px,pz) || isOnFord(px,pz) || !canTraverseRiver(px,pz,true)) continue;
+      if (state.buildings.some(b => !b.passable && b.state !== 'rubbled' &&
+          isInsideBuilding(b, px, pz, 3.25))) continue;
+      const cover = infantryCoverAt(state, px, pz);
+      const coverQuality = coverGrade(cover);
+      const found = coverQuality !== 'open';
+      // In an empty field preserve the exact click instead of wandering
+      // off in search of a marginally better patch of open terrain.
+      const score = (found ? cover : 0) - distance * .008;
+      sites.push({ score, point:{x:px, z:pz, cover, coverQuality, found} });
+    }
+  }
+  sites.sort((a,b) => b.score - a.score);
+  for (const unit of squads) {
+    const site = sites.find(({point}) => ![...result.values()].some(p =>
+      dist2D(point.x, point.z, p.x, p.z) < 6));
+    if (site) result.set(unit.id, site.point);
+  }
+  return result;
+}
+
+export function seekCoverPoint(state, unit, x, z, group = [unit]) {
+  return seekCoverPoints(state, group, x, z).get(unit.id) ?? null;
+}
+
+export const RALLY_COOLDOWN_SECONDS = 60;
+
+export function rallyInfo(state, officer) {
+  const radius = officer?.commandRadius || 0;
+  if (!officer?.alive || !officer.isOfficer || !radius) {
+    return { radius, targets:[], cooldown:0, reason:'NO_OFFICER' };
+  }
+  const next = state.factions[officer.faction].rallyReadyTick || 0;
+  const cooldown = Math.max(0, Math.ceil((next - state.tick) / SIM_TICK_RATE));
+  const targets = state.units.filter(u => u.alive && !u.isVehicle && u.faction === officer.faction &&
+    u.moraleState !== 'Routed' && (u.suppression >= 25 || u.morale <= 42) &&
+    dist2D(officer.x, officer.z, u.x, u.z) <= radius);
+  const reason = officer.moraleState === 'Panicked' || officer.moraleState === 'Routed' ? 'BROKEN'
+    : cooldown ? 'RALLY_COOLDOWN' : !targets.length ? 'NO_RALLY_TARGETS' : null;
+  return { radius, targets, cooldown, reason };
+}
+
+function rally(state, officer) {
+  const { targets, reason } = rallyInfo(state, officer);
+  if (reason) {
+    rejectOrder(state, officer, reason);
+    return;
+  }
+  // A second command unit must not allow stacking the same intervention
+  // while paused. The simulation clock controls readiness, even on replay.
+  state.factions[officer.faction].rallyReadyTick = state.tick + RALLY_COOLDOWN_SECONDS * SIM_TICK_RATE;
+  for (const u of targets) {
+    u.suppression = Math.max(0, u.suppression - 45);
+    u.morale = Math.max(u.morale, Math.min(u.baseMorale, u.morale + 18));
+  }
+  state.events.push({type:'RALLY', faction:officer.faction, unitId:officer.id,
+    unitIds:targets.map(u => u.id), x:officer.x, z:officer.z});
+}
+
+function smokeScreenPoint(state, unit) {
+  let threat = null, best = Infinity;
+  for (const enemy of state.units) {
+    if (!enemy.alive || enemy.faction === unit.faction ||
+        !(unit.faction === 'orelia' ? enemy.spottedByOrelia : enemy.spottedBySeveria)) continue;
+    const distance = dist2D(unit.x, unit.z, enemy.x, enemy.z);
+    // Prefer an attacker already shooting at this squad, then an incoming
+    // aim, then any visible opponent with a clean shot. Ignore distant scouts.
+    const incoming = enemy.autoTargetId === unit.id && !enemy.holdFire;
+    if (!incoming && !canEngage(state, enemy, unit, distance)) continue;
+    const score = distance - (incoming ? (enemy.firingRevealTicks > 0 ? 1000 : 500) : 0);
+    if (score < best) {
+      best = score;
+      threat = enemy;
+    }
+  }
+  if (!threat) return {x:unit.x + Math.sin(unit.hullYaw) * 18, z:unit.z + Math.cos(unit.hullYaw) * 18};
+  const dx = threat.x - unit.x, dz = threat.z - unit.z;
+  const offset = Math.min(.6, 18 / (Math.hypot(dx, dz) || 1));
+  return { x:unit.x + dx * offset, z:unit.z + dz * offset };
 }
 
 function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
@@ -945,6 +1068,15 @@ function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
   const zFront = isSouth ? 222 : -222;
   const zRear = isSouth ? 248 : -248;
   const facingYaw = isSouth ? Math.PI : 0; // Orelia faces North (-Z -> pi), Severia faces South (+Z -> 0)
+
+  if (isOrchard) {
+    const slots = {
+      scout: [-118, 190], infantry: [-18, 189], officer_drone: [19, 216],
+      support: [35, 194], tank: [0, 202], btr: [0, 202], ifv: [0, 202]
+    };
+    const [x, z] = slots[def.variant || def.modelKey] || [12 * (slotIdx % 9 - 4), 235];
+    return { x: x * dir, z: z * dir, facingYaw };
+  }
 
   // Tactical combined-arms preset slots across Central Highway, Silo/Ridge Overwatch, and West Ford Flank
   const oreliaSlots = [
@@ -1085,6 +1217,8 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx) {
     waypoints: [],
     targetUnitId: null,
     autoTargetId: null,
+    aimReadyTick: 0,
+    fireOrder: null,
     holdFire: false,
     garrisonBuildingId: null,
     garrisonedBuildingId: null,
@@ -1218,8 +1352,8 @@ export function createGameState(opts = {}) {
 
   const state = {
     version: 1,
-    mapId: 'map01',
-    mapName: 'Siversk Steel Bridge',
+    mapId: isOrchard ? mapId : 'map01',
+    mapName,
     seed: seed >>> 0,
     rngState: (seed >>> 0) || 2026,
     tick: 0,
@@ -1253,7 +1387,7 @@ export function createGameState(opts = {}) {
         loadout: [],
         offmap: { he: 0, smoke: 0, heCooldown: 0, smokeCooldown: 0 },
         score: 0,
-        tickets: 500,
+        tickets: START_TICKETS,
         vlsHeld: 0,
         avgMorale: 80,
         routed: false,
@@ -1277,7 +1411,7 @@ export function createGameState(opts = {}) {
         loadout: [],
         offmap: { he: 0, smoke: 0, heCooldown: 0, smokeCooldown: 0 },
         score: 0,
-        tickets: 500,
+        tickets: START_TICKETS,
         vlsHeld: 0,
         avgMorale: 78,
         routed: false,
@@ -1346,6 +1480,15 @@ function getBuildingMask(pad) {
   return mask;
 }
 
+// Leave clearance for the formation along both banks and at the ramps.
+function canTraverseRiver(x, z, canFord) {
+  if (!isOrchard && Math.abs(z) < 49 && Math.abs(x) < 14) return Math.abs(x) <= 7;
+  if (!isOrchard && Math.abs(z) < 47 && Math.abs(x - FORD_BOUNDS.centerX) < 14) {
+    return canFord && Math.abs(x - FORD_BOUNDS.centerX) <= 7;
+  }
+  return Math.abs(z - getRiverZCenter(x)) > getRiverHalfWidth(x) + 1.5;
+}
+
 // A* with a stable neighbor order. Only needed when a direct order would
 // cross water, a solid building or terrain impassable for this vehicle.
 function routeAroundObstacles(state, unit, start, goal, buildingId) {
@@ -1361,9 +1504,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   });
 
   function traversable(x, z) {
-    if (Math.abs(z) < 49 && Math.abs(x) < 14) return Math.abs(x) <= 7;
-    if (Math.abs(z) < 47 && Math.abs(x - FORD_BOUNDS.centerX) < 14) return canFord && Math.abs(x - FORD_BOUNDS.centerX) <= 7;
-    if (Math.abs(z - getRiverZCenter(x)) <= getRiverHalfWidth(x) + 1.5) return false;
+    if (!canTraverseRiver(x, z, canFord)) return false;
     if (!wheeled) return true;
     // The ridge road cuts through woodland. Sample the shoulders too, so a
     // wheel does not snag the treeline as the vehicle rounds a waypoint.
@@ -1536,6 +1677,7 @@ function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null
 }
 
 function activateLeg(unit, order, targetUnitId) {
+  unit.fireOrder = null;
   unit.order = order;
   unit.targetUnitId = targetUnitId;
   if (targetUnitId || order === 'ATTACK_MOVE' || order === 'ASSAULT') unit.holdFire = false;
@@ -1600,7 +1742,16 @@ function processCommands(state, commands) {
         if (!u.alive || !ids.has(u.id)) continue;
         if (cmdObj.faction && u.faction !== cmdObj.faction) continue;
         u.holdFire = Boolean(cmdObj.holdFire);
+        if (u.holdFire) u.fireOrder = null;
       }
+      continue;
+    }
+
+    if (kind === 'RALLY') {
+      if (state.phase !== 'battle' || !Array.isArray(cmdObj.unitIds)) continue;
+      const leader = state.units.find(u => u.isOfficer && u.alive && u.faction === cmdObj.faction &&
+        cmdObj.unitIds.includes(u.id));
+      if (leader) rally(state, leader);
       continue;
     }
 
@@ -1614,8 +1765,8 @@ function processCommands(state, commands) {
         u.smokeCharges -= 1;
         u.smokeCooldown = 8.0;
 
-        let sx = typeof cmdObj.x === 'number' && Number.isFinite(cmdObj.x) ? cmdObj.x : u.x + Math.sin(u.hullYaw) * 18;
-        let sz = typeof cmdObj.z === 'number' && Number.isFinite(cmdObj.z) ? cmdObj.z : u.z + Math.cos(u.hullYaw) * 18;
+        let {x:sx, z:sz} = Number.isFinite(cmdObj.x) && Number.isFinite(cmdObj.z)
+          ? cmdObj : smokeScreenPoint(state, u);
         const d = dist2D(u.x, u.z, sx, sz);
         const maxThrow = u.isVehicle ? 46 : 30;
         if (d > maxThrow) {
@@ -1675,6 +1826,35 @@ function processCommands(state, commands) {
     if (kind === 'ORDER_UNITS') {
       const ids = Array.isArray(cmdObj.unitIds) ? cmdObj.unitIds : [];
       const orderType = cmdObj.orderType || 'MOVE';
+      if (orderType === 'FIRE') {
+        if (state.phase !== 'battle') continue;
+        const point = cmdObj.targetUnitId
+          ? state.units.find(t => t.id === cmdObj.targetUnitId && t.alive)
+          : Number.isFinite(cmdObj.x) && Number.isFinite(cmdObj.z) ? clampToMap(cmdObj.x, cmdObj.z, 0) : null;
+        for (const u of state.units) {
+          if (!u.alive || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
+          if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') {
+            rejectOrder(state, u, 'BROKEN');
+            continue;
+          }
+          // A fire order never creates a path, even if the target is unreachable.
+          u.waypoints.length = 0;
+          u.targetFacingYaw = u.hullYaw;
+          activateLeg(u, 'IDLE', null);
+          const solution = point && fireSolution(state, u, point);
+          if (!solution || solution.reason) {
+            rejectOrder(state, u, solution?.reason || 'NO_CONTACT');
+            continue;
+          }
+          u.holdFire = false;
+          u.fireOrder = { x:point.x, z:point.z, targetUnitId:point.id || null,
+            untilTick:point.id ? 0 : state.tick + AREA_FIRE_SECONDS * SIM_TICK_RATE };
+        }
+        continue;
+      }
+      const seeking = orderType === 'SEEK_COVER';
+      if (seeking && (state.phase !== 'battle' || !cmdObj.faction ||
+          !Number.isFinite(cmdObj.x) || !Number.isFinite(cmdObj.z))) continue;
       const focus = (orderType === 'ATTACK_MOVE' || orderType === 'MOVE') && cmdObj.targetUnitId;
       const targetUnit = (focus || orderType === 'ASSAULT') && cmdObj.targetUnitId
         ? state.units.find((u) => u.id === cmdObj.targetUnitId && u.alive)
@@ -1701,13 +1881,14 @@ function processCommands(state, commands) {
       const selected = state.units.filter(
         (u) =>
           u.alive &&
-          ids.includes(u.id) &&
+          ids.includes(u.id) && (!seeking || !u.isVehicle) &&
           (!cmdObj.faction || u.faction === cmdObj.faction) &&
           u.moraleState !== 'Routed' &&
           u.moraleState !== 'Panicked'
       );
       if (selected.length === 0) continue;
 
+      const sites = seeking && seekCoverPoints(state, selected, baseX, baseZ);
       // Formation spread across multiple ordered units
       const avgX = selected.reduce((acc, u) => acc + u.x, 0) / selected.length;
       const avgZ = selected.reduce((acc, u) => acc + u.z, 0) / selected.length;
@@ -1722,6 +1903,7 @@ function processCommands(state, commands) {
         const u = selected[i];
 
         if (orderType === 'STOP') {
+          u.fireOrder = null;
           u.order = 'IDLE';
           u.waypoints.length = 0;
           u.targetFacingYaw = u.hullYaw;
@@ -1803,6 +1985,14 @@ function processCommands(state, commands) {
           bldgId = bTarget.id;
           destX = bTarget.x;
           destZ = bTarget.z;
+        } else if (seeking) {
+          const site = sites.get(u.id);
+          if (!site) {
+            rejectOrder(state, u, 'NO_ROUTE');
+            continue;
+          }
+          destX = site.x;
+          destZ = site.z;
         } else if (!localRetreat) {
           // Alternate short ranks around the requested point. The old
           // single line placed a ten-unit force more than 100 m apart.
@@ -1836,6 +2026,9 @@ function processCommands(state, commands) {
           rejectOrder(state, u, 'NO_ROUTE', enemy?.id, bldgId);
           continue;
         }
+        // Only the short fallback toward home is legal while pinned.
+        // Arbitrary map destinations and automatic rout paths must still stop.
+        if (localRetreat) for (const wp of newWps) wp.breakContact = true;
         if (queued) {
           newWps[0].activate = { targetUnitId: enemy?.id || null };
           u.waypoints.push(...newWps);
@@ -1854,15 +2047,43 @@ function processCommands(state, commands) {
 export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, target.x, target.z)) {
   const def = getUnitDefinition(unit.typeId);
   if (target.isVehicle && unit.atgmAmmo > 0 && distance >= 32 && def.atgmRange) return def.atgmRange;
-  if (unit.isVehicle) return unit.ammo > 0 ? def.mainRange : 0;
+  // Distinguish a vehicle silhouette from identifying individual infantry.
+  // Long-range weapons can still put area fire on a reported position.
+  if (unit.isVehicle) return unit.ammo > 0 ? (target.isVehicle ? def.mainRange : Math.min(def.mainRange, 170)) : 0;
   if (target.isVehicle) return unit.ammo >= 4 ? def.lightAtRange || 0 : 0;
-  if (unit.ammo > 0) return def.rifleRange;
+  if (unit.ammo > 0) return Math.min(def.rifleRange, unit.variant === 'support' ? 180 : 155);
   return unit.breachCharges > 0 ? Math.min(59, def.breachRange) : 0;
 }
 
 export function canEngage(state, unit, target, distance = dist2D(unit.x, unit.z, target.x, target.z)) {
   const range = engagementRange(unit, target, distance);
   return range > 0 && distance <= range && hasClearShot(state, unit, target);
+}
+
+export const AREA_FIRE_SECONDS = 12;
+
+// The pointer preview and authoritative simulation use the same firing test.
+// A terrain order never consults hidden occupants to pick an aim point.
+export function fireSolution(state, unit, point) {
+  const def = getUnitDefinition(unit.typeId);
+  const direct = Boolean(point.id);
+  let target = point;
+  if (!direct) {
+    const building = state.buildings.find(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, point.x, point.z));
+    target = { x:point.x, z:point.z, y:getElevationAt(point.x,point.z),
+      garrisonBuildingId:building?.id, area:true, isVehicle:false };
+  }
+  const distance = dist2D(unit.x, unit.z, target.x, target.z);
+  const range = direct ? engagementRange(unit, target, distance)
+    : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : 0;
+  const radius = direct ? 0 : def.mainWeapon === 'cannon_125mm' ? 13.5 : 12;
+  let reason = null;
+  if (direct && (!target.alive || unit.faction === target.faction ||
+      !(unit.faction === 'orelia' ? target.spottedByOrelia : target.spottedBySeveria))) reason = 'NO_CONTACT';
+  else if (!range) reason = target.isVehicle && unit.atgmAmmo > 0 && distance < 32 ? 'MIN_RANGE' : 'NO_WEAPON';
+  else if (distance > range) reason = 'OUT_OF_RANGE';
+  else reason = shotObstruction(state, unit, target);
+  return {range, reason, radius, target};
 }
 
 function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
@@ -1914,29 +2135,33 @@ function hasLineOfSight(state, viewer, target) {
   let maxSight = viewer.sightRange || 190;
   if (viewer.garrisonBuildingId) maxSight += 35;
 
-  // Concealment modifier for target in forest / buildings / stealthy ATGM
+  // A muzzle flash reveals the shooter more readily, but it cannot remove
+  // the trees or masonry shielding the squad. Spotters get a modest advantage.
   const def = getUnitDefinition(target.typeId);
-  let conceal = def?.stealth || 0.1;
-  const tTerr = getTerrainTypeAt(target.x, target.z);
-  if (tTerr === 'forest') conceal += 0.34;
-  if (target.garrisonBuildingId) conceal += 0.28;
-  if (target.speed > 1.2) conceal *= 0.45;
-  if (target.firingRevealTicks > 0) conceal *= 0.15;
-  if (viewer.hasReconDrone) conceal *= 0.35; // Recon Quad-Drone spots through light cover!
-
-  const effectiveSight = maxSight * (1 - Math.min(0.68, conceal));
+  const moving = target.speed > 1.2;
+  const firing = target.firingRevealTicks > 0;
+  const terrain = getTerrainTypeAt(target.x, target.z);
+  const enclosure = target.garrisonBuildingId ? .40 : terrain === 'forest' ? .46 : 0;
+  const concealment = enclosure * (firing ? .70 : moving ? .82 : 1);
+  const signature = (def?.stealth || .1) * (firing ? .15 : moving ? .55 : 1);
+  const conceal = Math.min(.76, (concealment + signature) * (viewer.hasReconDrone ? .78 : 1));
+  const effectiveSight = maxSight * (1 - conceal);
   if (dist > effectiveSight) return false;
   return hasClearShot(state, viewer, target);
 }
 
 export function hasClearShot(state, viewer, target) {
+  return !shotObstruction(state, viewer, target);
+}
+
+function shotObstruction(state, viewer, target) {
   // Smoke clouds block LOS cleanly across the bridge/approaches
   for (let i = 0; i < state.smokes.length; i++) {
     const sm = state.smokes[i];
     if (sm.density < 0.25) continue;
     const r = sm.radius * 0.92;
     if (segmentCircleDistSq(viewer.x, viewer.z, target.x, target.z, sm.x, sm.z) <= r * r) {
-      return false;
+      return 'BLOCKED';
     }
   }
 
@@ -1954,10 +2179,10 @@ export function hasClearShot(state, viewer, target) {
     // Evaluate the sightline at the structure. A high observer cannot see
     // through a roof immediately in front of a low target.
     const t = Math.max(0, Math.min(1, ((b.x - viewer.x) * dx + (b.z - viewer.z) * dz) / rayLengthSq));
-    if (b.height + getElevationAt(b.x, b.z) >= viewerElev + t * (targetElev - viewerElev)) return false;
+    if (b.height + getElevationAt(b.x, b.z) >= viewerElev + t * (targetElev - viewerElev)) return 'BLOCKED';
   }
 
-  return true;
+  return terrainObstruction(state, viewer, target);
 }
 
 function refreshSpotting(state) {
@@ -2085,6 +2310,7 @@ function updateMoraleAndStamina(state, unit) {
       });
     }
     if (unit.moraleState === 'Routed' || unit.moraleState === 'Panicked') {
+      unit.fireOrder = null;
       if (unit.garrisonBuildingId && unit.moraleState === 'Routed') {
         ungarrisonUnit(state, unit);
       }
@@ -2235,8 +2461,9 @@ function updateUnitMovement(state, unit) {
     }
   }
 
-  // Pinned units hug the dirt and cannot advance!
-  if (unit.moraleState === 'Pinned') {
+  // Pinning stops an advance. An explicit withdrawal can still get a
+  // squad out of the beaten zone, slowly, while the rest cover it.
+  if (unit.moraleState === 'Pinned' && !unit.waypoints[0]?.breakContact) {
     unit.vx = 0;
     unit.vz = 0;
     unit.speed = 0;
@@ -2359,8 +2586,16 @@ function updateUnitMovement(state, unit) {
     }
   }
 
-  const arriveRadius = unit.waypoints.length === 1 ? 0.22 : 0.5;
+  // A fraction of a metre at a treeline can mean the difference between
+  // open ground and cover. Stop on the same side as the preview.
+  const coverStop = activeOrder === 'SEEK_COVER' && wp.facingYaw !== null;
+  const arriveRadius = coverStop ? .04 : unit.waypoints.length === 1 ? .22 : .5;
   if (dist <= arriveRadius) {
+    if (coverStop) {
+      unit.x = wp.x;
+      unit.z = wp.z;
+      unit.y = getElevationAt(wp.x, wp.z);
+    }
     if (typeof wp.facingYaw === 'number' && Number.isFinite(wp.facingYaw)) {
       unit.targetFacingYaw = wp.facingYaw;
     }
@@ -2411,7 +2646,8 @@ function updateUnitMovement(state, unit) {
       condMult *= Math.max(0.62, 1 - (injuredCount / Math.max(1, unit.aliveCount)) * 0.35);
     }
   }
-  if (unit.moraleState === 'Cowering') condMult *= 0.65;
+  if (unit.moraleState === 'Pinned') condMult *= 0.38;
+  else if (unit.moraleState === 'Cowering') condMult *= 0.65;
 
   const cruiseSpeed = baseSpeed * terrMult * condMult;
   const dirX = dx / dist;
@@ -2533,7 +2769,7 @@ function updateUnitMovement(state, unit) {
   unit.y = getElevationAt(unit.x, unit.z);
 
   if (!unit.isVehicle) {
-    unit.pose = isSprint && unit.speed > 2.6 ? 'sprint' : terrType === 'ford' ? 'crouched' : 'standing';
+    unit.pose = unit.moraleState === 'Pinned' ? 'prone' : isSprint && unit.speed > 2.6 ? 'sprint' : terrType === 'ford' ? 'crouched' : 'standing';
   }
   updateSoldierPositions(state, unit);
   evaluateUnitCover(state, unit);
@@ -2549,8 +2785,10 @@ function getTerrainSpeedMultiplierSafe(terrType, unit) {
 function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacker) {
   if (!target.alive || target.isVehicle) return;
 
-  const coverReduction = 1 - target.cover * 0.72;
-  const effSupp = suppressionSpike * (1 - target.cover * 0.45);
+  // Preserve suppression as the early warning, with time to break contact
+  // before attrition and casualty shock compound into an immediate rout.
+  const coverReduction = .78 * (1 - target.cover * .93);
+  const effSupp = suppressionSpike * (1 - target.cover * .58);
   target.suppression = Math.min(100, target.suppression + effSupp);
 
   const effDmg = rawDamage * coverReduction;
@@ -2755,13 +2993,14 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
   }
 
   // Heavy 120mm HE / 125mm tank shells / thermobarics damage nearby buildings (intact -> cutaway2 -> rubbled)
+  let collapsed;
   if (caliberMm >= 115 || kind === 'thermobaric') {
-    const structDmg = caliberMm >= 120 ? 115 : 85;
+    const structDmg = kind === 'tank_he' ? 55 : caliberMm >= 120 ? 88 : 85;
     for (const b of state.buildings) {
       if (b.passable || b.state === 'rubbled') continue;
       if (isInsideBuilding(b, x, z, radius * 0.72)) {
         const prevState = b.state;
-        b.hp = Math.max(0, b.hp - structDmg);
+        b.hp = Math.max(0, b.hp - structDmg * (isInsideBuilding(b,x,z) ? 1 : .35));
         if (b.hp <= 0) {
           b.state = 'rubbled';
           state.events.push({
@@ -2782,8 +3021,8 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
             const gu = state.units.find((u) => u.id === gid && u.alive);
             if (gu) {
               ungarrisonUnit(state, gu);
+              (collapsed ??= new Set()).add(gu);
               applyInfantryDamage(state, gu, 145, 55, attacker);
-              applyInfantryDamage(state, gu, 110, 35, attacker);
             }
           }
         } else if (b.hp <= b.maxHp * 0.62 && b.state === 'intact') {
@@ -2795,7 +3034,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
 
   // Splash damage & concussive suppression to units inside blast radius
   for (const u of state.units) {
-    if (!u.alive) continue;
+    if (!u.alive || collapsed?.has(u)) continue;
     const d = dist2D(x, z, u.x, u.z);
     if (d > radius) continue;
     const falloff = 1 - (d / radius) * 0.72;
@@ -2860,6 +3099,21 @@ function selectTargetForUnit(state, unit) {
   return best;
 }
 
+function suppressArea(state, unit, point, damage, suppression) {
+  // Keep the beaten zone fixed, even if a hidden squad enters or leaves it.
+  // Masonry and intervening trees shield squads on the far side.
+  for (const other of state.units) {
+    if (!other.alive || other.isVehicle || other.faction === unit.faction) continue;
+    const d = dist2D(other.x,other.z,point.x,point.z);
+    if (d > 12 || !hasClearShot(state,unit,other)) continue;
+    const weight = 1 - .7 * d / 12;
+    // A full rifle squad can keep heads down with deliberate area fire.
+    // A braced gun team already delivers stronger, more frequent bursts.
+    const pressure = unit.modelKey === 'infantry' && !unit.variant ? 1.65 : 1.2;
+    applyInfantryDamage(state,other,damage * .28 * weight,suppression * pressure * weight,unit);
+  }
+}
+
 function updateUnitCombat(state, unit) {
   if (!unit.alive || unit.moraleState === 'Routed' || unit.moraleState === 'Panicked') {
     unit.autoTargetId = null;
@@ -2874,8 +3128,26 @@ function updateUnitCombat(state, unit) {
     return;
   }
 
-  const target = selectTargetForUnit(state, unit);
-  unit.autoTargetId = target ? target.id : null;
+  const fire = unit.fireOrder;
+  let target;
+  if (fire && (!fire.untilTick || state.tick <= fire.untilTick)) {
+    const point = fire.targetUnitId ? state.units.find(t => t.id === fire.targetUnitId) : fire;
+    const solution = point && fireSolution(state,unit,point);
+    if (!solution || solution.reason) {
+      if (point?.alive !== false) rejectOrder(state,unit,solution?.reason || 'NO_CONTACT');
+      unit.fireOrder = null;
+      unit.autoTargetId = null;
+      return;
+    }
+    target = solution.target;
+    fire.x = target.x;
+    fire.z = target.z;
+  } else {
+    unit.fireOrder = null;
+    target = selectTargetForUnit(state, unit);
+  }
+  const previous = unit.autoTargetId;
+  unit.autoTargetId = target?.id || null;
 
   if (!target) {
     // Return turret gently toward hull forward when out of combat
@@ -2888,6 +3160,11 @@ function updateUnitCombat(state, unit) {
   const aimYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
   const dist = dist2D(unit.x, unit.z, target.x, target.z);
 
+  // An automatic contact takes time to acquire. Player-designated fire
+  // still respects the weapon's traverse, reload and ammunition.
+  if (target.id && previous !== target.id) {
+    unit.aimReadyTick = state.tick + Math.ceil((.45 + Math.min(2.1, dist / 120)) * SIM_TICK_RATE);
+  }
   if (unit.isVehicle) {
     unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT);
     if (unit.speed < 0.25) {
@@ -2903,8 +3180,11 @@ function updateUnitCombat(state, unit) {
     unit.hullYaw = rotateToward(unit.hullYaw, aimYaw, 4.5 * SIM_DT);
   }
 
+  if (!unit.fireOrder && unit.targetUnitId !== target.id && state.tick < unit.aimReadyTick) return;
+
   // Morale & movement accuracy modifiers
-  let accMod = 1.0;
+  const rangeRatio = dist / Math.max(1, target.area ? (def.mainRange || def.rifleRange) : engagementRange(unit, target, dist));
+  let accMod = 1 - .32 * Math.max(0, Math.min(1, (rangeRatio - .45) / .55));
   if (unit.moraleState === 'Pinned') accMod *= 0.35;
   else if (unit.moraleState === 'Cowering') accMod *= 0.62;
   else if (unit.moraleState === 'Berserk') accMod *= 1.25;
@@ -2921,6 +3201,10 @@ function updateUnitCombat(state, unit) {
     }
   }
 
+  // Reduced volume of effective return fire creates a maneuver window.
+  // Explosions keep their physical blast even if the gunner is rattled.
+  const burstPressure = suppTrait * (unit.moraleState === 'Pinned' ? .35 :
+    unit.moraleState === 'Cowering' ? .65 : 1);
   const muzzleY = unit.y + (unit.isVehicle ? 2.1 : 1.3);
   const targetY = target.y + (target.isVehicle ? 1.5 : 1.0);
 
@@ -2986,7 +3270,7 @@ function updateUnitCombat(state, unit) {
   if (
     !unit.isVehicle &&
     unit.breachCharges > 0 &&
-    !target.isVehicle &&
+    !target.area && !target.isVehicle &&
     dist <= (def.breachRange || 95) &&
     (target.garrisonBuildingId || target.cover >= 0.45 || dist < 60)
   ) {
@@ -3138,7 +3422,9 @@ function updateUnitCombat(state, unit) {
         applyVehicleHit(state, target, unit.x, unit.z, def.mainPen, def.mainDamage, false, unit);
       }
     } else {
-      applyInfantryDamage(state, target, (hit ? 38 : 12) * accMod, def.suppressionPower * suppTrait, unit);
+      const burstDamage = (hit ? 38 : 12) * accMod;
+      if (target.area) suppressArea(state,unit,target,burstDamage,def.suppressionPower * burstPressure);
+      else applyInfantryDamage(state, target, burstDamage, def.suppressionPower * burstPressure, unit);
     }
     return;
   }
@@ -3196,24 +3482,23 @@ function updateUnitCombat(state, unit) {
   const cqb = dist < 45 && def.cqbMultiplier ? def.cqbMultiplier : 1.0;
 
   // Pick a live soldier position as tracer origin for authentic squad-wide muzzle flashes!
-  let sx = unit.x;
-  let sz = unit.z;
-  const liveSoldiers = unit.soldiers.filter((s) => s.alive);
-  if (liveSoldiers.length > 0) {
-    const shooter = liveSoldiers[state.tick % liveSoldiers.length];
-    sx = shooter.worldX;
-    sz = shooter.worldZ;
-  }
+  const liveSoldiers = unit.soldiers.filter(s => s.alive);
+  const gunners = unit.variant === 'support' ? liveSoldiers.filter(s => s.role === 'mg') : [];
+  const shooters = gunners.length ? gunners : liveSoldiers;
+  const shooter = shooters[state.tick % shooters.length];
+  const sx = shooter?.worldX ?? unit.x;
+  const sz = shooter?.worldZ ?? unit.z;
 
   const hit = nextRand(state) < Math.min(0.85, 0.58 * accMod * rangeFalloff);
-  const tx = target.x + (nextRand(state) - 0.5) * 3.4;
-  const tz = target.z + (nextRand(state) - 0.5) * 3.4;
+  const spread = target.area ? 14 : 3.4;
+  const tx = target.x + (nextRand(state) - 0.5) * spread;
+  const tz = target.z + (nextRand(state) - 0.5) * spread;
 
   state.events.push({
     type: 'MUZZLE_FLASH',
     unitId: unit.id,
     faction: unit.faction,
-    weaponKind: liveSoldiers.some((s) => s.role === 'mg') ? 'mg' : 'rifle',
+    weaponKind: shooter?.role === 'mg' ? 'mg' : 'rifle',
     x: sx,
     y: getElevationAt(sx, sz) + (unit.garrisonBuildingId ? 6.5 : 1.2),
     z: sz,
@@ -3236,8 +3521,9 @@ function updateUnitCombat(state, unit) {
   });
 
   const rawDmg = (def.rifleDps || 4.2) * 7.8 * manpowerScale * rangeFalloff * accMod * cqb * (hit ? 1.25 : 0.35);
-  const supp = (def.suppressionPower || 6.8) * manpowerScale * suppTrait * (0.65 + rangeFalloff * 0.5);
-  applyInfantryDamage(state, target, rawDmg, supp, unit);
+  const supp = (def.suppressionPower || 6.8) * manpowerScale * burstPressure * (0.65 + rangeFalloff * 0.5);
+  if (target.area) suppressArea(state,unit,target,rawDmg,supp);
+  else applyInfantryDamage(state, target, rawDmg, supp, unit);
 }
 
 function stepProjectiles(state) {
@@ -3382,6 +3668,7 @@ function stepVictoryLocationsAndWinConditions(state) {
 
     vl.contested = oPresence > 0 && sPresence > 0;
     const prevOwner = vl.owner;
+    const before = vl.capture;
 
     if (oPresence > 0 && sPresence === 0) {
       vl.capture = Math.min(100, vl.capture + (7.5 + oPresence * 3.2) * SIM_DT);
@@ -3397,6 +3684,7 @@ function stepVictoryLocationsAndWinConditions(state) {
     else if (Math.abs(vl.capture) < 20) vl.owner = null;
 
     vl.progress = Math.round(Math.abs(vl.capture));
+    observeFlag(state,vl,prevOwner,before,SIM_TICK_RATE);
 
     if (vl.owner !== prevOwner && vl.owner) {
       state.events.push({
@@ -3437,10 +3725,10 @@ function stepVictoryLocationsAndWinConditions(state) {
 
   // Ticket bleed when one faction holds higher VL point total
   if (oreliaScore > severiaScore) {
-    const bleed = ((oreliaScore - severiaScore) / 25) * 1.15 * SIM_DT;
+    const bleed = ticketRate(oreliaScore - severiaScore) * SIM_DT;
     state.factions.severia.tickets = Math.max(0, state.factions.severia.tickets - bleed);
   } else if (severiaScore > oreliaScore) {
-    const bleed = ((severiaScore - oreliaScore) / 25) * 1.15 * SIM_DT;
+    const bleed = ticketRate(severiaScore - oreliaScore) * SIM_DT;
     state.factions.orelia.tickets = Math.max(0, state.factions.orelia.tickets - bleed);
   }
 
@@ -3473,12 +3761,12 @@ function stepVictoryLocationsAndWinConditions(state) {
     state.phase = 'ended';
     state.winner = 'orelia';
     state.winReason = !sAlive ? 'enemy_eliminated' : 'enemy_routed';
-  } else if (state.factions.severia.tickets <= 0 || (oreliaVls === 6 && state.tick > SIM_TICK_RATE * 60)) {
+  } else if (state.factions.severia.tickets <= 0 || (oreliaVls === state.vls.length && state.tick > SIM_TICK_RATE * 60)) {
     state.done = true;
     state.phase = 'ended';
     state.winner = 'orelia';
     state.winReason = 'vl_dominance';
-  } else if (state.factions.orelia.tickets <= 0 || (severiaVls === 6 && state.tick > SIM_TICK_RATE * 60)) {
+  } else if (state.factions.orelia.tickets <= 0 || (severiaVls === state.vls.length && state.tick > SIM_TICK_RATE * 60)) {
     state.done = true;
     state.phase = 'ended';
     state.winner = 'severia';
@@ -3592,6 +3880,10 @@ export function computeStateHash(state) {
 
   mixInt(state.tick);
   mixInt(state.rngState);
+  if (state.factions.orelia.rallyReadyTick || state.factions.severia.rallyReadyTick) {
+    mixInt(state.factions.orelia.rallyReadyTick || 0);
+    mixInt(state.factions.severia.rallyReadyTick || 0);
+  }
   mixInt(state.done ? 1 : 0);
   mixInt(state.winner === 'orelia' ? 1 : state.winner === 'severia' ? 2 : 0);
 
@@ -3620,6 +3912,12 @@ export function computeStateHash(state) {
     mixInt(u.ammo);
     mixInt(u.atgmAmmo);
     mixInt(u.eraBlocks);
+    if (u.fireOrder) {
+      mixInt(u.fireOrder.untilTick);
+      mixInt(Math.round(u.fireOrder.x * 100));
+      mixInt(Math.round(u.fireOrder.z * 100));
+      mixInt(Number(u.fireOrder.targetUnitId?.split('_').at(-1)) || 0);
+    }
     if (u.variant === 'engineer') mixInt(Math.round(u.repairParts * 10));
   }
 
@@ -3629,6 +3927,7 @@ export function computeStateHash(state) {
 // Ultra-compact ~15 KB deterministic replay recorder & playback helpers
 export function createReplayRecorder(initialOpts = {}) {
   const cleanOpts = {
+    mapId,
     seed: (initialOpts.seed ?? 2026) >>> 0,
     playerFaction: initialOpts.playerFaction || 'orelia',
     budget: initialOpts.budget || FORCE_BUDGET,
@@ -3669,6 +3968,7 @@ export function createReplayRecorder(initialOpts = {}) {
 }
 
 export function stepReplayPlayback(replay, targetTick, cachedState = null) {
+  if ((replay?.initialOpts?.mapId ?? 'siversk') !== mapId) throw new Error('Open the matching mission before playing this replay.');
   const frames = replay?.frames || [];
   let frameMap = replay?._frameMap;
   if (!frameMap) {

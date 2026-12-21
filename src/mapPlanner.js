@@ -1,8 +1,19 @@
+import { isOrchard, mapName } from './game/scenario.js';
+import { orchardSites } from './game/mission.js';
+import { INITIAL_VLS, getElevationAt } from './game/mapData.js';
 import { MAPS } from './data.js';
 
 export function initMapPlanner(rootEl) {
-  const map01 = MAPS[0];
-  let selectedVl = map01.vls[0];
+  const theater = isOrchard ? {
+    name: mapName, code: 'INTRO', size: '960 × 640 m',
+    vls: orchardSites.map(([name,x,y,notes], i) => {
+      const flag = INITIAL_VLS[i];
+      return { id:flag.id, name, x:x/16, y:y/9, value:flag.points, notes,
+        cover:['Mill House and post office','Orchard Cottage','Dispatch Office'][i],
+        elevation:Math.round(getElevationAt(flag.x,flag.z)) + ' m' };
+    })
+  } : MAPS[0];
+  let selectedVl = theater.vls[0];
   const layers = {
     vls: true,
     deploy: true,
@@ -25,18 +36,18 @@ export function initMapPlanner(rootEl) {
         <div class="map-stage-panel">
           <div class="map-toolbar">
             <div class="map-toolbar-title">
-              <span class="badge badge-accent">${map01.code}</span>
-              <strong>${map01.name}</strong>
-              <span class="muted">${map01.size}</span>
+              <span class="badge badge-accent">${theater.code}</span>
+              <strong>${theater.name}</strong>
+              <span class="muted">${theater.size}</span>
             </div>
             <div class="layer-toggles" role="group" aria-label="Tactical map overlays">
-              ${[
+              ${(isOrchard ? [['vls','Objectives'],['deploy','Deployment'],['flanks','Routes']] : [
                 ['vls', 'Objectives'],
                 ['deploy', 'Deployment'],
                 ['sightlines', 'Sightlines'],
                 ['flanks', 'Routes'],
                 ['contours', 'Elevation']
-              ]
+              ])
                 .map(
                   ([key, label]) => `
                 <button type="button" class="chip ${layers[key] ? 'is-active' : ''}" data-layer="${key}" aria-pressed="${layers[key]}">
@@ -49,14 +60,18 @@ export function initMapPlanner(rootEl) {
 
           <div class="map-canvas-wrap">
             <img
-              src="./assets/previews/map01-tactical-overview.jpg"
-              alt="Top-down tactical overview map of Siversk Steel Bridge"
+              src="./assets/previews/${isOrchard ? 'orchard-vale' : 'map01-tactical-overview'}.jpg"
+              alt="Top-down tactical overview map of ${theater.name}"
               class="map-bg-img"
             />
             <svg class="map-svg-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               ${
-                layers.deploy
-                  ? `
+                layers.deploy && isOrchard ? `
+                <path d="M0 0H100V12H0Z" fill="#cf4b4655"/>
+                <path d="M0 88H100V100H0Z" fill="#edbb5055"/>
+                <g fill="white" font-size="2.1" font-family="monospace">
+                  <text x="4" y="7">SEVERIA / NORTH</text><text x="4" y="95">ORELIA / SOUTH</text>
+                </g>` : layers.deploy ? `
                 <!-- North Deployment: Severian Guards (Crimson) -->
                 <rect x="2" y="2" width="96" height="15" rx="1" fill="oklch(0.56 0.19 25 / 0.22)" stroke="oklch(0.68 0.2 25 / 0.85)" stroke-width="0.35" stroke-dasharray="1.6 1" />
                 <text x="5" y="10.5" fill="oklch(0.92 0.08 25)" font-size="2.3" font-weight="700" font-family="monospace">SEVERIA  /  NORTH</text>
@@ -92,8 +107,11 @@ export function initMapPlanner(rootEl) {
               }
 
               ${
-                layers.flanks
-                  ? `
+                layers.flanks && isOrchard ? `
+                <g fill="none" stroke-dasharray="1.5 1" stroke-width=".5">
+                  <path stroke="#ffc459" d="M35.44 93V67L50 50V93L71.63 82.33L64.56 33"/>
+                  <path stroke="#ff8372" d="M64.56 7V33L50 50V7L28.37 17.67L35.44 67"/>
+                </g>` : layers.flanks ? `
                 <!-- West Rail Trestle Infantry/BMP Flank -->
                 <path d="M 14 84 C 12 68, 12 58, 13 42 C 14 28, 22 24, 34 23" fill="none" stroke="oklch(0.78 0.14 195 / 0.85)" stroke-width="0.55" stroke-dasharray="1.5 1" />
                 <!-- Central Armored Spearhead -->
@@ -109,7 +127,7 @@ export function initMapPlanner(rootEl) {
               layers.vls
                 ? `
               <div class="vl-pins-layer">
-                ${map01.vls
+                ${theater.vls
                   .map(
                     (vl, idx) => `
                   <button
@@ -145,7 +163,7 @@ export function initMapPlanner(rootEl) {
           <div class="panel-card">
             <p class="eyebrow">Objectives</p>
             <div class="vl-list">
-              ${map01.vls
+              ${theater.vls
                 .map(
                   (vl, idx) => `
                 <button type="button" class="vl-row ${selectedVl.id === vl.id ? 'is-selected' : ''}" data-vl="${vl.id}" aria-pressed="${selectedVl.id === vl.id}">
@@ -173,7 +191,7 @@ export function initMapPlanner(rootEl) {
 
     rootEl.querySelectorAll('[data-vl]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const found = map01.vls.find((v) => v.id === btn.dataset.vl);
+        const found = theater.vls.find((v) => v.id === btn.dataset.vl);
         if (found) {
           const source = btn.classList.contains('vl-row') ? '.vl-row' : '.vl-pin';
           selectedVl = found;

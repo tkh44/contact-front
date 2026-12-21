@@ -5,6 +5,11 @@ import {
   INITIAL_PROPS, getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
+import { AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE } from './simCore.js';
+import { unitLabel } from './unitPlates.js';
+import { isOrchard } from './scenario.js';
+import { parcels, orchardRows } from './farmland.js';
+
 const charts = new WeakMap();
 const tau = Math.PI * 2;
 let paper;
@@ -87,30 +92,54 @@ function drawTerrain(ctx, owner, project, W, H) {
 
   // Cultivated parcels, contour lines and tree crowns. All variation is
   // tied to the map, never the frame or simulation's random stream.
-  for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
-    const x = (i + .5) * 120, z = (j + .5) * 80;
-    if (!visible(x,z,86)) continue;
-    const tint = ['#8d815f','#777c59','#8b865e','#7e805c','#707754'][Math.abs(i * 17 + j * 7) % 5];
-    box(x, z, 119, 79, tint, 0, '#555d49');
-    if (owner.camHeight < 210) {
+  if (isOrchard) {
+    ctx.fillStyle = '#737f51';
+    ctx.fillRect(0, 0, W, H);
+    for (const [x,z,w,d,a,kind] of parcels) {
+      if (!visible(x,z,Math.hypot(w,d)*.5)) continue;
+      box(x,z,w,d,['#b09a60','#896f51','#869059'][kind],a,'#536340');
+      const c = Math.cos(a), s = Math.sin(a);
       ctx.beginPath();
-      for (let k = -36; k < 40; k += 4) {
-        vertex(x-58,z+k-1);
-        vertex(x+58,z+k+1);
+      for (let u=-w/2+3; u<w/2; u+=4.5) {
+        vertex(x+u*c+d*.49*s,z+u*s-d*.49*c,undefined,true);
+        vertex(x+u*c-d*.49*s,z+u*s+d*.49*c);
       }
-      ctx.strokeStyle = '#2b392815';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#43381b33';
       ctx.stroke();
     }
-  }
-  box(-49,-133,262,130,'#817c6d');
-  box(154,117,96,62,'#948a73');
-  for (const [x,z,rx,rz,n] of [[320,-165,153,110,10],[140,115,85,70,4]]) {
-    if (!visible(x,z,rx)) continue;
-    for (let i = n; i > 0; i--) ring(x,z,rx*i/n,rz*i/n,'#fff8cb08','#453e2e56',.033);
+  } else {
+    for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
+      const x = (i + .5) * 120, z = (j + .5) * 80;
+      if (!visible(x,z,86)) continue;
+      const tint = ['#8d815f','#777c59','#8b865e','#7e805c','#707754'][Math.abs(i * 17 + j * 7) % 5];
+      box(x, z, 119, 79, tint, 0, '#555d49');
+      if (owner.camHeight < 210) {
+        ctx.beginPath();
+        for (let k = -36; k < 40; k += 4) {
+          vertex(x-58,z+k-1);
+          vertex(x+58,z+k+1);
+        }
+        ctx.strokeStyle = '#2b392815';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    box(-49,-133,262,130,'#817c6d');
+    box(154,117,96,62,'#948a73');
+    for (const [x,z,rx,rz,n] of [[320,-165,153,110,10],[140,115,85,70,4]]) {
+      if (!visible(x,z,rx)) continue;
+      for (let i = n; i > 0; i--) ring(x,z,rx*i/n,rz*i/n,'#fff8cb08','#453e2e56',.033);
+    }
   }
   for (const f of state?.forests || INITIAL_FORESTS) {
     if (!visible(f.x,f.z,f.radius+4)) continue;
+    if (f.kind === 'orchard') {
+      ring(f.x,f.z,f.radius,f.radius,'#556e42','#394e32',.022);
+      for (const {x,z} of orchardRows(f)) {
+        ring(x,z,2.36,2.36,'#8c9a51','#354d32');
+      }
+      continue;
+    }
     ring(f.x,f.z,f.radius,f.radius,'#40543d','#364938',.05);
     for (let i = 0; i < 25; i++) {
       const r = f.radius * Math.sqrt(i / 27), a = i * 2.4 + f.x;
@@ -129,17 +158,18 @@ function drawTerrain(ctx, owner, project, W, H) {
     }
   }
 
-  function bank(side, pad) {
-    const points = [];
-    for (let x=-480; x<=480; x+=12) points.push([x,getRiverZCenter(x) + side*(getRiverHalfWidth(x)+pad),0]);
-    return points;
+  if (!isOrchard) {
+    function bank(side, pad) {
+      const points = [];
+      for (let x=-480; x<=480; x+=12) points.push([x,getRiverZCenter(x) + side*(getRiverHalfWidth(x)+pad),0]);
+      return points;
+    }
+    for (const [pad, fill] of [[6,'#867d64'],[2,'#b1a184'],[0,'#527171'],[-4,'#395863'],[-10,'#304e5a']]) {
+      path([...bank(1,pad), ...bank(-1,pad).reverse()], fill, '#dce1bb36');
+    }
+    box(-312,0,19,88,'#77847d',0,'#b3b297',.2);
+    for (let z=-32; z<=32; z+=16) box(-312,z,15,3,'#494e48',0,'#aeaa93',1);
   }
-  for (const [pad, fill] of [[6,'#867d64'],[2,'#b1a184'],[0,'#527171'],[-4,'#395863'],[-10,'#304e5a']]) {
-    path([...bank(1,pad), ...bank(-1,pad).reverse()], fill, '#dce1bb36');
-  }
-  box(-312,0,19,88,'#77847d',0,'#b3b297',.2);
-  for (let z=-32; z<=32; z+=16) box(-312,z,15,3,'#494e48',0,'#aeaa93',1);
-
   for (const outer of [true, false]) for (const road of ROAD_SEGMENTS) {
     const {x1,z1,x2,z2,halfWidth,kind} = road;
     const length = Math.hypot(x2-x1,z2-z1);
@@ -153,30 +183,44 @@ function drawTerrain(ctx, owner, project, W, H) {
     ]);
     path([...edge(1), ...edge(-1).reverse()],color);
   }
-  // Deck, girders and their cast shadows.
-  box(3,3,21,92,'#1e333b90',0,null,0);
-  box(0,0,20,92,'#4d5657',0,'#d1c9aa',4.5);
-  for (const side of [-1,1]) {
-    box(side*9,0,1.7,92,'#293b40',0,'#b3b5a6',4.7);
-    const x = side*9;
-    for (let z=-44; z<=44; z+=11) {
-      box(x,z,2.7,2.5,'#171f22',0,'#a8aa9d',5);
-      if (z < 44) path([[x,z,5],[x,z,11],[x,z+11,5]],null,'#27383a',2);
+  if (isOrchard) {
+    for (let z=-315; z<320; z+=10) {
+      if (visible(0,z,10) && Math.abs(z)>13 && Math.abs(Math.abs(z)-205)>9) box(0,z,.32,4.8,'#e3d3a7bf');
     }
-    path([[x,-44,11],[x,44,11]],null,'#a3b3ac',2);
-    for (let z=-300; z<=300; z+=20) {
-      if (visible(0,z,16) && Math.abs(Math.abs(z)-235)>14) {
-        path([[side*7.3,z],[side*7.3,z+20]],null,'#e8dfbe70',1.2);
+  } else {
+    // Deck, girders and their cast shadows.
+    box(3,3,21,92,'#1e333b90',0,null,0);
+    box(0,0,20,92,'#4d5657',0,'#d1c9aa',4.5);
+    for (const side of [-1,1]) {
+      box(side*9,0,1.7,92,'#293b40',0,'#b3b5a6',4.7);
+      const x = side*9;
+      for (let z=-44; z<=44; z+=11) {
+        box(x,z,2.7,2.5,'#171f22',0,'#a8aa9d',5);
+        if (z < 44) path([[x,z,5],[x,z,11],[x,z+11,5]],null,'#27383a',2);
+      }
+      path([[x,-44,11],[x,44,11]],null,'#a3b3ac',2);
+      for (let z=-300; z<=300; z+=20) {
+        if (visible(0,z,16) && Math.abs(Math.abs(z)-235)>14) {
+          path([[side*7.3,z],[side*7.3,z+20]],null,'#e8dfbe70',1.2);
+        }
       }
     }
-  }
-  for (let z=-315; z<320; z+=10) {
-    if (visible(0,z,10) && Math.abs(Math.abs(z)-235)>9) box(0,z,.28,4.8,'#d5cab1ac');
+    for (let z=-315; z<320; z+=10) {
+      if (visible(0,z,10) && Math.abs(Math.abs(z)-235)>9) box(0,z,.28,4.8,'#d5cab1ac');
+    }
   }
   for (const b of state?.buildings || INITIAL_BUILDINGS) {
     if (b.passable || !visible(b.x,b.z,45)) continue;
     const {x,z,width:w,depth:d,rotY:a} = b;
     if (b.state === 'rubbled') { box(x,z,w,d,'#554c43',a,'#b19479'); continue; }
+    if (b.kind === 'windmill') {
+      ring(x+2,z+3,5.3,5.3,'#24291975');
+      ring(x,z,5.2,5.2,'#a3472b','#e6d7ac');
+      for (const a of [.68, .68 + Math.PI/2]) {
+        box(x,z,17,1.34,'#f4e6c4',a,'#59422d',getElevationAt(x,z)+7);
+      }
+      continue;
+    }
     const floor = getElevationAt(x,z), h = Math.min(5,b.height*.36);
     box(x+h*.68,z+h*.72,w+1,d+1,'#2527197d',a, null,floor);
     box(x,z,w,d,'#433e35',a,'#352e29',floor);
@@ -254,6 +298,214 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
     ctx.drawImage(canvas, 0, 0, width, height);
     orderCharts.set(ctx, {key, canvas});
   } else orderCharts.set(ctx, {key, image:ctx.getImageData(0, 0, width, height)});
+}
+
+// Shared sight lines for the WebGL HUD, canvas battlefield and operations
+// map. Never follow a contact through fog, even for an order queued on pause.
+export function visibleEnemy(side, u) {
+  return u?.alive && u.faction !== side &&
+    (side === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria);
+}
+
+// Share one contact filter between Follow, the 3D HUD and the operations
+// chart. An order to attack a unit does not prove it is currently firing.
+export function combatContacts(state, own) {
+  const links = [];
+  if (!own.alive || !state || state.done) return links;
+  for (const foe of state.units) {
+    if (!visibleEnemy(own.faction,foe)) continue;
+    const outgoing = !own.holdFire && (own.autoTargetId === foe.id || own.fireOrder?.targetUnitId === foe.id);
+    const incoming = !foe.holdFire && foe.firingRevealTicks > 0 && foe.autoTargetId === own.id;
+    if (!incoming && !outgoing) continue;
+    links.push({own,foe,incoming,outgoing,distance:Math.hypot(foe.x-own.x,foe.z-own.z)});
+  }
+  return links.sort((a,b) => Number(b.outgoing)-Number(a.outgoing) || a.distance-b.distance);
+}
+
+// Two short marks read as an exchange even when both units share the same
+// line. Leave the middle of a long sightline free for movement and fire orders.
+export function drawEngagements(ctx,state,selection,project,tag,width,height,chart = false) {
+  const links = [];
+  for (const unit of selection) {
+    const contacts = combatContacts(state,unit);
+    if (contacts.length) links.push(...contacts.slice(0,3));
+    if (links.length >= 6) break;
+  }
+  if (!links.length) return;
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const labeled = new Set();
+  const stroke = (color, weight) => {
+    ctx.lineWidth = weight+2.6;
+    ctx.strokeStyle = '#101410dd';
+    ctx.stroke();
+    ctx.lineWidth = weight;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  };
+  for (const {own,foe,incoming,outgoing,distance} of links.slice(0,6)) {
+    const a = project(own), b = project(foe);
+    const dx = b.x-a.x, dy = b.y-a.y, len = Math.hypot(dx,dy);
+    if (!a.visible || !b.visible || len < 23) continue;
+    const off = p => p.obscured || p.x < 0 || p.x > width || p.y < 0 || p.y > height;
+    if (off(a) && off(b)) continue;
+    const alert = '#ff886c', friendly = '#fff1a7';
+    ctx.save();
+    ctx.translate(a.x,a.y);
+    ctx.rotate(Math.atan2(dy,dx));
+    const arrow = (at,dir,color) => {
+      const size = chart ? 5 : 6;
+      ctx.beginPath();
+      ctx.moveTo(at-dir*size,size*.74);
+      ctx.lineTo(at,0);
+      ctx.lineTo(at-dir*size,-size*.74);
+      ctx.moveTo(at,0);
+      ctx.lineTo(at-dir*Math.min(24,len*.23),0);
+      stroke(color,2);
+    };
+    const inset = Math.min(.29*len,chart ? 20 : 39);
+    if (incoming) arrow(inset,-1,alert);
+    if (outgoing) arrow(off(b) ? Math.min(len-inset,inset+38) : len-inset,1,friendly);
+    if (!off(b)) {
+      // Bracket the source of fire at the far end, even in a mutual duel.
+      if (incoming) {
+        ctx.beginPath();
+        ctx.arc(len,0,chart ? 8 : 15,Math.PI*.62,Math.PI*1.38);
+        stroke(alert,2.2);
+      }
+      if (len > 85 && !own.fireOrder) {
+        ctx.beginPath();
+        ctx.moveTo(inset,0);
+        ctx.lineTo(len-inset,0);
+        ctx.setLineDash([2,8]);
+        stroke(incoming ? '#ff9a82a8' : '#fff1a7aa',1);
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.restore();
+    if (labeled.has(foe.id) || labeled.size >= 2 || selection.length > 2) continue;
+    if (chart || off(b)) {
+      const color = incoming ? alert : friendly;
+      const type = incoming && outgoing ? 'DUEL' : incoming ? 'INCOMING' : 'TARGET';
+      const caption = type + '  ·  ' + unitLabel(foe) + '  ' + Math.round(distance) + ' m';
+      // An off-screen contact still has a direction, not a screen position.
+      // Anchor its label along that bearing near the selected unit.
+      const t = Math.min(.8,105/len);
+      const pos = chart ? b : {
+        x:Math.max(12,Math.min(width-12,a.x+dx*t)),
+        y:Math.max(12,Math.min(height-12,a.y+dy*t))
+      };
+      tag(pos,caption,color,false,16);
+      labeled.add(foe.id);
+    }
+  }
+  ctx.restore();
+}
+
+export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
+  const lanes = [];
+  for (const u of units) {
+    let order = u.fireOrder;
+    if (order?.untilTick && order.untilTick < state.tick) order = null;
+    for (const cmd of pending) {
+      if (!cmd.unitIds?.includes(u.id)) continue;
+      if (cmd.cmd === 'SET_HOLD_FIRE' && cmd.holdFire) order = null;
+      if (cmd.cmd !== 'ORDER_UNITS') continue;
+      if (cmd.orderType === 'FIRE') order = cmd;
+      else if (!cmd.queue) order = null;
+    }
+    const preview = Boolean(aim);
+    if (!preview && !order) continue;
+    const point = aim || (order.targetUnitId
+      ? state.units.find(t => t.id === order.targetUnitId && visibleEnemy(u.faction,t)) : {x:order.x,z:order.z});
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) continue;
+    const solution = fireSolution(state, u, point);
+    if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') solution.reason = 'RETREATING';
+    const planned = !preview && order.orderType === 'FIRE';
+    const danger = !solution.reason && u.modelKey === 'tank' && !point.isVehicle &&
+      state.units.some(ally => ally.faction === u.faction && ally.alive &&
+        Math.hypot(ally.x-point.x,ally.z-point.z) <= 13.5);
+    lanes.push({u,point,solution,planned,danger});
+  }
+  if (!lanes.length) return;
+
+  ctx.save();
+  const marked = new Set();
+  const ready = lanes.filter(l => !l.solution.reason);
+  const lead = ready[0] || lanes[0];
+  // Draw the successful shot first so a blocked squad cannot color a shared
+  // footprint red when a different weapon actually has a clear line.
+  if (lead !== lanes[0]) {
+    lanes.splice(lanes.indexOf(lead),1);
+    lanes.unshift(lead);
+  }
+  for (const lane of lanes) {
+    const { u, point, solution, planned } = lane;
+    const { range, reason, radius } = solution;
+    const source = project(u.x,u.z,u.y), end = project(point.x,point.z,point.y);
+    const risk = lane.danger || (lane === lead && aim && ready.some(other => other.danger));
+    const color = reason || risk ? '#ff967c' : aim ? '#94f1c9' : planned ? '#ffbf7d' : '#ff805b';
+    const stroke = (dash, width) => {
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = '#161614cf';
+      ctx.lineWidth = width+2;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    ctx.beginPath();
+    ctx.moveTo(source.x,source.y);
+    ctx.lineTo(end.x,end.y);
+    stroke(reason ? [3,5] : planned ? [11,4,2,4] : [], 1.8);
+
+    // Preserve distinct rings when weapons have different effect radii.
+    const key = [point.x,point.z,radius].join('/');
+    if (!end.visible || marked.has(key)) continue;
+    marked.add(key);
+    let gap = 19;
+    if (radius > 0) {
+      ctx.beginPath();
+      for (let i=0; i<=40; i++) {
+        const a = i*tau/40;
+        const p = project(point.x+radius*Math.cos(a), point.z+radius*Math.sin(a));
+        if (i) ctx.lineTo(p.x,p.y);
+        else ctx.moveTo(p.x,p.y);
+        gap = Math.max(gap,end.y-p.y+6);
+      }
+      ctx.fillStyle = color+'1c';
+      ctx.fill();
+      stroke(planned ? [5,4] : [], 1.45);
+    }
+    ctx.beginPath();
+    for (const sign of [-1,1]) {
+      ctx.moveTo(end.x+3*sign,end.y);
+      ctx.lineTo(end.x+10*sign,end.y);
+      ctx.moveTo(end.x,end.y+3*sign);
+      ctx.lineTo(end.x,end.y+10*sign);
+    }
+    stroke([],1.8);
+    if (lane !== lead && (aim || marked.size > 3)) continue;
+    const focused = Boolean(point.id);
+    const problem = reason && ({
+      WOODS:'WOODS BLOCK FIRE', RIDGE:'RIDGE BLOCKS FIRE', MIN_RANGE:'TOO CLOSE',
+      BLOCKED:'LINE BLOCKED', NO_CONTACT:'CONTACT LOST', NO_WEAPON:'NO WEAPON'
+    }[reason] || reason.replaceAll('_',' '));
+    let label = focused ? 'FOCUS FIRE' : 'AREA FIRE';
+    if (aim) {
+      const meters = Math.round(Math.hypot(u.x-point.x,u.z-point.z));
+      if (problem) label = problem;
+      else if (units.length > 1) label += '  ' + ready.length + '/' + units.length;
+      else if (!focused) label += '  ' + AREA_FIRE_SECONDS + ' s';
+      label += '  ·  ' + meters + ' m' + (range ? ' / ' + Math.round(range) + ' m' : '');
+    } else if (planned) label = 'PLANNED  ·  ' + (problem || label);
+    else if (problem) label = problem;
+    else if (!focused) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
+    if (risk) label += '  ·  FRIENDLIES';
+    tag(end,label,color,Boolean(risk),gap > 112 ? 19 : gap);
+  }
+  ctx.restore();
 }
 
 function drawForces(ctx, owner, project, W, H) {

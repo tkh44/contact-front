@@ -228,3 +228,15 @@ test('a moving plate selects the unit pressed, while a lost contact cannot be se
   view._onPointerUp(press);
   assert.deepEqual(chosen,[rec.id]);
 });
+
+test('suppression is readable at tactical zoom with no disclosure of enemy orders', async () => {
+  const view = await projectedView(350);
+  const u = {id:'severia_2',faction:'severia',modelKey:'infantry',moraleState:'Pinned',
+    aliveCount:4,maxCount:6,holdFire:true};
+  view._unitRecords.set(u.id,{unitData:u,root:{visible:true,position:{x:0,y:2,z:0}}});
+  drawUnitPlates(view,ctx,[],1280,720);
+  assert.equal(view._plateHits[0].label,'RFL · Pinned');
+  u.moraleState='Stable';
+  drawUnitPlates(view,ctx,[],1280,720);
+  assert.equal(view._plateHits[0].label,'RFL');
+});

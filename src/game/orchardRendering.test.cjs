@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+// Node's test runner gives each theater its own module cache, like a page load.
+process.env.CONTACT_FRONT_MAP = 'orchard';
+require('./runSimCli.js');
+const { BattleRenderer } = require('./battleRenderer.js');
+const { createInitialMapObjects, getTerrainTypeAt } = require('./mapData.js');
+const { orchardRows } = require('./farmland.js');
+const { buildWoodland, createWoodlandKit } = require('./worldModels.js');
+
+test('Vale terrain has no bridge row or wet banks and follows the actual setup area', async () => {
+  const { Group, Texture, ShaderLib } = await import('three');
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    worldGroup: new Group(), _fowTexture: new Texture()
+  });
+  renderer._initTerrainPbrTextures();
+  renderer._buildTerrainAndRiver();
+  assert.equal(renderer.waterMesh, undefined);
+  const { position, aBiomeB } = renderer.terrainMesh.geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    assert.equal(aBiomeB.getY(i), 0);
+    assert.ok(Math.abs(position.getZ(i)) % 4 === 0);
+  }
+  const shader = { ...ShaderLib.standard, uniforms: {} };
+  renderer.terrainMesh.material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /180\.0 : -300\.0/);
+  assert.match(shader.fragmentShader, /300\.0 : -180\.0/);
+});
+
+test('fruit rows stay inside cover and two adjacent groves never plant the same tree', async () => {
+  const { Group } = await import('three');
+  const kit = createWoodlandKit(), planted = new Set();
+  for (const f of createInitialMapObjects().forests.filter(f => f.kind === 'orchard')) {
+    const group = new Group(), canopy = [];
+    buildWoodland(kit, group, f, canopy);
+    const rows = orchardRows(f);
+    assert.equal(group.getObjectByName('Canopy_birch').count, rows.length);
+    assert.ok(canopy.includes(group.getObjectByName('Canopy_fruit')));
+    for (const {x,z} of rows) {
+      assert.equal(getTerrainTypeAt(x,z), 'forest');
+      assert.ok(Math.hypot(x-f.x,z-f.z) < f.radius);
+      assert.ok(!planted.has(x+','+z));
+      planted.add(x+','+z);
+    }
+  }
+  assert.ok(planted.size >= 60);
+});
+
+test('windmill sails are attached only to the intact tower and disappear on collapse', async () => {
+  const { Group } = await import('three');
+  const mill = createInitialMapObjects().buildings.find(b => b.kind === 'windmill');
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    buildingsGroup: new Group(), destructibleGroup: new Group(), _hoverWorld: {},
+    _buildingRecords: new Map(), _forestRecords: new Map()
+  });
+  renderer._createBuildingRecord(mill);
+  const rec = renderer._buildingRecords.get(mill.id);
+  assert.equal(renderer._millRotor.parent, rec.variants.intact);
+  for (const variant of ['intact', 'cutaway2', 'rubbled']) {
+    mill.state = variant;
+    renderer._syncBuildingsAndForests({ buildings: [mill], units: [] });
+    assert.equal(rec.activeVariant, variant);
+    assert.equal(rec.rubbleApron.visible, variant === 'rubbled');
+    for (const [key, mesh] of Object.entries(rec.variants)) {
+      assert.equal(mesh.visible, key === variant);
+      assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+    }
+  }
+});

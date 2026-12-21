@@ -1,10 +1,11 @@
+import { isOrchard, mapId, mapName } from './scenario.js';
 import { multiplayerEnabled } from './features.js';
-import { missionFor } from './mission.js';
+import { missionFor, orchardSites } from './mission.js';
 import { INITIAL_VLS } from './mapData.js';
 
 // The reconnaissance illustration is a perspective reference. These anchors
 // are in the artwork's 1600 x 900 space, not the simulation's metre grid.
-const sites = [
+const sites = isOrchard ? orchardSites : [
   ['Steel span',800,466, 'The only crossing for heavy armor. Smoke breaks sightlines along the highway.'],
   ['North bridgehead',800,281, 'The road junction controls the northern end of the bridge. Cover it from the flats.'],
   ['Town square flats',543,191, 'Garrison the apartments for protection and a clear view of the northern approach.'],
@@ -12,7 +13,10 @@ const sites = [
   ['Pine ridge',1344,241, 'The high ground overlooks the eastern approach. Trees conceal scouts and missile teams.'],
   ['Western ford',184,447, 'A shallow route under the broken trestle. Infantry and amphibious vehicles can cross.']
 ];
-const lanes = {
+const lanes = isOrchard ? {
+  orelia: ['M800 861V498','M567 834V650','M843 834L1146 741L1052 339'],
+  severia: ['M800 39V402','M757 66L454 159L548 561','M1033 66V250']
+} : {
   orelia:['M816 888 Q786 742 800 516', '', '', 'M913 889 Q941 780 1044 676', '', 'M389 872 Q310 694 235 618 Q177 570 184 494'],
   severia:['M798 309 L800 417', 'M818 5 Q820 112 800 226', 'M609 5 Q545 78 543 143','','','']
 };
@@ -54,19 +58,22 @@ export function boardMarkup(side, saveLabel, locations = null) {
   const held = reviewing ? brief.tasks.filter(t => locations[t.vl].owner === side).length : 0;
   const points = brief.tasks.reduce((sum,t)=>sum + INITIAL_VLS[t.vl].points, 0);
   return `
-    <section class="brief-board" data-faction="${side}" aria-label="Mission briefing">
+    <section class="brief-board" data-map="${mapId}" data-faction="${side}" aria-label="Mission briefing">
       <header class="brief-head">
         <img src="./src/game/wordmark.svg" width="112" height="45" alt="Contact Front">
-        <div class="brief-operation">Mission brief <i></i> 01</div>
+        ${reviewing ? '<div class="brief-operation">Mission brief</div>' : `<nav class="missions" aria-label="Choose mission">
+          <a href="?map=orchard" ${isOrchard ? 'aria-current="page"' : ''}>First Light <small>Intro</small></a>
+          <a href="?map=siversk" ${!isOrchard ? 'aria-current="page"' : ''}>The Last Span <small>Standard</small></a>
+        </nav>`}
         <nav aria-label="Game modes">
           ${reviewing ? '<button data-return>Back to menu</button>' : `
             ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
-            ${!multiplayerEnabled ? '' : `<button data-choice="mp">${icon('players')}Multiplayer</button>`}
+            ${multiplayerEnabled && !isOrchard ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
             <button data-choice="replay">${icon('replay')}Replays</button>
             <button data-jump-tab="overview">${icon('book')}Field manual</button>`}
         </nav>
       </header>
-      <div class="brief-map" aria-label="Siversk reconnaissance map">
+      <div class="brief-map" aria-label="${mapName} reconnaissance map">
         <div class="brief-photo">
           <div class="recon-print"></div>
           <svg class="recon-ink" viewBox="0 0 1600 900" preserveAspectRatio="none" fill="none" aria-hidden="true">
@@ -89,16 +96,16 @@ export function boardMarkup(side, saveLabel, locations = null) {
               <i>${index>=0?number(index):''}</i><span>${name} <b>${INITIAL_VLS[vl].points}</b></span></button>`;
           }).join('')}
           <div class="north-arrow" aria-hidden="true">N<svg viewBox="0 0 32 44"><path fill="currentColor" d="M16 2 30 42 16 31 2 42Z"/><path d="M16 8v22l10 8Z" fill="#263031"/></svg></div>
-          <div class="river-label">Siversk River</div>
+          ${isOrchard ? '' : '<div class="river-label">Siversk River</div>'}
         </div>
         <div class="recon-tip" aria-live="polite">${icon('intel')}<div><b>Field intelligence</b><p>${brief.intel}</p></div></div>
-        ${reviewing ? '' : `<button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>Bridge camera</span></button>`}
+        ${reviewing ? '' : `<button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
       </div>
       <div class="brief-copy">
         <div class="brief-metadata"><span>${brief.sector}</span><span>${icon('clock')}${brief.time} local</span></div>
         <h1>${brief.operation}</h1>
         ${reviewing ? '' : `<div class="choose-bank" role="group" aria-label="Choose a side">
-          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${badge(f)}<span>${f}<small>${f==='orelia'?'South bank':'North bank'}</small></span></button>`).join('')}
+          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${badge(f)}<span>${f}<small>${f==='orelia'?'South':'North'} ${isOrchard?'road':'bank'}</small></span></button>`).join('')}
         </div>`}
         <div class="brief-story"><h2>${brief.heading}</h2><p>${brief.situation}</p></div>
         <div class="task-heading"><span>Suggested objectives</span><span>${reviewing ? held + ' / ' + brief.tasks.length + ' held' : points + ' pts'}</span></div>
@@ -110,9 +117,10 @@ export function boardMarkup(side, saveLabel, locations = null) {
         <p class="brief-intent">${brief.intent}</p>
         <div class="launch-orders">
           ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : `
-            <button class="launch" id="quick-battle">Deploy platoon ${icon('arrow')}</button>
+            <button class="launch" id="${isOrchard ? 'guided-battle' : 'quick-battle'}">${isOrchard ? 'Guided battle' : 'Deploy platoon'} ${icon('arrow')}</button>
             <button id="custom-battle">${icon('sliders')}Plan deployment</button>
-            <button id="guided-battle">${icon('guide')}Guided battle</button>`}
+            ${isOrchard ? `<button id="quick-battle">${icon('arrow')}Deploy platoon</button>`
+              : `<button id="guided-battle">${icon('guide')}Guided battle</button>`}`}
         </div>
       </div>
     </section>`;
@@ -130,7 +138,7 @@ export function connectBoard(root, side, onCameraChange) {
     onCameraChange?.(live);
     board.classList.toggle('bridge-feed', live);
     view.setAttribute('aria-pressed',String(live));
-    view.querySelector('span').textContent = live ? 'Mission map' : 'Bridge camera';
+    view.querySelector('span').textContent = live ? 'Mission map' : isOrchard ? 'Mill camera' : 'Bridge camera';
     board.querySelector('.brief-photo').inert = live;
   }
   if (view) view.onclick = () => switchView(!board.classList.contains('bridge-feed'));

@@ -1,0 +1,82 @@
+import { MAP_BOUNDS, INITIAL_FORESTS, getElevationAt, getTerrainTypeAt } from './mapData.js';
+
+// Terrain and forest footprints are fixed for the life of a battle. Sample
+// each cell once, so spotting and weapon checks share allocation-free rays.
+const CELL = 2;
+const WOOD_DEPTH = 22;
+const { minX, minZ, width, depth } = MAP_BOUNDS;
+const cols = width / CELL + 1;
+const rows = depth / CELL + 1;
+const heights = new Float32Array(rows * cols);
+for (let j = 0; j < rows; j++) {
+  for (let i = 0; i < cols; i++) {
+    heights[j * cols + i] = getElevationAt(minX + i * CELL, minZ + j * CELL);
+  }
+}
+
+function rasterize(groves) {
+  const mask = new Uint8Array(rows * cols);
+  for (const { x, z, radius } of groves) {
+    const left = Math.max(0, Math.ceil((x - radius - minX) / CELL));
+    const right = Math.min(cols - 1, Math.floor((x + radius - minX) / CELL));
+    const top = Math.max(0, Math.ceil((z - radius - minZ) / CELL));
+    const bottom = Math.min(rows - 1, Math.floor((z + radius - minZ) / CELL));
+    for (let j = top; j <= bottom; j++) {
+      const pz = minZ + j * CELL;
+      for (let i = left; i <= right; i++) {
+        const px = minX + i * CELL;
+        if ((px - x) ** 2 + (pz - z) ** 2 > radius * radius) continue;
+        // Clearings and roads cut through overlapping woodland circles.
+        const type = getTerrainTypeAt(px, pz);
+        if (type === 'forest' || type === 'field') mask[j * cols + i] = 1;
+      }
+    }
+  }
+  return mask;
+}
+
+const mapWoods = rasterize(INITIAL_FORESTS);
+const masks = new WeakMap([[INITIAL_FORESTS, mapWoods]]);
+function woodsFor(groves) {
+  if (!groves.length) return null;
+  let mask = masks.get(groves);
+  if (!mask) {
+    // A new game gets its own copy of the map objects. Reuse the raster
+    // unless the caller supplied a different set of groves.
+    const standard = groves.length === INITIAL_FORESTS.length && groves.every((g, i) => {
+      const f = INITIAL_FORESTS[i];
+      return g.x === f.x && g.z === f.z && g.radius === f.radius;
+    });
+    mask = standard ? mapWoods : rasterize(groves);
+    masks.set(groves, mask);
+  }
+  return mask;
+}
+
+export function terrainObstruction(state, viewer, target) {
+  const dx = target.x - viewer.x, dz = target.z - viewer.z;
+  const length = Math.sqrt(dx * dx + dz * dz);
+  if (length <= CELL) return null;
+  const fromY = (viewer.y ?? getElevationAt(viewer.x, viewer.z)) + 2.1;
+  const toY = (target.y ?? getElevationAt(target.x, target.z)) + 2.1;
+  const woods = length >= WOOD_DEPTH && woodsFor(state?.forests ?? INITIAL_FORESTS);
+  const steps = Math.ceil(length / CELL);
+  const spacing = length / steps;
+  let wooded = 0;
+  // Equal midpoint samples give both directions the same terrain and avoid
+  // charging either endpoint for a whole extra cell at a treeline.
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps;
+    const col = Math.round((viewer.x + dx * t - minX) / CELL);
+    const row = Math.round((viewer.z + dz * t - minZ) / CELL);
+    const index = row * cols + col;
+    const clearance = fromY + t * (toY - fromY) - heights[index];
+    if (clearance <= 0) return 'RIDGE';
+    if (woods && woods[index] && clearance <= 8) {
+      if (++wooded * spacing >= WOOD_DEPTH) return 'WOODS';
+    } else {
+      wooded = 0;
+    }
+  }
+  return null;
+}

@@ -101,8 +101,13 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
         }
       }
     }
-    const alert = !own ? '' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '';
-    const label = compact ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u) + (alert ? ' · ' + alert : '');
+    // The useful moment to move is when the opposing squad is pinned.
+    // Keep that visible at tactical zoom, without revealing hidden orders.
+    const pressure = { Cowering:'Suppressed', Pinned:'Pinned', Panicked:'Panicked', Routed:'Routed' }[u.moraleState];
+    const alert = pressure || (!own ? '' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '');
+    const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
+    const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
+    const label = name + (alert && (!compact || pressure) ? ' · ' + alert : '');
     if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
     const box = placePlate(point, widths.get(label) + 42, 26, radius + 7, screen, blocked, centers);
     if (!box) continue;

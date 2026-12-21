@@ -1,12 +1,13 @@
+import { mapId } from './scenario.js';
 import { MAX_BATTLE_TICKS, computeStateHash, stepReplayPlayback } from './simCore.js';
 
 // Persist the command history, not a snapshot of transient renderer objects.
 // Re-simulate on load and verify the checkpoint before replacing the menu.
-export const saveKey = 'contact-front.siversk.solo.1';
+export const saveKey = `contact-front.${mapId}.solo.1`;
 
 export function readSave(storage) {
   const record = JSON.parse(storage.getItem(saveKey) || 'null');
-  if (!record || !['orelia', 'severia'].includes(record.history?.initialOpts?.playerFaction) ||
+  if (!record || (record.history?.initialOpts?.mapId ?? 'siversk') !== mapId || !['orelia', 'severia'].includes(record.history?.initialOpts?.playerFaction) ||
       !Number.isInteger(record.tick) || record.tick < 0 || record.tick >= MAX_BATTLE_TICKS ||
       !Array.isArray(record.history.frames) || !Array.isArray(record.plan?.commands) ||
       !Array.isArray(record.plan?.starts) || !Array.isArray(record.selected) ||

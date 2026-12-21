@@ -1,6 +1,7 @@
 // Render a 16-second, 32 kHz stereo fixture with Node 24+.
 //   node scripts/render_audio.cjs /tmp/contact-front.wav
 //   node scripts/render_audio.cjs /tmp/contact-front-stress.wav --stress
+//   CONTACT_FRONT_MAP=orchard node scripts/render_audio.cjs /tmp/first-light.wav
 // The fixture moves from UI and movement to rifle fire at 4 s, a 30 mm burst
 // at 6.47 s, a tank shot and impact near 8 s, then missile, steel and collapse.
 // Pause at 15 s should cut every tail. Stress repeats all weapons every tick.
@@ -39,11 +40,29 @@ class OfflineContext {
   }
 
   createGain() {
-    const gain = { value: 1, setTargetAtTime(value, time, tau) { this.target = { value, time, tau }; } };
+    const gain = {
+      value: 1, automation: [],
+      setTargetAtTime(value, time, tau) {
+        this.target = { value, time, tau };
+        this.automation.push(this.target);
+      },
+      cancelScheduledValues(time) {
+        this.automation = this.automation.filter(event => event.time < time);
+        this.target = this.automation.at(-1);
+      }
+    };
     return { gain, connect(output) { this.output = output; } };
   }
 
-  createStereoPanner() { return { pan: {}, connect() {} }; }
+  createStereoPanner() {
+    return {
+      pan: {
+        setValueAtTime(value,time) { this.value = value; this.time = time; },
+        linearRampToValueAtTime(value,time) { this.end = { value, time }; }
+      },
+      connect(output) { this.output = output; }
+    };
+  }
   createDynamicsCompressor() { return { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {} }; }
   async close() { this.state = 'closed'; }
 
@@ -59,10 +78,28 @@ class OfflineContext {
 
   mix(seconds, master) {
     const stereo = new Float32Array(Math.ceil(seconds * SOUND_RATE) * 2);
+    // Match the command ducking envelope and the moving flyby panner.
+    // Render a bus envelope once, then reuse it for every field voice.
+    const buses = new Map();
     for (const v of this.voices) {
       const signal = v.buffer.getChannelData(0);
-      const angle = (1 + v.gain.output.pan.value) * Math.PI / 4;
-      const left = Math.cos(angle), right = Math.sin(angle);
+      const pan = v.gain.output.pan;
+      const bus = v.gain.output.output.gain;
+      if (bus && !buses.has(bus)) {
+        const envelope = new Float32Array(stereo.length/2);
+        let level = bus.value, index = 0, target = level, step = 0;
+        for (let i=0; i<envelope.length; i++) {
+          while (index < bus.automation.length && bus.automation[index].time <= i/SOUND_RATE) {
+            const event = bus.automation[index++];
+            target = event.value;
+            step = 1-Math.exp(-1/(SOUND_RATE*event.tau));
+          }
+          envelope[i] = level;
+          level += (target-level)*step;
+        }
+        buses.set(bus,envelope);
+      }
+      const envelope = buses.get(bus);
       const { value, target } = v.gain.gain;
       for (let i = Math.ceil(v.startTime * SOUND_RATE); i < Math.min(stereo.length / 2, v.endTime * SOUND_RATE); i++) {
         const t = i / SOUND_RATE;
@@ -71,8 +108,12 @@ class OfflineContext {
         const sample = signal[j] + ((signal[j + 1] ?? 0) - signal[j]) * (k - j);
         const gain = target && t > target.time
           ? target.value + (value - target.value) * Math.exp((target.time - t) / target.tau) : value;
-        stereo[i * 2] += sample * gain * master * left;
-        stereo[i * 2 + 1] += sample * gain * master * right;
+        const position = !pan.end ? pan.value : pan.value + (pan.end.value-pan.value) *
+          Math.max(0,Math.min(1,(t-pan.time)/(pan.end.time-pan.time)));
+        const angle = (1+position)*Math.PI/4;
+        const amplitude = sample * gain * master * (envelope ? envelope[i] : 1);
+        stereo[i * 2] += amplitude * Math.cos(angle);
+        stereo[i * 2 + 1] += amplitude * Math.sin(angle);
       }
     }
     return stereo;
@@ -97,6 +138,7 @@ function fixture(stress = false) {
   const camera = { x: 0, z: -72, height: 51, yaw: .49 };
   const unit = { id: 'a', faction: 'orelia', alive: true, aliveCount: 6, speed: 3.2, x: -17, z: -71 };
   const tank = { ...unit, id: 'b', x: 16, isVehicle: true, mobility: 'tracked', speed: 7 };
+  const car = { ...tank, id: 'recon', x:-26, mobility:'wheeled' };
   let maxVoices = 0;
   const shot = (weaponKind, x, z, caliberMm) => audio.consumeEvents([
     { type: 'MUZZLE_FLASH', unitId: 'c', weaponKind, x, z },
@@ -108,11 +150,16 @@ function fixture(stress = false) {
   try {
     for (let tick = 0; tick < 30 * 16; tick++) {
       audio.ctx.advance(tick / 30);
-      if (tick % 2 === 0) audio.updateMovement(tick > 30 && tick < 115 ? [unit, tank] : [], 'orelia', camera, tick < 450);
+      if (tick % 2 === 0) {
+        tank.speed = Math.max(0,Math.min(7, (tick-30)*.29, (102-tick)*.38));
+        car.speed = Math.max(0,Math.min(12,(tick-40)*.44, (111-tick)*.56));
+        audio.updateMovement(tick > 30 && tick < 115 ? [unit, tank, car] : [], 'orelia', camera, tick < 450);
+      }
       if (tick === 6) audio.playRadioClick('select');
       if (tick === 20) audio.playRadioClick('order');
       if (tick === 120 || tick === 143) shot('rifle', -23, -60, 5.45);
-      if (tick === 162) shot('mg', -149, -114, 5.45);
+      if (tick === 162) shot('mg', -69, -103, 5.45);
+      if (tick === 181) shot('mg', -147, -138, 5.45);
       if (tick === 194) shot('autocannon_30mm', 28, -82, 30);
       if (tick === 233) shot('cannon_125mm', -24, -80, 125);
       if (tick === 241) audio.playExplosion({ x: 65, z: -72 });
@@ -122,6 +169,8 @@ function fixture(stress = false) {
       if (stress && tick > 25 && tick < 420) {
         for (const w of ['mg', 'autocannon_30mm', 'rifle', 'cannon_125mm']) shot(w, 0, -72, 30);
         audio.playExplosion({ x: 3, z: -73 });
+        if (tick % 60 === 0) audio.playRadioClick('alert');
+        if (tick % 60 === 30) audio.playRadioClick('order');
       }
       maxVoices = Math.max(maxVoices, audio._active.size);
     }

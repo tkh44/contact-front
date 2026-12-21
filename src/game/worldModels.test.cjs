@@ -37,7 +37,7 @@ test('each faction has a complete, one-draw field kit with animated riflemen', a
       assert.ok(mesh?.isMesh && !Array.isArray(mesh.material), faction + ' ' + role);
       assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
       if (role === 'standing') {
-        assert.equal(mesh.morphTargetInfluences.length, 8);
+        assert.equal(mesh.morphTargetInfluences.length, 10, 'eight strides plus two low-ready postures');
         for (const frame of mesh.geometry.morphAttributes.position) assert.ok(frame.array.every(Number.isFinite));
       }
     }
@@ -193,5 +193,42 @@ test('the live farm, river and settlement use finite terrain-aligned geometry in
   for (const mesh of group.children) {
     assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite), mesh.name);
     if (mesh.isInstancedMesh) assert.ok(mesh.instanceMatrix.array.every(Number.isFinite), mesh.name);
+  }
+});
+
+test('stationary rifles spread their watch sectors and align with the target when engaged', async () => {
+  const renderer = await rendererWithTroops();
+  const state = createGameState({oreliaLoadout:['otf_rifle'],severiaLoadout:['sga_rifle'],autoStartBattle:true});
+  const [rifles,foe] = state.units;
+  renderer._syncUnits(state);
+  const rec = renderer._unitRecords.get(rifles.id);
+  const feet = rec.soldierSlots.map(m => m.position.clone());
+  for (let i=0; i<30; i++) {
+    renderer._elapsed=i/30;
+    renderer._animateFormation(rec,1/30);
+  }
+  const watch=rec.soldierSlots.map(m=>m.rotation.y);
+  assert.ok(Math.max(...watch)-Math.min(...watch)>.45);
+  assert.ok(rec.soldierSlots[0].getObjectByName('kit_leader'));
+  assert.ok(rec.soldierSlots[1].getObjectByName('kit_mg'));
+  assert.ok(rec.soldierSlots[2].getObjectByName('kit_at'));
+  for (const [i,m] of rec.soldierSlots.entries()) {
+    assert.equal(m.position.distanceTo(feet[i]),0);
+    assert.ok(m.morphTargetInfluences[8]+m.morphTargetInfluences[9]>.01);
+    for (const pose of m.geometry.morphAttributes.position.slice(8)) {
+      const p=m.geometry.attributes.position;
+      for (let v=0; v<p.count; v++) if (p.getY(v)<.1) {
+        assert.ok(Math.abs(pose.getY(v))<1e-6 && Math.abs(pose.getX(v))<1e-6);
+      }
+    }
+  }
+  renderer._animateFormation(rec,0);
+  assert.deepEqual(rec.soldierSlots.map(m=>m.rotation.y),watch);
+  rifles.autoTargetId=foe.id;
+  renderer._syncUnits(state);
+  for (let i=0; i<30; i++) renderer._animateFormation(rec,1/30);
+  for (const [i,m] of rec.soldierSlots.entries()) {
+    assert.ok(Math.abs(Math.sin(m.rotation.y-rec.motion[i].facing))<1e-3);
+    assert.equal(m.morphTargetInfluences[8]+m.morphTargetInfluences[9],0);
   }
 });

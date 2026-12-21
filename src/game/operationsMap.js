@@ -1,6 +1,12 @@
+import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
+import { drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
 import { missionFor } from './mission.js';
 import { objectiveNames } from './commandPlan.js';
+
+export function mapFireTarget(state, side, x, z) {
+  return state.units.find(u => visibleEnemy(side,u) && Math.hypot(x-u.x,z-u.z) <= 9);
+}
 
 // The expanded map shares the minimap projection. Positions are in world metres.
 export function drawOperations(ctx, state, controls, project) {
@@ -49,15 +55,19 @@ export function drawOperations(ctx, state, controls, project) {
 
   for (const u of state.units) {
     if (!u.alive || u.faction !== side) continue;
-    const proposed = controls.proposal?.find(c => c.unitIds.includes(u.id));
+    const legs = controls.proposal?.filter(c => c.unitIds.includes(u.id));
+    const proposed = legs?.length;
     if (!proposed && !selected.has(u.id) && !pending.some(c => c.cmd === 'ORDER_UNITS' && c.unitIds.includes(u.id))) continue;
     const route = [...u.waypoints];
     for (const cmd of pending) {
       if (cmd.cmd !== 'ORDER_UNITS' || !cmd.unitIds.includes(u.id)) continue;
-      if (!cmd.queue) route.length = 0;
-      if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) route.push(cmd);
+      if (!cmd.queue || cmd.orderType === 'FIRE') route.length = 0;
+      if (cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+        const end = plannedPoint(state,cmd,u.id);
+        if (end) route.push(end);
+      }
     }
-    if (proposed) route.push(proposed);
+    if (proposed) route.push(...legs);
     if (!route.length) continue;
     ctx.beginPath();
     ctx.moveTo(...project(u.x,u.z));
@@ -69,6 +79,19 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.setLineDash([]);
   }
   const contacts = [];
+  if (!targeting && !controls.proposal?.length) {
+    const own = state.units.filter(u => u.alive && u.faction === side && selected.has(u.id));
+    drawEngagements(ctx,state,own,u => {
+      const [x,y] = project(u.x,u.z);
+      return {x,y,visible:true};
+    },(p,label,color) => {
+      const y = p.y + (p.y < 50*scale ? 1 : -1)*29*scale;
+      const hw = ctx.measureText(label).width/2 + 6;
+      if (labels.some(l => Math.abs(l.x-p.x) < l.hw+hw && Math.abs(l.y-y) < l.hh+12*scale)) return;
+      tag(p.x,y,label,color);
+      labels.push({x:p.x,y,hw,hh:12*scale});
+    },width,ctx.canvas.height,true);
+  }
   for (const u of state.units) {
     if (u.faction !== side || !u.alive) continue;
     const [x,y] = project(u.x,u.z);
@@ -123,6 +146,23 @@ export function drawOperations(ctx, state, controls, project) {
     const kind = targeting === 'OFFMAP_HE' ? 'he' : 'smoke';
     strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s');
   }
+  const aiming = targeting === 'FIRE' && pointer;
+  const aim = aiming && (mapFireTarget(state,side,pointer.x,pointer.z) || pointer);
+  const shooters = state.units.filter(u => u.alive && u.faction === side &&
+    (selected.has(u.id) || (!aim && pending.some(c => c.orderType === 'FIRE' && c.unitIds.includes(u.id)))));
+  if (!controls.proposal) tacticalPreview(ctx,state,shooters.filter(u=>selected.has(u.id)),targeting,pointer,pending,
+    (x,z) => { const [sx,sy] = project(x,z); return {x:sx,y:sy}; },
+    (p,label,color,risk,gap) => {
+      const offset = gap+14*scale;
+      tag(p.x,p.y+(p.y<offset+16*scale ? offset : -offset),label,color);
+    });
+  drawFireLanes(ctx,state,shooters,pending,aim,(x,z) => {
+    const [sx,sy] = project(x,z);
+    return {x:sx,y:sy,visible:true};
+  },(end,label,color,risk,gap) => {
+    const dy = gap+13*scale;
+    tag(end.x,end.y+(end.y < dy+13*scale ? dy : -dy),label,color);
+  });
   ctx.restore();
   return contacts.concat(labels);
 }

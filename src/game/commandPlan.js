@@ -1,3 +1,4 @@
+import { isOrchard } from './scenario.js';
 // One click can produce multiple sim commands (infantry garrison, armor cover).
 // Keep the click boundaries out of the replay and multiplayer wire format.
 export class CommandPlan {
@@ -32,16 +33,24 @@ export class CommandPlan {
       if (cmd.cmd === 'POP_UNIT_SMOKE') smoke = false;
       if (cmd.cmd === 'ORDER_UNITS') {
         order = cmd.orderType;
-        if (!(cmd.queue && moving) && (order === 'ASSAULT' || order === 'ATTACK_MOVE')) hold = false;
-        moving = order !== 'STOP';
+        if (!(cmd.queue && moving) && (order === 'FIRE' || order === 'ASSAULT' || order === 'ATTACK_MOVE')) hold = false;
+        moving = order !== 'STOP' && order !== 'FIRE';
       }
     }
     return {hold, smoke, order};
   }
 }
 
-export const objectiveNames = ['Span','North','Flats','Silo','Ridge','Ford'];
+export const objectiveNames = isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
+  NO_OFFICER: 'Select a command squad to rally.',
+  NO_RALLY_TARGETS: 'No nearby infantry need rallying.',
+  RALLY_COOLDOWN: 'Command is preparing the next rally.',
+  OUT_OF_RANGE: 'Out of range. Holding position.',
+  BLOCKED: 'Shot blocked by a building or smoke.',
+  RIDGE: 'Ground blocks the shot.',
+  WOODS: 'Trees block the shot.',
+  NO_CONTACT: 'Target lost. Holding position.',
   NO_WEAPON: 'No suitable weapon or ammo for that target.',
   MIN_RANGE: 'Too close for missiles. Pull back first.',
   NO_ROUTE: 'No clear route. Choose closer ground.',
@@ -60,4 +69,14 @@ export function situation(state, side) {
     flow: margin === 0 ? 'No ticket drain' : margin > 0 ? 'Enemy losing tickets' : 'Losing tickets',
     side: side === 'orelia' ? 'OTF' : 'SGA'
   };
+}
+
+// Leave assigned guards alone, even when they are standing still. A unit
+// with a pending order belongs to the current plan and is not idle.
+export function idleUnits(state, side, pending) {
+  const busy = new Set(pending.flatMap(c=>c.unitIds || []));
+  return state.units.filter(u=>u.alive && u.faction === side && !busy.has(u.id) &&
+    u.order === 'IDLE' && !u.waypoints.length && !u.fireOrder && !u.autoTargetId &&
+    !u.holdFire && !u.garrisonBuildingId && !u.repairingId && u.speed < .25 &&
+    u.moraleState === 'Stable' && !state.vls.some(v=>Math.hypot(u.x-v.x,u.z-v.z) <= v.radius));
 }

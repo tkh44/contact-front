@@ -1,3 +1,4 @@
+import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
 // Owns 960m × 640m Siversk Steel Bridge 3D terrain, animated river water, async 1K PBR .glb pool,
@@ -5,9 +6,10 @@ import { loadModel, textureSource } from '../assetSource.js';
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
+import { terrainObstruction } from './terrainSight.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
-import { drawFieldMap } from './fieldMap.js';
+import { combatContacts, drawEngagements, drawFieldMap, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -16,12 +18,25 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { isOrchard } from './scenario.js';
+import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
 import { fieldMap, harvestShader } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { engagementRange, hasClearShot, SIM_TICK_RATE } from './simCore.js';
-import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, setStride, tacticalModelScale, fitSpecialistKit } from './worldModels.js';
+import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
+import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
+
+// Tints multiply the oxidized green zinc texture in linear light. Give each
+// hamlet distinct roofs while sharing the PBR textures with the base cottage.
+const VALE_ROOF_TINTS = {
+  bldg_bakery: [4.8, .54, .36], bldg_post_office: [1.35, .86, .96],
+  bldg_orchard: [4.1, .63, .37], bldg_depot: [1.52, 1.17, 1.44],
+  bldg_porter: [2.28, .74, .48], bldg_garden: [2.1, 1.28, 1.2],
+  bldg_dairy: [3.65, .51, .39], bldg_dovecote: [1.42, .76, .89],
+  bldg_shepherd: [3.29, .76, .53]
+};
 
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
 
@@ -318,6 +333,7 @@ export class BattleRenderer {
     this.previewGroup = new THREE.Group();
     this.smokeScreenGroup = new THREE.Group();
     this.vfxGroup = new THREE.Group();
+    if (this.isWebGL) this._wheelDust = vehicleDust(this.vfxGroup);
     this.scene.add(
       this.worldGroup,
       this.destructibleGroup,
@@ -406,7 +422,7 @@ export class BattleRenderer {
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
-    this._buildCentralBridge();
+    if (!isOrchard) this._buildCentralBridge();
     this._buildTacticalPreviewGizmos();
     this._mountHudOverlayCanvas();
     this._bindInputEvents();
@@ -520,9 +536,9 @@ export class BattleRenderer {
     this.hemiLight = new THREE.HemisphereLight(0xc4d8ec, 0x3b3529, 0.56);
     this.scene.add(this.hemiLight);
 
-    // Late-autumn directional sun casting razor-sharp Close Combat tactical shadows
-    this._sunDir = new THREE.Vector3(0.79, 0.73, -0.52).normalize();
-    this.sun = new THREE.DirectionalLight(0xffefd5, 2.6);
+    // First light catches the south-facing sails and the orchard rows.
+    this._sunDir = (isOrchard ? new THREE.Vector3(.72, .68, .54) : new THREE.Vector3(.79, .73, -.52)).normalize();
+    this.sun = new THREE.DirectionalLight(isOrchard ? 0xffe5be : 0xffefd5, 2.6);
     this.sun.position.copy(this._sunDir).multiplyScalar(240);
     this.sun.castShadow = true;
 
@@ -820,7 +836,7 @@ export class BattleRenderer {
       mudroad: createSeedSet('mudroad'),
       forest: createSeedSet('forest'),
       rubble: createSeedSet('rubble'),
-      river: createSeedSet('river')
+      river: isOrchard ? null : createSeedSet('river')
     };
 
     // Shared normal-mapped PBR materials for 3D craters, rubble aprons, forest floors & tank track ruts
@@ -858,6 +874,7 @@ export class BattleRenderer {
     // Async hot-upgrade from baked 1024×1024 ./assets/textures/terrain/{id}_{albedo,normal,roughness}.jpg
     if (typeof Image !== 'undefined') {
       for (const id of ['asphalt', 'mudroad', 'cobblestone', 'forest', 'rubble', 'river']) {
+        if (isOrchard && id === 'river') continue;
         this._upgradeTerrainPbrFromDisk(id);
       }
     }
@@ -1062,7 +1079,7 @@ export class BattleRenderer {
     };
     const { minX, maxX, minZ, maxZ } = getMapBounds();
     for (const side of [-1, 1]) {
-      for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
+      if (!isOrchard) for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
         if (Math.abs(at) < 15 || Math.abs(at + 312) < 12) continue;
         const rock = random() < 0.64;
         const reach = rock ? random() * 5 - 0.5 : 3.4 + random() * 8;
@@ -1119,12 +1136,12 @@ export class BattleRenderer {
       const wx = pos.getX(i);
       // Align the last earthwork row with the ends of the elevated bridge deck.
       const z = pos.getZ(i);
-      const wz = Math.abs(z) === 48 ? Math.sign(z) * 46 : z;
+      const wz = !isOrchard && Math.abs(z) === 48 ? Math.sign(z) * 46 : z;
       const wy = getGroundY(wx, wz);
       pos.setXYZ(i, wx, wy, wz);
       const distance = Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx);
       biomes[i * 4] = MapData.isInForestAt(wx, wz) ? 1 : 0;
-      biomes[i * 4 + 1] = clamp((10 - distance) / 12, 0, 1);
+      biomes[i * 4 + 1] = isOrchard ? 0 : clamp((10 - distance) / 12, 0, 1);
       biomes[i * 4 + 2] = clamp((wy - 5.2) / 15, 0, 0.65);
       biomes[i * 4 + 3] = getTerrainKind(wx, wz) === 'urban' ? 1 : 0;
     }
@@ -1224,7 +1241,11 @@ export class BattleRenderer {
           uvRoad.x = 0.16 + 0.58 * abs(fract(uvRoad.x) - 0.5);
           vec2 uvMud = mat2(0.68, -0.73, 0.73, 0.68) * wp * 0.086 + warp * 0.24;
           uvMud.x = 0.38 + 0.45 * abs(fract(uvMud.x) - 0.5);
-          vec2 uvCobble = wp * vec2(0.197, 0.208);
+          // Drift and rotate a second set of worn pavers across broader
+          // patches. Keep the same coordinates for normals and albedo.
+          vec2 uvCobble = wp * vec2(0.197, 0.208) + warp * .066;
+          vec2 uvRepair = vec2(-wp.y,wp.x) * vec2(.185,.203) - warp.yx*.045 + .371;
+          float repaired = smoothstep(.39,.60,macroN+.15*wear);
           vec2 uvNatA = wp * 0.13 + warp * 0.35;
           mat2 rotM = mat2(0.82, -0.57, 0.57, 0.82);
           vec2 uvNatB = (rotM * wp) * 0.063 - warp * 0.24;
@@ -1234,8 +1255,10 @@ export class BattleRenderer {
           float resurfaced = smoothstep(0.22, 0.76, midN + (macroN - 0.5) * 0.61);
           vec3 texAsphalt = mix(texture2D(uAsphaltMap, uvRoad).rgb, texture2D(uAsphaltMap, uvPatch).rgb, resurfaced);
           vec3 nrAsphalt = mix(texture2D(uAsphaltNR, uvRoad).xyz, texture2D(uAsphaltNR, uvPatch).xyz, resurfaced);
-          vec3 texCobble = texture2D(uCobbleMap, uvCobble).rgb;
-          vec3 nrCobble = texture2D(uCobbleNR, uvCobble).xyz;
+          vec3 texCobble = mix(texture2D(uCobbleMap,uvCobble).rgb,texture2D(uCobbleMap,uvRepair).rgb,repaired);
+          vec3 nrRepair = texture2D(uCobbleNR,uvRepair).xyz;
+          nrRepair.xy = vec2(nrRepair.y,1.-nrRepair.x);
+          vec3 nrCobble = mix(texture2D(uCobbleNR,uvCobble).xyz,nrRepair,repaired);
           vec3 texMud = texture2D(uMudMap, uvMud).rgb;
           vec3 nrMud = texture2D(uMudNR, uvMud).xyz;
           float mosaic = smoothstep(0.28, 0.72, midN);
@@ -1248,9 +1271,20 @@ export class BattleRenderer {
           // Mottled olive and straw pasture, with broad swathes of bare earth.
           float dry = smoothstep(0.30, 0.72, macroN + wear * 0.27);
           vec3 meadow = mix(vec3(0.071, 0.078, 0.029), vec3(0.173, 0.127, 0.062), dry);
+          ${isOrchard ? 'meadow = mix(vec3(.063,.113,.031),vec3(.194,.195,.062),dry);' : ''}
           vec3 colField = meadow * grain;
           colField = mix(colField, texMud * 1.15, smoothstep(0.5, 0.84, midN + 0.15 * microN) * 0.47);
           ${harvestShader}
+          // Alternate swaths of lodged grain and intact standing crop.
+          // Grow season and missed strips vary by parcel rather than tile.
+          float breakage = vnoise(vec2(crossRow*.128,run*.061)+plot.a*33.+warp*.71);
+          float flattened = smoothstep(.55,.82,breakage+.19*wear);
+          float missed = smoothstep(.57,.82,swath+.16*wear);
+          vec3 straw = vec3(.347,.248,.108)*(.74+.43*microN);
+          float cereal = tilled*(1.-fallow)*(1.-plowed);
+          colField = mix(colField,straw,flattened*cereal*.66);
+          colField = mix(colField,colField*vec3(.57,.81,.51),missed*tilled*.66);
+          colField *= 1.0 + (breakage-.5)*tilled*.22;
           vec3 colForest = mix(texForest, meadow * grain, 0.26) * vec3(0.95, 0.76, 0.65);
           vec3 colRidge = mix(texCobble * vec3(0.8, 0.76, 0.63), colForest, 0.49);
           float isFordBand = 1.0 - smoothstep(9.0, 16.0, abs(wp.x + 312.0));
@@ -1314,10 +1348,11 @@ export class BattleRenderer {
 
           // Subtle setup-zone boundary stripe during 'deploy' phase
           if (uDeployPhase > 0.5) {
-            float zMin = uPlayerIsOrelia > 0.5 ? 210.0 : -310.0;
-            float zMax = uPlayerIsOrelia > 0.5 ? 310.0 : -210.0;
-            if (wp.y >= zMin && wp.y <= zMax && abs(wp.x) <= 456.0) {
-              float edgeDist = min(min(wp.y - zMin, zMax - wp.y), 456.0 - abs(wp.x));
+            float zMin = uPlayerIsOrelia > 0.5 ? ${MapData.SETUP_ZONES.orelia.minZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.minZ.toFixed(1)};
+            float zMax = uPlayerIsOrelia > 0.5 ? ${MapData.SETUP_ZONES.orelia.maxZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.maxZ.toFixed(1)};
+            float xLimit = ${MapData.SETUP_ZONES.orelia.maxX.toFixed(1)};
+            if (wp.y >= zMin && wp.y <= zMax && abs(wp.x) <= xLimit) {
+              float edgeDist = min(min(wp.y - zMin, zMax - wp.y), xLimit - abs(wp.x));
               float border = 1.0 - smoothstep(0.0, 2.4, edgeDist);
               vec3 facTint = uPlayerIsOrelia > 0.5 ? vec3(0.95, 0.75, 0.20) : vec3(0.90, 0.26, 0.26);
               blended = mix(blended, facTint, border * 0.55 + 0.05);
@@ -1356,6 +1391,11 @@ export class BattleRenderer {
     this.terrainMesh.receiveShadow = true;
     this.terrainMesh.name = 'battlefield-terrain';
     this.worldGroup.add(this.terrainMesh);
+
+    if (isOrchard) {
+      if (this.isWebGL) this._scatterVerges();
+      return;
+    }
 
     // Match terrain grid and diagonals exactly, including the bridge-end rows.
     // Otherwise interpolated depth and terrain intersections disagree at the bank.
@@ -1749,7 +1789,9 @@ export class BattleRenderer {
     if (this.isWebGL && !this._woodlandKit) {
       this._woodlandKit = createWoodlandKit();
       this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
-      this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
+      if (!isOrchard) {
+        this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
+      }
       addFarmProps(THREE, this.worldGroup, MapData);
       buildHedgerows(this._woodlandKit, this.worldGroup);
     }
@@ -1778,7 +1820,7 @@ export class BattleRenderer {
       }
     }
 
-    // 4. Victory Locations (6 capture rings + beacons)
+    // 4. Victory Locations (capture rings + beacons)
     const vls = state.vls || MapData.INITIAL_VLS || [];
     for (let idx = 0; idx < vls.length; idx++) {
       const vl = vls[idx];
@@ -1833,10 +1875,15 @@ export class BattleRenderer {
       simState: b.state || 'intact'
     };
 
-    // Procedural fallback immediately
-    rec.variants.intact = this._buildProceduralBuilding(b.kind, localW, localH, localD, 'intact');
-    rec.variants.cutaway2 = this._buildProceduralBuilding(b.kind, localW, localH, localD, 'cutaway2');
-    rec.variants.rubbled = this._buildProceduralBuilding(b.kind, localW, localH, localD, 'rubbled');
+    if (b.kind === 'windmill') {
+      const { rotor, ...variants } = buildWindmill();
+      this._millRotor = rotor;
+      rec.variants = variants;
+    } else {
+      for (const variant of Object.keys(rec.variants)) {
+        rec.variants[variant] = this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
+      }
+    }
     rec.variants.cutaway2.visible = false;
     rec.variants.rubbled.visible = false;
     group.add(rec.variants.intact, rec.variants.cutaway2, rec.variants.rubbled);
@@ -1881,6 +1928,13 @@ export class BattleRenderer {
           if (this._disposed) return;
           const clone = SkeletonUtils.clone(gltf.scene);
           this._preparePbrTree(clone);
+          const tint = isOrchard && VALE_ROOF_TINTS[b.id];
+          const roof = tint && clone.getObjectByName('rural_house_roof');
+          if (roof?.material?.color) {
+            roof.material = roof.material.clone();
+            roof.material.userData.clonedForInstance = true;
+            roof.material.color.setRGB(...tint);
+          }
           clone.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(clone);
           const bw = Math.max(1, box.max.x - box.min.x);
@@ -2376,11 +2430,12 @@ export class BattleRenderer {
   _resetMatchVisuals() {
     // IDs restart at 1 per faction, even when the next loadout has different models.
     this._syncUnits({ units: [] });
+    this._wheelDust?.clear();
     this._syncTacticalSmokes({ smokes: [] });
     this._syncLiveProjectiles({ projectiles: [] });
     this._syncCraters({ craters: [] });
     this._orderMark = null;
-    this.rosterHoverId = this.followId = null;
+    this.rosterHoverId = this.followId = this._followRig = null;
     this.muzzleLight.intensity = 0;
     for (const slot of this._blastLights) {
       slot.active = false;
@@ -2592,6 +2647,12 @@ export class BattleRenderer {
       if (!visible) {
         // A later sighting is independent of the last known position.
         rec.initializedPos = false;
+        if (rec.rig) {
+          rec.rig.x = null;
+          rec.rig.dustDistance = 0;
+          rec.rig.recoil = 0;
+          if (rec.rig.gun) rec.rig.gun.position.z = rec.rig.rest;
+        }
         rec.motion = null;
         continue;
       }
@@ -2610,7 +2671,9 @@ export class BattleRenderer {
 
       // Smooth visual position & yaw target
       rec.targetPos.set(u.x, baseElev, u.z);
-      if (!rec.initializedPos || state.phase === 'deploy') {
+      // A tactical pause can land on the very tick a target is acquired.
+      // Resolve interpolation before freezing the models and their hit regions.
+      if (!rec.initializedPos || state.phase === 'deploy' || this.timeScale === 0) {
         if (!rec.initializedPos || rec.root.position.distanceToSquared(rec.targetPos) > .001) rec.motion = null;
         rec.root.position.copy(rec.targetPos);
         rec.visualHullYaw = u.hullYaw ?? u.facingYaw ?? 0;
@@ -2638,7 +2701,7 @@ export class BattleRenderer {
     for (const [uid, rec] of this._unitRecords.entries()) {
       if (!seenIds.has(uid)) {
         this.unitsGroup.remove(rec.root);
-        for (const mesh of [rec.selRing, rec.outerSelRing]) {
+        for (const mesh of [rec.selRing, rec.outerSelRing, rec.contactShadow]) {
           mesh.dispose();
           mesh.geometry.dispose();
           mesh.material.dispose();
@@ -2680,6 +2743,16 @@ export class BattleRenderer {
     const selRing = makeBase(isVehicle ? .937 : .755, 1, pal.primaryHex, 4);
     const outerSelRing = makeBase(isVehicle ? .90 : .58, isVehicle ? 1.034 : 1.145, 0x131814, 3);
     const selRingMat = selRing.material;
+    // Ground the silhouettes even when the distant shadow cascade has
+    // less than one texel per boot. The mesh stays aligned with the slope.
+    const contactShadow = makeBase(0, 1, 0x151914, 2);
+    contactShadow.material.opacity = isVehicle ? .64 : .52;
+    contactShadow.material.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying vec2 footprint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nfootprint = position.xz;');
+      shader.fragmentShader = 'varying vec2 footprint;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',
+        'diffuseColor.a *= 1.0-smoothstep(.13,1.0,dot(footprint,footprint));\n#include <opaque_fragment>');
+    };
 
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
@@ -2694,6 +2767,7 @@ export class BattleRenderer {
       selRing,
       selRingMat,
       outerSelRing,
+      contactShadow,
       marker: new THREE.Object3D(),
       variant: u.variant,
       accent: new THREE.Color(pal.primaryHex),
@@ -2736,17 +2810,18 @@ export class BattleRenderer {
     const scale = preview ? (vehicle ? 1.1 : 1.25) : tacticalModelScale(height, vehicle);
     if (vehicle) rec.bodyGroup.scale.setScalar(scale);
     rec.selRing.visible = rec.outerSelRing.visible = visible;
-    if (rec.variant && !vehicle) {
+    rec.contactShadow.visible = !rec.inBuilding;
+    if (!vehicle) {
       // Small specialist additions only contribute subpixel detail at overview.
       for (const slot of rec.soldierSlots) {
-        if (slot.isMesh && slot.children[0]) slot.children[0].visible = height < 250;
+        if (slot.isMesh && slot.children[0]) slot.children[0].visible = height < (rec.variant ? 250 : 145);
       }
     }
     const active = selected || hovered;
-    rec.selRingMat.opacity = selected ? 1 : hovered ? .97 : .55;
+    rec.selRingMat.opacity = selected ? 1 : hovered ? .97 : .58 + .21 * THREE.MathUtils.smoothstep(height, 95, 275);
     rec.selRingMat.color.copy(rec.accent);
     if (hovered && !selected) rec.selRingMat.color.lerp(this._baseWhite ??= new THREE.Color(0xffffff), .6);
-    rec.outerSelRing.material.opacity = active ? .86 : .40;
+    rec.outerSelRing.material.opacity = active ? .9 : .54;
     if (!rec.markedWreck) {
       for (const mat of rec.kitMaterials) {
         mat.emissive.copy(rec.accent);
@@ -2768,8 +2843,8 @@ export class BattleRenderer {
         const {x, z} = rec.root.position;
         const slopeX = clamp((getSurfaceY(x + 1.5, z) - getSurfaceY(x - 1.5, z)) / 3, -.2, .2);
         const slopeZ = clamp((getSurfaceY(x, z + 1.5) - getSurfaceY(x, z - 1.5)) / 3, -.2, .2);
-        marker.rotation.set(-Math.atan(slopeZ), 0, Math.atan(slopeX));
-        rec.bodyGroup.rotation.set(marker.rotation.x, rec.visualHullYaw, marker.rotation.z, 'ZXY');
+        marker.rotation.set(-Math.atan(slopeZ), rec.visualHullYaw, Math.atan(slopeX), 'ZXY');
+        rec.bodyGroup.rotation.copy(marker.rotation);
       } else {
         const soldier = slots[i];
         if (!soldier.visible) continue;
@@ -2777,7 +2852,15 @@ export class BattleRenderer {
         marker.position.copy(soldier.position);
         marker.position.y += .085;
       }
-      if (!visible) continue;
+      if (vehicle) {
+        marker.scale.set(2.47*scale,1,4.49*scale);
+      } else {
+        marker.rotation.set(0, slots[i].rotation.y,0);
+        marker.scale.set(.60*scale,1,(rec.activePose==='prone' ? 1.29 : .66)*scale);
+      }
+      marker.updateMatrix();
+      rec.contactShadow.setMatrixAt(count,marker.matrix);
+      if (!visible) { count++; continue; }
       const radius = vehicle ? (rec.modelKey === 'tank' ? 4.0 : 3.80) :
         (active ? .475 : .366) + .069 * THREE.MathUtils.smoothstep(height, 125, 290);
       marker.scale.setScalar(scale * radius);
@@ -2786,7 +2869,8 @@ export class BattleRenderer {
       marker.matrix.elements[13] += .009;
       rec.selRing.setMatrixAt(count++, marker.matrix);
     }
-    rec.selRing.count = rec.outerSelRing.count = count;
+    rec.contactShadow.count = rec.selRing.count = rec.outerSelRing.count = count;
+    rec.contactShadow.instanceMatrix.needsUpdate = true;
     rec.selRing.instanceMatrix.needsUpdate = rec.outerSelRing.instanceMatrix.needsUpdate = true;
   }
 
@@ -2819,6 +2903,9 @@ export class BattleRenderer {
           clone.position.y = -box.min.y * uniformScale;
         }
 
+        rec.rig = rigVehicle(clone,key);
+        this._vehicleStores ??= new Map();
+        fitVehicleStores(this._vehicleStores, clone, key, rec.faction, rec.variant === 'recon');
         if (rec.variant === 'recon') {
           this._specialistKits ??= new Map();
           const pods = clone.getObjectByName('ATGM_Pods');
@@ -3053,11 +3140,9 @@ export class BattleRenderer {
 
       for (let s = 0; s < desiredCount; s++) {
         const mesh = this._buildIndividualSoldierMesh(rec.faction, desiredPose, s, rec.modelKey);
-        if (mesh.isMesh && rec.variant) {
+        if (mesh.isMesh) {
           this._specialistKits ??= new Map();
           fitSpecialistKit(this._specialistKits, mesh, rec.variant, soldiers?.[s]?.role, rec.faction);
-        }
-        if (mesh.isMesh) {
           if (!rec.kitMaterials.size) {
             const kitMaterial = mesh.material.clone();
             kitMaterial.userData.clonedForInstance = true;
@@ -3083,6 +3168,9 @@ export class BattleRenderer {
     const squadYaw = u.hullYaw ?? u.turretYaw ?? u.facingYaw ?? 0;
     rec.inBuilding = Boolean(garrisonBldg && garrisonBldg.activeVariant !== 'rubbled');
     rec.motion ??= [];
+    const scanning = desiredPose === 'standing' && u.moraleState === 'Stable' && !u.fireOrder &&
+      !u.autoTargetId && !u.targetUnitId && !u.firingRevealTicks && !u.waypoints.length;
+    rec.scanning = scanning;
     for (let s = 0; s < rec.soldierSlots.length; s++) {
       const slot = rec.soldierSlots[s];
       const data = soldiers?.[s];
@@ -3104,11 +3192,16 @@ export class BattleRenderer {
       }
       const m = rec.motion[s] ??= {
         x, z, yaw: squadYaw, phase: s * 3.17, gait: 0,
+        seed: (Number(u.id.split('_').at(-1)) || 0) * 1.19,
         wx: rec.root.position.x + x, wz: rec.root.position.z + z
       };
       m.tx = x;
       m.tz = z;
       m.facing = data?.yaw ?? squadYaw;
+      if (!m.seen) {
+        m.seen=true;
+        m.yaw += watchSector(slot,m,s,this._elapsed || 0,scanning);
+      }
       slot.position.set(m.x, rec.inBuilding ? 0 : getSurfaceY(m.wx, m.wz) - rec.root.position.y, m.z);
       slot.rotation.y = m.yaw;
     }
@@ -3138,15 +3231,26 @@ export class BattleRenderer {
       sumZ += m.z;
       count++;
       const inStep = marching && travel > .15 * dt;
+      // Only standing, uncommitted soldiers watch a sector. Main weapon
+      // orientation otherwise follows the actual movement or attack.
       const yaw = inStep ? Math.atan2(vx, vz) : m.facing;
-      const turn = lerpAngle(m.yaw, yaw, 1 - Math.exp(-18 * dt)) - m.yaw;
+      const scanning = rec.scanning && m.gait < .01;
+      const watch = watchSector(slot,m,i,this._elapsed || 0,scanning);
+      const desired = yaw + watch;
+      const turn = lerpAngle(m.yaw, desired, 1 - Math.exp(-18 * dt)) - m.yaw;
       m.yaw += clamp(turn, -9 * dt, 9 * dt);
       m.gait += ((inStep ? 1 : 0) - m.gait) * (1 - Math.exp(-22 * dt));
       // Advance with visible travel, including the interpolated frames between
       // ticks and each soldier's own movement as the line narrows into files.
       m.phase = (m.phase + travel * (sprint ? 4.9 : 6.05)) % 8;
-      setStride(slot, m.phase, m.gait);
-      if (rec.variant && slot.isMesh && slot.children.length && marching) {
+      if (!scanning) {
+        setStride(slot, m.phase, m.gait);
+        if (slot.isMesh && slot.children[0] && !marching) {
+          slot.children[0].position.set(0,0,0);
+          slot.children[0].rotation.x=0;
+        }
+      }
+      if (slot.isMesh && slot.children.length && marching) {
         // Match the torso displacement baked into the eight walking poses.
         slot.children[0].position.set(0, m.gait * (-.055 + .04 * Math.abs(Math.sin(m.phase * Math.PI / 4))), m.gait * .055);
       }
@@ -3457,8 +3561,8 @@ export class BattleRenderer {
 
   _updateTargetingGizmo() {
     const mode = this.targetingMode;
-    // Strike footprints are projected on the terrain in both renderers.
-    if (!mode || !this._pointer || this._panDrag || mode.startsWith('OFFMAP_')) {
+    // Strike and fire footprints are projected on the terrain in both renderers.
+    if (!mode || !this._pointer || this._panDrag || mode === 'FIRE' || mode === 'SEEK_COVER' || mode.startsWith('OFFMAP_')) {
       this._targetRingGroup.visible = false;
       return;
     }
@@ -4217,6 +4321,7 @@ export class BattleRenderer {
   consumeEvents(events) {
     if (this._disposed || !Array.isArray(events) || events.length === 0) return;
 
+    let muzzles;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (!ev || typeof ev !== 'object') continue;
@@ -4257,9 +4362,12 @@ export class BattleRenderer {
           this._spawnContrailPuff(new THREE.Vector3(x, getSurfaceY(x, z) + 1.6, z), 6.5);
           break;
         case 'MUZZLE_FLASH': {
-          const mx = ev.x ?? ev.fromX ?? 0;
-          const mz = ev.z ?? ev.fromZ ?? 0;
-          const my = ev.y ?? ev.fromY ?? getSurfaceY(mx, mz) + 1.35;
+          const shooter = this._unitRecords.get(ev.unitId);
+          const muzzle = shooter?.root.visible && shooter.rig ? fireGun(shooter.rig) : null;
+          if (muzzle) (muzzles ??= new Map()).set(ev.unitId,muzzle);
+          const mx = muzzle?.x ?? ev.x ?? ev.fromX ?? 0;
+          const mz = muzzle?.z ?? ev.z ?? ev.fromZ ?? 0;
+          const my = muzzle?.y ?? ev.y ?? ev.fromY ?? getSurfaceY(mx, mz) + 1.35;
           const w = String(ev.weapon || ev.weaponKind || '').toLowerCase();
           const isCannon = w.includes('125') || w.includes('cannon') || w.includes('thermo');
           const isAuto = w.includes('30mm') || w.includes('auto');
@@ -4274,13 +4382,14 @@ export class BattleRenderer {
         }
         case 'TRACER':
         case 'GUNFIRE': {
-          const fx = ev.fromX ?? ev.x ?? 0;
-          const fz = ev.fromZ ?? ev.z ?? 0;
+          const muzzle = muzzles?.get(ev.unitId);
+          const fx = muzzle?.x ?? ev.fromX ?? ev.x ?? 0;
+          const fz = muzzle?.z ?? ev.fromZ ?? ev.z ?? 0;
           const tx = ev.toX ?? ev.targetX ?? fx + Math.sin(ev.yaw || 0) * 35;
           const tz = ev.toZ ?? ev.targetZ ?? fz + Math.cos(ev.yaw || 0) * 35;
           const w = String(ev.weapon || ev.weaponKind || ev.caliber || '').toLowerCase();
           this.spawnTracer(fx, fz, tx, tz, {
-            fromY: ev.fromY,
+            fromY: muzzle?.y ?? ev.fromY,
             toY: ev.toY,
             faction: ev.faction,
             skipMuzzleFlash: type === 'TRACER',
@@ -4507,8 +4616,11 @@ export class BattleRenderer {
       for (const cmd of this.plannedOrders || []) {
         if (!cmd.unitIds?.includes(u.id) || cmd.cmd !== 'ORDER_UNITS') continue;
         pending = true;
-        if (!cmd.queue) route.length = 0;
-        if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) route.push(cmd);
+        if (!cmd.queue || cmd.orderType === 'FIRE') route.length = 0;
+        if (cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+          const end = plannedPoint(state,cmd,u.id);
+          if (end) route.push(end);
+        }
       }
       if (!route.length) continue;
       const attack = ['ASSAULT', 'ATTACK_MOVE'].includes(route[0].orderType);
@@ -4519,9 +4631,34 @@ export class BattleRenderer {
     // cover while the selected weapon still has no clear shot.
     const hover = this._hoverWorld;
     const target = this._unitRecords.get(hover.hoverUnitId);
-    const enemy = target?.root.visible && !target.isDead && target.faction !== this.playerFaction;
+    const enemy = target?.root.visible && !target.isDead && visibleEnemy(this.playerFaction, target.unitData);
     const aiming = this.targetingMode === 'ATTACK_MOVE' || this.targetingMode === 'ASSAULT';
     const preview = this._pointer && !this._rightDrag && !this._panDrag && !this._leftDrag;
+    const fireAim = preview && this.targetingMode === 'FIRE'
+      ? enemy ? target.unitData : {x:hover.x, z:hover.z} : null;
+    const own = selected.map(rec => rec.unitData);
+    if (!this.targetingMode && !this._rightDrag) {
+      drawEngagements(ctx,state,own,u => {
+        const rec = this._unitRecords.get(u.id);
+        const center = rec?.displayCenter || rec?.root.position || u;
+        const p = this.worldToScreen(center.x,center.y+1,center.z);
+        if (!p.visible && u.faction !== this.playerFaction) {
+          // Projection reverses behind the near plane. Keep the bearing in
+          // camera space so the indicator still points at the correct flank.
+          const v = this._tmpProj.set(center.x,center.y+1,center.z).applyMatrix4(this.activeCamera.matrixWorldInverse);
+          const k = Math.hypot(this._viewW,this._viewH)/Math.max(.01,Math.hypot(v.x,v.y));
+          p.x = this._viewW*.5 + v.x*k;
+          p.y = this._viewH*.5 - v.y*k;
+          p.visible = true;
+        }
+        p.obscured = this.hudObstacles?.some(r => p.x >= r.x && p.x <= r.x+r.w && p.y >= r.y && p.y <= r.y+r.h);
+        return p;
+      },tag,this._viewW,this._viewH);
+    }
+    tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,this.plannedOrders || [],
+      (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag);
+    drawFireLanes(ctx,state,own,this.plannedOrders || [],fireAim,
+      (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag);
     const fast = this.targetingMode === 'FAST_MOVE';
     if (selected.length && preview && (aiming || fast || (enemy && !this.targetingMode))) {
       const unit = selected[0].unitData;
@@ -4535,7 +4672,7 @@ export class BattleRenderer {
         const clear = hasClearShot(state,unit,point);
         const usable = clear && range > 0 && distance <= range;
         const reason = !range ? 'NO WEAPON' : distance > range ? 'OUT OF RANGE' :
-          !clear ? 'BLOCKED' : enemy ? 'IN RANGE' : 'CLEAR LINE';
+          !clear ? terrainObstruction(state,unit,point) || 'BLOCKED' : enemy ? 'IN RANGE' : 'CLEAR LINE';
         const detail = range ? meters + ' / ' + range + ' m' : meters;
         drawPath(selected[0],[point],usable ? '#a1edbc' : '#ff977c',false,detail + '  ·  ' + reason);
       }
@@ -4625,7 +4762,7 @@ export class BattleRenderer {
       const p = this.worldToScreen(mark.x, getSurfaceY(mark.x, mark.z) + 0.5, mark.z);
       if (p.visible) {
         const age = 1 - (mark.until - performance.now()) / 1150;
-        const color = /ASSAULT|ATTACK|HE$/.test(mark.label) ? '#ff946e' : '#bfefc9';
+        const color = /ASSAULT|ATTACK|FIRE|FOCUS|HE$/.test(mark.label) ? '#ff946e' : '#bfefc9';
         ctx.save();
         ctx.globalAlpha = Math.min(1,(1 - age) * 4);
         ctx.translate(p.x, p.y);
@@ -4742,10 +4879,10 @@ export class BattleRenderer {
       if (e.button === 0) {
         if (this.targetingMode) {
           const hit = this.screenToWorld(e.clientX, e.clientY);
-          const attack = this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
+          const attack = this.targetingMode === 'FIRE' || this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
           const pickedUnit = attack ? this._pickUnitAtScreen(lx, ly, true) : null;
           if (this.targetingMode.startsWith('OFFMAP_')) Object.assign(hit,MapData.clampToMap(hit.x,hit.z));
-          const pickedBldg = this._pickBuildingAtWorld(hit.x, hit.z);
+          const pickedBldg = this.targetingMode !== 'FIRE' && this._pickBuildingAtWorld(hit.x, hit.z);
           this.callbacks.onWorldClick?.({
             x: pickedUnit?.unitData.x ?? hit.x,
             y: hit.y,
@@ -4881,7 +5018,7 @@ export class BattleRenderer {
 
     this._updateHover = (x, y, lx, ly) => {
       const hit = this.screenToWorld(x, y);
-      const attack = this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
+      const attack = this.targetingMode === 'FIRE' || this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
       const hoverUnit = !this.targetingMode || attack ? this._pickUnitAtScreen(lx,ly,attack) : null;
       const hoverBldg = this._pickBuildingAtWorld(hit.x, hit.z);
       this.canvas.style.cursor = this.targetingMode ? 'crosshair' : hoverUnit ? 'pointer' : 'default';
@@ -5021,7 +5158,13 @@ export class BattleRenderer {
       if (this.inMenu || this.suspended) return;
       const following = this.followId;
       const amount = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this._viewH : 1);
-      const height = clamp(this._desiredCamHeight * Math.exp(clamp(amount * 0.0017, -0.36, 0.36)), 22, 550);
+      const height = clamp(this._desiredCamHeight * Math.exp(clamp(amount * 0.0017, -0.36, 0.36)), 22,
+        following ? 815 : Math.max(550,this._desiredCamHeight));
+      if (following && this._followRig?.id === following) {
+        this._desiredCamHeight = this._followRig.manual = height;
+        this._redraw = true;
+        return;
+      }
       const point = this.screenToWorld(e.clientX, e.clientY);
       // Multiple wheel events may arrive before the camera advances. Use
       // the rendered scale for each delta, never the already queued scale.
@@ -5137,14 +5280,14 @@ export class BattleRenderer {
     let best = null;
     for (const plate of this._plateHits) {
       const {rec, x, y, w, h} = plate;
-      if (rec.root.visible && !rec.isDead && (!enemiesOnly || rec.faction !== this.playerFaction) &&
+      if (rec.root.visible && !rec.isDead && (!enemiesOnly || visibleEnemy(this.playerFaction, rec.unitData)) &&
           localX >= x && localX <= x + w && localY >= y && localY <= y + h) return rec;
     }
     let bestDistSq = 24 * 24;
 
     for (const rec of this._unitRecords.values()) {
       if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
-      if (enemiesOnly && rec.faction === this.playerFaction) continue;
+      if (enemiesOnly && !visibleEnemy(this.playerFaction, rec.unitData)) continue;
       const bias = !enemiesOnly && rec.faction === this.playerFaction ? .85 : 1;
       this._unitTouches(rec, (x,y) => {
         const score = ((x-localX)**2 + (y-localY)**2) * bias;
@@ -5353,9 +5496,65 @@ export class BattleRenderer {
     this._desiredCamTarget.set(nx, getSurfaceY(nx, nz), nz);
   }
 
+  _cameraPitch(height) {
+    return this.renderStyle === 'cc2' ? THREE.MathUtils.degToRad(72)
+      : this.camPitch + THREE.MathUtils.degToRad(21) * clamp((height - 70) / 240, 0, 1);
+  }
+
+  _frameFollow(follow, dt) {
+    const unit = follow.unitData;
+    let rig = this._followRig;
+    if (rig?.id !== unit.id) {
+      rig = this._followRig = {id:unit.id, base:this._desiredCamHeight, age:0};
+    }
+    const contacts = combatContacts(this._latestState,unit);
+    const best = contacts[0]?.foe;
+    if (best?.id !== rig.candidate) {
+      rig.candidate = best?.id;
+      rig.age = 0;
+    }
+    rig.age += dt;
+    // Brief changes of aim should not drag the camera between opposite flanks.
+    // After contact loss, hold the last composition, never track an unseen unit.
+    if (!rig.target || rig.age >= (best ? .33 : .72)) rig.target = rig.candidate;
+    const opponent = contacts.find(link => link.foe.id === rig.target)?.foe;
+    if (!opponent && rig.target) return;
+    this._desiredCamTarget.copy(follow.targetPos);
+    this._desiredCamHeight = rig.manual ?? rig.base;
+    if (!opponent) return;
+
+    // Fit the two endpoints inside the playable part of the screen. The
+    // near and far limits differ in perspective, especially at low altitude.
+    const yaw = this.renderStyle === 'cc2' ? 0 : this.camYaw;
+    const sx = Math.sin(yaw), cz = Math.cos(yaw);
+    const dx = opponent.x-unit.x, dz = opponent.z-unit.z;
+    const along = Math.abs(dx*sx+dz*cz);
+    const across = Math.abs(dx*cz-dz*sx);
+    const aspect = this._viewW / this._viewH;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov*.5));
+    const margin = 13 + Math.abs((opponent.y || 0) - (unit.y || 0));
+    let height = Math.max(60,rig.base), offset = 0;
+    for (let i=0; i<4; i++) {
+      const angle = this._cameraPitch(height);
+      const sin = Math.sin(angle), cos = this.renderStyle === 'cc2' ? 0 : Math.cos(angle);
+      const far = .70*tan/(sin*(sin-.70*tan*cos));
+      const near = .51*tan/(sin*(sin+.51*tan*cos));
+      const depth = 1/sin-near*cos;
+      height = clamp(Math.max(rig.base,(along+margin)/(near+far),
+        (across+margin)/(2*.74*tan*aspect*depth)),22,815);
+      offset = (far-near)*height*.5;
+    }
+    this._desiredCamHeight = rig.manual ?? height;
+    // A deliberate wheel zoom takes precedence until Follow is re-enabled.
+    // Bias toward the followed unit if the chosen scale cannot fit both.
+    const fit = Math.min(1, this._desiredCamHeight / height);
+    this._desiredCamTarget.x += (dx*.5 + sx*offset)*fit*fit;
+    this._desiredCamTarget.z += (dz*.5 + cz*offset)*fit*fit;
+    this._desiredCamTarget.y += ((opponent.y ?? unit.y) - unit.y)*.5*fit*fit;
+  }
+
   _updateCameraTransform() {
-    const pitch = this.renderStyle === 'cc2' ? THREE.MathUtils.degToRad(72)
-      : this.camPitch + THREE.MathUtils.degToRad(21) * clamp((this.camHeight - 70) / 240, 0, 1);
+    const pitch = this._cameraPitch(this.camHeight);
     const horizBack = this.camHeight / Math.tan(pitch);
 
     const camX = this.camTarget.x + Math.sin(this.camYaw) * horizBack;
@@ -5480,6 +5679,7 @@ export class BattleRenderer {
     this._lastFollow = this.followId;
     this._elapsed += dt;
     const t = this._elapsed;
+    if (this._millRotor) this._millRotor.rotation.z = .61 - .32 * t;
 
     // 1. Smooth WASD / Arrow-Key Camera Panning & Zoom Damping
     if (this._keys.size > 0) {
@@ -5498,14 +5698,16 @@ export class BattleRenderer {
 
     const follow = this._unitRecords.get(this.followId);
     if (follow && !follow.isDead && follow.root.visible && follow.faction === this.playerFaction) {
-      this._desiredCamTarget.copy(follow.targetPos);
+      this._frameFollow(follow,cameraDt);
     } else {
       this.followId = null;
+      this._followRig = null;
     }
     const camLerp = this._panDrag ? 1 : 1 - Math.exp(-16 * cameraDt);
     this.camYaw = lerpAngle(this.camYaw, this.renderStyle === 'cc2' ? 0 : this._desiredYaw, camLerp);
-    this.camTarget.lerp(this._desiredCamTarget, camLerp);
-    this.camHeight += (this._desiredCamHeight - this.camHeight) * camLerp;
+    const trackLerp = this.followId ? 1-Math.exp(-4.4*cameraDt) : camLerp;
+    this.camTarget.lerp(this._desiredCamTarget, trackLerp);
+    this.camHeight += (this._desiredCamHeight - this.camHeight) * (this._followRig?.manual ? camLerp : trackLerp);
     this._updateCameraTransform();
 
     if (this._pointer && !this._leftDrag && !this._rightDrag && !this._panDrag &&
@@ -5544,6 +5746,17 @@ export class BattleRenderer {
         if (rec.turretObj && !rec.markedWreck) {
           rec.turretObj.rotation.y = rec.visualTurretYaw - rec.visualHullYaw;
         }
+        if (rec.rig && !rec.markedWreck) {
+          const p = rec.root.position;
+          const distance = moveVehicle(rec.rig,p,rec.visualHullYaw,dt,rec.bodyGroup.scale.x);
+          if (this._wheelDust && this._latestState?.phase === 'battle' && rec.unitData.speed > 1.2) {
+            rec.rig.dustDistance += Math.abs(distance);
+            if (rec.rig.dustDistance > 1.06) {
+              rec.rig.dustDistance %= 1.06;
+              this._wheelDust.add(p,rec.visualHullYaw,distance,getTerrainKind(p.x,p.z),rec.bodyGroup.scale.x);
+            }
+          }
+        }
         // Stamp persistent normal-mapped mud track-cleat ruts behind tanks, IFVs & BTRs moving off-road!
         if (!rec.markedWreck && this._latestState?.phase === 'battle' && rec.unitData.speed > 0.1) {
           this._maybeStampVehicleTrackRut(rec);
@@ -5568,6 +5781,7 @@ export class BattleRenderer {
       this._updateUnitReadability(rec);
     }
 
+    this._wheelDust?.update(dt);
     // Only highlight the capture radius while it affects an order or fight.
     for (const vl of this._vlRecords.values()) {
       vl.gem.visible = false;
@@ -5953,6 +6167,12 @@ export class BattleRenderer {
     this._simCraterRecords.clear();
     while (this._trackRutItems.length) {
       this.destructibleGroup.remove(this._trackRutItems.pop());
+    }
+    this._syncUnits({units:[]});
+    this._wheelDust?.dispose();
+    for (const cache of [this._specialistKits,this._vehicleStores]) {
+      if (cache) for (const kit of cache.values()) if (kit) this._disposeTree(kit,false);
+      cache?.clear();
     }
     this._rutPlaneGeo?.dispose();
     if (this._terrainPbr) {

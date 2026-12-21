@@ -20,7 +20,7 @@
   --cap: 3.45rem;
   --header-end: calc(var(--edge) + var(--cap) + var(--gutter));
   --foot: var(--edge);
-  --details: clamp(11.5rem, 5.25rem + 16cqb, 15rem);
+  --details: clamp(12rem, 5.8rem + 20cqb, 17rem);
   --label: clamp(.74rem, .6rem + .18cqi, .86rem);
   --micro: clamp(.63rem, .56rem + .09cqi, .71rem);
   --center: calc(100% - 2 * (var(--hud-side) + var(--edge) + var(--gutter)));
@@ -112,7 +112,7 @@
 /* Diamond flags share a baseline. Their lower edges show live capture progress. */
 #hud-vl-bar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--flags, 6), minmax(0, 1fr));
   order: 0;
   padding: 0;
 }
@@ -149,8 +149,8 @@
 }
 .hud-vl-pill:is(.owner-orelia,.owner-severia) .hud-vl-dot { background: currentColor; }
 .hud-vl-pill b { grid-column: 1 / -1; font: 500 .73rem/1 var(--readout); }
-.hud-vl-pill[title*="(Contested)"] b { color: var(--paper); font-weight: 700; }
-.hud-vl-pill[title*="(Contested)"] .hud-vl-dot {
+.hud-vl-pill.contested b { color: var(--paper); font-weight: 700; }
+.hud-vl-pill.contested .hud-vl-dot {
   border-color: var(--paper);
   background: linear-gradient(90deg, var(--brass) 50%, var(--faction-severia) 50%);
 }
@@ -195,7 +195,7 @@
 /* Keep the roster light on the field. The narrow gauge below each designator
    is proportional to surviving soldiers or hull integrity. */
 #platoon {
-  --row: clamp(2.22rem, 1.02rem + 3.2cqb, 2.94rem);
+  --row: clamp(2.125rem, (100cqb - var(--header-end) - var(--details) - var(--foot) - var(--gutter) - 1.25rem) / 10, 2.94rem);
   inset-block-start: var(--header-end);
   max-block-size: max(var(--row), 100% - var(--header-end) - var(--details) - var(--foot) - var(--gutter));
   inline-size: clamp(10rem, 7rem + 4.2cqi, 11.5rem);
@@ -211,7 +211,7 @@
   align-content: center;
   min-block-size: var(--row);
   gap: .12rem .48rem;
-  padding-block: .22rem;
+  padding-block: .14rem;
   padding-inline: .61rem .35rem;
   background: linear-gradient(100deg, var(--panel), color-mix(in oklch, var(--ink) 81%, transparent));
   color: var(--paper);
@@ -249,17 +249,17 @@
 #platoon .squad[aria-pressed="true"] :is(b,span) { color: var(--team-color); }
 #platoon .squad:disabled { opacity: .66; text-decoration: line-through; }
 
-/* Command deck. Each section has four actions. Keep all twelve keys visible
+/* Command deck. Keep the thirteen orders visible
    on a single line whenever the actual space between the instruments allows. */
 .game-hud-cmdwrap {
   inset-block-end: var(--edge);
-  inline-size: min(55rem, var(--center));
+  inline-size: min(59rem, var(--center));
   gap: .45rem;
   container: commands / inline-size;
 }
 .game-hud-cmdbar {
   display: grid;
-  grid-template-columns: repeat(12,minmax(0,1fr));
+  grid-template-columns: repeat(13,minmax(0,1fr));
   gap: 2px;
   padding: .3rem;
 }
@@ -306,8 +306,9 @@
   color: var(--ink);
   font-weight: 600;
 }
-@container commands (inline-size < 47rem) {
-  .game-hud-cmdbar { grid-template-columns: repeat(6,minmax(0,1fr)); }
+@container commands (inline-size < 51rem) {
+  .game-hud-cmdbar { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .game-hud-cmdbar [data-cmd="STOP"] { grid-column: span 2; }
   .game-hud-cmdbar .cmd-btn { min-block-size: 3.3rem; gap: .23rem; padding-block: .38rem .24rem; }
   .game-hud-cmdbar .cmd-btn svg { inline-size: 1.6em; }
   .game-hud-cmdbar .cmd-btn:nth-child(4n+5) { border-inline-start: none; }
@@ -365,6 +366,7 @@
 }
 .game-hud-inspector .eyebrow { font: 600 .94rem/1.1 var(--display-face); letter-spacing: .055em; color: var(--paper); }
 .game-hud-inspector .muted { color: var(--fg-muted); }
+.game-hud-inspector:has(.squad-tools) { gap: .27rem; }
 .game-hud-inspector .move-status { font: 500 var(--label)/1.2 var(--readout); }
 .game-hud-inspector .supply-strip { font: 400 .76rem/1.2 var(--body-face); gap: .2rem .65rem; }
 .game-hud-inspector .supply-strip b { font-family: var(--readout); }
@@ -383,8 +385,7 @@
   border-radius: 0;
   margin-block-start: .15rem;
 }
-.game-hud-inspector .multi-unit-pill { padding: .18rem .35rem; font: 600 .72rem var(--body-face); }
-.game-hud-inspector .multi-unit-pill.is-primary { color: var(--brass); }
+
 
 /* Tactical map and planning view. */
 .game-hud-minimap { padding: .35rem; gap: .33rem; }
@@ -558,3 +559,42 @@
   }
   .game-hud-layer .game-hud-minimap.expanded.planning { --map-clearance: 14rem; inset-block-end: 8.75rem; }
 }
+
+/* Keep specialist commands next to the units that can use them. */
+.squad-tools, .group-callsigns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: .28rem;
+}
+.game-hud-inspector :is(.squad-tools,.group-callsigns) button {
+  background: color-mix(in oklch, var(--brass) 8%, transparent);
+  border: 1px solid var(--rule);
+  color: var(--paper);
+  font: 600 .76rem/1.1 var(--body-face);
+  min-block-size: 1.85rem;
+  padding: .25rem;
+}
+.game-hud-inspector .group-callsigns button {
+  background: none;
+  color: var(--fg-muted);
+  border: none;
+  text-align: start;
+  min-block-size: 1.5rem;
+}
+.squad-tools kbd { color: var(--brass); font: 500 .73rem var(--readout); }
+.group-counts strong { color: var(--signal-danger); }
+.game-hud-inspector .squad-tools [aria-pressed=true] {
+  background: var(--brass);
+  color: var(--ink);
+}
+.squad-tools [aria-pressed=true] kbd { color: inherit; }
+.game-hud-inspector button:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+  .game-hud-inspector :is(.squad-tools,.group-callsigns) button:hover:enabled {
+    background: color-mix(in oklch, var(--brass) 25%, var(--ink));
+    color: var(--paper);
+  }
+}
+#hud-vl-bar .under-attack b { color: var(--signal-danger); }
+#hud-vl-bar .contested b { color: var(--paper); }
+#hud-vl-bar .hud-vl-pill b { font: 600 .7rem/1.1 var(--body-face); letter-spacing: 0; }

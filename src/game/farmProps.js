@@ -1,4 +1,5 @@
 import { parcels } from './farmland.js';
+import { isOrchard } from './scenario.js';
 
 // Rural set dressing only. Each implement is a single reusable, vertex-painted
 // mesh. Placement follows the field rows and never enters the navigation data.
@@ -144,10 +145,11 @@ export function addFarmProps(THREE, worldGroup, map) {
   });
 
   const placed = [];
+  const stagingWidth = isOrchard ? 137 : 76;
   function place(name, x, z, angle, radius, scale = 1) {
     const r = radius * scale;
     if (Math.abs(x) + r > 476 || Math.abs(z) + r > 316 ||
-        (Math.abs(x) < 76 + r && Math.abs(z) > 210 - r) || ground(x,z) < 1.7) return;
+        (Math.abs(x) < stagingWidth + r && Math.abs(z) > map.SETUP_ZONES.orelia.minZ - r) || ground(x,z) < 1.7) return;
     if (map.INITIAL_BUILDINGS.some(b => Math.abs(b.x-x) < b.width/2+r+2 && Math.abs(b.z-z) < b.depth/2+r+2) ||
         map.INITIAL_PROPS.some(p => (p.x-x)**2 + (p.z-z)**2 < (p.radius+r+2)**2) ||
         placed.some(p => (p.x-x)**2 + (p.z-z)**2 < (p.r+r+.33)**2)) return;
@@ -191,7 +193,10 @@ export function addFarmProps(THREE, worldGroup, map) {
     }
   }
   // Old metal post boxes at farm entrances. Keep the highway verges clear.
-  for (const [x,z] of [[-93,224],[-126,246],[151,211],[196,222],[-204,-223],[109,-248],[175,151],[-302,211]]) {
+  const entrances = isOrchard
+    ? [[-54,-10],[-127,57],[-127,127],[127,-127],[127,-57],[189,-11],[-202,12],[312,-12]]
+    : [[-93,224],[-126,246],[151,211],[196,222],[-204,-223],[109,-248],[175,151],[-302,211]];
+  for (const [x,z] of entrances) {
     place('post-box', x, z, (Math.abs(z) > 235 ? PI : 0) + .08, .75);
   }
 

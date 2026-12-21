@@ -8,15 +8,31 @@ Command a mechanized platoon on either bank of the Siversk. Cross the steel brid
 
 *Captured during play in Chrome with the full interface visible.* [Mission briefing](./assets/previews/siversk-briefing.jpeg) · [Guided deployment](./assets/previews/siversk-advance.jpeg) · [Original concept art](./assets/previews/hero-diorama.jpg) · [Original studio handoff](./HANDOFF.md)
 
-## First battle
+## First battle · First Light
 
-The mission board opens at 06:20 on the Siversk. Orelia’s fuel convoy has stalled on the south road. Defend its supply line as Orelia or try to cut it as Severia. The convoy is off the map. Hold more objective points to drain the enemy’s tickets and lead on points when the 15-minute clock expires.
+In this checkout, new players start on **First Light · Intro**. The browser remembers your last map when storage is available. Use `?map=orchard` to return here. Both sides start with scouts, rifles, a machine gun, a command squad, a tank and one smoke mission. You have eight minutes to control the mill road. The farm flags are worth 15 points each and the Junction is worth 20. Any two give you a lead.
+
+![The windmill at Orchard Vale, captured in the game](./assets/previews/mill-road.jpg)
+
+Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**, then click **Orchard** as Orelia or **Depot** as Severia in the top bar. Press **P**, confirm **Secure two** for the four remaining units, and press **Space** to start at half speed. Follow the scouts with **T**. The guide pauses once when a unit gets a shot, selects it and follows the fight. Press **F** and click the enemy to fire from here, or **Space** to let the crew choose a target. Your tank can arrive half a minute ahead of its infantry.
+
+Try **Hold close** for a slower approach. Leave the scouts on the first flag and move the rest to the Junction once the road clears. **Wide flank** sends a rifle squad and the tank around the trees toward the far flag. The [map study](./docs/MAP_STUDY.md) compares these maneuvers with attacks on Siversk across 816 scripted battles and 150 route probes.
+
+**Fire and movement.** Keep a gun team in cover, press **F**, and click the ground where you last saw the enemy. When the enemy marker says **Pinned**, send another squad forward. If your own squad is pinned, **R** lets it withdraw slowly under fire. A tank fires explosive rounds that can hit friendlies. **H** cancels the order and restores automatic targeting. A squad with a direct fire order stops tracking when it loses sight and stays put. Smoke, buildings, deep woods and ridges block fire even when another squad can see the enemy.
+
+**Recovery.** Press **K** and point near the road. The circles show where each infantry squad will stop within 18 m of your click. Orange means open ground. Vehicles keep their orders. Select a command squad to see its 55 m reach. **Y** rallies nearby shaken infantry once per minute for your whole side. It reduces suppression and restores morale. Casualties are permanent.
+
+See the [27 playtest changes](./docs/PLAYTEST_27.md) for the battle report, model close-ups and a 16-second stereo sound sample.
+
+## Standard battle · The Last Span
+
+Choose **The Last Span · Standard** or open `?map=siversk` to start at 06:20. Orelia’s fuel convoy has stalled on the south road. Defend its supply line as Orelia or try to cut it as Severia. The convoy is off the map. Hold more objective points to drain the enemy’s tickets and lead on points when the 15-minute clock expires.
 
 Choose a bank to see its three suggested objectives and routes. Select any of the six map markers for a terrain report. **Bridge camera** shows the crossing in 3D. The numbered markers carry over to the **O** command map. During a solo match, **Menu → Mission brief** lets you review control of your objectives.
 
 New to the controls? **Guided battle** starts a real match on either side, paused. Plan a smoke screen, advance the tank and bring up supporting units. The guide runs at half speed. Finish it whenever you like to continue at normal speed.
 
-Choose **Deploy platoon** to start with a tank selected. Right-click **Span** at the top of the screen and press **T** to follow the tank. Press **Space** to pause, choose infantry from the roster, and right-click **Ford**. Press **Space** again to watch both orders unfold.
+Choose **Deploy platoon** to start with a tank selected. Press **Space** to pause. Cover the road with infantry before committing the tank. As Orelia, send your missile team to the silo and watch the ford with scouts. As Severia, send rifles to the flats and use the amphibious vehicle to threaten the ford.
 
 During the first 90 seconds of a solo battle, press **P** to pause and preview an opening. **Take the span** concentrates forces on the highway. **Western flank** sends a larger group to the ford. **Hold the bank** secures nearby objectives. Blue lines show proposed destinations. Press **Order units** to add the plan, **Backspace** to undo it, and **Space** to run. Squads you have already ordered keep their assignments.
 
@@ -33,11 +49,11 @@ Choose **Plan deployment** to build a force with 1,650 points. Try **Armored col
 
 Press **O** to plan from the command map. Click a numbered marker to select a squad, then right-click an objective label. Hold **Shift** to queue another destination. The map shows routes, smoke, spotted enemies and friendly strike areas. Opening it leaves the clock running. In solo play, **Space** pauses and **Backspace** undoes a planned order.
 
-The upper left shows your objective points first. The side with fewer points loses tickets. A radio call with an arrow takes you to the reported position without changing your selection. **L** returns to the latest alert after it disappears.
+The upper left shows your objective points first. The side with fewer points loses tickets. The time estimate assumes the current rate of ticket loss holds. Click a radio alert to see the location. A pinned alert selects a commander who can help or the squad under fire. **L** visits the last alert without changing selection.
 
-At battle end, **Inspect field** lets you review the outcome. Choose **Report** to return to the results. **Rematch** uses the same solo force and a new seed. **Mission board** returns to faction selection.
+At battle end, click a control change to inspect the position. In a solo report, **Watch** starts up to ten seconds before the flag changed hands. **Esc** or **Report** takes you back to the result. **Inspect field** lets you review the outcome. Choose **Report** to return to the results. **Rematch** uses the same solo force and a new seed. **Mission board** returns to faction selection.
 
-The **Menu** button pauses solo play and shows the controls. **Save & exit** stores one local solo checkpoint in the current browser. **Load save** restores the battle paused, including queued orders, selection and custom groups. **Replace save** overwrites that slot. Storage must be available. Use the same build for saves and replays, since simulation changes can affect playback. **M** toggles mute independently of the volume slider.
+The **Menu** button pauses solo play and shows the controls. **Save & exit** stores one local solo checkpoint per map in the current browser. Open the matching mission to load a save or replay. Older replays open on Siversk. **Load save** restores the battle paused, including queued orders, selection and custom groups. **Replace save** overwrites that slot. Storage must be available. Use the same build for saves and replays, since simulation changes can affect playback. **M** toggles mute independently of the volume slider.
 
 **Place units first** allows instant placement in your deployment zone until you start battle. During battle, infantry jog or sprint, armor pivots and accelerates, and **H** orders a stop with braking distance.
 
@@ -72,9 +88,11 @@ contact-front/
 │   ├── app.js                  # Dashboard navigation, faction/map views & live game mounting
 │   ├── data.js                 # Design bible: factions, rosters, psychological systems & map specs
 │   ├── studio3d.js             # Interactive 3D Asset & Volumetric FBM Shader VFX Studio (Three.js WebGL2)
-│   ├── mapPlanner.js           # Interactive Map 01 Siversk Steel Bridge tactical planner & LOS overlays
+│   ├── mapPlanner.js           # Tactical planners for Siversk and Orchard Vale
 │   ├── headlessSim.js          # Studio headless Monte-Carlo balance runner
 │   └── game/
+│       ├── scenario.js         # Mission selection for browsers and headless runs
+│       ├── orchardData.js      # Orchard Vale roads, elevation, cover and objectives
 │       ├── mapData.js          # 960m × 640m elevation, river/ford geometry, terrain speed grid & VLs
 │       ├── simCore.js          # Pure Zero-DOM 30 Hz deterministic RTT state machine, FNV-1a hash & replays
 │       ├── aiCommander.js      # Combined-arms tactical AI (smoke screens, flank fording, ATGM garrisoning)
@@ -162,7 +180,10 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | Input | Action |
 | :--- | :--- |
 | Click or drag a box, Shift to add | Select friendly units |
-| Z, Home | Select platoon, frame selection |
+| Z, Home | Select platoon, frame selection. Click Infantry or Armor in the group panel to narrow selection. |
+| I | Find the next idle unit |
+| K, then click | Seek cover within 18 m of the chosen point |
+| Y | Rally nearby infantry with a selected commander |
 | Alt + digit, digit, Shift + digit | Save, recall or add a group. 0 selects the tenth starting unit. |
 | Right-click, Shift + right-click | Move, queue a waypoint |
 | Right-drag | Preview cover and set facing |
@@ -170,7 +191,9 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | Space, Backspace while paused | Pause solo play, undo the latest planned order |
 | Q, J, X, H, R | Attack-move, rush, assault, halt, fall back |
 | P, O, L | Preview opening orders, toggle the command map, focus the last alert |
-| F, G, B, E | Hold fire, unit smoke, smoke barrage, high-explosive barrage |
+| F, then click | Stop and fire from here. Click an enemy to focus on it or ground to suppress that position for 12 seconds. |
+| Shift+F | Toggle hold fire for an ambush |
+| G, B, E | Unit smoke, smoke barrage, high-explosive barrage |
 | WASD or arrows, wheel, [ and ], N | Pan, zoom, rotate, face north |
 | T | Follow a unit or release the camera |
 | C, V, M | Cutaway, overhead view, mute |

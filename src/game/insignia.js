@@ -1,5 +1,6 @@
 // Single-stroke field symbols at a common scale for compact command keys.
 const symbols = {
+  FIRE: 'M2 9V3H8 M16 3H22V9 M2 15V21H8 M16 21H22V15 M8 12H16 M12 8V16',
   FAST_MOVE: 'M2 5 9 12 2 19 M9 5 16 12 9 19 M16 5 23 12 16 19',
   ATTACK_MOVE: 'M3 18 12 10 21 18 M3 11 12 3 21 11',
   ASSAULT: 'M5 19 20 4 M13 4H20V11 M4 5 19 20 M4 12V5H11 M4 16 8 20 M16 20 20 16',

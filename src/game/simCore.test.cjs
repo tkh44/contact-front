@@ -85,6 +85,8 @@ test('an allied spotter cannot enable fire through an intact building or smoke',
   st.smokes.length = 0;
   stepGameState(st);
   assert.equal(rifle.autoTargetId, foe.id);
+  assert.equal(rifle.ammo, rifle.maxAmmo, 'Clearing smoke does not cause an instant volley');
+  for (let i=0;i<2*SIM_TICK_RATE && rifle.ammo===rifle.maxAmmo;i++) stepGameState(st);
   assert.ok(rifle.ammo < rifle.maxAmmo);
 });
 
@@ -297,7 +299,7 @@ test('scouts see concealed units outside rifle sight range and support teams bra
   assert.ok(!target.spottedByOrelia);
   place(mg,0,155);
   mg.holdFire=false;
-  stepGameState(st);
+  for (let i=0;i<2*SIM_TICK_RATE && mg.ammo===mg.maxAmmo;i++) stepGameState(st);
   assert.ok(mg.weaponCooldown>=.48 && mg.weaponCooldown<.74);
   assert.equal(st.events.find(e=>e.type==='MUZZLE_FLASH').weaponKind,'mg');
 });

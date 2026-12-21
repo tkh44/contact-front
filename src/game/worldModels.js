@@ -1,6 +1,7 @@
 // Battlefield-only 3D assets. Seeded placement keeps the two sides' scenery identical.
 import * as THREE from 'three';
-import { parcels } from './farmland.js';
+import { parcels, orchardRows } from './farmland.js';
+import { isOrchard } from './scenario.js';
 import { INITIAL_BUILDINGS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt } from './mapData.js';
 
@@ -47,6 +48,25 @@ export function prepareMarch(mesh) {
     }
     geo.morphAttributes.position.push(new THREE.BufferAttribute(deltas, 3));
   }
+  // Two additional low-ready poses share the standing mesh. The arms
+  // pivot about the shoulder, the weight shifts over one leg and the head
+  // turns independently. Boot positions stay planted.
+  for (const side of [-1,1]) {
+    const deltas = new Float32Array(pos.count*3);
+    for (let i=0; i<pos.count; i++) {
+      const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
+      const upper=THREE.MathUtils.smoothstep(y,.15,1.14);
+      const head=THREE.MathUtils.smoothstep(y,1.50,1.63)*(1-THREE.MathUtils.smoothstep(z,.24,.31));
+      const angle=.32*head*side;
+      const level=THREE.MathUtils.smoothstep(z,.105,.31)*THREE.MathUtils.smoothstep(y,1.09,1.25);
+      const pitch=.265*level;
+      const px=x+.045, py=y-1.46, pz=z-.115;
+      deltas[i*3]=side*.047*upper+px*(cos(angle)-1)+pz*sin(angle);
+      deltas[i*3+1]=-.029*upper+py*(cos(pitch)-1)-pz*sin(pitch);
+      deltas[i*3+2]=pz*(cos(angle)-1)-px*sin(angle)+py*sin(pitch)+pz*(cos(pitch)-1);
+    }
+    geo.morphAttributes.position.push(new THREE.BufferAttribute(deltas,3));
+  }
   mesh.updateMorphTargets();
 }
 
@@ -58,6 +78,29 @@ export function setStride(mesh, phase, strength) {
   const i = Math.floor(phase);
   weights[i % 8] = (1 - (phase - i)) * strength;
   weights[(i + 1) % 8] = (phase - i) * strength;
+}
+
+// Watch different sectors instead of turning a whole section in unison.
+// Aiming and movement always take precedence over these cosmetic offsets.
+export function watchSector(mesh, motion, i, clock, active) {
+  const weights=mesh.morphTargetInfluences;
+  if (!active || !weights || weights.length < 10) return 0;
+  const phase=i*2.39996+motion.seed;
+  const side=sin(phase)>0 ? 1 : -1;
+  const pace=.52+.18*cos(phase);
+  const sweep=sin(clock*pace+phase);
+  const ready=(.51+.31*cos(phase*3.1)+.10*sweep);
+  weights[side<0 ? 8 : 9]=ready;
+  const kit=mesh.children[0];
+  if (kit) {
+    kit.position.set(side*.047*ready,-.029*ready,0);
+    if (kit.name==='kit_mg') {
+      kit.rotation.x=.265*ready;
+      kit.position.y+=1.46*(1-cos(kit.rotation.x))+.115*sin(kit.rotation.x);
+      kit.position.z+=.115*(1-cos(kit.rotation.x))-1.46*sin(kit.rotation.x);
+    }
+  }
+  return .46*sin(phase)+.16*sweep;
 }
 
 // A small mesh builder for painted branch sprays and tapered woody stems.
@@ -176,7 +219,7 @@ function makeTree(pine) {
     const y = pine ? .22 + .78 * t : .31 + .66 * t;
     const root = stem(y);
     const reach = (.83 + .32 * rand()) * (pine ? 2.6 - 2.15 * t : 1.25 + 1.45 * sin(t * Math.PI));
-    const tint = new THREE.Color(pine ? 0x63785f : 0xb8a370).multiplyScalar((.72 + .48 * rand()) * (.62 + t * .58));
+    const tint = new THREE.Color(pine ? 0x63785f : isOrchard ? 0x94ad5a : 0xb8a370).multiplyScalar((.72 + .48 * rand()) * (.62 + t * .58));
     if (pine) {
       leaves.spray(root, a, reach, reach * .34, -.51 * reach, -.37 * reach, tint, rand() * .6 - .3);
     } else {
@@ -255,7 +298,7 @@ function clearSite(x, z) {
 export function buildHedgerows(kit, group) {
   const rand = randomStream(23819);
   const sectors = new Map();
-  const colors = [0x79803c,0xa3893c,0x686c34,0x947135,0x8b7e48,0x616432];
+  const colors = isOrchard ? [0x819747,0x97a34d,0x647733,0x697d40,0x9c933a,0x506535] : [0x79803c,0xa3893c,0x686c34,0x947135,0x8b7e48,0x616432];
   for (const [cx, cz, width, depth, a] of parcels) {
     for (let edge = 0; edge < 4; edge++) {
       if (rand() < .39) continue;
@@ -300,6 +343,35 @@ export function buildHedgerows(kit, group) {
 export function buildWoodland(kit, group, f, canopy) {
   const rand = randomStream(3849 + f.x * 13 + f.z * 311);
   const trees = [];
+  if (f.kind === 'orchard') {
+    // Low, open fruit trees let players see the avenues between rows. Small
+    // variations in crown height and rotation avoid a cloned silhouette.
+    for (const { x, z } of orchardRows(f)) {
+      const tree = treePlacement(x, z, rand, 0);
+      tree.w = .76 + rand() * .15;
+      tree.h = .39 + rand() * .084;
+      tree.tint.setHex([0xf3fbbd,0xd4ecae,0xdbe797,0xc9eac0][Math.floor(rand()*4)]);
+      trees.push(tree);
+    }
+    placeTrees(kit, group, trees, canopy);
+    const fruit = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.106),
+      new THREE.MeshLambertMaterial(), trees.length * 18);
+    const matrix = new THREE.Matrix4();
+    const tint = new THREE.Color();
+    let index = 0;
+    for (const {x, z, w, h} of trees) {
+      for (let i = 0; i < 18; i++) {
+        const a = rand()*TAU, r = (1.56 + rand()*1.18)*w;
+        matrix.makeTranslation(x + cos(a)*r, ground(x,z) + h*(4.1 + rand()*4.5), z + sin(a)*r);
+        fruit.setMatrixAt(index, matrix);
+        fruit.setColorAt(index++, tint.setHex(i%4 ? 0xc44427 : 0xebb346));
+      }
+    }
+    fruit.name = 'Canopy_fruit';
+    group.add(fruit);
+    canopy.push(fruit);
+    return;
+  }
   // Mixed stands with a taller conifer-dominated ridge in the northeast.
   // Let the species and maturity drift in patches across grove boundaries.
   const ridge = f.z < -100 && f.x > 200;
@@ -352,7 +424,16 @@ export function buildWorldDressing(kit, group) {
       trees.push(tree);
     }
   };
-  for (const sign of [-1, 1]) {
+  if (isOrchard) {
+    // Short windbreaks around farmyards frame the avenues of approach.
+    // Leave the mill's face and all three objective circles clear.
+    for (const sign of [-1, 1]) {
+      for (const [x,z] of [[-46,-33],[-29,-39],[-146,53],[-167,149],[-91,119],
+        [89,170],[152,77],[199,32],[276,13],[320,-32],[367,242],[36,253]]) {
+        cluster(sign*x, sign*z, 8);
+      }
+    }
+  } else for (const sign of [-1, 1]) {
     for (let x = -455; x <= 450; x += 39 + rand() * 63) {
       const z = getRiverZCenter(x) + sign * (getRiverHalfWidth(x) + 15 + rand() * 12);
       if (Math.abs(x) > 48 && Math.abs(x + 312) > 24) cluster(x, z, 10);
@@ -372,7 +453,7 @@ export function buildWorldDressing(kit, group) {
 
   // Weathered service poles, ceramic insulators, paired sagging lines.
   for (const seg of ROAD_SEGMENTS) {
-    if (seg.kind === 'mud_road') continue;
+    if (seg.kind === 'mud_road' || (isOrchard && seg.x1 !== seg.x2 && seg.z1 !== seg.z2)) continue;
     const length = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
     const yaw = Math.atan2(seg.x2 - seg.x1, seg.z2 - seg.z1);
     const n = Math.ceil(length / 36);
@@ -382,7 +463,9 @@ export function buildWorldDressing(kit, group) {
       const t = (i + .45) / n;
       const x = seg.x1 + (seg.x2 - seg.x1) * t + side * cos(yaw) * (seg.halfWidth + 2.4);
       const z = seg.z1 + (seg.z2 - seg.z1) * t - side * sin(yaw) * (seg.halfWidth + 2.4);
-      if (!clearSite(x, z)) {
+      // Keep service poles outside the initial armour lanes. Different
+      // custom loadouts use the shoulder as well as the road itself.
+      if (!clearSite(x, z) || (Math.abs(x)<33 && Math.abs(z)>176)) {
         previous = null;
         continue;
       }
@@ -412,7 +495,10 @@ export function buildWorldDressing(kit, group) {
 
   // Damaged waist-high timber fences delineate paddocks on the open approaches.
   for (const sign of [-1, 1]) {
-    for (const [x, start, bays] of [[-34, 179, 15], [33, 249, 14], [-57, 251, 9], [53, 174, 13], [-122, 190, 15]]) {
+    const paddocks = isOrchard
+      ? [[-49,11,14],[58,12,15],[-99,119,19],[131,32,10],[-197,58,23],[162,175,8]]
+      : [[-34,179,15],[33,249,14],[-57,251,9],[53,174,13],[-122,190,15]];
+    for (const [x, start, bays] of paddocks) {
       for (let i = 0; i < bays; i++) {
         const z = sign * (start + i * 2.65);
         if (rand() < .13 || !clearSite(x, z)) continue;
@@ -437,7 +523,7 @@ export function buildWorldDressing(kit, group) {
       const a = rand() * TAU, r = (wreck ? 1.3 : .65) + rand() ** 1.5 * (wreck ? 4.95 : 2.5);
       const x = p.x + cos(a) * r, z = p.z + sin(a) * r;
       if (Math.abs(x) < 2.6) continue;
-      const y = Math.abs(x) < 9.4 && Math.abs(z) <= 46 ? 4.5 : ground(x, z);
+      const y = !isOrchard && Math.abs(x) < 9.4 && Math.abs(z) <= 46 ? 4.5 : ground(x, z);
       if (y < 0) continue;
       const size = .06 + rand() ** 2 * .31;
       const scrap = wreck && i % 8 === 0;
@@ -450,7 +536,8 @@ export function buildWorldDressing(kit, group) {
   // tarpaulin on ridge poles, open ends, guy stakes, stacked dunnage and drums.
   const barrels = [];
   for (const sign of [-1, 1]) {
-    for (const [x, z0] of [[-22, 252], [29, 218]]) {
+    const depots = isOrchard ? [[145*sign, 118], [-147*sign, 179]] : [[-22, 252], [29, 218]];
+    for (const [x, z0] of depots) {
       const z = z0 * sign, y = ground(x, z);
       for (const side of [-1, 1]) {
         piece(x + side * 2.4, y + 1.12, z, .095, 2.32, .095, 0x514437);
@@ -531,7 +618,7 @@ export function buildWorldDressing(kit, group) {
 export function tacticalModelScale(height, vehicle) {
   const distance = Math.max(0, height - 22);
   const boost = 1 - Math.exp(-distance / 79);
-  return vehicle ? 1.09 + .32 * boost : 1.23 + .96 * boost;
+  return vehicle ? 1.13 + .316 * boost : 1.31 + .89 * boost;
 }
 
 // Bolt-on field equipment. Bake the paint and hardware into one draw per kit,
@@ -589,15 +676,57 @@ function reconKit(faction) {
 }
 
 export function fitSpecialistKit(cache, target, variant, role, faction) {
-  if (!variant) return;
-  const key = variant === 'recon' ? variant + faction : variant + role + target.name;
+  if (!variant && !['standing','crouched','prone'].includes(target.name)) return;
+  const key = [variant || 'line', role, faction, target.name].join('/');
+
   if (!cache.has(key)) {
     const parts = [];
     // The field GLBs have distinct kneeling, standing and prone weapon anchors.
     const low = target.name === 'crouched', prone = target.name === 'prone';
     const top = low ? 1.25 : 1.78;
     const z = low ? -.12 : .12;
-    if (variant === 'scout' && !prone) {
+    const tape = faction === 'orelia' ? 0xe4b349 : 0xd75c4c;
+    const webbing = faction === 'orelia' ? 0x706847 : 0x495547;
+    if (!variant && (role === 'leader' || role === 'rto' || role === 'at' || role === 'loader' || role === 'rifle')) {
+      // Upright packs are centred behind the vest. A prone soldier carries
+      // the same load on top of the shoulders, parallel to the spine.
+      const x = -.018, y = prone ? .417 : top-.465, back = prone ? .008 : z-.399;
+      const roll = prone ? Math.PI/2 : 0;
+      const outward = prone ? [0,1,0] : [0,0,-1];
+      const up = prone ? [0,0,1] : [0,1,0];
+      function pack(shape,tint,dx,dy,dz,w,h,d,rx=0,ry=0,rz=0) {
+        parts.push([shape,tint,x+dx,y+dy*up[1]+dz*outward[1],back+dy*up[2]+dz*outward[2],
+          w,h,d,roll+rx,ry,rz]);
+      }
+      const radio=role==='leader' || role==='rto';
+      pack('box',webbing,0,0,0,.332,.37,.161);
+      pack('box',0x353d31,0,.166,0,.348,.069,.186);
+      pack('box',radio?tape:0x4d5138,0,.103,.083,.286,.052,.024);
+      for(const side of [-1,1]) {
+        pack('box',0x373d2a,side*.103,-.013,.08,.028,.357,.037);
+        pack('box',webbing,side*.082,-.055,.114,.138,.164,.068);
+        pack('box',0x292c25,side*.082,.01,.15,.149,.027,.019);
+      }
+      if (radio && !prone) {
+        pack('box',0x30342c,.148,.092,.024,.095,.318,.138);
+        pack('tube',0x171d18,.143,.462,.024,.017,.445,.017,0,0,-.065);
+        pack('tube',0x333429,.143,.275,.024,.036,.115,.036);
+      } else if (role === 'at' || role === 'loader') {
+        // The tube seats against the rear webbing. Both retaining straps
+        // run through the pack and around the tube, including when prone.
+        for (const [dy,d,span,tint] of [[0,.141,.86,0x5d6544],[.425,.163,.078,0x292d28],[-.425,.163,.08,0x292d28],[.245,.145,.068,0xbbae71]]) {
+          pack('tube',tint,-.116,dy,.113,d,span,d);
+        }
+        for (const dy of [-.132,.132]) {
+          pack('tube',0x37392d,-.116,dy,.113,.155,.045,.155);
+          pack('box',0x4d5039,-.08,dy,.105,.214,.04,.091);
+          pack('box',0x858168,.008,dy,.15,.051,.051,.018);
+        }
+      } else {
+        pack('tube',0x8d7c58,0,-.205,.017,.141,.385,.141,0,0,Math.PI/2);
+        for (const side of [-1,1]) pack('tube',0x35392c,side*.125,-.205,.017,.147,.033,.147,0,0,Math.PI/2);
+      }
+    } else if (variant === 'scout' && !prone) {
       const rand = randomStream(686);
       for (let i = 0; i < 19; i++) {
         const angle = i * 2.4;
@@ -608,7 +737,7 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
       }
       parts.push(['tube', 0x494e36, 0, top - .48, z - .366, .19, .48, .19, 0, 0, Math.PI / 2],
         ['tube', 0x232920, .17, top - .04, z - .35, .016, .75, .016]);
-    } else if (variant === 'support' && role === 'mg') {
+    } else if ((!variant || variant === 'support') && role === 'mg') {
       const [x, y, muzzle] = prone ? [-.05, .27, 1.14] : low ? [-.01, .966, .703] : [-.03, 1.51, .94];
       parts.push(['tube', 0x30332e, x, y, muzzle + .092, .06, .42, .06, Math.PI / 2],
         ['tube', 0x191b19, x, y, muzzle + .306, .082, .095, .082, Math.PI / 2],
@@ -627,9 +756,63 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
         ['box', 0x434941, .242, top + .015, z - .52, .22, .092, .102, 0, 0, -.19]);
     }
     const kit = variant === 'recon' ? reconKit(faction) : parts.length ? equipmentMesh(parts) : null;
-    if (kit) kit.name = 'kit_' + variant;
+    if (kit) kit.name = 'kit_' + (variant || role);
     cache.set(key, kit);
   }
   const mesh = cache.get(key)?.clone();
   if (mesh) target.add(mesh);
+}
+
+// Strapped tarpaulins, radio cases and a rolled net on the rear deck.
+// The tank's basket belongs to the turret, so the load slews with it.
+export function fitVehicleStores(cache, model, type, faction, recon) {
+  const mount = type === 'tank' ? model.getObjectByName('Turret') : model;
+  if (!mount) return;
+  const key = [type,faction,Boolean(recon)].join('/');
+  if (!cache.has(key)) {
+    const canvas=faction==='orelia' ? 0x958461 : 0x667054;
+    const strap=0x37392b, buckle=0x908875;
+    const parts=[];
+    const tank=type==='tank';
+    const y=tank ? .65 : type==='ifv' ? 1.53 : 1.97;
+    const z=tank ? -1.99 : type==='ifv' ? -2.36 : -2.11;
+    const x=tank ? -.55 : recon ? -.99 : -.76;
+    const length=tank ? .91 : recon ? .45 : .82;
+    if (!recon) {
+      // Tie-downs close around the bedroll, with folds at the ends.
+      const rollY=y+.132;
+      for(const [dx,span,r,tint] of [[0,length,.32,canvas],[-.486,.036,.31,0x4a4832],[.486,.036,.31,0x4a4832],
+        [-.509,.018,.221,canvas],[.509,.018,.221,canvas],[-.527,.025,.116,0x524731],[.527,.025,.116,0x524731]]) {
+        parts.push(['tube',tint,x+dx*length,rollY,z,r,span,r,0,0,Math.PI/2]);
+      }
+      for(const side of [-1,1]) {
+        parts.push(['tube',strap,x+side*length*.31,rollY,z,.34,.071,.34,0,0,Math.PI/2],
+          ['box',buckle,x+side*length*.31,rollY+.171,z,.087,.026,.058]);
+      }
+    }
+    const crateX=recon ? -.95 : .568;
+    const crateZ=recon ? -2.996 : z;
+    const width=recon ? .414 : .683;
+    parts.push(['box',0x424735,crateX,y+.098,crateZ,width,.28,.437],
+      ['box',0x696951,crateX,y+.253,crateZ,width+.037,.059,.475],
+      ['box',0x393c31,crateX,y+.294,crateZ,.19,.03,.046]);
+    for (const side of [-1,1]) {
+      const cx=crateX+side*width*.325;
+      parts.push(['box',strap,cx,y+.136,crateZ,.052,.314,.489],
+        ['box',buckle,cx,y+.204,crateZ-.25,.066,.089,.025]);
+    }
+    if (!tank && !recon) {
+      for (const dx of [-.23,0,.23]) {
+        parts.push(['box',canvas,dx,y+.052,z-.58,.211,.247,.352],
+          ['box',strap,dx,y+.174,z-.58,.214,.044,.356],
+          ['box',0x33342e,dx,y+.198,z-.58,.046,.015,.365]);
+      }
+    }
+    const kit=equipmentMesh(parts);
+    kit.name='Field_stores';
+    cache.set(key,kit);
+  }
+  const kit=cache.get(key).clone();
+  mount.add(kit);
+  return kit;
 }

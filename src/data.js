@@ -6,26 +6,26 @@ export const GAME_CONCEPT = {
     {
       code: 'RECON',
       title: 'Read the ground',
-      summary: 'Check the overhead map for cover. Follow a squad as it approaches the river.',
+      summary: 'Check the overhead map for cover. Follow a squad as it approaches a flag.',
       specs: ['O · Command map', 'V · Change view', 'T · Follow', 'C · Cutaway', 'N · North up']
     },
     {
       code: 'MOVEMENT',
       title: 'Leave room to turn',
       summary: 'Right-click to move. Drag with the right button to set the direction your unit will face.',
-      specs: ['Q · Advance', 'J · Rush', 'X · Assault', 'H · Halt', 'R · Fall back']
+      specs: ['K · Seek cover', 'Q · Advance', 'J · Rush', 'X · Assault', 'H · Halt', 'R · Fall back']
     },
     {
       code: 'CONTACT',
       title: 'Break the sightline',
-      summary: 'Smoke blocks both sides’ view. Move while the screen holds and watch your ammunition.',
-      specs: ['G · Unit smoke', 'B · Smoke barrage', 'E · Mortar fire', 'F · Hold fire', 'L · Last alert']
+      summary: 'Fire from your position. Click a visible enemy to focus fire or ground to cover a move for 12 seconds.',
+      specs: ['G · Unit smoke', 'B · Smoke barrage', 'E · Mortar fire', 'F · Fire', 'Shift+F · Hold fire']
     },
     {
       code: 'COMMAND',
       title: 'Plan the next bound',
-      summary: 'Drag to select several units. In solo play, pause to give each squad a route.',
-      specs: ['P · Opening plans', 'Space · Pause', 'Backspace · Undo order', 'Shift · Queue', 'Z · Select all']
+      summary: 'Select a commander to rally shaken infantry within 55 m. In solo play, pause to plan orders.',
+      specs: ['Y · Rally', 'I · Next idle', 'P · Opening plans', 'Space · Pause', 'Backspace · Undo order', 'Shift · Queue', 'Z · Select all']
     }
   ],
   controlsComparison: [
@@ -47,7 +47,7 @@ export const GAME_CONCEPT = {
     {
       area: 'Fire and smoke',
       cc1997: 'Select smoke or ambush from the squad menu.',
-      modern: 'Press F to hold fire, G for local smoke or B to target an off-map screen.'
+      modern: 'Press F to fire from position, Shift+F to hold fire or G for local smoke.'
     }
   ],
   vfxSpecs: [

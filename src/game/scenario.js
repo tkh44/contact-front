@@ -1,0 +1,23 @@
+// Each document owns one immutable map, including offline builds. The CLI
+// keeps its original Siversk default so older audit and replay fixtures work.
+function initialMap() {
+  if (typeof window === 'undefined') {
+    return typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP === 'orchard' ? 'orchard' : 'siversk';
+  }
+  const requested = new URLSearchParams(window.location.search).get('map');
+  const key = 'contact-front.last-map';
+  if (requested === 'orchard' || requested === 'siversk') {
+    try { window.localStorage.setItem(key,requested); } catch { /* Storage is optional. */ }
+    return requested;
+  }
+  try {
+    const previous = window.localStorage.getItem(key);
+    if (previous === 'orchard' || previous === 'siversk') return previous;
+    if (window.localStorage.getItem('contact-front.siversk.solo.1')) return 'siversk';
+  } catch { /* Private browsing and local files may deny storage. */ }
+  return 'orchard';
+}
+
+export const mapId = initialMap();
+export const isOrchard = mapId === 'orchard';
+export const mapName = isOrchard ? 'Orchard Vale' : 'Siversk Steel Bridge';

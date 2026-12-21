@@ -17,8 +17,9 @@ const read = name => fs.readFileSync(path.join(root, name));
 const errors = [];
 const virtualConsole = new VirtualConsole();
 virtualConsole.on('jsdomError', error => errors.push(error.cause || error));
+const orchard = process.argv.includes('--orchard');
 const { window } = new JSDOM(read('index.html'), {
-  virtualConsole, url: 'http://localhost/#play', pretendToBeVisual: true
+  virtualConsole, url: orchard ? 'http://localhost/#play' : 'http://localhost/?map=siversk#play', pretendToBeVisual: true
 });
 const { document } = window;
 const nativeFetch = globalThis.fetch;
@@ -145,6 +146,83 @@ async function run(game) {
   assert.equal(state().phase, 'preview');
   assert.ok(el('#game-battle-canvas').getContext('2d').getImageData(682, 384, 1, 1).data[3],
     'Field map should paint the center of the canvas');
+  if (orchard) {
+    click('#guided-battle');
+    frames();
+    key('z');
+    assert.equal(renderer.selectedUnitIds.size,5);
+    click('[data-filter="infantry"]');
+    assert.equal(renderer.selectedUnitIds.size,4);
+    click('[data-tool="SEEK_COVER"]');
+    renderer.callbacks.onWorldClick({x:-42,z:156});
+    assert.equal(renderer.plannedOrders[0].orderType,'SEEK_COVER');
+    assert.equal(renderer.plannedOrders[0].unitIds.length,4);
+    key('i');
+    assert.ok(renderer.selectedUnitIds.has('orelia_5'));
+    key('Backspace');
+    const officer = state().units.find(u=>u.faction==='orelia' && u.isOfficer);
+    officer.suppression=67;
+    key('1');
+    click('[data-tool="RALLY"]');
+    key('y');
+    assert.equal(renderer.plannedOrders.length,1);
+    assert.equal(renderer.plannedOrders[0].cmd,'RALLY');
+    key('Backspace');
+    officer.suppression=0;
+    key('3');
+    console.log('PASS  Group filters, Seek cover, idle cycle and single-use Rally planning');
+    key('q');
+    click('[data-focus-vl="1"]');
+    key('p');
+    click('#orders-apply');
+    key(' ');
+    frames(6);
+    assert.match(el('#coach-step').textContent,/Watch the Junction/);
+    // Reproduce a sighting while the player is watching another squad.
+    key('2');
+    const [own, foe] = ['orelia','severia'].map(faction =>
+      state().units.find(u => u.faction === faction && u.variant === 'scout'));
+    Object.assign(own, { x:0, z:62 });
+    Object.assign(foe, { x:0, z:22 });
+    frames(18);
+    assert.match(el('#coach-step').textContent,/First contact/);
+    const tick = state().tick;
+    frames(8);
+    assert.equal(state().tick,tick);
+    assert.equal(renderer.followId,own.id);
+    assert.ok(renderer.selectedUnitIds.has(own.id));
+    assert.equal(own.autoTargetId,foe.id);
+    key('f');
+    renderer.callbacks.onWorldClick({x:foe.x,z:foe.z,targetUnitId:foe.id});
+    assert.equal(renderer.plannedOrders[0].orderType,'FIRE');
+    key(' ');
+    frames(12);
+    assert.ok(state().tick > tick);
+    assert.equal(own.fireOrder.targetUnitId,foe.id);
+    assert.match(el('#coach-step').textContent,/Hold two flags/);
+    click('#coach-close');
+    console.log('PASS  Orchard guided engagement pauses once, follows the shooter and accepts a Fire order');
+    // Deposit an objective change late in the fixture and end on the next tick.
+    const final = state();
+    final.tick = 900;
+    final.maxTicks = 901;
+    final.controlHistory = [{tick:720,id:final.vls[0].id,before:null,after:'orelia',points:20}];
+    frames(5);
+    assert.match(el('#game-aar-modal').textContent,/FIRST LIGHT/);
+    click('[data-inspect="0"]');
+    assert.ok(el('#game-aar-modal').hidden);
+    click('#btn-hud-briefing');
+    click('[data-watch="0"]');
+    assert.equal(state().tick,420);
+    assert.equal(el('#hud-phase-badge').textContent,'REPLAY');
+    assert.ok(el('[data-cmd="FIRE"]').disabled);
+    key('Escape');
+    assert.equal(state(),final);
+    assert.ok(!el('#game-aar-modal').hidden);
+    assert.ok(el('#btn-aar-rematch'));
+    console.log('PASS  Inspect a control change, watch its approach and return to the original solo report');
+    return;
+  }
   assert.match(el('.brief-story').textContent, /fuel convoy/);
   const tasks = () => [...document.querySelectorAll('[data-task]')].map(n => n.dataset.task);
   assert.deepEqual(tasks(), ['3','5','0']);
@@ -220,7 +298,13 @@ async function run(game) {
   assert.equal(renderer.plannedOrders.length, 1);
   key('Backspace');
   assert.equal(renderer.plannedOrders.length, 0);
-  key('f'); key('f');
+  key('f');
+  assert.equal(renderer.targetingMode,'FIRE');
+  renderer.callbacks.onWorldClick({ x:tank.x, z:tank.z - 70 });
+  assert.equal(renderer.plannedOrders.at(-1).orderType,'FIRE');
+  key('Backspace');
+  assert.equal(renderer.plannedOrders.length,0);
+  key('F', {shiftKey:true}); key('F', {shiftKey:true});
   key('g'); key('g');
   assert.equal(renderer.plannedOrders.filter(c => c.cmd === 'POP_UNIT_SMOKE').length, 1);
   key('q');
@@ -464,11 +548,13 @@ async function run(game) {
   key(' ');
   frames(16);
   assert.equal(state().units.filter(u=>u.faction === 'severia' && u.waypoints.length).length, 10);
+  const enemyAdvance = state().units.filter(u=>u.faction === 'orelia' && u.waypoints.length);
+  assert.deepEqual(enemyAdvance.map(u=>u.variant), ['scout'], 'The advance patrol moves before the main column');
   key(' ');
   key('1');
   key('@', { code:'Digit2', shiftKey:true });
   key('8', {altKey:true});
-  key('f');
+  key('F', {shiftKey:true});
   const savedTick = state().tick;
   const savedHash = computeStateHash(state());
   click('#btn-hud-briefing');

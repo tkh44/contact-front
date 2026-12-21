@@ -1,3 +1,4 @@
+import { isOrchard } from './scenario.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Zero Math.random(), zero state mutation. Produces standard command batches for stepGameState().
 
@@ -64,6 +65,24 @@ export function computeAiCommands(state, faction) {
   const myUnits = state.units.filter((u) => u.alive && u.faction === faction);
   if (myUnits.length === 0) return [];
 
+  // First Light teaches one pressure at a time. The defenders secure their
+  // farm, contest the crossroads on foot, then commit their reserve.
+  if (isOrchard) {
+    const south = faction === 'orelia';
+    const home = state.vls[south ? 1 : 2];
+    const orders = [];
+    for (const u of myUnits) {
+      const guards = u.variant === 'scout' || u.variant === 'support';
+      const delay = guards ? 12 : u.isVehicle ? 60 : 32;
+      const goal = guards ? home : state.vls[0];
+      if (state.tick < delay * SIM_TICK_RATE || u.waypoints.length || u.garrisonBuildingId ||
+          u.moraleState !== 'Stable' || dist2D(u.x,u.z,goal.x,goal.z) < goal.radius * 0.75) continue;
+      orders.push({ cmd:'ORDER_UNITS', faction, orderType:'ATTACK_MOVE', unitIds:[u.id],
+        x:goal.x, z:goal.z, facingYaw:south ? Math.PI : 0 });
+    }
+    return orders;
+  }
+
   const enemyFaction = faction === 'orelia' ? 'severia' : 'orelia';
   const spottedEnemies = state.units.filter(
     (u) => u.alive && u.faction === enemyFaction && isSpottedToFaction(u, faction)
@@ -100,7 +119,7 @@ export function computeAiCommands(state, faction) {
   }
 
   // 2. Off-Map HE Mortar Doctrine: hammer spotted enemy garrisons, ATGM teams, or bridgehead clusters!
-  if (offmap.he > 0 && offmap.heCooldown <= 0 && spottedEnemies.length > 0 && state.tick >= SIM_TICK_RATE * 8) {
+  if (offmap.he > 0 && offmap.heCooldown <= 0 && spottedEnemies.length > 0 && state.tick >= SIM_TICK_RATE * 45) {
     let bestTarget = null;
     let bestVal = 0;
 
@@ -127,7 +146,7 @@ export function computeAiCommands(state, faction) {
       }
     }
 
-    if (bestTarget && bestVal >= 58) {
+    if (bestTarget && bestVal >= 85) {
       cmds.push({
         cmd: 'CALL_OFFMAP',
         faction,
@@ -207,6 +226,11 @@ export function computeAiCommands(state, faction) {
 
   for (const u of myUnits) {
     if (busyIds.has(u.id)) continue;
+    // Let scouts find the opposition before committing the whole column.
+    // Defenders still fire and can break contact during their staging time.
+    const deployAt = u.variant === 'scout' ? 0 : u.modelKey === 'atgm' ? 8
+      : u.variant === 'recon' ? 24 : u.modelKey === 'tank' ? 48 : u.isVehicle ? 36 : 14;
+    if (state.timeSec < deployAt) continue;
 
     // Keep repair crews close to a damaged vehicle rather than sacrificing
     // them to the bridge fight. The vehicle only receives parts while halted.

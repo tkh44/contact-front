@@ -1,7 +1,10 @@
+import { INITIAL_FORESTS, getTerrainTypeAt } from './mapData.js';
+import { isOrchard } from './scenario.js';
+
 // Harvested plots measured in map metres. A winding verge and headland separate
 // each field from its neighbours. Rows run along local Z, shared with farm props.
 // Center X, center Z, width, depth, yaw, crop (straw, ploughed earth, fallow).
-export const parcels = [
+const siverskParcels = [
   [-107, 97, 90, 60, -.058, 1], [-198, 79, 75, 55, -.115, 0],
   [-100, 175, 106, 80, -.05, 0], [-178, 164, 37, 105, .03, 2],
   [-28, 154, 22, 128, .026, 2], [62, 98, 76, 57, -.068, 0],
@@ -19,6 +22,50 @@ export const parcels = [
   [-272,-125, 51, 39, -.17, 0], [139,-169, 72, 52, .135, 2],
   [282,-281, 111, 59, -.067, 2], [407,-264, 95, 84, -.06, 0]
 ];
+
+// Larger strips on the valley floor leave the three road junctions open.
+// The fruit groves are real cover volumes and use their own planting grid.
+const orchardParcels = [
+  [-72,-37,65,47,.039,0], [-62,-94,86,51,-.078,2],
+  [-67,-153,83,54,.033,0], [56,-146,76,71,-.098,1],
+  [49,-85,52,33,.061,0], [85,-29,41,35,.096,2],
+  [-66,146,76,74,-.048,2], [-52,82,47,38,.05,0],
+  [-87,29,36,32,.040,1], [65,52,83,61,-.065,0],
+  [56,120,74,51,.086,1], [70,171,64,32,-.05,2],
+  [-183,-43,88,60,.061,2], [-184,-127,85,88,-.108,1],
+  [174,52,73,76,.048,2], [174,141,75,91,-.063,0],
+  [-285,51,131,72,-.047,0], [-268,142,119,89,.017,2],
+  [255,-48,91,67,.048,0], [278,-133,123,79,-.09,1],
+  [-283,-116,72,140,-.013,0], [297,114,131,124,.046,2],
+  [-394,-69,112,93,.061,1], [-390,-157,103,61,-.035,2],
+  [-418,106,93,142,-.12,1], [404,-105,101,139,-.086,2],
+  [409,68,88,97,.065,0], [409,161,77,58,.069,1],
+  [-395,268,123,72,.066,0], [-263,265,116,79,.08,1],
+  [-152,273,80,73,-.026,2], [-49,272,91,72,.039,0],
+  [75,261,95,73,-.031,2], [200,267,109,81,.054,1],
+  [326,257,118,66,-.038,0], [436,266,68,76,.072,2],
+  [-387,-269,148,76,-.07,2], [-234,-263,130,65,-.096,0],
+  [-95,-267,108,73,.036,1], [61,-262,83,71,-.092,2],
+  [167,-270,96,71,.04,0], [285,-271,99,84,-.032,1],
+  [404,-266,116,71,.081,0]
+];
+export const parcels = isOrchard ? orchardParcels : siverskParcels;
+
+// Use a common planting grid across adjacent circular cover volumes. Assign
+// each tree to a single grove where the volumes overlap, for canopy cutaway.
+export function orchardRows(grove) {
+  const trees = [];
+  const radius = grove.radius - 1.6;
+  for (let x = Math.ceil((grove.x - radius)/7)*7; x <= grove.x + radius; x += 7) {
+    for (let z = Math.ceil((grove.z - radius)/6)*6; z <= grove.z + radius; z += 6) {
+      if ((x-grove.x)**2 + (z-grove.z)**2 > radius**2 || getTerrainTypeAt(x,z) !== 'forest') continue;
+      const first = INITIAL_FORESTS.find(f => f.kind === 'orchard' &&
+        (x-f.x)**2 + (z-f.z)**2 <= (f.radius-1.6)**2);
+      if (first?.id === grove.id) trees.push({x,z});
+    }
+  }
+  return trees;
+}
 
 // Red stores signed distance to the nearest rounded headland. The remaining
 // channels carry planting direction and crop. Evaluate once, not per pixel.
@@ -69,6 +116,7 @@ export const harvestShader = `
   float scrape = 1. - smoothstep(.18,.55+fwidth(edge)*.38, abs(edge-1.15));
   vec3 stubble = mix(vec3(.258,.171,.072),vec3(.126,.082,.05),plowed);
   stubble = mix(stubble,vec3(.122,.139,.061),fallow);
+  ${isOrchard ? 'stubble *= mix(vec3(1.28,1.33,.97),vec3(.94,1.42,.92),fallow);' : ''}
   stubble *= .65 + .51*macroN + .20*plot.a + .46*(swath-.5) + .25*wear;
   stubble *= 1. + (.12 + .07*plowed)*furrow - .30*pair - .28*scrape;
   float openGround = smoothstep(1.,1.84,min(roadDist.r,min(roadDist.g,roadDist.b)))
