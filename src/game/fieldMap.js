@@ -5,7 +5,7 @@ import {
   INITIAL_PROPS, getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
-import { AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE } from './simCore.js';
+import { AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
 import { isOrchard } from './scenario.js';
 import { parcels, orchardRows } from './farmland.js';
@@ -402,7 +402,48 @@ export function drawEngagements(ctx,state,selection,project,tag,width,height,cha
   ctx.restore();
 }
 
-export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
+// Both views use the same clock. Leaving a crew selected is optional after
+// firing. Never show the other side's flight plans through the fog of war.
+function drawMortarTiming(ctx, state, side, project, tag, suggestion, aim) {
+  const marker = (x,z,progress,color,label,risk) => {
+    const p = project(x,z);
+    if (!p.visible) return;
+    ctx.save();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#101b20df';
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,13,0,tau);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,13,-tau/4,tau*(progress-.25));
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,3,0,tau);
+    ctx.fill();
+    ctx.restore();
+    if (label) tag(p,label,color,risk,24);
+  };
+  if (suggestion) {
+    const near = aim && Math.hypot(aim.x-suggestion.x,aim.z-suggestion.z)<20;
+    marker(suggestion.x,suggestion.z,1,'#71cafc',near ? '' : 'SCREEN HERE',false);
+  }
+  let shown;
+  for (const p of state.projectiles || []) {
+    if (p.kind !== 'mortar' || p.faction !== side || shown?.has(p.attackerId)) continue;
+    (shown ??= new Set()).add(p.attackerId);
+    const risk = !p.smoke && state.units.some(u=>u.faction === side && u.alive &&
+      Math.hypot(u.x-p.aimX,u.z-p.aimZ) <= p.radius);
+    const label = (p.smoke ? 'SMOKE' : 'HE') + ' · ' + (p.ttl/SIM_TICK_RATE).toFixed(1) + 's' +
+      (risk ? ' · FRIENDLIES' : '');
+    marker(p.aimX,p.aimZ,1-p.ttl/p.durationTicks,risk ? '#ff907b' : p.smoke ? '#a3d8ff' : '#ffca79',label,risk);
+  }
+}
+
+export function drawFireLanes(ctx, state, units, pending, aim, project, tag, side, suggestion) {
+  drawMortarTiming(ctx, state, side, project, tag, suggestion, aim);
   const lanes = [];
   for (const u of units) {
     let order = u.fireOrder;
@@ -411,7 +452,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
       if (!cmd.unitIds?.includes(u.id)) continue;
       if (cmd.cmd === 'SET_HOLD_FIRE' && cmd.holdFire) order = null;
       if (cmd.cmd !== 'ORDER_UNITS') continue;
-      if (cmd.orderType === 'FIRE') order = cmd;
+      if (cmd.orderType === 'FIRE' || cmd.orderType === 'SMOKE_FIRE') order = cmd;
       else if (!cmd.queue) order = null;
     }
     const preview = Boolean(aim);
@@ -419,13 +460,15 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
     const point = aim || (order.targetUnitId
       ? state.units.find(t => t.id === order.targetUnitId && visibleEnemy(u.faction,t)) : {x:order.x,z:order.z});
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) continue;
-    const solution = fireSolution(state, u, point);
+    const smoke = preview ? !!aim.smoke : order.orderType === 'SMOKE_FIRE';
+    const solution = fireSolution(state, u, point, smoke ? 'SMOKE_FIRE' : 'FIRE');
     if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') solution.reason = 'RETREATING';
-    const planned = !preview && order.orderType === 'FIRE';
-    const danger = !solution.reason && u.modelKey === 'tank' && !point.isVehicle &&
+    const planned = !preview && order.cmd === 'ORDER_UNITS';
+    const ordnance = u.crewWeapon === 'mortar' || u.crewWeapon === 'gun';
+    const danger = !smoke && !solution.reason && (ordnance || (u.modelKey === 'tank' && !point.isVehicle)) &&
       state.units.some(ally => ally.faction === u.faction && ally.alive &&
-        Math.hypot(ally.x-point.x,ally.z-point.z) <= 13.5);
-    lanes.push({u,point,solution,planned,danger});
+        Math.hypot(ally.x-point.x,ally.z-point.z) <= (ordnance ? solution.radius + solution.scatter : 13.5));
+    lanes.push({u,point,solution,planned,danger,smoke,ordnance});
   }
   if (!lanes.length) return;
 
@@ -440,11 +483,11 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
     lanes.unshift(lead);
   }
   for (const lane of lanes) {
-    const { u, point, solution, planned } = lane;
+    const { u, point, solution, planned, smoke, ordnance } = lane;
     const { range, reason, radius } = solution;
     const source = project(u.x,u.z,u.y), end = project(point.x,point.z,point.y);
     const risk = lane.danger || (lane === lead && aim && ready.some(other => other.danger));
-    const color = reason || risk ? '#ff967c' : aim ? '#94f1c9' : planned ? '#ffbf7d' : '#ff805b';
+    const color = reason || risk ? '#ff967c' : smoke ? '#a3d8ff' : aim ? '#94f1c9' : planned ? '#ffbf7d' : '#ff805b';
     const stroke = (dash, width) => {
       ctx.setLineDash(dash);
       ctx.strokeStyle = '#161614cf';
@@ -455,10 +498,30 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
       ctx.stroke();
       ctx.setLineDash([]);
     };
+    const blocked = aim && ['RIDGE','WOODS','BLOCKED'].includes(reason)
+      ? shotBlockPoint(state,u,solution.target) : null;
     ctx.beginPath();
     ctx.moveTo(source.x,source.y);
-    ctx.lineTo(end.x,end.y);
-    stroke(reason ? [3,5] : planned ? [11,4,2,4] : [], 1.8);
+    if (blocked) {
+      const stop = project(blocked.x,blocked.z);
+      ctx.lineTo(stop.x,stop.y);
+      ctx.strokeStyle = '#94f1c9';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(stop.x,stop.y,4.5,0,tau);
+      ctx.fillStyle = '#ff967c';
+      ctx.fill();
+      if (lane === lead && stop.visible && Math.hypot(end.x-stop.x,end.y-stop.y)>78)
+        tag(stop,'BLOCKED AT ' + Math.round(Math.hypot(blocked.x-u.x,blocked.z-u.z)) + ' m',color,true,20);
+      ctx.beginPath();
+      ctx.moveTo(stop.x,stop.y);
+    }
+    if (u.crewWeapon === 'mortar' && !reason) {
+      const arc = Math.min(94,Math.hypot(end.x-source.x,end.y-source.y)*.22);
+      ctx.quadraticCurveTo((source.x+end.x)/2,(source.y+end.y)/2-arc,end.x,end.y);
+    } else ctx.lineTo(end.x,end.y);
+    stroke(reason ? [3,5] : planned ? [11,4,2,4] : u.crewWeapon === 'mortar' ? [6,4] : [], 1.8);
 
     // Preserve distinct rings when weapons have different effect radii.
     const key = [point.x,point.z,radius].join('/');
@@ -477,6 +540,17 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
       ctx.fillStyle = color+'1c';
       ctx.fill();
       stroke(planned ? [5,4] : [], 1.45);
+      if (ordnance && solution.scatter > 0 && !smoke && !reason) {
+        const outer = radius + solution.scatter;
+        ctx.beginPath();
+        for (let i=0; i<=40; i++) {
+          const a = i*tau/40;
+          const p = project(point.x+outer*Math.cos(a),point.z+outer*Math.sin(a));
+          if (i) ctx.lineTo(p.x,p.y); else ctx.moveTo(p.x,p.y);
+          gap = Math.max(gap,end.y-p.y+6);
+        }
+        stroke([3,5],1);
+      }
     }
     ctx.beginPath();
     for (const sign of [-1,1]) {
@@ -492,16 +566,19 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag) {
       WOODS:'WOODS BLOCK FIRE', RIDGE:'RIDGE BLOCKS FIRE', MIN_RANGE:'TOO CLOSE',
       BLOCKED:'LINE BLOCKED', NO_CONTACT:'CONTACT LOST', NO_WEAPON:'NO WEAPON'
     }[reason] || reason.replaceAll('_',' '));
-    let label = focused ? 'FOCUS FIRE' : 'AREA FIRE';
+    const salvo = ordnance && (!focused || u.crewWeapon === 'mortar');
+    const rounds = !aim && !planned ? u.fireOrder.roundsLeft : Math.min(u.ammo,2);
+    let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : focused ? 'FOCUS FIRE' : 'AREA FIRE';
     if (aim) {
       const meters = Math.round(Math.hypot(u.x-point.x,u.z-point.z));
       if (problem) label = problem;
       else if (units.length > 1) label += '  ' + ready.length + '/' + units.length;
+      else if (ordnance) label += '  ·  ' + solution.flightSeconds.toFixed(1) + ' s flight';
       else if (!focused) label += '  ' + AREA_FIRE_SECONDS + ' s';
-      label += '  ·  ' + meters + ' m' + (range ? ' / ' + Math.round(range) + ' m' : '');
+      label += '  ·  ' + meters + ' m' + (range ? ' / ' + (solution.minRange ? solution.minRange+'–' : '') + Math.round(range) + ' m' : '');
     } else if (planned) label = 'PLANNED  ·  ' + (problem || label);
     else if (problem) label = problem;
-    else if (!focused) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
+    else if (!focused && !ordnance) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
     if (risk) label += '  ·  FRIENDLIES';
     tag(end,label,color,Boolean(risk),gap > 112 ? 19 : gap);
   }

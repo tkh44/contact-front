@@ -1,6 +1,8 @@
+import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
 import { drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
+import { getUnitDefinition } from './simCore.js';
 import { missionFor } from './mission.js';
 import { objectiveNames } from './commandPlan.js';
 
@@ -19,6 +21,32 @@ export function drawOperations(ctx, state, controls, project) {
   ctx.font = 'bold ' + Math.round(15 * scale) + 'px system-ui, sans-serif';
   const labels = [];
   const tasks = missionFor(side).tasks;
+  // Keep the approach readable behind a single, calibrated firing envelope.
+  // The impact preview is still computed for every shooter in a group.
+  const piece = state.units.find(u=>selected.has(u.id) && u.alive && u.faction===side &&
+    !u.abandoned && (u.crewWeapon==='mortar'||u.crewWeapon==='gun'));
+  if (piece && !controls.proposal && (!targeting || targeting==='SMOKE_FIRE' || targeting==='FIRE')) {
+    const def = getUnitDefinition(piece.typeId);
+    const [x,y] = project(piece.x,piece.z);
+    ctx.save();
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([7,5]);
+    ctx.beginPath();
+    ctx.arc(x,y,def.mainRange*m,0,Math.PI*2);
+    ctx.fillStyle = '#91f8d10c';
+    ctx.fill();
+    ctx.strokeStyle = '#91f8d1d0';
+    ctx.stroke();
+    if (def.minRange) {
+      ctx.beginPath();
+      ctx.arc(x,y,def.minRange*m,0,Math.PI*2);
+      ctx.fillStyle = '#ff9e7733';
+      ctx.fill();
+      ctx.strokeStyle = '#ff9e77da';
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   function tag(x,y,label,color,vl,task = 0) {
     const pad = task ? Math.round(26*scale) : 0;
     const w = Math.ceil(ctx.measureText(label).width) + 12 + pad;
@@ -61,8 +89,8 @@ export function drawOperations(ctx, state, controls, project) {
     const route = [...u.waypoints];
     for (const cmd of pending) {
       if (cmd.cmd !== 'ORDER_UNITS' || !cmd.unitIds.includes(u.id)) continue;
-      if (!cmd.queue || cmd.orderType === 'FIRE') route.length = 0;
-      if (cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+      if (!cmd.queue || cmd.orderType === 'FIRE' || cmd.orderType === 'SMOKE_FIRE') route.length = 0;
+      if (cmd.orderType !== 'SMOKE_FIRE' && cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
         const end = plannedPoint(state,cmd,u.id);
         if (end) route.push(end);
       }
@@ -78,6 +106,14 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  const hover = pointer && state.buildings.find(b=>{
+    const c=Math.cos(b.rotY||0), s=Math.sin(b.rotY||0);
+    const dx=pointer.x-b.x,dz=pointer.z-b.z;
+    return Math.abs(dx*c+dz*s)<=b.width/2+2 && Math.abs(dz*c-dx*s)<=b.depth/2+2;
+  });
+  if (!controls.proposal) drawGarrison(ctx,state,{side,selected,pending,targeting,hoverId:hover?.id},
+    (x,z)=>{ const [sx,sy]=project(x,z); return {x:sx,y:sy}; },
+    (p,label,color)=>tag(p.x,p.y+(p.y<48*scale?36:-36)*scale,label,color));
   const contacts = [];
   if (!targeting && !controls.proposal?.length) {
     const own = state.units.filter(u => u.alive && u.faction === side && selected.has(u.id));
@@ -147,9 +183,9 @@ export function drawOperations(ctx, state, controls, project) {
     strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s');
   }
   const aiming = targeting === 'FIRE' && pointer;
-  const aim = aiming && (mapFireTarget(state,side,pointer.x,pointer.z) || pointer);
+  const aim = targeting === 'SMOKE_FIRE' && pointer ? {...pointer,smoke:true} : aiming && (mapFireTarget(state,side,pointer.x,pointer.z) || pointer);
   const shooters = state.units.filter(u => u.alive && u.faction === side &&
-    (selected.has(u.id) || (!aim && pending.some(c => c.orderType === 'FIRE' && c.unitIds.includes(u.id)))));
+    (selected.has(u.id) || (!aim && pending.some(c => (c.orderType === 'FIRE' || c.orderType === 'SMOKE_FIRE') && c.unitIds.includes(u.id)))));
   if (!controls.proposal) tacticalPreview(ctx,state,shooters.filter(u=>selected.has(u.id)),targeting,pointer,pending,
     (x,z) => { const [sx,sy] = project(x,z); return {x:sx,y:sy}; },
     (p,label,color,risk,gap) => {
@@ -162,7 +198,7 @@ export function drawOperations(ctx, state, controls, project) {
   },(end,label,color,risk,gap) => {
     const dy = gap+13*scale;
     tag(end.x,end.y+(end.y < dy+13*scale ? dy : -dy),label,color);
-  });
+  },side,controls.suggestion);
   ctx.restore();
   return contacts.concat(labels);
 }

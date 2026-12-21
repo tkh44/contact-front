@@ -2,7 +2,7 @@ import { isOrchard } from './scenario.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Zero Math.random(), zero state mutation. Produces standard command batches for stepGameState().
 
-import { SIM_TICK_RATE } from './simCore.js';
+import { SIM_TICK_RATE, fireSolution } from './simCore.js';
 
 function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
@@ -52,6 +52,39 @@ function findBestGarrisonBuilding(state, preferKind, nearX, nearZ) {
   return best;
 }
 
+// A crew is a reserve, not another rifle squad to send across the road.
+// Only respond to visible, actionable contacts. The teaching opponent covers
+// pinned allies once, leaving lethal mortar missions to the player.
+function planCrewMission(state, faction, allies) {
+  if (state.timeSec < (isOrchard ? 65 : 45)) return null;
+  const tubes = allies.filter(u => u.crewWeapon === 'mortar' && !u.abandoned);
+  if (!tubes.length || tubes.some(u => u.fireOrder ||
+    state.tick - (u.lastCrewShotTick || 0) < 32 * SIM_TICK_RATE)) return null;
+  const targets = state.units.filter(u => u.alive && u.faction !== faction && isSpottedToFaction(u, faction));
+  if (!targets.length) return null;
+  const pinned = allies.find(u => u.moraleState === 'Pinned' && !u.isVehicle && u.crewWeapon !== 'mortar');
+  const smoke = pinned && !hasActiveSmokeNear(state, pinned.x, pinned.z);
+  if (isOrchard && (!smoke || tubes.some(u => u.lastCrewShotTick))) return null;
+  for (const tube of tubes) {
+    if (tube.moraleState !== 'Stable' || tube.waypoints.length || tube.reloadTicks || tube.setupTicks) continue;
+    for (const foe of targets) {
+      const orderType = smoke ? 'SMOKE_FIRE' : 'FIRE';
+      let x = foe.x, z = foe.z;
+      if (smoke) {
+        const d = dist2D(x, z, pinned.x, pinned.z);
+        if (d < 32 || d > 200) continue;
+        x = pinned.x + 20 * (x - pinned.x) / d;
+        z = pinned.z + 20 * (z - pinned.z) / d;
+      } else if (foe.isVehicle || foe.speed > .5 || hasPendingHeNear(state, x, z) ||
+          allies.some(u => dist2D(u.x, u.z, x, z) < 30)) continue;
+      if (!fireSolution(state, tube, {x,z}, orderType).reason) {
+        return {cmd:'ORDER_UNITS', faction, unitIds:[tube.id], orderType, x, z};
+      }
+    }
+  }
+  return null;
+}
+
 export function computeAiCommands(state, faction) {
   if (!state || state.done || state.phase !== 'battle') return [];
   if (faction !== 'orelia' && faction !== 'severia') return [];
@@ -62,15 +95,17 @@ export function computeAiCommands(state, faction) {
     return [];
   }
 
-  const myUnits = state.units.filter((u) => u.alive && u.faction === faction);
-  if (myUnits.length === 0) return [];
+  const allies = state.units.filter((u) => u.alive && u.faction === faction);
+  const mission = planCrewMission(state, faction, allies);
+  const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
+  if (myUnits.length === 0) return mission ? [mission] : [];
 
   // First Light teaches one pressure at a time. The defenders secure their
   // farm, contest the crossroads on foot, then commit their reserve.
   if (isOrchard) {
     const south = faction === 'orelia';
     const home = state.vls[south ? 1 : 2];
-    const orders = [];
+    const orders = mission ? [mission] : [];
     for (const u of myUnits) {
       const guards = u.variant === 'scout' || u.variant === 'support';
       const delay = guards ? 12 : u.isVehicle ? 60 : 32;
@@ -88,7 +123,7 @@ export function computeAiCommands(state, faction) {
     (u) => u.alive && u.faction === enemyFaction && isSpottedToFaction(u, faction)
   );
 
-  const cmds = [];
+  const cmds = mission ? [mission] : [];
   const fState = state.factions[faction];
   const offmap = fState?.offmap || { he: 0, smoke: 0, heCooldown: 0, smokeCooldown: 0 };
   const isSouth = faction === 'orelia';
@@ -212,7 +247,8 @@ export function computeAiCommands(state, faction) {
 
   // Keep the original flank detail stable. Reassigning the westernmost
   // survivor each cycle pulls the last defenders off the bridge.
-  const wing = state.units.find(u => u.faction === faction && u.modelKey === 'infantry');
+  const wing = state.units.find(u => u.faction === faction && u.modelKey === 'infantry' &&
+    u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
   const trestle = state.vls.find(v => v.id === 'vl6');
   // Vary the opening without rerolling orders at every planning tick.
   // One plan sends a second team west, the other commits the recon car

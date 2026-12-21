@@ -70,6 +70,39 @@ export function prepareMarch(mesh) {
   mesh.updateMorphTargets();
 }
 
+// The prone field kit lies along +Z. Draw one knee out beside the hip as
+// the opposite elbow reaches forward. Boots recover off the ground and
+// plant on the pull. Use the same eight-frame travel interpolator as walking.
+export function prepareCrawl(mesh) {
+  const geo = mesh.geometry, p = geo.attributes.position;
+  geo.morphTargetsRelative = true;
+  geo.morphAttributes.position = [];
+  const ease = THREE.MathUtils.smoothstep;
+  for (let f = 0; f < 8; f++) {
+    const d = new Float32Array(p.count * 3);
+    const angle = f * TAU / 8;
+    for (let i=0; i<p.count; i++) {
+      const x=p.getX(i), y=p.getY(i), z=p.getZ(i), side=x<0 ? -1 : 1;
+      const phase=angle+(side<0 ? Math.PI : 0);
+      const tuck=.5-.5*cos(phase), lift=Math.max(0,sin(phase));
+      const leg=1-ease(z,-.61,-.226), foot=1-ease(z,-.99,-.64);
+      // Bend the thigh outward in an arc, leaving the boot inside the knee.
+      const a=.82*tuck;
+      const kneeX=.407*sin(a)+.10*(cos(a)-1);
+      const kneeZ=.407*(1-cos(a))+.10*sin(a);
+      const arm=ease(z,.22,.435)*(1-ease(z,.659,.881))*ease(Math.abs(x),.131,.205);
+      const upper=ease(z,-.42,.06);
+      const sway=.036*sin(angle)*upper;
+      d[i*3]=sway + side*(leg*(kneeX*(1-foot)+.031*foot)+arm*.063*(1-tuck));
+      d[i*3+1]=leg*(.032*tuck+.067*lift*foot)+arm*.04*Math.max(0,-sin(phase))
+        + upper*.023*sin(angle)**2;
+      d[i*3+2]=leg*(kneeZ+.055*tuck*foot)+arm*.107*cos(phase);
+    }
+    geo.morphAttributes.position.push(new THREE.BufferAttribute(d,3));
+  }
+  mesh.updateMorphTargets();
+}
+
 export function setStride(mesh, phase, strength) {
   const weights = mesh.morphTargetInfluences;
   if (!weights?.length) return;
@@ -623,10 +656,12 @@ export function tacticalModelScale(height, vehicle) {
 
 // Bolt-on field equipment. Bake the paint and hardware into one draw per kit,
 // then share it between members without duplicating the body or its gait data.
-function equipmentMesh(parts) {
+export function equipmentMesh(parts) {
   const position = [], normal = [], color = [];
   for (const [shape, tint, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0] of parts) {
     const geo = shape === 'tube' ? new THREE.CylinderGeometry(.5, .5, 1, 10)
+      : shape === 'taper' ? new THREE.CylinderGeometry(.23, .5, 1, 12)
+      : shape === 'rim' ? new THREE.TorusGeometry(.43, .07, 6, 20)
       : shape === 'scrim' ? new THREE.IcosahedronGeometry(.5, 0) : new THREE.BoxGeometry();
     geo.scale(w, h, d);
     geo.rotateX(rx);
@@ -681,8 +716,9 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
 
   if (!cache.has(key)) {
     const parts = [];
+    let muzzleTip;
     // The field GLBs have distinct kneeling, standing and prone weapon anchors.
-    const low = target.name === 'crouched', prone = target.name === 'prone';
+    const low = target.name === 'crouched' || target.name === 'crew', prone = target.name === 'prone';
     const top = low ? 1.25 : 1.78;
     const z = low ? -.12 : .12;
     const tape = faction === 'orelia' ? 0xe4b349 : 0xd75c4c;
@@ -739,6 +775,7 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
         ['tube', 0x232920, .17, top - .04, z - .35, .016, .75, .016]);
     } else if ((!variant || variant === 'support') && role === 'mg') {
       const [x, y, muzzle] = prone ? [-.05, .27, 1.14] : low ? [-.01, .966, .703] : [-.03, 1.51, .94];
+      muzzleTip = [x, y, muzzle + .306 + .095 / 2];
       parts.push(['tube', 0x30332e, x, y, muzzle + .092, .06, .42, .06, Math.PI / 2],
         ['tube', 0x191b19, x, y, muzzle + .306, .082, .095, .082, Math.PI / 2],
         ['box', 0x373932, x, y, muzzle - .187, .103, .119, .45],
@@ -747,6 +784,39 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
       for (const side of [-1, 1]) {
         parts.push(['tube', 0x252520, x + .048 * side, y - .055, muzzle - .13, .024, .32, .024,
           low || prone ? -.25 : 1.32, 0, side * .34]);
+      }
+      if (variant === 'support' && low) {
+        // Rest the receiver on a deployed tripod. Travel and prone poses
+        // keep the folded bipod on the gun, clear of the ground.
+        const pivot = muzzle - .245;
+        parts.push(['box',webbing,x,y-.155,pivot,.16,.16,.18],
+          ['tube',0x34382c,x,.734,pivot,.106,.221,.106],
+          ['tube',tape,x,.76,pivot,.112,.027,.112]);
+        for (const side of [-1,1]) {
+          parts.push(['tube',0x484c38,x+side*.227,.34,pivot-.255,.048,.912,.048,.657,0,side*.6],
+            ['box',0x292d27,x+side*.45,.029,pivot-.51,.157,.06,.156]);
+        }
+        parts.push(['tube',0x434738,x,.34,pivot+.28,.049,.85,.049,-.72],
+          ['box',0x2b3027,x,.029,pivot+.56,.157,.06,.156],
+          ['box',webbing,x-.41,.15,pivot,.295,.285,.416],
+          ['box',0x303227,x-.41,.291,pivot,.31,.047,.437]);
+        for (let i=0;i<15;i++) {
+          const t=i/14;
+          parts.push(['tube',i%3===0?0x64472f:0xca9b58,x-.076-.34*t,.928-.61*t*t,pivot,.037,.15,.037,Math.PI/2]);
+        }
+      }
+    } else if (['mortar_light','mortar_medium','at_gun','field_gun'].includes(variant) && !prone) {
+      // An ammunition vest and webbed carrier stay with each crew member.
+      const gun=variant.endsWith('_gun');
+      const back=target.name==='crew'?-.406:low?-.58:-.365;
+      parts.push(['box',webbing,0,top-.45,back,.365,.433,.235],
+        ['box',0x30362b,0,top-.262,back,.393,.094,.258],
+        ['box',tape,0,top-.324,back-.119,.31,.044,.022]);
+      for(const side of [-1,1]) {
+        parts.push(['box',0x303327,side*.107,top-.46,back-.135,.031,.40,.043],
+          ['box',0x9b946d,side*.107,top-.46,back-.16,.048,.063,.031]);
+        if (!gun && role==='loader') parts.push(['tube',0x4c5438,side*.228,top-.483,back,.108,.47,.108],
+          ['tube',0x252923,side*.228,top-.258,back,.115,.052,.115]);
       }
     } else if (variant === 'engineer' && !prone) {
       parts.push(['box', 0x41463b, 0, top - .51, z - .413, .39, .525, .215],
@@ -757,6 +827,7 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
     }
     const kit = variant === 'recon' ? reconKit(faction) : parts.length ? equipmentMesh(parts) : null;
     if (kit) kit.name = 'kit_' + (variant || role);
+    if (muzzleTip) kit.userData.muzzleTip = muzzleTip;
     cache.set(key, kit);
   }
   const mesh = cache.get(key)?.clone();

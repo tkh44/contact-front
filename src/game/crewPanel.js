@@ -1,0 +1,41 @@
+import { getUnitDefinition, SIM_TICK_RATE } from './simCore.js';
+import { unitInsignia } from './insignia.js';
+
+// Keep the command visible while the weapon is busy. Only the owning commander
+// sees the gunner, ammunition ledger and time until the next action.
+export function crewPanel(state, u, projected, targeting, readOnly) {
+  const def = getUnitDefinition(u.typeId);
+  const tube = u.crewWeapon === 'mortar';
+  const seconds = ticks => (ticks / SIM_TICK_RATE).toFixed(1) + 's';
+  const order = projected || u.fireOrder?.orderType || u.order;
+  const fire = order === 'FIRE' || order === 'SMOKE_FIRE';
+  const intent = order === 'SMOKE_FIRE' ? 'Smoke' : fire ? tube ? 'HE salvo' : 'Fire'
+    : u.holdFire ? 'Hold fire' : order === 'IDLE' ? tube ? 'Stand by' : 'Defend' : order.replaceAll('_',' ');
+  const loading = u.crewActivity === 'Reloading' ? u.reloadTicks : u.crewActivity === 'Setting up' ? u.setupTicks
+    : u.crewActivity === 'Changing gunner' ? u.handoffTicks : 0;
+  const flying = state.projectiles.filter(p=>p.attackerId === u.id && p.kind === u.crewWeapon);
+  const first = flying[0];
+  const flight = first ? (first.smoke ? 'Smoke' : 'Round') + ' in flight · ' + seconds(first.ttl) : '';
+  const pieces = u.soldiers.map(s=>{
+    const operator = s.index === u.operatorIndex;
+    const role = operator ? 'Gunner' : s.role === 'loader' ? 'Loader' : s.role === 'gunner' ? 'Gunner' : 'Assistant';
+    const health = !s.alive ? 'Lost' : s.injured ? 'Hurt' : 'Fit';
+    return `<span class="crew-member ${!s.alive ? 'lost' : operator ? 'operator' : ''}" title="${role} · ${health}">${!s.alive ? '×' : operator ? 'Gunner' : s.injured ? 'Hurt' : role === 'Loader' ? 'Loader' : 'Asst.'}</span>`;
+  }).join('');
+  const ready = u.moraleState === 'Stable';
+  const status = u.abandoned ? 'Weapon abandoned' : u.crewActivity || 'Ready';
+  const tools = readOnly || u.abandoned ? '' : `<div class="squad-tools">
+    <button data-tool="FIRE" aria-pressed="${targeting==='FIRE'}" ${!u.ammo ? 'disabled':''}><kbd>F</kbd> ${tube ? 'Fire HE' : 'Fire'} · ${u.ammo}</button>
+    ${tube ? `<button data-tool="POP_SMOKE" aria-pressed="${targeting==='SMOKE_FIRE'}" ${!u.crewSmoke ? 'disabled':''}><kbd>G</kbd> Smoke · ${u.crewSmoke}</button>` : ''}
+    </div>`;
+  const hint = u.abandoned ? 'Move the survivors to cover.' : u.waypoints.length ? 'Stop to set up · ' + def.setupSeconds + 's'
+    : tube ? def.minRange + '–' + def.mainRange + ' m · O for range map' : 'Direct · ' + def.mainRange + ' m';
+  return `<div class="card-meta">${unitInsignia(u)}<div><strong>${u.shortName}</strong>
+    <div class="muted">${projected ? 'Planned · ' : ''}${intent}</div></div>
+    <span class="badge ${ready ? '' : 'crew-warning'}">${u.moraleState}</span></div>
+    <div class="crew-line"><strong>${status}</strong><span>${loading ? seconds(loading) : u.aliveCount + '/' + u.soldiers.length + ' crew'}</span></div>
+    ${tools}
+    <div class="crew-hint">${flight || hint}</div>
+    <div class="crew-members" aria-label="Weapon crew">${pieces}</div>
+    ${readOnly ? `<div class="supply-strip">Rounds ${u.ammo}${tube ? ' · Smoke ' + u.crewSmoke : ''}</div>` : ''}`;
+}

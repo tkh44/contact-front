@@ -232,3 +232,145 @@ test('stationary rifles spread their watch sectors and align with the target whe
     assert.equal(m.morphTargetInfluences[8]+m.morphTargetInfluences[9],0);
   }
 });
+
+test('both factions keep crew equipment through pose changes, travel, recoil and abandonment', async () => {
+  const r = await rendererWithTroops();
+  const {muzzleWorld} = require('./crewWeaponModels.js');
+  const {Vector3} = await import('three');
+  const types = ['mortar_light','mortar_medium','at_gun','field_gun'];
+  const state = createGameState({
+    oreliaLoadout: types.map(t=>'otf_'+t), severiaLoadout: types.map(t=>'sga_'+t)
+  });
+  state.phase='ended';
+  r._syncUnits(state);
+  assert.equal(r._unitRecords.size,8);
+  for(const rec of r._unitRecords.values()){
+    const u=rec.unitData, rig=rec.piece;
+    assert.ok(rig && rig.root.parent===rec.root);
+    assert.equal(rec.soldierSlots.filter(m=>m.name==='crew').length,2);
+    assert.ok(rig.root.children.length<=7);
+    for(const mesh of rig.root.children){
+      for(const a of Object.values(mesh.geometry.attributes))assert.ok(a.array.every(Number.isFinite));
+      assert.ok(mesh.userData.privateModel);
+    }
+    r._updateUnitReadability(rec);
+    const released=muzzleWorld(rig);
+    assert.ok(released.y>rec.root.position.y+1);
+    u.weaponRecoil=1;
+    r._updateUnitReadability(rec);
+    assert.ok(released.distanceTo(muzzleWorld(rig))>.06);
+    Object.assign(u,{weaponRecoil:0,speed:1,crewActivity:'Moving',setupTicks:180});
+  }
+  r._syncUnits(state);
+  for(const rec of r._unitRecords.values()){
+    r._updateUnitReadability(rec);
+    assert.equal(rec.activePose,'march');
+    const rig=rec.piece;
+    if(rig.packed)assert.ok(rig.packed.visible && !rig.mount.visible && !rig.tube.visible);
+    else {
+      assert.equal(rig.wheels.length,2);
+      assert.ok(!rig.stores.visible && Math.abs(rig.trails[0].rotation.y)<.1);
+      rec.root.position.z+=.25;
+      r._updateUnitReadability(rec,.1);
+      assert.ok(Math.abs(rig.wheels[0].rotation.x)>.01);
+    }
+    const u=rec.unitData;
+    Object.assign(u,{abandoned:true,abandonedX:u.x-5,abandonedZ:u.z-3,operatorIndex:-1,alive:false});
+  }
+  r._syncUnits(state);
+  for(const rec of r._unitRecords.values()){
+    rec.root.position.z+=4;
+    r._updateUnitReadability(rec);
+    const p=rec.piece.root.getWorldPosition(new Vector3());
+    assert.ok(Math.abs(p.z-rec.unitData.abandonedZ)<1e-6);
+    assert.ok(rec.root.visible && !rec.selRing.visible && !rec.soldierSlots.some(s=>s.visible));
+  }
+  r._syncUnits({units:[]});
+  assert.equal(r.unitsGroup.children.length,0);
+});
+
+test('a smoke round follows its scaled tube and then the simulated arc without a missile trail', async () => {
+  const r=await rendererWithTroops();
+  const { Group }=await import('three');
+  const { muzzleWorld }=require('./crewWeaponModels.js');
+  Object.assign(r,{vfxGroup:new Group(),_projectileRecords:new Map(),_consumedEvents:new WeakSet()});
+  r._initVfxShaders();
+  const state=createGameState({oreliaLoadout:['otf_mortar_light'],severiaLoadout:['sga_mortar_light'],autoStartBattle:true});
+  const u=state.units[0];
+  state.units[1].spottedByOrelia=false;
+  r._syncUnits(state);
+  const rec=r._unitRecords.get(u.id);
+  r._updateUnitReadability(rec);
+  const flash=[],smoke=[];
+  r._spawnMuzzleStarburst=(...v)=>flash.push(v);
+  r._spawnContrailPuff=v=>smoke.push(v);
+  const event={type:'CREW_FIRE',unitId:u.id,weapon:'mortar',smoke:true};
+  r.consumeEvents([event,event,{...event,unitId:state.units[1].id}]);
+  assert.equal(flash.length,1);
+  assert.deepEqual(flash[0].slice(0,3),muzzleWorld(rec.piece).toArray());
+  const pr={kind:'mortar',id:'a',attackerId:u.id,x:u.x,y:u.y+1.15,z:u.z,startX:u.x,startY:u.y+1.15,startZ:u.z,
+    vx:0,vy:0,vz:0,smoke:true,ttl:90,durationTicks:90};
+  state.projectiles=[pr,{...pr,id:'hidden',attackerId:state.units[1].id}];
+  r._syncLiveProjectiles(state);
+  assert.equal(r._projectileRecords.size,1);
+  const shell=r._projectileRecords.get('a');
+  assert.ok(shell.group.position.distanceTo(muzzleWorld(rec.piece))<.00001);
+  Object.assign(pr,{ttl:45,z:u.z-52,y:43,vz:-34});
+  r._syncLiveProjectiles(state);
+  assert.deepEqual(shell.group.position.toArray(),[pr.x,pr.y,pr.z]);
+  assert.equal(smoke.length,1);
+  r._syncLiveProjectiles({projectiles:[]});
+  assert.equal(r.vfxGroup.children.length,0);
+});
+
+test('Sneak alternates knees with movement, freezes on pause and stops in cover',async()=>{
+  const r=await rendererWithTroops();
+  const state=createGameState({oreliaLoadout:['otf_rifle'],severiaLoadout:['sga_support'],autoStartBattle:true});
+  state.phase='ended';
+  for (const u of state.units) Object.assign(u,{pose:'prone',speed:.81,order:'SNEAK'});
+  r._syncUnits(state);
+  for(const rec of r._unitRecords.values()){
+    const slot=rec.soldierSlots[0], frames=slot.geometry.morphAttributes.position;
+    assert.equal(frames.length,8);
+    for(const f of frames)assert.ok(f.array.every(Number.isFinite));
+    const x0=frames[0].array.filter((v,i)=>i%3===0);
+    const x4=frames[4].array.filter((v,i)=>i%3===0);
+    assert.ok(Math.min(...x0)<-.20 && Math.max(...x4)>.20);
+    rec.root.position.z+=.1;
+    r._animateFormation(rec,1/15);
+    const weights=slot.morphTargetInfluences.slice();
+    assert.ok(weights.some(w=>w>.1));
+    r._animateFormation(rec,0);
+    assert.deepEqual(weights,slot.morphTargetInfluences);
+    rec.unitData.speed=0;
+    for(let i=0;i<35;i++) r._animateFormation(rec,1/30);
+    assert.ok(slot.morphTargetInfluences.every(w=>w===0));
+  }
+});
+
+test('support MG bursts originate at the correct scaled muzzle when braced or prone', async () => {
+  const r = await rendererWithTroops();
+  const { Vector3 } = await import('three');
+  const state = createGameState({oreliaLoadout:['otf_support'],severiaLoadout:['sga_rifle'],autoStartBattle:true});
+  const u = state.units[0];
+  r._consumedEvents = new WeakSet();
+  const flash = [], tracer = [];
+  r._spawnMuzzleStarburst = (...v) => flash.push(v);
+  r.spawnTracer = (...v) => tracer.push(v);
+  for (const pose of ['crouched','prone']) {
+    u.pose = pose;
+    r._syncUnits(state);
+    const rec = r._unitRecords.get(u.id);
+    r._updateUnitReadability(rec);
+    for (const [i,s] of u.soldiers.entries()) {
+      if (s.role !== 'mg') continue;
+      const kit = rec.soldierSlots[i].getObjectByName('kit_support');
+      const tip = kit.localToWorld(new Vector3(...kit.userData.muzzleTip));
+      r.consumeEvents([{type:'MUZZLE_FLASH',unitId:u.id,weaponKind:'mg',x:s.worldX+.01,z:s.worldZ},
+        {type:'TRACER',unitId:u.id,weaponKind:'rifle',toX:0,toZ:0}]);
+      assert.deepEqual(flash.at(-1).slice(0,3),tip.toArray());
+      assert.deepEqual(tracer.at(-1).slice(0,2),[tip.x, tip.z]);
+    }
+  }
+  assert.equal(flash.length,4);
+});

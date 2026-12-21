@@ -22,7 +22,9 @@ for (const side of ['orelia', 'severia']) {
     assert.equal(state.mapId, 'orchard');
     assert.equal(state.timeRemainingSec, 480);
     assert.equal(state.factions[side].tickets, 160);
-    assert.equal(state.units.length, 10);
+    assert.equal(state.units.length, 12);
+    const crew = state.units.filter(u => u.faction === side)[5];
+    assert.equal(crew.crewWeapon, 'mortar');
     assert.ok(state.units.every(u => isInSetupZone(u.faction, u.x, u.z)));
     const [first, center, far] = missionFor(side).tasks.map(t => state.vls[t.vl]);
     assert.equal(first.name, south ? 'Orchard' : 'Depot');
@@ -33,6 +35,7 @@ for (const side of ['orelia', 'severia']) {
     const rest = openingOrders(state,side,'secure',[patrol],new Set());
     assert.equal(rest.length,1);
     assert.equal(rest[0].unitIds.length,4);
+    assert.ok(!rest[0].unitIds.includes(crew.id));
     assert.ok(!rest[0].unitIds.includes(scout.id));
     let captured = false;
     while (state.tick < 90 * SIM_TICK_RATE && !state.done) {

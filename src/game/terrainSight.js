@@ -53,7 +53,7 @@ function woodsFor(groves) {
   return mask;
 }
 
-export function terrainObstruction(state, viewer, target) {
+export function terrainObstruction(state, viewer, target, hit = null) {
   const dx = target.x - viewer.x, dz = target.z - viewer.z;
   const length = Math.sqrt(dx * dx + dz * dz);
   if (length <= CELL) return null;
@@ -71,9 +71,15 @@ export function terrainObstruction(state, viewer, target) {
     const row = Math.round((viewer.z + dz * t - minZ) / CELL);
     const index = row * cols + col;
     const clearance = fromY + t * (toY - fromY) - heights[index];
-    if (clearance <= 0) return 'RIDGE';
+    if (clearance <= 0) {
+      if (hit) hit.t = t;
+      return 'RIDGE';
+    }
     if (woods && woods[index] && clearance <= 8) {
-      if (++wooded * spacing >= WOOD_DEPTH) return 'WOODS';
+      if (++wooded * spacing >= WOOD_DEPTH) {
+        if (hit) hit.t = t;
+        return 'WOODS';
+      }
     } else {
       wooded = 0;
     }

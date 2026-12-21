@@ -1,3 +1,5 @@
+import { drawGarrison } from './garrisonView.js';
+import { interior, masonryDebris } from './buildingInterior.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
@@ -24,8 +26,9 @@ import { addRiparianDetails } from './riparian.js';
 import { fieldMap, harvestShader } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
-import { engagementRange, hasClearShot, SIM_TICK_RATE } from './simCore.js';
-import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
+import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
+import { engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
+import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 
 // Tints multiply the oxidized green zinc texture in linear light. Give each
@@ -1758,6 +1761,7 @@ export class BattleRenderer {
       this._preparePbrTree(scene);
       for (const mesh of scene.children) {
         if (mesh.name === 'standing') prepareMarch(mesh);
+        if (mesh.name === 'prone') prepareCrawl(mesh);
         this._soldierTemplates.set(faction + '_' + mesh.name, mesh);
       }
       this._upgradeInfantryVisuals(faction);
@@ -1834,13 +1838,12 @@ export class BattleRenderer {
     const group = new THREE.Group();
     const y = getGroundY(b.x, b.z);
     group.position.set(b.x, y, b.z);
-    group.rotation.y = b.rotY || 0;
+    group.rotation.y = -(b.rotY || 0);
     this.buildingsGroup.add(group);
 
-    // Account for 90-degree rotated world AABB dimensions in mapData.js
-    const sinR = Math.abs(Math.sin(b.rotY || 0));
-    const localW = sinR > 0.707 ? (b.depth || 16) : (b.width || 24);
-    const localD = sinR > 0.707 ? (b.width || 24) : (b.depth || 16);
+    // Match the local axes used by the collision and firing-window tests.
+    const localW = b.width || 24;
+    const localD = b.depth || 16;
     const localH = b.height || 14;
 
     // Terrain-conforming rubble ground scree apron (activated when building collapses to rubbled state!)
@@ -1881,7 +1884,9 @@ export class BattleRenderer {
       rec.variants = variants;
     } else {
       for (const variant of Object.keys(rec.variants)) {
-        rec.variants[variant] = this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
+        rec.variants[variant] = variant==='cutaway2' && (b.kind==='house'||b.kind==='silo') ?
+          interior(b) : variant==='rubbled' && (b.kind==='house'||b.kind==='silo') ?
+          masonryDebris(b,true) : this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
       }
     }
     rec.variants.cutaway2.visible = false;
@@ -1950,32 +1955,15 @@ export class BattleRenderer {
           const wrap = new THREE.Group();
           wrap.add(clone);
 
-          // For houses, create a crisp cutaway variant by hiding the pitched roof mesh!
-          const cutClone = SkeletonUtils.clone(wrap);
-          if (b.kind === 'house') {
-            let hidRoof = false;
-            cutClone.traverse((o) => {
-              if ((o.name || '').toLowerCase().includes('roof')) {
-                o.visible = false;
-                hidRoof = true;
-              }
-            });
-            if (!hidRoof) cutClone.scale.y *= 0.62;
-          }
-
+          // The cutaway is independently modeled. Hiding the roof alone
+          // leaves a solid attic, and a grain silo has no removable roof.
           if (rec.variants.intact) {
             group.remove(rec.variants.intact);
             this._disposeTree(rec.variants.intact);
           }
-          if (rec.variants.cutaway2) {
-            group.remove(rec.variants.cutaway2);
-            this._disposeTree(rec.variants.cutaway2);
-          }
           wrap.visible = rec.activeVariant === 'intact';
-          cutClone.visible = rec.activeVariant === 'cutaway2';
           rec.variants.intact = wrap;
-          rec.variants.cutaway2 = cutClone;
-          group.add(wrap, cutClone);
+          group.add(wrap);
         })
         .catch(() => {});
     }
@@ -2520,7 +2508,8 @@ export class BattleRenderer {
       let desired = 'intact';
       if (isRubbled) {
         desired = 'rubbled';
-      } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || b.state === 'cutaway2') {
+      } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || b.state === 'cutaway2' ||
+          units.some(u=>u.alive && u.garrisonBuildingId===b.id && visibleEnemy(this.playerFaction,u))) {
         desired = 'cutaway2';
       } else {
         // Auto-cutaway if any friendly squad is garrisoned inside or immediately entering
@@ -2531,13 +2520,18 @@ export class BattleRenderer {
             (u) =>
               u.alive !== false &&
               u.faction === this.playerFaction &&
-              (u.garrisonBuildingId === b.id ||
+              (u.garrisonBuildingId === b.id || u.breach?.buildingId === b.id ||
                 u.buildingId === b.id ||
                 (!u.isVehicle && Math.hypot(u.x - b.x, u.z - b.z) < Math.min(rec.localW, rec.localD) * 0.58))
           );
         if (hasFriendlyGarrison) desired = 'cutaway2';
       }
 
+      if (b.state==='cutaway2' && !rec.damage && (b.kind==='house' || b.kind==='silo')) {
+        rec.damage = masonryDebris(b,false);
+        rec.group.add(rec.damage);
+      }
+      if (rec.damage) rec.damage.visible = b.state==='cutaway2' && !isRubbled;
       if (rec.activeVariant !== desired) {
         rec.loadVariant?.(desired);
         rec.activeVariant = desired;
@@ -2638,7 +2632,7 @@ export class BattleRenderer {
       const visible = this._isUnitVisibleToPlayer(u, state);
 
       // Dead infantry squads hide cleanly; knocked-out vehicles stay as smoking charred wrecks!
-      if (isDead && !rec.isVehicle) {
+      if (isDead && !rec.isVehicle && !(rec.piece && u.abandoned)) {
         rec.root.visible = false;
         continue;
       }
@@ -2653,6 +2647,7 @@ export class BattleRenderer {
           rec.rig.recoil = 0;
           if (rec.rig.gun) rec.rig.gun.position.z = rec.rig.rest;
         }
+        if (rec.piece) rec.piece.lastX = null;
         rec.motion = null;
         continue;
       }
@@ -2666,7 +2661,7 @@ export class BattleRenderer {
       const garrisonId = u.garrisonBuildingId || u.buildingId || null;
       const garrisonBldg = garrisonId ? this._buildingRecords.get(garrisonId) : null;
       const baseElev = garrisonBldg && garrisonBldg.activeVariant !== 'rubbled'
-        ? garrisonBldg.y + (garrisonBldg.kind === 'apartment' ? garrisonBldg.localH * 2.78 / 10.73 : .64)
+        ? garrisonBldg.y + (garrisonBldg.kind === 'apartment' ? garrisonBldg.localH * 2.78 / 10.73 : garrisonBldg.kind==='windmill' ? .2 : .64)
         : surfaceY;
 
       // Smooth visual position & yaw target
@@ -2795,12 +2790,17 @@ export class BattleRenderer {
       this._populateVehicleVisual(rec);
     } else {
       this._ensureSoldierTemplates(u.faction);
+      if (u.crewWeapon === 'gun' || u.crewWeapon === 'mortar') {
+        const setup = getUnitDefinition(u.typeId).setupSeconds * SIM_TICK_RATE;
+        rec.piece = makeCrewWeapon(u,setup);
+        root.add(rec.piece.root);
+      }
     }
 
     return rec;
   }
 
-  _updateUnitReadability(rec) {
+  _updateUnitReadability(rec, dt = 0) {
     const preview = rec.preview || this.inMenu;
     const selected = !preview && rec.selected;
     const hovered = !preview && (this._hoverWorld?.hoverUnitId === rec.id || this.rosterHoverId === rec.id);
@@ -2809,6 +2809,7 @@ export class BattleRenderer {
     const height = this.camHeight ?? 100;
     const scale = preview ? (vehicle ? 1.1 : 1.25) : tacticalModelScale(height, vehicle);
     if (vehicle) rec.bodyGroup.scale.setScalar(scale);
+    if (rec.piece) placeCrewWeapon(rec.piece,rec,scale,getSurfaceY,dt);
     rec.selRing.visible = rec.outerSelRing.visible = visible;
     rec.contactShadow.visible = !rec.inBuilding;
     if (!vehicle) {
@@ -3022,6 +3023,7 @@ export class BattleRenderer {
     if (u.pose === 'prone' || u.moraleState === 'Pinned' || u.moraleState === 'Panicked') return 'prone';
     if (!u.garrisonBuildingId && (u.speed > .06 ||
         (u.waypoints?.length && !u.autoTargetId && u.pose !== 'crouched'))) return 'march';
+    if (u.crewWeapon && !u.abandoned) return 'crouched';
     if (u.pose === 'crouched' || u.pose === 'atgm' || u.coverQuality === 'high') return 'crouched';
     return 'standing';
   }
@@ -3035,7 +3037,7 @@ export class BattleRenderer {
       if (modelKey === 'officer_drone' && roleIndex < 2) key = roleIndex === 0 ? 'officer' : 'operator';
     }
     const template = this._soldierTemplates.get(faction + '_' + key);
-    return template ? template.clone() : this._buildProceduralSoldier(faction, pose, key === 'atgm');
+    return template ? template.clone() : this._buildProceduralSoldier(faction, pose === 'crew' ? 'crouched' : pose, key === 'atgm');
   }
 
   _buildProceduralSoldier(faction, pose, isAtgm = false) {
@@ -3130,7 +3132,13 @@ export class BattleRenderer {
     const reforming = rec.activePose === 'march' && rec.motion?.some(p => p.gait > .04);
     const desiredPose = reforming && !garrisonBldg && pose !== 'prone' ? 'march' : pose;
 
-    if (rec.needsRebuild || rec.activePose !== desiredPose || rec.soldierSlots.length !== desiredCount) {
+    const scale = rec.preview || this.inMenu ? 1.25 : tacticalModelScale(this.camHeight ?? 100,false);
+    const serving = rec.piece && !u.abandoned && desiredPose === 'crouched';
+    const crew = rec.piece && !u.abandoned ? u.soldiers.map((_,i)=>crewStation(u,i,scale)) : null;
+    const crewKey = serving ? crew.map(p=>p?.serving?'1':'0').join('') : '';
+    if (rec.needsRebuild || rec.activePose !== desiredPose || rec.soldierSlots.length !== desiredCount ||
+        rec.crewKey !== crewKey) {
+      rec.crewKey = crewKey;
       rec.needsRebuild = false;
       rec.activePose = desiredPose;
       this._clearGroup(rec.bodyGroup);
@@ -3139,7 +3147,7 @@ export class BattleRenderer {
       rec.droneObj = null;
 
       for (let s = 0; s < desiredCount; s++) {
-        const mesh = this._buildIndividualSoldierMesh(rec.faction, desiredPose, s, rec.modelKey);
+        const mesh = this._buildIndividualSoldierMesh(rec.faction, crewKey[s] === '1' ? 'crew' : desiredPose, s, rec.modelKey);
         if (mesh.isMesh) {
           this._specialistKits ??= new Map();
           fitSpecialistKit(this._specialistKits, mesh, rec.variant, soldiers?.[s]?.role, rec.faction);
@@ -3174,14 +3182,12 @@ export class BattleRenderer {
     for (let s = 0; s < rec.soldierSlots.length; s++) {
       const slot = rec.soldierSlots[s];
       const data = soldiers?.[s];
-      slot.visible = data?.alive !== false;
+      slot.visible = !rec.isDead && data?.alive !== false;
       if (!slot.visible) continue;
       let x, z;
-      if (rec.inBuilding) {
-        const spread = ((s % 4) - 1.5) * 2.2;
-        const row = 2.2 - Math.floor(s / 4) * 1.8;
-        x = spread * Math.cos(squadYaw) + row * Math.sin(squadYaw);
-        z = -spread * Math.sin(squadYaw) + row * Math.cos(squadYaw);
+      // The simulation distributes both squads between the actual windows.
+      if (crew?.[s]) {
+        ({x,z}=crew[s]);
       } else if (Number.isFinite(data?.worldX) && Number.isFinite(data?.worldZ)) {
         x = data.worldX - u.x;
         z = data.worldZ - u.z;
@@ -3197,7 +3203,8 @@ export class BattleRenderer {
       };
       m.tx = x;
       m.tz = z;
-      m.facing = data?.yaw ?? squadYaw;
+      m.facing = crew?.[s]?.yaw ?? data?.yaw ?? squadYaw;
+      if (crew?.[s] && (!m.seen || this.timeScale === 0)) m.yaw = m.facing;
       if (!m.seen) {
         m.seen=true;
         m.yaw += watchSector(slot,m,s,this._elapsed || 0,scanning);
@@ -3211,6 +3218,7 @@ export class BattleRenderer {
     if (!rec.motion || !dt) return;
     const root = rec.root.position;
     const marching = rec.activePose === 'march';
+    const crawling = rec.activePose === 'prone' && rec.unitData.order === 'SNEAK' && rec.unitData.speed > .05;
     const sprint = rec.unitData.pose === 'sprint';
     let sumX = 0, sumZ = 0, count = 0;
     for (let i = 0; i < rec.soldierSlots.length; i++) {
@@ -3230,7 +3238,7 @@ export class BattleRenderer {
       sumX += m.x;
       sumZ += m.z;
       count++;
-      const inStep = marching && travel > .15 * dt;
+      const inStep = (marching || crawling) && travel > .15 * dt;
       // Only standing, uncommitted soldiers watch a sector. Main weapon
       // orientation otherwise follows the actual movement or attack.
       const yaw = inStep ? Math.atan2(vx, vz) : m.facing;
@@ -3242,11 +3250,13 @@ export class BattleRenderer {
       m.gait += ((inStep ? 1 : 0) - m.gait) * (1 - Math.exp(-22 * dt));
       // Advance with visible travel, including the interpolated frames between
       // ticks and each soldier's own movement as the line narrows into files.
-      m.phase = (m.phase + travel * (sprint ? 4.9 : 6.05)) % 8;
+      m.phase = (m.phase + travel * (crawling ? 8.6 : sprint ? 4.9 : 6.05)) % 8;
       if (!scanning) {
         setStride(slot, m.phase, m.gait);
         if (slot.isMesh && slot.children[0] && !marching) {
-          slot.children[0].position.set(0,0,0);
+          const cycle = m.phase * Math.PI / 4;
+          const reach = crawling ? m.gait : 0;
+          slot.children[0].position.set(.036*Math.sin(cycle)*reach,.023*Math.sin(cycle)**2*reach,0);
           slot.children[0].rotation.x=0;
         }
       }
@@ -3344,7 +3354,11 @@ export class BattleRenderer {
     for (let i = 0; i < projs.length; i++) {
       const pr = projs[i];
       const kind = String(pr.kind || pr.type || '').toLowerCase();
-      if (!kind.includes('atgm') && !kind.includes('missile')) continue;
+      const shell = kind === 'mortar' || kind === 'gun';
+      if (!shell && !kind.includes('atgm') && !kind.includes('missile')) continue;
+      const source = shell && this._unitRecords.get(pr.attackerId);
+      // A ballistic arc must not give away an unspotted gun.
+      if (shell && !source?.root.visible) continue;
       const id = pr.id || `proj_${i}`;
       activeIds.add(id);
 
@@ -3368,6 +3382,15 @@ export class BattleRenderer {
         g.add(body, flare);
         this.vfxGroup.add(g);
         rec = { group: g, bodyMat: body.material, flareMat, lastPos: new THREE.Vector3(pr.x, pr.y || 2, pr.z) };
+        if (shell) {
+          const direct = kind === 'gun';
+          body.scale.set(1.16,direct ? 1.42 : .67,1.16);
+          flare.scale.set(direct ? 1.38 : .94,direct ? 1.38 : .94,direct ? 15 : 3.2);
+          flare.position.z = direct ? -1.51 : -.42;
+          if (pr.smoke) flareMat.color.setRGB(1.35,1.93,2.37);
+          rec.origin = source.piece ? muzzleWorld(source.piece) : rec.lastPos.clone();
+          rec.origin.sub(new THREE.Vector3(pr.startX,pr.startY,pr.startZ));
+        }
         this._projectileRecords.set(id, rec);
       }
 
@@ -3379,6 +3402,13 @@ export class BattleRenderer {
         rec.group.lookAt(pr.targetX, py, pr.targetZ);
       }
 
+      if (shell) {
+        // Blend the authored muzzle to the simulated arc over its first
+        // fraction of flight. The simulated endpoint remains exact.
+        const progress = 1 - pr.ttl/pr.durationTicks;
+        rec.group.position.addScaledVector(rec.origin,Math.max(0,1-progress*5));
+        continue;
+      }
       // Emit trailing ATGM contrail smoke ribbon puffs
       if (rec.lastPos.distanceToSquared(rec.group.position) > 3.5) {
         this._spawnContrailPuff(rec.group.position);
@@ -3562,7 +3592,7 @@ export class BattleRenderer {
   _updateTargetingGizmo() {
     const mode = this.targetingMode;
     // Strike and fire footprints are projected on the terrain in both renderers.
-    if (!mode || !this._pointer || this._panDrag || mode === 'FIRE' || mode === 'SEEK_COVER' || mode.startsWith('OFFMAP_')) {
+    if (!mode || !this._pointer || this._panDrag || mode === 'FIRE' || mode === 'SMOKE_FIRE' || mode === 'SEEK_COVER' || mode.startsWith('OFFMAP_')) {
       this._targetRingGroup.visible = false;
       return;
     }
@@ -4361,9 +4391,37 @@ export class BattleRenderer {
         case 'SMOKE_POP':
           this._spawnContrailPuff(new THREE.Vector3(x, getSurfaceY(x, z) + 1.6, z), 6.5);
           break;
+        case 'CREW_FIRE': {
+          const shooter=this._unitRecords.get(ev.unitId);
+          if (!shooter?.root.visible || !shooter.piece) break;
+          const mortar=ev.weapon === 'mortar';
+          const tip=muzzleWorld(shooter.piece);
+          this._spawnMuzzleStarburst(tip.x,tip.y,tip.z,mortar ? 1.82 : 3.7,mortar ? 46 : 103);
+          this._spawnContrailPuff(tip,mortar ? 2.5 : 4.8);
+          if (!mortar) {
+            const base=shooter.root.position;
+            this._spawnContrailPuff(new THREE.Vector3(base.x,base.y+.3,base.z),3.2);
+          }
+          break;
+        }
         case 'MUZZLE_FLASH': {
           const shooter = this._unitRecords.get(ev.unitId);
-          const muzzle = shooter?.root.visible && shooter.rig ? fireGun(shooter.rig) : null;
+          let muzzle = shooter?.root.visible && shooter.rig ? fireGun(shooter.rig) : null;
+          // The event identifies the firing member by his simulated position.
+          // Anchor the burst to that gun after local pose, terrain and zoom scaling.
+          if (shooter?.root.visible && ev.weaponKind === 'mg') {
+            let nearest = Infinity;
+            for (const [index, slot] of shooter.soldierSlots.entries()) {
+              const s = shooter.unitData.soldiers[index];
+              if (s?.role !== 'mg' || !slot.visible) continue;
+              const d = Math.hypot(s.worldX - ev.x, s.worldZ - ev.z);
+              if (d >= nearest) continue;
+              const kit = slot.children.find(obj => obj.userData.muzzleTip);
+              if (!kit) continue;
+              nearest = d;
+              muzzle = kit.localToWorld(new THREE.Vector3(...kit.userData.muzzleTip));
+            }
+          }
           if (muzzle) (muzzles ??= new Map()).set(ev.unitId,muzzle);
           const mx = muzzle?.x ?? ev.x ?? ev.fromX ?? 0;
           const mz = muzzle?.z ?? ev.z ?? ev.fromZ ?? 0;
@@ -4616,8 +4674,8 @@ export class BattleRenderer {
       for (const cmd of this.plannedOrders || []) {
         if (!cmd.unitIds?.includes(u.id) || cmd.cmd !== 'ORDER_UNITS') continue;
         pending = true;
-        if (!cmd.queue || cmd.orderType === 'FIRE') route.length = 0;
-        if (cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+        if (!cmd.queue || cmd.orderType === 'FIRE' || cmd.orderType === 'SMOKE_FIRE') route.length = 0;
+        if (cmd.orderType !== 'SMOKE_FIRE' && cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
           const end = plannedPoint(state,cmd,u.id);
           if (end) route.push(end);
         }
@@ -4634,7 +4692,9 @@ export class BattleRenderer {
     const enemy = target?.root.visible && !target.isDead && visibleEnemy(this.playerFaction, target.unitData);
     const aiming = this.targetingMode === 'ATTACK_MOVE' || this.targetingMode === 'ASSAULT';
     const preview = this._pointer && !this._rightDrag && !this._panDrag && !this._leftDrag;
-    const fireAim = preview && this.targetingMode === 'FIRE'
+    const fireAim = preview && this.targetingMode === 'SMOKE_FIRE'
+      ? {x:hover.x,z:hover.z,smoke:true}
+      : preview && this.targetingMode === 'FIRE'
       ? enemy ? target.unitData : {x:hover.x, z:hover.z} : null;
     const own = selected.map(rec => rec.unitData);
     if (!this.targetingMode && !this._rightDrag) {
@@ -4658,15 +4718,18 @@ export class BattleRenderer {
     tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,this.plannedOrders || [],
       (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag);
     drawFireLanes(ctx,state,own,this.plannedOrders || [],fireAim,
-      (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag);
-    const fast = this.targetingMode === 'FAST_MOVE';
-    if (selected.length && preview && (aiming || fast || (enemy && !this.targetingMode))) {
+      (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion);
+    const sneak = this.targetingMode === 'SNEAK';
+    const fast = this.targetingMode === 'FAST_MOVE' || sneak;
+    if (selected.length && preview && !(hover.buildingId && this.targetingMode==='ASSAULT') &&
+        (aiming || fast || (enemy && !this.targetingMode))) {
       const unit = selected[0].unitData;
       const point = !fast && enemy ? target.unitData : hover;
       const distance = Math.hypot(unit.x-point.x,unit.z-point.z);
       const meters = Math.round(distance) + ' m';
       if (fast) {
-        drawPath(selected[0],[point],'#8af1d0',true,'FAST MOVE  ·  ' + meters);
+        const travel = Math.ceil(distance / (getUnitDefinition(unit.typeId).moveSpeed * .32));
+        drawPath(selected[0],[point],'#8af1d0',true,sneak ? 'SNEAK · ' + meters + ' · ~' + travel + 's' : 'FAST MOVE  ·  ' + meters);
       } else {
         const range = engagementRange(unit,point,distance);
         const clear = hasClearShot(state,unit,point);
@@ -4704,6 +4767,13 @@ export class BattleRenderer {
     this.activeCamera.updateMatrixWorld();
 
     const tags = [];
+    const state = this._latestState;
+    if (state) drawGarrison(ctx,state,{
+      side:this.playerFaction, selected:this.selectedUnitIds,
+      drag:this._rightDrag, hoverId:this._hoverWorld.buildingId, targeting:this.targetingMode,
+      pending:this.plannedOrders || [], showFloors:this.cutawayAll || this.targetingMode==='ASSAULT'
+    },(x,z,h)=>this.worldToScreen(x,getSurfaceY(x,z)+h,z),
+      (p,label,color,risk,gap)=>tags.push({p,label,color,risk,gap}));
     this._drawRoutes(ctx,tags);
 
     const blocked = [...(this.hudObstacles || [])];
@@ -4804,7 +4874,7 @@ export class BattleRenderer {
         const medCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'medium').length;
         const deg = Math.round(((THREE.MathUtils.radToDeg(rd.facingYaw) % 360) + 360) % 360);
         const txt = rd.buildingId
-          ? 'GARRISON BUILDING'
+          ? 'WATCH WINDOWS · ' + deg + '°'
           : highCount > 0
             ? `COVER: HIGH (${highCount}) · HDG ${deg}°`
             : medCount > 0
@@ -4882,7 +4952,9 @@ export class BattleRenderer {
           const attack = this.targetingMode === 'FIRE' || this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
           const pickedUnit = attack ? this._pickUnitAtScreen(lx, ly, true) : null;
           if (this.targetingMode.startsWith('OFFMAP_')) Object.assign(hit,MapData.clampToMap(hit.x,hit.z));
-          const pickedBldg = this.targetingMode !== 'FIRE' && this._pickBuildingAtWorld(hit.x, hit.z);
+          const pickedBldg = this.targetingMode === 'ASSAULT' && pickedUnit?.unitData.garrisonBuildingId ?
+            this._latestState.buildings.find(b=>b.id===pickedUnit.unitData.garrisonBuildingId) :
+            this.targetingMode !== 'FIRE' && this._pickBuildingAtWorld(hit.x,hit.z);
           this.callbacks.onWorldClick?.({
             x: pickedUnit?.unitData.x ?? hit.x,
             y: hit.y,
@@ -5266,6 +5338,7 @@ export class BattleRenderer {
     };
     const center = rec.displayCenter || root;
     if (point(center.x,center.y+1,center.z)) return true;
+    if (rec.piece && !rec.unitData.abandoned && point(root.x,root.y+1,root.z)) return true;
     if (rec.isVehicle) {
       const x = Math.sin(rec.visualHullYaw)*2.5, z = Math.cos(rec.visualHullYaw)*2.5;
       return point(root.x+x,root.y+1,root.z+z) || point(root.x-x,root.y+1,root.z-z);
@@ -5778,7 +5851,7 @@ export class BattleRenderer {
           Math.sin(t * 0.9 + rec.root.position.z) * 1.1
         );
       }
-      this._updateUnitReadability(rec);
+      this._updateUnitReadability(rec,dt);
     }
 
     this._wheelDust?.update(dt);

@@ -598,3 +598,32 @@
 #hud-vl-bar .under-attack b { color: var(--signal-danger); }
 #hud-vl-bar .contested b { color: var(--paper); }
 #hud-vl-bar .hud-vl-pill b { font: 600 .7rem/1.1 var(--body-face); letter-spacing: 0; }
+
+/* The current action and the order get separate lines while a piece sets up. */
+.crew-line, .crew-members {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem;
+  font: 500 .77rem/1.25 var(--readout);
+}
+.crew-line strong, .crew-member.operator { color: var(--brass); }
+.crew-members { font-size: var(--micro); padding-block-start: .24rem; border-block-start: 1px solid var(--rule); }
+.crew-member { white-space: nowrap; color: var(--fg-muted); }
+.crew-member.lost, .game-hud-inspector .crew-warning { color: var(--signal-danger); }
+.crew-hint { font: 500 .8rem/1.3 var(--body-face); color: var(--fg-muted); }
+.squad-tools button:disabled { opacity: .58; }
+#coach-mortar {
+  inline-size: 100%;
+  padding: .55rem;
+  margin-block-start: .6rem;
+  font: 600 .84rem/1.15 var(--body-face);
+  border: 1px solid var(--brass);
+  color: var(--ink);
+  background: var(--brass);
+}
+#coach-mortar:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
+#coach-mortar:active, .squad-tools button:active { transform: scale(.98); }
+@media (hover: hover) and (pointer: fine) {
+  #coach-mortar:hover { background: var(--paper); }
+}

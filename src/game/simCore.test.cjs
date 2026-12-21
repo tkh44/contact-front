@@ -186,10 +186,10 @@ test('a queued exit leaves the garrison on the correct side of the wall', () => 
   assert.ok(Math.hypot(u.x - 11, u.z - 129) < 0.25);
 });
 
-test('all six starting forces fit the budget and deploy in distinct legal slots', () => {
+test('all eight starting forces fit the budget and deploy in distinct legal slots', () => {
   const { buildTaskForce, FORCE_BUDGET } = require('./simCore.js');
   const { isInSetupZone } = require('./mapData.js');
-  for (const [scheme, count] of [['balanced',10], ['armor',9], ['infantry',13]]) {
+  for (const [scheme, count] of [['balanced',10], ['armor',9], ['infantry',13], ['guns',9]]) {
     for (const faction of ['orelia','severia']) {
       const loadout = buildTaskForce(faction,scheme);
       const state = createGameState({[faction+'Loadout']: loadout});

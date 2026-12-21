@@ -77,7 +77,7 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
 });
 
 test('generated samples are finite and varied, distance attenuates high frequencies', () => {
-  for (const name of ['rifle', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
+  for (const name of ['tube', 'fieldgun', 'rifle', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
     'steel', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
     'diesel','coast','crack','lark','orchard','river']) {
     const pcm = synthesizeSound(name);
@@ -240,4 +240,17 @@ test('actual rifle squads alternate riflemen and gunner while a braced gun team 
     assert.ok(weapons.has('mg'));
     assert.equal(weapons.has('rifle'),id === 'otf_rifle');
   }
+});
+
+test('mortar launches and field guns have distinct reports before the impact event', () => {
+  const audio = createMixer();
+  audio.updateMovement([], 'orelia', cam, true);
+  const sounds = [];
+  audio._play = kind => sounds.push(kind);
+  for (const weapon of ['mortar','gun']) {
+    audio.consumeEvents([{ type:'CREW_FIRE', weapon, x:12, z:210 }]);
+    audio.ctx.advance(audio.ctx.currentTime + .8);
+  }
+  assert.deepEqual(sounds, ['tube', 'fieldgun']);
+  audio.dispose();
 });

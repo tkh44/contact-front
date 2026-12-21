@@ -6,20 +6,20 @@ export const GAME_CONCEPT = {
     {
       code: 'RECON',
       title: 'Read the ground',
-      summary: 'Check the overhead map for cover. Follow a squad as it approaches a flag.',
+      summary: 'Right-click a house to occupy it. Right-drag to face the windows. Two teams fit regardless of floor count.',
       specs: ['O · Command map', 'V · Change view', 'T · Follow', 'C · Cutaway', 'N · North up']
     },
     {
       code: 'MOVEMENT',
       title: 'Leave room to turn',
-      summary: 'Right-click to move. Drag with the right button to set the direction your unit will face.',
-      specs: ['K · Seek cover', 'Q · Advance', 'J · Rush', 'X · Assault', 'H · Halt', 'R · Fall back']
+      summary: 'Right-click to move. Sneak keeps infantry low and quiet until arrival. Assault a defended house to clear it.',
+      specs: ['U · Sneak', 'K · Seek cover', 'Q · Advance', 'J · Rush', 'X · Assault', 'H · Halt', 'R · Fall back']
     },
     {
       code: 'CONTACT',
       title: 'Break the sightline',
-      summary: 'Fire from your position. Click a visible enemy to focus fire or ground to cover a move for 12 seconds.',
-      specs: ['G · Unit smoke', 'B · Smoke barrage', 'E · Mortar fire', 'F · Fire', 'Shift+F · Hold fire']
+      summary: 'F orders fire from here. Infantry suppress ground for 12 seconds. Mortars fire two explosive rounds with F or one smoke round with G.',
+      specs: ['G · Unit or mortar smoke', 'B · Smoke barrage', 'E · HE barrage', 'F · Fire', 'Shift+F · Hold fire']
     },
     {
       code: 'COMMAND',
@@ -47,7 +47,7 @@ export const GAME_CONCEPT = {
     {
       area: 'Fire and smoke',
       cc1997: 'Select smoke or ambush from the squad menu.',
-      modern: 'Press F to fire from position, Shift+F to hold fire or G for local smoke.'
+      modern: 'Press F to fire from position, Shift+F to hold fire or G for squad or mortar smoke.'
     }
   ],
   vfxSpecs: [

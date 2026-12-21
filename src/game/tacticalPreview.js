@@ -1,3 +1,4 @@
+import { canEnter } from './garrison.js';
 import { seekCoverPoints, rallyInfo, SEEK_COVER_RADIUS } from './simCore.js';
 
 // The map and the camera share the exact same simulation query. Cache by
@@ -56,7 +57,7 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
   if (state.phase !== 'battle' || !group.length) return;
   const officer = rallyOfficer(state,group,pending);
   if (mode === 'SEEK_COVER' && aim) {
-    const sites = seekCoverPoints(state,group,aim.x,aim.z);
+    const sites = seekCoverPoints(state,group.filter(canEnter),aim.x,aim.z);
     const list = [...sites.values()];
     const protectedCount = list.filter(p=>p.found).length;
     const color = protectedCount ? '#8cf4c4' : '#ffb273';

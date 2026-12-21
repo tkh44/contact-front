@@ -33,8 +33,8 @@ export class CommandPlan {
       if (cmd.cmd === 'POP_UNIT_SMOKE') smoke = false;
       if (cmd.cmd === 'ORDER_UNITS') {
         order = cmd.orderType;
-        if (!(cmd.queue && moving) && (order === 'FIRE' || order === 'ASSAULT' || order === 'ATTACK_MOVE')) hold = false;
-        moving = order !== 'STOP' && order !== 'FIRE';
+        if (!(cmd.queue && moving) && (order === 'FIRE' || order === 'SMOKE_FIRE' || order === 'ASSAULT' || order === 'ATTACK_MOVE')) hold = false;
+        moving = !['STOP','FIRE','SMOKE_FIRE'].includes(order);
       }
     }
     return {hold, smoke, order};
@@ -52,7 +52,9 @@ export const orderProblems = {
   WOODS: 'Trees block the shot.',
   NO_CONTACT: 'Target lost. Holding position.',
   NO_WEAPON: 'No suitable weapon or ammo for that target.',
-  MIN_RANGE: 'Too close for missiles. Pull back first.',
+  MIN_RANGE: 'Inside minimum range. Choose a more distant target.',
+  NO_SMOKE: 'No smoke rounds left.',
+  CREW_ABANDONED: 'Weapon abandoned. Move the surviving crew to safety.',
   NO_ROUTE: 'No clear route. Choose closer ground.',
   GARRISON_FULL: 'Building full. Choose another position.',
   GARRISON_UNAVAILABLE: 'Building unavailable. Choose nearby cover.',

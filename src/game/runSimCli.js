@@ -79,7 +79,7 @@ async function runHeadlessSuite(battleCount = 100) {
   assert(getTerrainSpeedMultiplier('ford', 'tracked') === 0, 'MBT tank ford multiplier must be 0x (impassable)');
   assert(getTerrainSpeedMultiplier('ford', 'wheeled') === 0, 'Wheeled BTR ford multiplier must be 0x (impassable)');
   assert(getTerrainSpeedMultiplier('ford', 'amphibious') > 0.5, 'Amphibious BMP-9 ford multiplier must be passable');
-  assert(UNIT_CATALOG.orelia.length === 12 && UNIT_CATALOG.severia.length === 12, 'Expected 12 unit catalog items per faction');
+  assert(UNIT_CATALOG.orelia.length === 16 && UNIT_CATALOG.severia.length === 16, 'Expected 16 unit catalog items per faction');
 
   function runSingleBattle(seed, recordReplay = false) {
     const initOpts = {

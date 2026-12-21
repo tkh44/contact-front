@@ -10,11 +10,15 @@ Command a mechanized platoon on either bank of the Siversk. Cross the steel brid
 
 ## First battle · First Light
 
-In this checkout, new players start on **First Light · Intro**. The browser remembers your last map when storage is available. Use `?map=orchard` to return here. Both sides start with scouts, rifles, a machine gun, a command squad, a tank and one smoke mission. You have eight minutes to control the mill road. The farm flags are worth 15 points each and the Junction is worth 20. Any two give you a lead.
+In this checkout, new players start on **First Light · Intro**. The browser remembers your last map when storage is available. Use `?map=orchard` to return here. Both sides start with scouts, rifles, a machine gun, a command squad, a tank and a three-person 60 mm mortar team. Off-map smoke is available separately. You have eight minutes to control the mill road. The farm flags are worth 15 points each and the Junction is worth 20. Any two give you a lead.
 
 ![The windmill at Orchard Vale, captured in the game](./assets/previews/mill-road.jpg)
 
-Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**, then click **Orchard** as Orelia or **Depot** as Severia in the top bar. Press **P**, confirm **Secure two** for the four remaining units, and press **Space** to start at half speed. Follow the scouts with **T**. The guide pauses once when a unit gets a shot, selects it and follows the fight. Press **F** and click the enemy to fire from here, or **Space** to let the crew choose a target. Your tank can arrive half a minute ahead of its infantry.
+Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**, then click **Orchard** as Orelia or **Depot** as Severia in the top bar. Press **P**, confirm **Secure two** for four more units, and press **Space** to start at half speed. Follow the scouts with **T**. The guide pauses once when a unit gets a shot, selects it and follows the fight. Press **F** and click the enemy to fire from here, or **Space** to let the crew choose a target. Your tank can arrive half a minute ahead of its infantry. The mortar stays back.
+
+**Screen the crossing.** At first contact, choose **Screen the road with mortar smoke** and click the blue marker up the road. Press **Space** and wait for the cloud. Smoke cuts visibility in both directions. Putting it beyond the Junction keeps the flag visible to your own defenders. To do this yourself, select **6**, press **G** and click the road. **O** shows the inner and outer range limits.
+
+**Fight from a house.** Right-click the Old Post Office just southeast of the Junction with rifles selected. The roof lifts to show occupied windows. A two-floor house and a three-floor mill can each hold two teams. Right-drag on the same building to turn the watch sector or use **F** to shift fire. Sentries still react to close threats from any direction. To clear an occupied house, suppress it first, then press **X** and click the building with fresh infantry. A pinned team may stall at the door. Shell damage lasts for the battle and a collapsed building cannot be occupied.
 
 Try **Hold close** for a slower approach. Leave the scouts on the first flag and move the rest to the Junction once the road clears. **Wide flank** sends a rifle squad and the tank around the trees toward the far flag. The [map study](./docs/MAP_STUDY.md) compares these maneuvers with attacks on Siversk across 816 scripted battles and 150 route probes.
 
@@ -39,6 +43,17 @@ During the first 90 seconds of a solo battle, press **P** to pause and preview a
 Each faction starts with **10 field units** in the default platoon. Hover over a numbered roster entry to highlight it in the field and on the minimap. Click to select and center it. **Z**, then **Home**, frames the whole formation.
 
 Choose **Plan deployment** to build a force with 1,650 points. Try **Armored column** for two tanks and nine total units, or **Light infantry** for thirteen units and a second scout team. The Field Manual uses the same catalog and can send your selection to deployment.
+
+**Gun line** fields nine teams, including these four weapons. Each has its own crew and ammunition. Moving costs setup time. A surviving crew member can replace a fallen gunner, but too few survivors will abandon the weapon. An airborne round still lands if you cancel the rest of a salvo.
+
+| Team | Range | Setup after moving | Use |
+| --- | --- | --- | --- |
+| 60 mm light mortar | 45–320 m | 2 s | Screen a crossing or suppress a position behind cover |
+| 82 mm medium mortar | 65–420 m | 3 s | Reach farther behind the front with a larger blast |
+| 100 mm anti-tank gun | Up to 275 m | 4 s | Watch a clear lane for armor |
+| 122 mm field gun | Up to 255 m | 5 s | Fire directly into defended buildings |
+
+![In-game views of the anti-tank gun, field gun and two mortars](./docs/images/crew-weapons.jpg)
 
 | Specialist | Best use |
 | :--- | :--- |
@@ -182,6 +197,8 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | Click or drag a box, Shift to add | Select friendly units |
 | Z, Home | Select platoon, frame selection. Click Infantry or Armor in the group panel to narrow selection. |
 | I | Find the next idle unit |
+| U, then click | Crawl quietly and withhold fire for this leg. Previous hold-fire orders still apply on arrival. |
+| Right-click building, X then click building | Occupy a building, assault a defended building |
 | K, then click | Seek cover within 18 m of the chosen point |
 | Y | Rally nearby infantry with a selected commander |
 | Alt + digit, digit, Shift + digit | Save, recall or add a group. 0 selects the tenth starting unit. |
@@ -191,9 +208,9 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | Space, Backspace while paused | Pause solo play, undo the latest planned order |
 | Q, J, X, H, R | Attack-move, rush, assault, halt, fall back |
 | P, O, L | Preview opening orders, toggle the command map, focus the last alert |
-| F, then click | Stop and fire from here. Click an enemy to focus on it or ground to suppress that position for 12 seconds. |
+| F, then click | Fire from here. Infantry suppress ground for 12 seconds. Guns and mortars fire up to two HE rounds at ground. |
 | Shift+F | Toggle hold fire for an ambush |
-| G, B, E | Unit smoke, smoke barrage, high-explosive barrage |
+| G, B, E | Unit smoke or aimed mortar smoke, off-map smoke, off-map HE |
 | WASD or arrows, wheel, [ and ], N | Pan, zoom, rotate, face north |
 | T | Follow a unit or release the camera |
 | C, V, M | Cutaway, overhead view, mute |

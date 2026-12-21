@@ -2,7 +2,7 @@ import { isOrchard } from './scenario.js';
 // Opening orders are ordinary player commands. Once accepted there is no AI
 // controlling the platoon, and the usual pause, undo and replay rules apply.
 export const openings = isOrchard ? [
-  { id: 'secure', name: 'Secure two', detail: 'Send scouts to the near flag and the rest of the platoon to the Junction.' },
+  { id: 'secure', name: 'Secure two', detail: 'Scouts take the near flag. Armor and infantry advance to the Junction. Mortars stay back.' },
   { id: 'flank', name: 'Wide flank', detail: 'Take both farms with scouts, rifles and armor. Cover the Junction with the gun team.' },
   { id: 'guard', name: 'Hold close', detail: 'Gather at the near flag. Leave scouts there, then send the rest to the Junction.' }
 ] : [
@@ -26,6 +26,9 @@ export function openingOrders(state, faction, kind, pending, committed) {
   const assigned = new Set(committed);
   for (const cmd of pending) for (const id of cmd.unitIds || []) assigned.add(id);
   for (const u of state.units) {
+    // A gun position is deliberate. A general advance must not pack up
+    // the tube or drag a stationary gun out of its firing lane.
+    if (u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') continue;
     if (u.faction !== faction || !u.alive || assigned.has(u.id) || u.waypoints.length ||
         u.garrisonBuildingId || u.repairingId || u.holdFire || u.firingRevealTicks > 0 ||
         u.suppression > 25 || u.moraleState !== 'Stable' || u.order !== 'IDLE') continue;

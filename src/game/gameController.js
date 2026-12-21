@@ -1,5 +1,7 @@
 import { mapId, mapName, isOrchard } from './scenario.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
+import { crewPanel } from './crewPanel.js';
+import { canEnter, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
 import { reviewPanel } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
@@ -17,7 +19,7 @@ import {
 } from './mapData.js';
 import {
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, rallyInfo, seekCoverPoints,
-  UNIT_CATALOG,
+  UNIT_CATALOG, isInsideBuilding,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
   PRESET_LOADOUTS,
@@ -223,6 +225,7 @@ export function initPlayableGame(rootEl) {
         <aside class="hud-interactive field-coach" id="field-coach" hidden>
           <div><strong id="coach-step"></strong><button id="coach-close">End guide</button></div>
           <p id="coach-copy"></p>
+          <button id="coach-mortar" hidden>Screen the road with mortar smoke</button>
         </aside>
         <!-- Tactical Radio Feed -->
         <div class="game-radio-feed" id="game-radio-feed" aria-live="polite"></div>
@@ -354,7 +357,7 @@ export function initPlayableGame(rootEl) {
   const hud = rootEl.querySelector('#game-hud-layer');
   const roster = rootEl.querySelector('#platoon');
   const actions = {
-    k: 'SEEK_COVER', y: 'RALLY', i: 'IDLE_UNIT', j: 'FAST_MOVE', q: 'ATTACK_MOVE', x: 'ASSAULT', f: 'FIRE', g: 'POP_SMOKE',
+    u: 'SNEAK', k: 'SEEK_COVER', y: 'RALLY', i: 'IDLE_UNIT', j: 'FAST_MOVE', q: 'ATTACK_MOVE', x: 'ASSAULT', f: 'FIRE', g: 'POP_SMOKE',
     b: 'OFFMAP_SMOKE', e: 'OFFMAP_HE', r: 'FALLBACK', h: 'STOP', t: 'FOLLOW', l: 'ALERT', c: 'CUTAWAY', v: 'STYLE'
   };
 
@@ -457,11 +460,27 @@ export function initPlayableGame(rootEl) {
   const coach = rootEl.querySelector('#field-coach');
   const endGuide = () => {
     guide = false;
+    if (renderer) renderer.screenSuggestion = null;
     coach.hidden = true;
     if (simSpeed === .5) simSpeed = 1;
     updateTopHud();
   };
   coach.querySelector('#coach-close').onclick = endGuide;
+  const coachMortar = coach.querySelector('#coach-mortar');
+  function readyMortar() {
+    return state.units.find(u=>u.alive && u.faction === playerFaction && u.crewWeapon === 'mortar' &&
+      !u.abandoned && u.crewSmoke > 0 && !['Routed','Panicked'].includes(u.moraleState));
+  }
+  coachMortar.onclick = () => {
+    const tube = readyMortar();
+    if (!tube) return;
+    if (!paused) btnPause.click();
+    selectPlatoon([tube.id]);
+    renderer.followId = null;
+    renderer.focusWorldPos(0,playerFaction === 'orelia' ? -32 : 32,155);
+    executeCommandAction('POP_SMOKE');
+    renderGuide();
+  };
   // Offer a decision while both units are still in view. Never take over
   // during targeting, map work, a regular match, or replay playback.
   function coachFirstEngagement() {
@@ -490,6 +509,7 @@ export function initPlayableGame(rootEl) {
   function renderGuide() {
     coach.hidden = !guide || state.done;
     if (coach.hidden) return;
+    coachMortar.hidden = true;
     if (isOrchard) {
       const home = state.vls[playerFaction === 'orelia' ? 1 : 2];
       const junction = state.vls[0];
@@ -506,7 +526,7 @@ export function initPlayableGame(rootEl) {
       const [title, hint] = [
         ['Claim the ' + home.name, (selectedUnitIds.size === 1 && getSelectedOwnUnits()[0]?.variant === 'scout' ? 'Scouts selected. ' : 'Select scouts with 3. ') + 'Press Q, then click ' + home.name + ' at the top to advance and engage.'],
         ['Cover the Junction', availableReserves(openings[0].id).length
-          ? 'Press P. Choose Secure two and confirm to send your remaining units to the Junction.'
+          ? 'Press P. Choose Secure two and confirm to advance. The mortar stays back.'
           : 'Select rifles with 2. Press Q, then click Junction at the top.'],
         ['Start the clock', 'Press Space to move at half speed. Press it again anytime to pause and change orders.'],
         ['Watch the Junction', 'Press T to ride with your scouts. The game will pause when your first unit has a shot.'],
@@ -516,7 +536,12 @@ export function initPlayableGame(rootEl) {
         ['Hold two flags', 'Watch the point totals. A lead drains enemy tickets. Keep one squad firing while another moves. Finish returns to normal speed.']
       ][step];
       coach.querySelector('#coach-step').textContent = (step+1) + ' / 6   ' + title;
-      coach.querySelector('#coach-copy').textContent = hint;
+      const screen = pendingLocalCmds.some(c=>c.orderType === 'SMOKE_FIRE');
+      const aimingSmoke = targetingMode === 'SMOKE_FIRE';
+      coachMortar.hidden = !firstEngagement || aimingSmoke || screen || !readyMortar() || Boolean(targetingMode);
+      coach.querySelector('#coach-copy').textContent = aimingSmoke
+        ? 'Aim at the blue marker up the road. Smoke blocks both sides, so leave the flag clear. Esc cancels.'
+        : screen ? 'Smoke planned. Press Space to fire. Wait for the cloud before crossing.' : hint;
       coach.querySelector('#coach-close').textContent = step === 5 ? 'Finish' : 'End guide';
       return;
     }
@@ -591,10 +616,13 @@ export function initPlayableGame(rootEl) {
   }
 
   function orderName(order) {
-    return ({SEEK_COVER:'Seek cover', FIRE:'Fire', ATTACK_MOVE:'Advance', FAST_MOVE:'Rush', IDLE:'Ready', STOP:'Halt'})[order] || order.replaceAll('_',' ');
+    return ({SNEAK:'Sneak', SMOKE_FIRE:'Mortar smoke', SEEK_COVER:'Seek cover', FIRE:'Fire', ATTACK_MOVE:'Advance', FAST_MOVE:'Rush', IDLE:'Ready', STOP:'Halt'})[order] || order.replaceAll('_',' ');
   }
 
   function weaponStatus(unit) {
+    if (unit.breach) return 'Clearing ' + Math.floor(unit.breach.progress*100) + '%';
+    if (unit.abandoned) return 'Gun lost';
+    if (unit.crewWeapon && unit.crewActivity && !unit.waypoints.length) return unit.crewActivity;
     if (unit.ammo <= 0 && !unit.atgmAmmo && !unit.breachCharges) return 'Out of ammo';
     if (unit.modelKey === 'tank' && unit.weaponCooldown > 0) return 'Reload ' + Math.ceil(unit.weaponCooldown) + 's';
     if (unit.autoTargetId && !unit.fireOrder && state.tick < unit.aimReadyTick) return 'Aiming';
@@ -611,7 +639,8 @@ export function initPlayableGame(rootEl) {
       const future = plan.project(u);
       const status = !u.alive ? 'Lost' : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
-        : future.hold ? 'Ambush' : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
+        : future.hold ? 'Ambush' : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
+          ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
           : 'Area fire ' + Math.ceil((u.fireOrder.untilTick - state.tick) / SIM_TICK_RATE) + 's'
         : weaponStatus(u) || (u.firingRevealTicks > 0 ? 'Engaging'
         : u.garrisonBuildingId ? 'In cover' : orderName(u.order));
@@ -676,9 +705,9 @@ export function initPlayableGame(rootEl) {
     if (proposal) setMapOpen(false);
     if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
       const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
-      const label = action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
+      const label = action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
         : action.replaceAll('_', ' ').toUpperCase();
-      const group = action === 'SEEK_COVER' ? getSelectedOwnUnits() : null;
+      const group = action === 'SEEK_COVER' ? getSelectedOwnUnits().filter(canEnter) : null;
       const destination = group ? seekCoverPoints(state,group,cmd.x,cmd.z).values().next().value || cmd : cmd;
       renderer?.acknowledgeOrder(destination.x, destination.z, paused || cmd.queue ? 'QUEUED  /  ' + label : label);
     }
@@ -700,13 +729,25 @@ export function initPlayableGame(rootEl) {
 
   function setTargetingMode(nextMode) {
     targetingMode = nextMode;
-    inspectorEl.querySelector('[data-tool="SEEK_COVER"]')?.setAttribute('aria-pressed',String(nextMode === 'SEEK_COVER'));
+    for (const button of inspectorEl.querySelectorAll('[data-tool][aria-pressed]')) {
+      const action = button.dataset.tool;
+      button.setAttribute('aria-pressed',String((action === 'POP_SMOKE' ? 'SMOKE_FIRE' : action) === nextMode));
+    }
     if (renderer && typeof renderer.setTargetingMode === 'function') {
+      renderer.screenSuggestion = guide && isOrchard && nextMode === 'SMOKE_FIRE'
+        ? {x:0,z:playerFaction === 'orelia' ? -65 : 65} : null;
       renderer.setTargetingMode(nextMode);
     }
+    const selection = getSelectedOwnUnits();
+    const mortarOnly = selection.every(u=>u.crewWeapon === 'mortar');
+    const gunOnly = selection.every(u=>u.crewWeapon === 'gun');
     const labels = {
+      SMOKE_FIRE: 'Mortar smoke · Click to screen both ways · O for range map · Esc cancels',
+      SNEAK: 'Sneak · Crawl quietly and hold fire until arrival · Click ground · Esc cancels',
       SEEK_COVER: 'Seek cover · Click near trees, rubble or defenses · Infantry only · Esc cancels',
-      FIRE: `Fire from here · Click an enemy to focus or ground to suppress for ${AREA_FIRE_SECONDS}s · Esc cancels`,
+      FIRE: mortarOnly ? 'Mortar HE · Two rounds · O for range map · Keep clear of the ring'
+        : gunOnly ? 'Direct fire · Click a visible unit to track it or ground for two HE rounds · Esc cancels'
+        : `Fire from here · Click an enemy to focus or ground to suppress for ${AREA_FIRE_SECONDS}s · Esc cancels`,
       FAST_MOVE: 'Rush · Click ground to sprint past contact · Uses stamina · Esc cancels',
       ATTACK_MOVE: 'Advance · Click ground or an enemy to move and engage · Esc cancels',
       ASSAULT: 'ASSAULT — Click enemy strongpoint or building [ESC to cancel]',
@@ -720,6 +761,7 @@ export function initPlayableGame(rootEl) {
     } else {
       targetingBannerEl.hidden = true;
     }
+    mapOrderHelp();
     updateCommandBarState();
   }
 
@@ -783,7 +825,7 @@ export function initPlayableGame(rootEl) {
           renderInspector();
           updateCommandBarState();
         },
-        onWorldClick: ({ x, z, targetUnitId, shiftKey }) => {
+        onWorldClick: ({ x, z, targetUnitId, buildingId, shiftKey }) => {
           audio.unlock?.();
           if (!targetingMode || !state) return;
           if (targetingMode === 'OFFMAP_HE' || targetingMode === 'OFFMAP_SMOKE') {
@@ -810,9 +852,22 @@ export function initPlayableGame(rootEl) {
             setTargetingMode(null);
             return;
           }
-          const unitIds = ownUnits.filter(u=>targetingMode !== 'SEEK_COVER' || !u.isVehicle).map(u=>u.id);
+          const storm = targetingMode === 'ASSAULT' && buildingId;
+          const assigned = ownUnits.filter(u=>targetingMode === 'SMOKE_FIRE' ? u.crewWeapon === 'mortar' :
+            targetingMode === 'SEEK_COVER' || targetingMode === 'SNEAK' || storm ? canEnter(u) : true);
+          const unitIds = assigned.map(u=>u.id);
+          if (!unitIds.length) return pushRadio('Choose a foot squad to enter a building.');
+          if (targetingMode === 'SMOKE_FIRE' || targetingMode === 'FIRE') {
+            const point = targetingMode === 'FIRE' && targetUnitId ? state.units.find(u=>u.id===targetUnitId) : {x,z};
+            if (!point) return;
+            const checks = assigned.map(u=>fireSolution(state,u,point,targetingMode));
+            if (assigned.every(u=>u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') && checks.every(c=>c.reason)) {
+              pushRadio(orderProblems[checks[0].reason] || 'No clear shot. Choose another position.','danger');
+              return;
+            }
+          }
           if (targetingMode === 'SEEK_COVER') {
-            const sites = seekCoverPoints(state,ownUnits,x,z);
+            const sites = seekCoverPoints(state,assigned,x,z);
             if (!sites.size) {
               pushRadio('No accessible position here. Choose nearby dry ground.', 'danger');
               return;
@@ -831,8 +886,9 @@ export function initPlayableGame(rootEl) {
               orderType: targetingMode,
               x,
               z,
-              targetUnitId: targetUnitId || null,
-              queue: targetingMode !== 'FIRE' && Boolean(shiftKey)
+              targetUnitId: storm || targetingMode === 'SMOKE_FIRE' ? null : targetUnitId || null,
+              ...(storm ? {buildingId} : {}),
+              queue: targetingMode !== 'FIRE' && targetingMode !== 'SMOKE_FIRE' && Boolean(shiftKey)
             });
             audio.playRadioClick?.('order');
           }
@@ -878,7 +934,7 @@ export function initPlayableGame(rootEl) {
             return;
           }
 
-          const infIds = ownUnits.filter((u) => !u.isVehicle).map((u) => u.id);
+          const infIds = ownUnits.filter(canEnter).map((u) => u.id);
           const vehIds = ownUnits.filter((u) => u.isVehicle).map((u) => u.id);
 
           if (!targetUnitId && buildingId && infIds.length > 0) {
@@ -1219,7 +1275,24 @@ export function initPlayableGame(rootEl) {
           });
         }
       }
-      if (t === 'RALLY' && ev.faction === playerFaction) {
+      if ((t === 'BUILDING_BREACH' || t === 'BUILDING_CLEARED') && ev.faction === playerFaction) {
+        const site = state.buildings.find(b=>b.id===ev.buildingId);
+        const outcome = t === 'BUILDING_CLEARED' ? 'Secured' : ev.defending ? 'Under assault' : 'Clearing entrance';
+        pushRadio(outcome + ' · ' + (site?.name || 'Building'),t === 'BUILDING_CLEARED' ? 'good' : 'danger',ev,ev.unitId);
+      } else if ((t === 'GUN_ABANDONED' || t === 'CREW_HANDOFF') && ev.faction === playerFaction) {
+        const name = state.units.find(u=>u.id===ev.unitId)?.shortName;
+        pushRadio(name + (t === 'GUN_ABANDONED' ? ' · Weapon lost' : ' · New gunner taking over'),'danger',ev,ev.unitId);
+      } else if (t === 'CREW_FIRE' && ev.weapon === 'mortar') {
+        const impact = {x:ev.targetX,z:ev.targetZ};
+        if (ev.faction === playerFaction) {
+          const tube = state.units.find(u=>u.id===ev.unitId);
+          if (ev.smoke || !tube?.fireOrder) pushRadio((ev.smoke ? 'Smoke away' : 'Salvo away') +
+            ' · ' + Math.ceil(ev.impactDelaySec) + 's to impact','info',impact,ev.unitId);
+        } else if (!ev.smoke) {
+          const near = state.units.find(u=>u.alive && u.faction===playerFaction && Math.hypot(u.x-impact.x,u.z-impact.z)<27);
+          if (near) pushRadio('Incoming mortar · ' + unitLabel(near) + ' at risk','danger',near,near.id);
+        }
+      } else if (t === 'RALLY' && ev.faction === playerFaction) {
         const names = ev.unitIds.map(id=>state.units.find(u=>u.id===id)).filter(Boolean).map(unitLabel);
         pushRadio('Rallied · ' + names.join(', '), 'good', ev);
       } else if (t === 'ORDER_REJECTED' && ev.faction === playerFaction) {
@@ -1490,7 +1563,7 @@ export function initPlayableGame(rootEl) {
 
   function squadTools(units) {
     if (mode === 'replay' || state.phase !== 'battle' || units[0]?.faction !== playerFaction) return '';
-    const infantry = units.filter(u=>!u.isVehicle);
+    const infantry = units.filter(canEnter);
     const officer = selectedOfficer(units);
     let rally = '';
     if (officer) {
@@ -1504,7 +1577,7 @@ export function initPlayableGame(rootEl) {
     }
     return infantry.length ? `<div class="squad-tools">
       <button data-tool="SEEK_COVER" aria-pressed="${targetingMode === 'SEEK_COVER'}" title="Infantry take the best cover within 18 m of your click"><kbd>K</kbd> Seek cover</button>
-      ${rally}</div>` : '';
+      <button data-tool="SNEAK" title="Crawl and withhold fire until arrival" aria-pressed="${targetingMode === 'SNEAK'}"><kbd>U</kbd> Sneak</button>${rally}</div>` : '';
   }
 
   inspectorEl.addEventListener('click', e => {
@@ -1512,8 +1585,8 @@ export function initPlayableGame(rootEl) {
     if (!button || button.disabled) return;
     if (button.dataset.tool) executeCommandAction(button.dataset.tool);
     else if (button.dataset.filter) {
-      const armor = button.dataset.filter === 'armor';
-      selectPlatoon(getSelectedOwnUnits().filter(u=>Boolean(u.isVehicle) === armor).map(u=>u.id));
+      const group = button.dataset.filter;
+      selectPlatoon(getSelectedOwnUnits().filter(u=>group === (u.isVehicle ? 'armor' : canEnter(u) ? 'infantry' : 'guns')).map(u=>u.id));
     } else if (button.dataset.promoteUnit) {
       const id = button.dataset.promoteUnit;
       selectPlatoon([id]);
@@ -1542,6 +1615,13 @@ export function initPlayableGame(rootEl) {
     }
 
     const primary = selUnits.find((u) => u.id === primarySelectedId) || selUnits[0];
+    if (primary.faction === playerFaction && selUnits.length === 1 && !canEnter(primary) && !primary.isVehicle) {
+      inspectorEl.innerHTML = crewPanel(state,primary,plan.project(primary).order,targetingMode,
+        mode === 'replay' || state.phase !== 'battle');
+      return;
+    }
+    const building = state.buildings.find(b=>b.id === (primary.breach?.buildingId || primary.garrisonBuildingId));
+    const inHouse = building && primary.faction === playerFaction;
     const moraleName = primary.moraleState || 'Stable';
     const moraleColor = getMoraleTone(moraleName);
     const suppression = Math.round(clamp(primary.suppression ?? 0, 0, 100));
@@ -1567,18 +1647,20 @@ export function initPlayableGame(rootEl) {
     const tools = squadTools(selUnits);
     if (selUnits.length > 1 && primary.faction === playerFaction) {
       const armor = selUnits.filter(u=>u.isVehicle).length;
-      const infantry = selUnits.length-armor;
+      const infantry = selUnits.filter(canEnter).length;
       const pinned = selUnits.filter(u=>['Pinned','Routed','Panicked'].includes(u.moraleState)).length;
       const moving = selUnits.filter(u=>u.waypoints.length).length;
       const low = selUnits.filter(u=>u.ammo < u.maxAmmo*.25).length;
-      const filters = armor && infantry;
+      const guns = selUnits.length - infantry - armor;
+      const filters = [guns,infantry,armor].filter(Boolean).length > 1;
       inspectorEl.innerHTML = `
         <div class="card-meta"><strong class="eyebrow">${selUnits.length} selected</strong>
           <span class="muted">${moving} moving</span></div>
         <div class="group-counts">${pinned ? '<strong>'+pinned+' pinned or broken</strong>' : 'None pinned'} · ${low} low ammo</div>
         ${filters ? `<div class="squad-tools">
-          <button data-filter="infantry">Infantry · ${infantry}</button>
-          <button data-filter="armor">Armor · ${armor}</button></div>` : ''}
+          ${infantry ? `<button data-filter="infantry">Infantry · ${infantry}</button>` : ''}
+          ${armor ? `<button data-filter="armor">Armor · ${armor}</button>` : ''}
+          ${guns ? `<button data-filter="guns">Guns · ${guns}</button>` : ''}</div>` : ''}
         ${tools}
         <div class="group-callsigns">${selUnits.map(u=>`<button data-promote-unit="${u.id}" title="Select ${u.shortName}">${u.id.split('_').pop().padStart(2,'0')} ${unitLabel(u)}</button>`).join('')}</div>`;
       return;
@@ -1633,8 +1715,10 @@ export function initPlayableGame(rootEl) {
         <span class="badge" style="border-color: ${moraleColor}; color: ${moraleColor};">${moraleName.toUpperCase()}</span>
       </div>
 
-      ${tools}
-      ${primary.variant ? `<div class="specialty">${primary.variant === 'engineer'
+      ${inHouse ? '' : tools}
+      ${inHouse ? `<div class="specialty">${building.name} · ${building.stories} floors · ${building.garrisonIds.length}/${GARRISON_CAPACITY} teams</div>
+      <div class="crew-hint">${primary.breach ? 'Clearing entrance · H to stop' : 'Right-drag to face · F to change windows'}</div>`
+        : primary.variant ? `<div class="specialty">${primary.variant === 'engineer'
         ? (primary.repairingId ? 'Repairing ' + state.units.find(u => u.id === primary.repairingId)?.shortName : 'Stop within 14 m of halted armor') + ' · ' + Math.ceil(primary.repairParts) + ' parts'
         : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}
       ${movement}
@@ -1673,12 +1757,14 @@ export function initPlayableGame(rootEl) {
       charges[order.strikeKind + 'Cooldown'] = order.strikeKind === 'he' ? 6 : 4;
     }
     const ownUnits = getSelectedOwnUnits();
+    const mortarOnly = ownUnits.length && ownUnits.every(u=>u.crewWeapon==='mortar');
+    const gunOnly = ownUnits.length && ownUnits.every(u=>u.crewWeapon==='gun');
     const anyHoldFire = ownUnits.some(u => plan.project(u).hold);
 
     const smokeLabel = cmdBarEl.querySelector('#cmd-label-smoke');
     const heLabel = cmdBarEl.querySelector('#cmd-label-he');
     if (smokeLabel) smokeLabel.textContent = charges.smokeCooldown > 0 ? `Wait ${Math.ceil(charges.smokeCooldown)}s` : `Screen ${charges.smoke}`;
-    if (heLabel) heLabel.textContent = charges.heCooldown > 0 ? `Wait ${Math.ceil(charges.heCooldown)}s` : `Mortar ${charges.he}`;
+    if (heLabel) heLabel.textContent = charges.heCooldown > 0 ? `Wait ${Math.ceil(charges.heCooldown)}s` : `Barrage ${charges.he}`;
 
     cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
       const cmd = btn.dataset.cmd;
@@ -1688,6 +1774,13 @@ export function initPlayableGame(rootEl) {
       if (cmd === 'FIRE' || cmd === 'ATTACK_MOVE' || cmd === 'FAST_MOVE') {
         isActiveBtn = targetingMode === cmd;
         disabled = ownUnits.length === 0;
+        if (cmd === 'FIRE') {
+          btn.lastElementChild.textContent = mortarOnly ? 'Fire HE' : 'Fire';
+          btn.title = mortarOnly ? 'Aim a two-round HE salvo [F]' :
+            gunOnly ? 'Direct fire [F] · Click terrain for a two-round salvo' :
+            'Fire from here [F] · Click an enemy to focus or terrain to suppress for ' + AREA_FIRE_SECONDS + ' seconds';
+          disabled = !ownUnits.some(u => !u.abandoned && u.ammo > 0);
+        }
       } else if (cmd === 'ASSAULT') {
         isActiveBtn = targetingMode === 'ASSAULT';
         disabled = ownUnits.length === 0;
@@ -1695,7 +1788,10 @@ export function initPlayableGame(rootEl) {
         isActiveBtn = anyHoldFire;
         disabled = ownUnits.length === 0;
       } else if (cmd === 'POP_SMOKE') {
-        disabled = !ownUnits.some(u => plan.project(u).smoke);
+        isActiveBtn = targetingMode === 'SMOKE_FIRE';
+        disabled = mortarOnly ? !ownUnits.some(u=>u.crewSmoke>0 && !u.abandoned) : !ownUnits.some(u => plan.project(u).smoke);
+        btn.title = mortarOnly ? 'Aim one smoke round per mortar [G]' : 'Pop unit smoke [G]';
+        btn.lastElementChild.textContent = mortarOnly ? 'Lay smoke' : 'Smoke';
       } else if (cmd === 'FALLBACK' || cmd === 'STOP') {
         disabled = ownUnits.length === 0;
       } else if (cmd === 'OFFMAP_SMOKE') {
@@ -1756,8 +1852,8 @@ export function initPlayableGame(rootEl) {
       frameSelection();
       return;
     }
-    if (cmd === 'SEEK_COVER' && state.phase === 'battle') {
-      if (!ownUnits.some(u=>!u.isVehicle)) return pushRadio('Select infantry to seek cover.');
+    if ((cmd === 'SEEK_COVER' || cmd === 'SNEAK') && state.phase === 'battle') {
+      if (!ownUnits.some(canEnter)) return pushRadio('Select a foot squad for this order.');
       setTargetingMode(targetingMode === cmd ? null : cmd);
       renderInspector();
       return;
@@ -1771,6 +1867,11 @@ export function initPlayableGame(rootEl) {
       setTargetingMode(null);
       enqueueCommand({cmd:'RALLY',faction:playerFaction,unitIds:[officer.id]});
       audio.playRadioClick('order');
+      renderInspector();
+      return;
+    }
+    if (cmd === 'POP_SMOKE' && ownUnits.length && ownUnits.every(u=>u.crewWeapon==='mortar')) {
+      setTargetingMode(targetingMode === 'SMOKE_FIRE' ? null : 'SMOKE_FIRE');
       renderInspector();
       return;
     }
@@ -1887,6 +1988,15 @@ export function initPlayableGame(rootEl) {
     audio.playRadioClick?.('order');
     updateAllHud();
   };
+  function mapOrderHelp() {
+    if (!mapOpen || proposal) return;
+    const indirect = (targetingMode==='SMOKE_FIRE'||targetingMode==='FIRE') &&
+      getSelectedOwnUnits().some(u=>u.crewWeapon==='mortar');
+    mapHelp.textContent = indirect
+      ? 'Aim between the range arcs · ' + (targetingMode==='SMOKE_FIRE' ? 'One smoke round' : 'Dashed ring includes scatter') + ' · O closes map'
+      : targetingMode ? 'Click to order · Esc cancels · O closes map'
+      : 'Click a unit to select · Right-click to move · Shift queues · O closes map';
+  }
   function setMapOpen(open) {
     if (!open && proposal) closeProposal();
     if (mapOpen === open) return;
@@ -1898,6 +2008,7 @@ export function initPlayableGame(rootEl) {
     mapToggle.textContent = open ? 'Close [O]' : 'Expand [O]';
     mapToggle.setAttribute('aria-expanded', String(open));
     mapPanel.querySelector('.map-help').hidden = !open;
+    mapOrderHelp();
     minimapCanvas.width = open ? 960 : 260;
     minimapCanvas.height = open ? 640 : 174;
     renderer?.cancelGesture();
@@ -2025,7 +2136,7 @@ export function initPlayableGame(rootEl) {
 
     if (mapOpen) mapContacts = drawOperations(ctx,state,{
       side:playerFaction, selected:selectedUnitIds, pending:pendingLocalCmds, proposal,
-      pointer:mapPointer, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
+      suggestion:renderer?.screenSuggestion, pointer:mapPointer, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
     },worldToMini);
   }
 
@@ -2038,13 +2149,18 @@ export function initPlayableGame(rootEl) {
     const label = !unit && mapOpen && mapContacts.find(c => c.vl && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
     return label ? [label.vl.x, label.vl.z] : miniToWorld(mx,my);
   }
+  function buildingAt(x,z) {
+    return state.buildings.find(b=>b.garrisonable && b.state !== 'rubbled' && isInsideBuilding(b,x,z));
+  }
   function panFromMinimapEvent(e) {
     const [wx, wz] = readMapPoint(e);
     if (targetingMode) {
       minimapDragging = false;
       const aimed = targetingMode === 'FIRE' || targetingMode === 'ATTACK_MOVE' || targetingMode === 'ASSAULT';
       const target = aimed && (mapOpen || targetingMode === 'FIRE') && mapFireTarget(state, playerFaction, wx, wz);
-      renderer?.callbacks.onWorldClick({x:target?.x ?? wx, z:target?.z ?? wz, targetUnitId:target?.id, shiftKey:e.shiftKey});
+      const house = targetingMode==='ASSAULT' && mapOpen && buildingAt(wx,wz);
+      renderer?.callbacks.onWorldClick({x:house ? wx : target?.x ?? wx, z:house ? wz : target?.z ?? wz,
+        targetUnitId:target?.id, buildingId:house?.id, shiftKey:e.shiftKey});
       return;
     }
     minimapCoordsEl.textContent = `${Math.round(wx)}, ${Math.round(wz)}`;
@@ -2081,7 +2197,7 @@ export function initPlayableGame(rootEl) {
     const [wx, wz] = readMapPoint(e);
     const target = mapOpen && mapFireTarget(state, playerFaction, wx, wz);
     if (!getSelectedOwnUnits().length && !targetingMode) return pushRadio('Select a unit first. Press Z for the platoon.');
-    renderer?.callbacks.onRightClickOrder({ x: wx, z: wz, targetUnitId: target?.id, queue: e.shiftKey });
+    renderer?.callbacks.onRightClickOrder({ x: wx, z: wz, targetUnitId: target?.id, buildingId:mapOpen && buildingAt(wx,wz)?.id, queue: e.shiftKey });
   });
 
   // --- Multiplayer WebSocket Client ---
@@ -2398,6 +2514,7 @@ export function initPlayableGame(rootEl) {
               <button type="button" class="chip" id="btn-req-preset" data-force="balanced">Balanced force</button>
               <button type="button" class="chip" data-force="armor">Armored column</button>
               <button type="button" class="chip" data-force="infantry">Light infantry</button>
+              <button type="button" class="chip" data-force="guns">Gun line</button>
               <button type="button" class="chip" id="btn-req-clear">Clear force</button>
             </div>
             <div class="force-total" role="status">

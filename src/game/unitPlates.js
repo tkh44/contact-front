@@ -7,11 +7,13 @@ const widths = new Map();
 const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 const intersects = (a,b) => a.x < b.x+b.w+3 && a.x+a.w+3 > b.x && a.y < b.y+b.h+3 && a.y+a.h+3 > b.y;
 const roleNames = {
+  mortar_light: 'Light mortar', mortar_medium: 'Med. mortar', at_gun: 'AT gun', field_gun: 'Field gun',
   officer_drone: 'Command', infantry: 'Rifles', breach: 'Breach', atgm: 'ATGM', btr: 'Carrier',
   ifv: 'IFV', tank: 'Tank', scout: 'Scouts', support: 'MG team', recon: 'Recon car', engineer: 'Engineers'
 };
 
 const codes = {
+  mortar_light: 'LM', mortar_medium: 'MM', at_gun: 'ATG', field_gun: 'FG',
   officer_drone: 'HQ', infantry: 'RFL', breach: 'CQB', atgm: 'AT', btr: 'APC',
   ifv: 'IFV', tank: 'MBT', scout: 'SCT', support: 'MG', recon: 'REC', engineer: 'ENG'
 };
@@ -104,7 +106,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     // The useful moment to move is when the opposing squad is pinned.
     // Keep that visible at tactical zoom, without revealing hidden orders.
     const pressure = { Cowering:'Suppressed', Pinned:'Pinned', Panicked:'Panicked', Routed:'Routed' }[u.moraleState];
-    const alert = pressure || (!own ? '' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '');
+    const alert = pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '');
     const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
     const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
     const label = name + (alert && (!compact || pressure) ? ' · ' + alert : '');

@@ -16,7 +16,7 @@ from PIL import Image
 MODELS = Path(__file__).resolve().parents[1] / 'assets' / 'models'
 
 
-def read_mesh(path, name):
+def read_mesh(path, name, serving=False):
     raw = path.read_bytes()
     size, = struct.unpack_from('<I', raw, 12)
     doc = json.loads(raw[20:20 + size])
@@ -55,7 +55,22 @@ def read_mesh(path, name):
         vertices.append(pos)
         normals.append(data(attrs['NORMAL']))
         colors.append(np.rint(np.clip(rgb, 0., 1.) * 255).astype('u1'))
-        faces.append(data(primitive['indices']) + start)
+        indices = data(primitive['indices'])
+        if serving:
+            # Retain the crouched rifleman's two grips for the breech controls
+            # or a fresh round. Strip the rifle, including the polymer stock,
+            # without stripping the helmet, gloves or ballistic glasses.
+            material = doc['materials'][primitive['material']]['name']
+            if material in ('Parkerized steel', 'Coated optics'):
+                indices = indices[:0]
+            elif material in ('Polymer', 'Burnished edges') or material.endswith('webbing'):
+                triangles = indices.reshape(-1, 3)
+                x, y, z = pos[triangles].mean(1).T
+                weapon = (x > -.16) & (x < -.005) & (z > .35) & (y > .70) & (y < 1.095)
+                if material.endswith('webbing'):
+                    weapon &= (z > .74) & (y < .86)
+                indices = triangles[~weapon].reshape(-1, 1)
+        faces.append(indices + start)
         start += len(pos)
     assert start < 65536
     return tuple(map(np.concatenate, (vertices, normals, colors, faces)))
@@ -80,9 +95,12 @@ def bake(side):
         ('crouched', 'infantry_crouched', 'Point'), ('atgm', 'infantry_atgm', 'Point'),
         ('breach', 'breach', 'Breacher'), ('assault', 'breach', 'Assault L'),
         ('officer', 'officer_drone', 'Officer'), ('operator', 'officer_drone', 'Operator'),
-        ('drone', 'officer_drone', 'ISR airframe')
+        ('drone', 'officer_drone', 'ISR airframe'), ('crew', 'infantry_crouched', 'Point')
     ]:
-        p, n, c, indices = read_mesh(MODELS / f'{source}_{side}.glb', node)
+        p, n, c, indices = read_mesh(MODELS / f'{source}_{side}.glb', node, key == 'crew')
+        if key == 'crew':
+            used, remap = np.unique(indices.flatten(), return_inverse=True)
+            p, n, c, indices = p[used], n[used], c[used], remap
         if key not in ('standing', 'prone', 'drone'):
             p[:, [0, 2]] -= (p.min(0) + p.max(0))[[0, 2]] * .5
         # RGBA keeps every colour attribute aligned to four bytes for WebGL.

@@ -7,7 +7,7 @@ export const SOUND_RATE = 32000;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const TAU = Math.PI * 2;
 const durations = {
-  rifle: .65, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
+  tube: .93, fieldgun: 1.35, rifle: .65, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
   heavy: 2.14, medium: 1.65, collapse: 2.31, steel: .38, grit: .19, smoke: .72,
   motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
   breeze: 3.7, river: 4.1, orchard: 3.7, lark: 1.35,
@@ -73,7 +73,7 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
     layer(.002, .30, 1150, 7600, .021, .003);
     layer(.009, .27, 240, 980, .029, .006);
     sweep(.001, .35, 2500, 555, .054, .001, 90);
-  } else if (['rifle', 'mg', 'autocannon', 'cannon', 'rocket'].includes(kind)) {
+  } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon', 'rocket'].includes(kind)) {
     if (kind === 'rifle') {
       // Dry leading snap, expanding gas, extractor, then closure of the bolt.
       layer(0, 1.22, 2450, 12300, .0035, .00008);
@@ -96,6 +96,22 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
       ring(.021, .14, 1940, .009);
       layer(.043, .44, 640, 3820, .005);
       layer(.033, .19, 125, 761, .076, .012);
+    } else if (kind === 'tube') {
+      // Short hollow launch, then the footplate rings. The shell's impact
+      // is timed independently by the simulation, including at half speed.
+      layer(0, .75, 650, 5400, .005);
+      sweep(.001, 1.12, 282, 74, .134, .002);
+      ring(.007, .65, 135, .048);
+      layer(.006, .92, 70, 470, .076, .004);
+      ring(.03, .27, 659, .068);
+      layer(.048, .3, 135, 1050, .133, .014);
+    } else if (kind === 'fieldgun') {
+      layer(0, 1.24, 520, 8900, .014);
+      layer(.002, 1, 67, 823, .062);
+      sweep(.003, 1.03, 191, 47, .201, .001);
+      layer(.042, .48, 50, 420, .23, .013);
+      ring(.15, .21, 353, .05);
+      layer(.231, .34, 490, 2500, .024);
     } else if (kind === 'cannon') {
       // A flat muzzle slap and pressure kick. The later hydraulic pull and
       // breech clunk belong to the shooter, loose earth belongs to the hit.
@@ -494,6 +510,11 @@ export class CombatAudio {
     for (const ev of ordered) {
       const pos = { x: ev.fromX ?? ev.x ?? 0, z: ev.fromZ ?? ev.z ?? 0 };
       switch (ev.type) {
+        case 'CREW_FIRE':
+          this._quietAt = this.ctx.currentTime + 4;
+          if (ev.weapon === 'mortar') this._report('tube',pos,.68,460);
+          else this._report('fieldgun',pos,.83,610);
+          break;
         case 'EXPLOSION': {
           // The simulation resolves a tank round on the same tick. Separate
           // the impact by the flight time of its own tracer, even in a volley.
