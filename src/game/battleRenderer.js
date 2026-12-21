@@ -1,3 +1,4 @@
+import { villageHouse, dressHouse, dressFlats } from './village.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
@@ -30,16 +31,6 @@ import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './cre
 import { engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
 import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
-
-// Tints multiply the oxidized green zinc texture in linear light. Give each
-// hamlet distinct roofs while sharing the PBR textures with the base cottage.
-const VALE_ROOF_TINTS = {
-  bldg_bakery: [4.8, .54, .36], bldg_post_office: [1.35, .86, .96],
-  bldg_orchard: [4.1, .63, .37], bldg_depot: [1.52, 1.17, 1.44],
-  bldg_porter: [2.28, .74, .48], bldg_garden: [2.1, 1.28, 1.2],
-  bldg_dairy: [3.65, .51, .39], bldg_dovecote: [1.42, .76, .89],
-  bldg_shepherd: [3.29, .76, .53]
-};
 
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
 
@@ -1884,7 +1875,8 @@ export class BattleRenderer {
       rec.variants = variants;
     } else {
       for (const variant of Object.keys(rec.variants)) {
-        rec.variants[variant] = variant==='cutaway2' && (b.kind==='house'||b.kind==='silo') ?
+        rec.variants[variant] = b.kind==='house' && variant==='intact' ? villageHouse(b)
+          : variant==='cutaway2' && (b.kind==='house'||b.kind==='silo') ?
           interior(b) : variant==='rubbled' && (b.kind==='house'||b.kind==='silo') ?
           masonryDebris(b,true) : this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
       }
@@ -1910,6 +1902,7 @@ export class BattleRenderer {
             const clone = SkeletonUtils.clone(gltf.scene);
             this._preparePbrTree(clone);
             clone.scale.set(sx, sy, sz);
+            dressFlats(clone,b,stateKey);
             if (rec.variants[stateKey]) {
               group.remove(rec.variants[stateKey]);
               this._disposeTree(rec.variants[stateKey]);
@@ -1931,15 +1924,14 @@ export class BattleRenderer {
       this._loadGltf(url)
         .then((gltf) => {
           if (this._disposed) return;
+          if (b.kind === 'house') {
+            dressHouse(rec.variants.intact,gltf.scene);
+            this._preparePbrTree(rec.variants.intact);
+            this._redraw = true;
+            return;
+          }
           const clone = SkeletonUtils.clone(gltf.scene);
           this._preparePbrTree(clone);
-          const tint = isOrchard && VALE_ROOF_TINTS[b.id];
-          const roof = tint && clone.getObjectByName('rural_house_roof');
-          if (roof?.material?.color) {
-            roof.material = roof.material.clone();
-            roof.material.userData.clonedForInstance = true;
-            roof.material.color.setRGB(...tint);
-          }
           clone.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(clone);
           const bw = Math.max(1, box.max.x - box.min.x);
@@ -4406,10 +4398,10 @@ export class BattleRenderer {
         }
         case 'MUZZLE_FLASH': {
           const shooter = this._unitRecords.get(ev.unitId);
-          let muzzle = shooter?.root.visible && shooter.rig ? fireGun(shooter.rig) : null;
+          let muzzle = shooter?.root.visible && shooter.rig && ev.weaponKind !== 'mg' ? fireGun(shooter.rig) : null;
           // The event identifies the firing member by his simulated position.
           // Anchor the burst to that gun after local pose, terrain and zoom scaling.
-          if (shooter?.root.visible && ev.weaponKind === 'mg') {
+          if (shooter?.root.visible && !shooter.isVehicle && ev.weaponKind === 'mg') {
             let nearest = Infinity;
             for (const [index, slot] of shooter.soldierSlots.entries()) {
               const s = shooter.unitData.soldiers[index];

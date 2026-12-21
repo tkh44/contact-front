@@ -1,0 +1,324 @@
+// Two-storey exteriors dimensioned to the garrison footprint. Bake surfaces
+// by material, sharing the six physical texture sets of the original cottage.
+import * as THREE from 'three';
+
+const types = {
+  post_office:'post', bakery:'baker', mill_house:'mill', depot:'depot',
+  orchard:'orchard', cider:'cider', porter:'lodge', station:'station', garden:'garden',
+  dairy:'dairy', dovecote:'dovecote', crofter:'croft', shepherd:'shepherd',
+  house_nb_west:'mill', house_nb_east:'lodge', house_street_w1:'post',
+  house_street_w2:'cider', house_hwy_ne:'depot', house_silo_mill:'station',
+  house_sb_west:'garden', house_sw_farm:'dairy'
+};
+// Linear multipliers for patinated zinc, timber and lime plaster.
+const zinc=[1.2,1.2,1.15], blue=[1.3,.94,1.52], slate=[1.35,.78,.88], copper=[1.2,1.64,1.17];
+const tile=[1.02,.255,.16], sienna=[.71,.20,.12], honey=[1.28,.56,.23];
+const cream=[1.21,1.29,1.42], chalk=[1.08,1.17,1.35], dark=[.16,.155,.12], oak=[.42,.32,.23];
+const green=[.12,.51,.49], red=[.78,.14,.095], navy=[.135,.32,.44], iron=[.36,.39,.43];
+// Roof, hip return in metres, woodwork, plaster, number of dormers.
+const styles = {
+  post:[blue,4.7,navy,chalk,1], baker:[tile,0,red,[1.12,.89,.58],0],
+  mill:[zinc,0,green,cream,2], depot:[slate,2.2,navy,cream,0],
+  orchard:[sienna,3.6,green,chalk,2], cider:[copper,0,green,[.87,1,.75],1],
+  lodge:[honey,4.9,oak,chalk,0], station:[zinc,0,red,chalk,0],
+  garden:[honey,0,green,[.94,1.13,.88],2], dairy:[tile,2.5,navy,cream,1],
+  dovecote:[slate,4.6,green,chalk,0], croft:[copper,0,oak,[.94,.88,.79],1],
+  shepherd:[sienna,1.8,red,[1.1,1,.84],2]
+};
+
+const base = {wood:0xb39773, plaster:0xd7c8a8, cast:0x938f86, brick:0x974d31, roof:0x456963, glass:0x2e4249};
+const repeat = {cast:3.36,brick:2.24,wood:1.55,glass:1.6,roof:2.3,plaster:2.5};
+const tint = (c,f) => c.map(v=>v*f);
+const v = (x,y,z) => new THREE.Vector3(x,y,z);
+const unit = new THREE.BoxGeometry();
+const {position,normal,uv} = unit.attributes;
+
+// Reuse the existing maps without blocking a mission on an asset download.
+// Each UV repeat has the same physical size on a sill and on a long wall.
+export function dressHouse(group, library) {
+  for (const mesh of group.children) {
+    const src = library.getObjectByName('rural_house_'+mesh.name)?.material;
+    if (!src) continue;
+    mesh.material.dispose();
+    mesh.material = src.clone();
+    mesh.material.vertexColors = true;
+  }
+}
+
+export function villageHouse(b) {
+  const id=b.id.replace(/^bldg_/,''), type=types[id] || 'croft';
+  const [roof,hip,paint,lime,dormers]=styles[type];
+  const tiled=roof===tile || roof===sienna || roof===honey;
+  const timber=['mill','lodge','croft','garden','dovecote'].includes(type);
+  const masonry=['post','depot','station','baker','cider'].includes(type);
+  const W=b.width/2, D=b.depth/2, eave=5.35, high=b.height-.12, peak=high-eave;
+  const group=new THREE.Group(), batches={};
+  group.name=b.name;
+  group.userData.architecture=type;
+  let seed=Array.from(b.id).reduce((s,c)=>Math.imul(s,31)+c.charCodeAt(0),37);
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const batch=k=>batches[k]??={p:[],uv:[],n:[],c:[],i:[]};
+  const point=v(), n=v(), rot=new THREE.Quaternion(), euler=new THREE.Euler();
+  function box(k,color,x,y,z,w,h,d,yaw=0,pitch=0,roll=0) {
+    const g=batch(k), start=g.p.length/3, size=repeat[k];
+    rot.setFromEuler(euler.set(pitch,yaw,roll,'YXZ'));
+    for (let j=0;j<24;j++) {
+      point.fromBufferAttribute(position,j);
+      point.set(point.x*w,point.y*h,point.z*d).applyQuaternion(rot);
+      n.fromBufferAttribute(normal,j).applyQuaternion(rot);
+      g.p.push(point.x+x,point.y+y,point.z+z);
+      g.n.push(n.x,n.y,n.z);
+      g.uv.push((uv.getX(j)*(j<8?d:w)+x+z)/size,(uv.getY(j)*(j>=8&&j<16?d:h)-y)/size);
+      const ao=n.y<-.5 ? .52:n.y>.5?1:position.getY(j)<0 ? .79:.95;
+      g.c.push(color[0]*ao,color[1]*ao,color[2]*ao);
+    }
+    for (const i of unit.index.array) g.i.push(start+i);
+  }
+  // A single quadrilateral also covers triangles at the ends of a hip.
+  function face(k,c,a,b,c1,d) {
+    const g=batch(k),i=g.p.length/3;
+    const normal=b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    const u=b.clone().sub(a).normalize(), t=normal.clone().cross(u);
+    for (const p of [a,b,c1,d]) {
+      g.p.push(...p); g.c.push(...c); g.n.push(...normal);
+      g.uv.push(p.dot(u)/repeat[k],-p.dot(t)/repeat[k]);
+    }
+    g.i.push(i,i+1,i+2);
+    if (!c1.equals(d)) g.i.push(i,i+2,i+3);
+  }
+  function rail(k,c,a,b,w,h=w) {
+    const dir=b.clone().sub(a), mid=a.clone().lerp(b,.5);
+    box(k,c,...mid,w,h,dir.length()+.02,Math.atan2(dir.x,dir.z),-Math.asin(dir.y/dir.length()));
+  }
+  box('cast',[.6,.56,.52],0,-.19,0,2*W,.99,2*D);
+  box('cast',chalk,0,.34,0,2*W+.19,.18,2*D+.19);
+  box('wood',dark,0,eave-.06,0,2*W+.66,.21,2*D+.6);
+  for (let side=0;side<4;side++) {
+    const yaw=side*Math.PI/2,co=Math.cos(yaw),si=Math.sin(yaw);
+    const along=side%2?D:W,front=side%2?W:D;
+    const at=(x,y,z)=>v(co*x+si*(front+z),y,-si*x+co*(front+z));
+    const put=(k,c,x,y,z,w,h,d,pitch=0,roll=0)=>box(k,c,...at(x,y,z),w,h,d,yaw,pitch,roll);
+    const bays=along>=6.4?5:3, step=(2*along-.74)/bays;
+    const count=(bays-1)/2;
+    for (let floor=0;floor<2;floor++) {
+      const y0=.43+floor*2.44;
+      const brick=masonry && (floor===0 || type==='depot');
+      const wall=(x,w,y,h)=>put(brick?'brick':'plaster',brick?chalk:lime,x,y+h/2,-.145,w,h,.29);
+      for (let j=-count;j<=count;j++) {
+        const x=j*step, entry=!side&&!floor&&!j;
+        const shop=!side&&!floor&&(type==='baker'||type==='post')&&!entry;
+        const w=entry?1.68:shop?step-.43:1.24, h=entry?2.17:shop?1.62:1.38;
+        const bottom=y0+(entry?0:shop ? .44:.66), mid=bottom+h/2;
+        // Window openings go through the facade. The reveal, sash, glazing
+        // and drip mould are on separate planes to cast real shadows.
+        const gap=(step-w)/2;
+        for (const dir of [-1,1]) wall(x+dir*(step+w)/4,gap,y0,2.44);
+        if (!entry) wall(x,w,y0,bottom-y0);
+        wall(x,w,bottom+h,y0+2.44-bottom-h);
+        put(entry?'wood':'glass',entry?paint:tint(chalk,.58+rand()*.7),x,mid,-.2,w,h,.05);
+        for (const dir of [-1,1]) {
+          put('wood',paint,x+dir*w*.5,mid,-.045,.12,h+.17,.23);
+          if (!entry && !shop && !masonry && (side%2===0 || type==='lodge')) {
+            const sx=x+dir*(w*.5+.315);
+            put('wood',paint,sx,mid,.063,.45,h,.094);
+            for (const k of [-1,1]) put('wood',tint(paint,.53),sx,mid+k*.44,.123,.46,.096,.04);
+            for (const k of [-1,0,1]) put('wood',tint(paint,.8),sx+k*.14,mid,.117,.019,h,.02);
+          }
+        }
+        put('wood',entry?dark:cream,x,mid,-.104,.067,h,.12);
+        put('wood',cream,x,bottom+h*.66,-.1,w,.067,.12);
+        put('cast',chalk,x,bottom+h+.094,.03,w+.34,.155,.27);
+        put('cast',entry?iron:cream,x,bottom-.036,.015,w+.33,.115,.43);
+        if (entry) {
+          for (const s of [-1,1]) {
+            put('glass',chalk,x+s*.39,mid+.47,-.15,.59,.82,.075);
+            put('wood',tint(paint,.71),x+s*.39,mid-.55,-.145,.58,.71,.08);
+            put('roof',honey,x+s*.13,mid,-.055,.07,.24,.065);
+          }
+        }
+      }
+      for (const dir of [-1,1]) {
+        wall(dir*(along-.185),.37,y0,2.44);
+        if (timber) {
+          put('wood',oak,dir*(along-.12),y0+1.22,.045,.25,2.44,.13);
+          put('wood',oak,dir*(along-.57),y0+1.98,.048,.14,1.18,.12,0,-dir*.75);
+        } else {
+          for(let k=0;k<8;k++) put('cast',tint(lime,.79+rand()*.19),dir*(along-.2),y0+.155+k*.305,.015,k%2 ? .41:.56,.284,.13);
+        }
+      }
+      put(timber?'wood':'cast',timber?oak:cream,0,y0+2.4,.022,along*2+.15,.15,.25);
+      if (timber && floor) for (let j=-count;j<count;j++)
+        put('wood',oak,(j+.5)*step,y0+1.21,.04,.135,2.36,.12);
+    }
+    put('wood',dark,0,eave-.13,.22,along*2+.88,.23,.42);
+    put('roof',iron,0,eave-.12,.455,along*2+.82,.125,.13);
+    if (!(side%2)) for (const dir of [-1,1]) {
+      const x=dir*(along-.47);
+      rail('roof',iron,at(x,.22,.17),at(x,eave-.56,.17),.112);
+      rail('roof',iron,at(x,eave-.56,.17),at(x,eave-.09,.45),.114);
+      for (const y of [1,2.74,4.45]) put('roof',dark,x,y,.155,.16,.075,.18);
+    }
+    if (side%2 && !hip) {
+      face('plaster',lime,at(-along,eave,0),at(along,eave,0),at(0,high,0),at(0,high,0));
+      for (const s of [-1,1]) rail('wood',paint,at(s*along,eave,.058),at(0,high-.08,.058),.19);
+      for(let j=0;j<5;j++) put('wood',oak,0,eave+.46+.15*j,.06,1.08-j*.105,.098,.11);
+    }
+  }
+
+  // Four roof planes meet on a shortened ridge for a hipped roof. Slates
+  // overlap down the slope. Zinc sheets instead get raised standing seams.
+  const A=W+.4, B=D+.4, R=A-hip, surface=tiled?'plaster':'roof';
+  for (const s of [-1,1]) {
+    const along=(u,t)=>v(s*u*(A-hip*t),eave+t*peak,s*B*(1-t));
+    const end=(u,t)=>v(s*(A-hip*t),eave+t*peak,-s*u*B*(1-t));
+    for (const plane of hip?[along,end]:[along]) {
+      const a=plane(-1,0),z=plane(1,0);
+      face(surface,tint(roof,.55),a,z,plane(1,1),plane(-1,1));
+      // Folded standing seams run straight up the pitch and stop at
+      // the hip. Spreading them from the ridge would create a radial fan.
+      if (!tiled) {
+        const half=plane===along?A:B, cut=plane===along?hip:B;
+        const cols=Math.ceil(2*half/.68);
+        for(let i=1;i<cols;i++){
+          const u=i*2/cols-1;
+          const t=cut?Math.min(1,(1-Math.abs(u))*half/cut):1;
+          const endU=half===cut ? Math.sign(u) : u*half/(half-cut*t);
+          const p=plane(u,0), q=plane(endU,t);
+          p.y+=.048; q.y+=.048;
+          rail('roof',tint(roof,1.18),p,q,.046,.075);
+        }
+      }
+      const rows=tiled?15:1;
+      for (let j=0;j<rows;j++) {
+        const lo=j/rows,hi=(j+1)/rows;
+        const span=plane(-1,lo).distanceTo(plane(1,lo));
+        const cols=tiled?Math.max(1,Math.round(span/.54)):1;
+        for (let k=0;k<cols;k++) {
+          const left=2*k/cols-1, right=2*(k+1)/cols-1;
+          const offset=tiled ? .052:.022;
+          const a=plane(left+.001,lo), b=plane(right-.001,lo);
+          const c=plane(right-.001,hi),d=plane(left+.001,hi);
+          a.y+=offset;b.y+=offset;c.y+=.019;d.y+=.019;
+          face(surface,tint(roof,tiled ? .75+rand()*.44:.92+rand()*.15),a,b,c,d);
+          if (tiled) {
+            const low=a.clone(),lowB=b.clone();low.y-=.047;lowB.y-=.047;
+            face(surface,tint(roof,.49),low,lowB,b,a);
+          }
+        }
+      }
+      if (hip) rail(surface,tint(roof,1.2),a,plane(-1,1),.18,.17);
+    }
+    if (!hip) for(const dir of [-1,1]) rail('wood',cream,along(dir,0),along(dir,1),.16,.21);
+  }
+  box(surface,tint(roof,1.18),0,high+.075,0,2*R+.17,.18,.24);
+  // Front dormers and flashed chimney stacks give landmarks a distinct
+  // silhouette at the normal overhead play distance.
+  for(let i=0;i<dormers;i++){
+    const x=(i-(dormers-1)*.5)*W*.85,z=D*.66,y=high-.39;
+    box('wood',paint,x,y-.52,z-1.03,2.18,1.12,2.13);
+    box('glass',chalk,x,y-.48,z+.07,1.6,.83,.09);
+    for(const k of [-1,0,1]) box('wood',cream,x+k*.8,y-.48,z+.14,.088,.91,.09);
+    for(const k of [-1,1]) {
+      box('wood',cream,x,y-.48+k*.442,z+.14,1.9,.09,.18);
+      box('roof',tiled?zinc:roof,x+k*.63,y+.27,z-1.07,1.41,.115,2.84,0,0,-k*.39);
+      box('wood',cream,x+k*.63,y+.24,z+.36,1.41,.16,.12,0,0,-k*.39);
+    }
+    face('wood',paint,v(x-1.1,y,z),v(x+1.1,y,z),v(x,y+.51,z),v(x,y+.51,z));
+  }
+  for(const s of type==='baker'||type==='post'?[-1,1]:[1]){
+    const x=(type==='post' ? .52:.62)*s*W, z=-D*.32, h=high+.62+(type==='baker' ? .54:0);
+    box('brick',chalk,x,h-1.51,z,.88,3,.78);
+    for (const [y,w] of [[-.37,.96],[-.17,1.05],[-.04,1.15]]) box('cast',chalk,x,h+y,z,w,.14,w-.12);
+    for (const t of [-1,1]){
+      box('brick',cream,x+t*.24,h+.18,z,.37,.43,.38);
+      box('cast',dark,x+t*.24,h+.401,z,.28,.02,.29);
+    }
+  }
+  // Street-level fittings are kept shallow to preserve vehicle clearance.
+  for(let i=0;i<3;i++) box('cast',chalk,0,.06+i*.138,D+.87-i*.32,2.78-i*.18,.18,1.02-i*.18);
+  if (type==='baker'||type==='garden') {
+    for(let i=-9;i<=9;i++) {
+      const c=i%2?cream:paint;
+      box('wood',c,i*.44,2.56,D+.72,.441,.088,1.64,0,.31);
+      box('wood',c,i*.44,2.21,D+1.49,.441,.24,.06);
+    }
+  } else {
+    const width=type==='post'?4.6:3.25;
+    box('roof',roof,0,2.79,D+.64,width,.15,1.54,0,.13);
+    for(const s of [-1,1]) {
+      box('wood',paint,s*(width/2-.27),1.44,D+1.08,.17,2.5,.17);
+      box('cast',chalk,s*(width/2-.27),.29,D+1.08,.35,.61,.35);
+    }
+  }
+  if (type==='post') {
+    // Enamel pillar box, mail slot and a contrasting stone clock surround.
+    box('wood',red,1.46,.94,D+.57,.54,1.47,.51);
+    box('wood',dark,1.46,1.44,D+.84,.36,.08,.04);
+    box('wood',red,1.46,1.72,D+.57,.66,.14,.61);
+    for (let k=0;k<12;k++){
+      const angle=k*Math.PI/6;
+      box('wood',navy,Math.sin(angle)*.86,4.22+Math.cos(angle)*.86,D+.23,.46,.17,.26,0,0,-angle);
+    }
+    box('cast',cream,0,4.22,D+.095,1.6,1.6,.19);
+    for (let k=0;k<12;k++) {
+      const a=k*Math.PI/6;
+      box('wood',dark,Math.sin(a)*.64,4.22+Math.cos(a)*.64,D+.24,.056,.15,.07,0,0,-a);
+    }
+    for (const a of [-1.08,.46]) rail('wood',navy,v(0,4.22,D+.27),v(Math.sin(a)*.56,4.22+Math.cos(a)*.56,D+.27),.08);
+  }
+  for (const [name,g] of Object.entries(batches)) {
+    const geo=new THREE.BufferGeometry();
+    for(const [key,values,size] of [['position',g.p,3],['normal',g.n,3],['color',g.c,3],['uv',g.uv,2]])
+      geo.setAttribute(key,new THREE.Float32BufferAttribute(values,size));
+    geo.setIndex(g.i);
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,color:base[name]}));
+    mesh.name=name;
+    mesh.userData.privateModel=true;
+    mesh.castShadow=mesh.receiveShadow=true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+// The apartment kit supplies three floors. Reuse its middle storey to
+// match Siversk's four-storey blocks without stretching the window openings.
+export function dressFlats(model,b,variant) {
+  const palettes = {
+    bldg_apt_sq_west: [[.43,.67,.64],[1,.92,.83]],
+    bldg_apt_sq_east: [[.83,.38,.24],[.97,.81,.67]],
+    bldg_apt_sq_north: [[.42,.51,.67],[.87,.96,1.05]],
+    bldg_apt_river_east: [[.55,.56,.5],[1,.89,.65]]
+  };
+  const [roof,wall] = palettes[b.id] || [slate,chalk];
+  const span=2.4;
+  const middle=model.children.find(o=>o.name.endsWith('floor_2'));
+  const top=model.children.find(o=>o.name.endsWith('floor_3'));
+  const cap=model.children.find(o=>o.name.startsWith('Roof_'));
+  const utilities=model.getObjectByName('Utilities');
+  if (variant==='intact' && b.stories===4 && middle && top && cap && utilities) {
+    const upper=middle.clone();
+    upper.position.y+=span;
+    top.position.y+=span;
+    cap.position.y+=span;
+    utilities.scale.y*=(7.58+span)/7.58;
+    top.name=top.name.replace('floor_3','floor_4');
+    upper.name=upper.name.replace('floor_2','floor_3');
+    model.add(upper);
+    model.scale.y*=10.73/(10.73+span);
+  }
+  for (const section of model.children) {
+    section.traverse(mesh=>{
+      const mat=mesh.material;
+      if (!mat || Array.isArray(mat)) return;
+      let color;
+      if (mat.name==='Brick_Roof_1K') color=roof;
+      if (mat.name==='Concrete_Panel_1K' && section.name.includes('floor_'))
+        color=section.name.endsWith('floor_1') ? tint(wall,.67) : wall;
+      if (color) {
+        mesh.material=mat.clone();
+        mesh.material.userData.clonedForInstance=true;
+        mesh.material.color.setRGB(...color);
+      }
+    });
+  }
+}

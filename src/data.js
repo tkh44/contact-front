@@ -24,7 +24,7 @@ export const GAME_CONCEPT = {
     {
       code: 'COMMAND',
       title: 'Plan the next bound',
-      summary: 'Select a commander to rally shaken infantry within 55 m. In solo play, pause to plan orders.',
+      summary: 'Each team opens one reserve at 15% ammo. On the command map, right-click a green crate to resupply. Commanders rally infantry within 55 m.',
       specs: ['Y · Rally', 'I · Next idle', 'P · Opening plans', 'Space · Pause', 'Backspace · Undo order', 'Shift · Queue', 'Z · Select all']
     }
   ],

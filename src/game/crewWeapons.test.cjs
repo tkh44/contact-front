@@ -114,7 +114,7 @@ test('HE fires a finite pair, has a fixed flight path, and affects friendlies wh
   place(foe,0,78);
   const reports=ticks(state,9*hz);
   assert.ok(ally.hp<ally.maxHp);
-  assert.equal(tube.ammo,10);
+  assert.equal(tube.ammo,tube.maxAmmo-2);
   assert.equal(tube.fireOrder,null);
   const impacts=reports.filter(e=>e.kind==='mortar_he');
   assert.equal(impacts.length,2);
@@ -244,5 +244,5 @@ test('smoke and HE orders round-trip through JSON replays during flight and afte
     }
   }
   assert.equal(u.crewSmoke,3);
-  assert.equal(u.ammo,8);
+  assert.equal(u.ammo,u.maxAmmo-2);
 });

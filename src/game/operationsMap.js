@@ -2,7 +2,7 @@ import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
 import { drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
-import { getUnitDefinition } from './simCore.js';
+import { getUnitDefinition, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
 import { objectiveNames } from './commandPlan.js';
 
@@ -63,6 +63,35 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.fillText(label,x+pad+6,y);
     if (vl) labels.push({vl,x:x+w/2,y,hw:w/2,hh:12*scale});
   }
+  // Exact remaining stores would reveal an unseen enemy drawing supplies.
+  // Show fixed cache sites and their pickup radius, independent of occupancy.
+  if (!targeting && !controls.proposal) {
+    ctx.save();
+    for (const p of state.props) {
+      if (p.kind !== 'crates') continue;
+      const [x,y] = project(p.x,p.z);
+      labels.push({crate:p,x,y,hw:10*scale,hh:8*scale});
+      const empty = p.ammoRemaining < 1 && state.units.some(u=>u.alive && u.faction===side &&
+        Math.hypot(u.x-p.x,u.z-p.z) <= CRATE_REACH);
+      ctx.strokeStyle = empty ? '#b4ab9e88' : '#80edaba6';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x,y,CRATE_REACH*m,0,Math.PI*2);
+      ctx.stroke();
+      ctx.fillStyle = '#0f2920';
+      ctx.fillRect(x-10*scale,y-8*scale,20*scale,16*scale);
+      ctx.strokeStyle = empty ? '#998f84' : '#9af5b6';
+      ctx.lineWidth = 1.6*scale;
+      ctx.strokeRect(x-8*scale,y-6*scale,16*scale,12*scale);
+      ctx.beginPath();
+      for (const dir of [-1,1]) {
+        ctx.moveTo(x-dir*8*scale,y-6*scale);
+        ctx.lineTo(x+dir*8*scale,y+6*scale);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   for (const [index,vl] of state.vls.entries()) {
     const [x,y] = project(vl.x,vl.z);
     const color = vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
@@ -78,7 +107,14 @@ export function drawOperations(ctx, state, controls, project) {
     // On small fields Ford and Span need opposite sides of the western crossing.
     const sign = index === 0 || index === 2 || (index === 5 && scale > 1.15) ? -1 : 1;
     const task = 1 + tasks.findIndex(t => t.vl === index);
-    tag(x + sign*(radius+(task ? 61 : 50)*scale),y,objectiveNames[index]+'  '+vl.points+(vl.contested?' !':''),color,vl,task);
+    // A label is itself a move target. Keep it off the crate markers
+    // and leave room for a right-click, including on narrow maps.
+    const caption=objectiveNames[index]+'  '+vl.points+(vl.contested?' !':'');
+    const hw=(ctx.measureText(caption).width+12+(task?26*scale:0))/2;
+    const tx=Math.max(hw+2,Math.min(width-hw-2,x+sign*(radius+hw+6*scale)));
+    const ty=[0,-32,32,-64,64].map(d=>y+d*scale).find(cy=>!labels.some(l=>
+      Math.abs(tx-l.x)<hw+l.hw+4 && Math.abs(cy-l.y)<14*scale+l.hh));
+    tag(tx,ty ?? y,caption,color,vl,task);
   }
 
   for (const u of state.units) {
@@ -199,6 +235,10 @@ export function drawOperations(ctx, state, controls, project) {
     const dy = gap+13*scale;
     tag(end.x,end.y+(end.y < dy+13*scale ? dy : -dy),label,color);
   },side,controls.suggestion);
+  if (pointer && !targeting && !controls.proposal) {
+    const site=labels.find(l=>l.crate && Math.hypot(pointer.x-l.crate.x,pointer.z-l.crate.z)<CRATE_REACH);
+    if (site) tag(site.x,site.y-29*scale,'Ammo · Stop within 16 m','#9af5b6');
+  }
   ctx.restore();
   return contacts.concat(labels);
 }

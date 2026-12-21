@@ -20,6 +20,12 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **Fight from a house.** Right-click the Old Post Office just southeast of the Junction with rifles selected. The roof lifts to show occupied windows. A two-floor house and a three-floor mill can each hold two teams. Right-drag on the same building to turn the watch sector or use **F** to shift fire. Sentries still react to close threats from any direction. To clear an occupied house, suppress it first, then press **X** and click the building with fresh infantry. A pinned team may stall at the door. Shell damage lasts for the battle and a collapsed building cannot be occupied.
 
+![Old Post Office and Village Bakery at the Junction, captured in the game](./docs/images/junction-houses.jpg)
+
+**Ammunition.** At 15% primary ammunition, each unit automatically opens one reserve over eight seconds. It adds half a load. Infantry pace their automatic bursts when low. Tanks can use their coaxial machine gun on exposed infantry to conserve shells. Use **F** to insist on the main gun while shells remain.
+
+**Resupply.** Press **O** and right-click a green crate. Stay within 16 m to draw from its finite stock. Mortars can replenish explosive and smoke rounds this way. A light mortar starts with 24 explosive rounds and five smoke rounds, with 12 more explosive rounds in reserve. Off-map barrages are separate.
+
 Try **Hold close** for a slower approach. Leave the scouts on the first flag and move the rest to the Junction once the road clears. **Wide flank** sends a rifle squad and the tank around the trees toward the far flag. The [map study](./docs/MAP_STUDY.md) compares these maneuvers with attacks on Siversk across 816 scripted battles and 150 route probes.
 
 **Fire and movement.** Keep a gun team in cover, press **F**, and click the ground where you last saw the enemy. When the enemy marker says **Pinned**, send another squad forward. If your own squad is pinned, **R** lets it withdraw slowly under fire. A tank fires explosive rounds that can hit friendlies. **H** cancels the order and restores automatic targeting. A squad with a direct fire order stops tracking when it loses sight and stays put. Smoke, buildings, deep woods and ridges block fire even when another squad can see the enemy.

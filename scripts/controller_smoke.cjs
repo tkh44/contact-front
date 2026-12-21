@@ -150,6 +150,21 @@ async function run(game) {
     click('#guided-battle');
     frames();
     key('6');
+    key('o');
+    frames();
+    const map = el('#game-minimap-canvas');
+    const rect = map.getBoundingClientRect();
+    for (const site of state().props.filter(p=>p.kind==='crates')) {
+      map.dispatchEvent(new window.MouseEvent('contextmenu',{
+        bubbles:true,cancelable:true,button:2,
+        clientX:rect.left+rect.width*(.5+site.x/960), clientY:rect.top+rect.height*(.5+site.z/640)
+      }));
+      assert.equal(renderer.plannedOrders[0].x, site.x);
+      assert.equal(renderer.plannedOrders[0].z, site.z);
+      key('Backspace');
+    }
+    key('o');
+    console.log('PASS  Every Orchard ammo crate accepts a move independently of the flag labels');
     click('[data-tool="POP_SMOKE"]');
     const crew = state().units.find(u=>u.id==='orelia_6');
     renderer.callbacks.onWorldClick({x:crew.x,z:crew.z-10});
@@ -470,7 +485,8 @@ async function run(game) {
     const marks = drawOperations(ctx, state(), {
       side:'orelia', selected:new Set(), pending:[], width:960, displayWidth
     }, (x,z) => [480+x,320+z]);
-    assert.equal(marks.length, 16);
+    assert.equal(marks.filter(m=>m.unitId || m.vl).length,16);
+    assert.equal(marks.filter(m=>m.crate).length,state().props.filter(p=>p.kind==='crates').length);
     for (const [i,a] of marks.entries()) for (const b of marks.slice(i+1)) {
       assert.ok(Math.abs(a.x-b.x) >= a.hw+b.hw || Math.abs(a.y-b.y) >= a.hh+b.hh,
         'Unobstructed command map markers at ' + displayWidth);

@@ -51,7 +51,7 @@ function specialistTeams(faction) {
       ...infantry, id: prefix + 'scout', variant: 'scout', name: south ? 'Pathfinder Patrol' : 'Ranger Patrol',
       shortName: 'Scouts', role: 'Fast, concealed spotters · 305 m sight', weapons: 'Carbines, binoculars, 2× smoke',
       cost: 75, squadSize: 3, roles: Object.freeze(['leader', 'spotter', 'rifle']),
-      moveSpeed: 3.65, sprintSpeed: 6.1, sightRange: 305, maxAmmo: 64, smokeCharges: 2,
+      moveSpeed: 3.65, sprintSpeed: 6.1, sightRange: 305, maxAmmo: 112, smokeCharges: 2,
       rifleRange: 140, rifleDps: 2.1, suppressionPower: 3.2, stealth: 0.48
     }),
     Object.freeze({
@@ -75,7 +75,7 @@ function specialistTeams(faction) {
       shortName: 'Recon car', role: 'Fast road scout · 295 m sight · light armor', weapons: '30mm cannon, sensor mast, 3× smoke',
       cost: 155, squadSize: 1, baseMorale: 74, moveSpeed: 11.2, sprintSpeed: 12, reverseSpeed: 6.8,
       sightRange: 295, maxHp: 105, armor: Object.freeze({front: 24, side: 12, rear: 8}), eraBlocks: 0,
-      turretTraverse: 2.25, maxAmmo: 96, atgmAmmo: 0, smokeCharges: 3,
+      turretTraverse: 2.25, maxAmmo: 168, atgmAmmo: 0, smokeCharges: 3,
       mainWeapon: 'autocannon_30mm', mainRange: 190, mainPen: 42, mainDamage: 16, suppressionPower: 8, stealth: 0.14
     }),
     ...crewTeams(infantry, prefix)
@@ -131,7 +131,7 @@ export const UNIT_CATALOG = Object.freeze({
       moveSpeed: 2.85,
       sprintSpeed: 5.2,
       sightRange: 235,
-      maxAmmo: 48,
+      maxAmmo: 84,
       atgmAmmo: 4,
       atgmRange: 305,
       atgmPen: 760,
@@ -165,7 +165,7 @@ export const UNIT_CATALOG = Object.freeze({
       moveSpeed: 3.1,
       sprintSpeed: 5.05,
       sightRange: 260,
-      maxAmmo: 92,
+      maxAmmo: 116,
       atgmAmmo: 0,
       breachCharges: 0,
       smokeCharges: 2,
@@ -227,7 +227,7 @@ export const UNIT_CATALOG = Object.freeze({
       armor: Object.freeze({ front: 38, side: 20, rear: 12 }),
       eraBlocks: 0,
       turretTraverse: 1.95,
-      maxAmmo: 180,
+      maxAmmo: 270,
       atgmAmmo: 0,
       smokeCharges: 2,
       mainWeapon: 'autocannon_30mm',
@@ -259,7 +259,7 @@ export const UNIT_CATALOG = Object.freeze({
       armor: Object.freeze({ front: 610, side: 118, rear: 45 }),
       eraBlocks: 4,
       turretTraverse: 1.2,
-      maxAmmo: 28,
+      maxAmmo: 40,
       atgmAmmo: 0,
       smokeCharges: 2,
       mainWeapon: 'cannon_125mm',
@@ -345,7 +345,7 @@ export const UNIT_CATALOG = Object.freeze({
       moveSpeed: 2.8,
       sprintSpeed: 5.1,
       sightRange: 235,
-      maxAmmo: 48,
+      maxAmmo: 84,
       atgmAmmo: 4,
       atgmRange: 300,
       atgmPen: 760,
@@ -378,7 +378,7 @@ export const UNIT_CATALOG = Object.freeze({
       moveSpeed: 3.1,
       sprintSpeed: 5.05,
       sightRange: 260,
-      maxAmmo: 92,
+      maxAmmo: 116,
       atgmAmmo: 0,
       breachCharges: 0,
       smokeCharges: 2,
@@ -440,7 +440,7 @@ export const UNIT_CATALOG = Object.freeze({
       armor: Object.freeze({ front: 48, side: 24, rear: 14 }),
       eraBlocks: 1,
       turretTraverse: 1.65,
-      maxAmmo: 220,
+      maxAmmo: 300,
       atgmAmmo: 2,
       atgmRange: 275,
       atgmPen: 660,
@@ -475,7 +475,7 @@ export const UNIT_CATALOG = Object.freeze({
       armor: Object.freeze({ front: 620, side: 130, rear: 45 }),
       eraBlocks: 6,
       turretTraverse: 1.02,
-      maxAmmo: 30,
+      maxAmmo: 42,
       atgmAmmo: 0,
       smokeCharges: 2,
       mainWeapon: 'cannon_125mm',
@@ -1256,7 +1256,9 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx) {
     maxEraBlocks: def.eraBlocks || 0,
     ammo: def.maxAmmo,
     maxAmmo: def.maxAmmo,
-    ammoState: 'Green',
+    ammoState: 'Green', drawingSupplies: false,
+    reserveTicks: 0, reserveUsed: false,
+    coaxAmmo: def.mainWeapon === 'cannon_125mm' ? COAX_LOAD : 0,
     atgmAmmo: def.atgmAmmo || 0,
     maxAtgmAmmo: def.atgmAmmo || 0,
     breachCharges: def.breachCharges || 0,
@@ -2079,6 +2081,7 @@ export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, 
   if (target.isVehicle && unit.atgmAmmo > 0 && distance >= 32 && def.atgmRange) return def.atgmRange;
   // Distinguish a vehicle silhouette from identifying individual infantry.
   // Long-range weapons can still put area fire on a reported position.
+  if (!unit.ammo && unit.coaxAmmo && !target.isVehicle) return 170;
   if (unit.isVehicle) return unit.ammo > 0 ? (target.isVehicle ? def.mainRange : Math.min(def.mainRange, 170)) : 0;
   if (target.isVehicle) return unit.ammo >= 4 ? def.lightAtRange || 0 : 0;
   if (unit.ammo > 0) return Math.min(def.rifleRange, unit.variant === 'support' ? 180 : 155);
@@ -2091,6 +2094,11 @@ export function canEngage(state, unit, target, distance = dist2D(unit.x, unit.z,
 }
 
 export const AREA_FIRE_SECONDS = 12;
+const COAX_LOAD = 100;
+export const CRATE_REACH = 16.5;
+export function lowAmmo(u) {
+  return u.ammo < u.maxAmmo * .28;
+}
 
 function setFireOrder(state, u, point, orderType) {
   u.holdFire = false;
@@ -2124,8 +2132,8 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
     return solution;
   }
   const range = direct ? engagementRange(unit, target, distance)
-    : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : 0;
-  const radius = direct ? 0 : def.mainWeapon === 'cannon_125mm' ? 13.5 : 12;
+    : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : unit.coaxAmmo ? 170 : 0;
+  const radius = direct ? 0 : def.mainWeapon === 'cannon_125mm' && unit.ammo ? 13.5 : 12;
   let reason = null;
   if (direct && (!target.alive || unit.faction === target.faction ||
       !(unit.faction === 'orelia' ? target.spottedByOrelia : target.spottedBySeveria))) reason = 'NO_CONTACT';
@@ -2417,46 +2425,59 @@ function updateMoraleAndStamina(state, unit) {
       unit.staminaState = 'Rested';
     }
   }
-
-  // Update ammo state badge
-  const ammoRatio = unit.ammo / Math.max(1, unit.maxAmmo);
-  unit.ammoState = ammoRatio <= 0.02 && unit.atgmAmmo <= 0 ? 'Dry' : ammoRatio < 0.28 ? 'Low' : 'Green';
 }
 
-function updateAmmoScavenging(state, unit) {
-  if (!unit.alive || isOrdnance(unit) || unit.ammo >= unit.maxAmmo * 0.72) return;
-  if (state.tick % 15 !== 0) return; // Check twice per second
-
-  // 1. Scavenge from nearby `crates` munitions props within 16m
-  for (const p of state.props) {
-    if (p.kind !== 'crates' || p.ammoRemaining <= 0) continue;
-    if (dist2D(unit.x, unit.z, p.x, p.z) <= 16.5) {
-      const need = unit.maxAmmo - unit.ammo;
-      const take = Math.min(need, unit.isVehicle ? 10 : 32, p.ammoRemaining);
-      if (take > 0) {
-        unit.ammo += take;
-        p.ammoRemaining -= take;
-        if (unit.maxAtgmAmmo > 0 && unit.atgmAmmo < unit.maxAtgmAmmo && p.ammoRemaining >= 25) {
-          unit.atgmAmmo += 1;
-          p.ammoRemaining -= 25;
-        }
-        state.events.push({
-          type: 'AMMO_SCAVENGED',
-          unitId: unit.id,
-          faction: unit.faction,
-          source: 'crates',
-          amount: take,
-          x: unit.x,
-          y: unit.y,
-          z: unit.z
-        });
-        return;
-      }
+// A unit opens its one packed reserve as it reaches the last 15%. This
+// happens alongside combat, so the last few bursts are still available.
+// Crates take priority and never spend a reserve that isn't needed.
+function updateSupplies(state, u) {
+  if (!u.alive || u.abandoned) return;
+  if (state.tick % 15 === 0) collectSupplies(state,u);
+  if (!u.reserveUsed) {
+    if (u.ammo > .15*u.maxAmmo) u.reserveTicks = 0;
+    else if (!u.reserveTicks) u.reserveTicks = 8*SIM_TICK_RATE;
+    else if (--u.reserveTicks === 0) {
+      const amount = Math.ceil(u.maxAmmo/2);
+      u.ammo += amount;
+      u.reserveUsed = true;
+      state.events.push({type:'RESERVE_OPENED',faction:u.faction,unitId:u.id,amount,x:u.x,z:u.z});
     }
   }
+  u.ammoState = !u.ammo && !u.atgmAmmo && !u.coaxAmmo ? 'Dry' : lowAmmo(u) ? 'Low' : 'Green';
+}
 
-  // 2. Infantry scavenge magazines from adjacent fallen squads within 10m
-  if (!unit.isVehicle) {
+function collectSupplies(state, unit) {
+  const piece = isOrdnance(unit);
+  const maxSmoke = piece ? getUnitDefinition(unit.typeId).maxCrewSmoke || 0 : 0;
+  const hasCoax = unit.modelKey === 'tank';
+  // Start drawing a fresh belt or box at three quarters. Once unpacked,
+  // finish loading it. A single burst shouldn't tap a nearby cache.
+  if (unit.ammo >= unit.maxAmmo * .75 && !unit.drawingSupplies && unit.atgmAmmo >= unit.maxAtgmAmmo &&
+      (!hasCoax || unit.coaxAmmo >= COAX_LOAD*.75) && (!maxSmoke || unit.crewSmoke >= maxSmoke)) return;
+  unit.drawingSupplies = false;
+  for (const p of state.props) {
+    if (p.kind !== 'crates' || p.ammoRemaining <= 0 ||
+        dist2D(unit.x,unit.z,p.x,p.z) > CRATE_REACH) continue;
+    const draw = (key, capacity, step, cost) => {
+      const amount = Math.min(capacity-unit[key],step,Math.floor(p.ammoRemaining/cost));
+      unit[key] += amount;
+      p.ammoRemaining -= amount*cost;
+      return amount;
+    };
+    const shells = piece || hasCoax;
+    const amount = draw('ammo',unit.maxAmmo,shells ? 2 : 24,shells ? 6 : 1);
+    const smoke = maxSmoke ? draw('crewSmoke',maxSmoke,1,6) : 0;
+    const missiles = unit.maxAtgmAmmo ? draw('atgmAmmo',unit.maxAtgmAmmo,1,25) : 0;
+    const coax = hasCoax ? draw('coaxAmmo',COAX_LOAD,12,1) : 0;
+    if (amount || smoke || missiles || coax) {
+      unit.drawingSupplies = unit.ammo < unit.maxAmmo || (hasCoax && unit.coaxAmmo < COAX_LOAD);
+      state.events.push({type:'AMMO_SCAVENGED',unitId:unit.id,faction:unit.faction,
+        source:'crates',amount,smoke,missiles,coax,x:unit.x,y:unit.y,z:unit.z});
+      return;
+    }
+  }
+  // Only man-portable magazines can be recovered from a fallen squad.
+  if (!piece && !unit.isVehicle && unit.ammo < unit.maxAmmo*.72) {
     for (const dead of state.units) {
       if (dead.alive || dead.isVehicle || isOrdnance(dead) || dead.ammo <= 4) continue;
       if (dist2D(unit.x, unit.z, dead.x, dead.z) <= 10.5) {
@@ -3573,6 +3594,33 @@ function updateUnitCombat(state, unit) {
     return;
   }
 
+  // Keep the big gun for armor, buildings and player-directed HE. Once
+  // the ready rack runs down, use the coax on exposed infantry. Also avoid
+  // automatic HE on top of friendlies, even if the coax belt is empty.
+  if (unit.modelKey === 'tank' && !target.isVehicle && dist <= 170) {
+    const unsafe = !unit.fireOrder && state.units.some(other => other.alive &&
+      other.faction === unit.faction && dist2D(other.x,other.z,target.x,target.z) < 16);
+    if (unsafe || !unit.ammo || (!unit.fireOrder && !target.garrisonBuildingId &&
+        unit.ammo <= unit.maxAmmo*.65 && unit.coaxAmmo)) {
+      if (!unit.coaxAmmo) return;
+      unit.coaxAmmo--;
+      unit.weaponCooldown = 1.6;
+      unit.firingRevealTicks = SIM_TICK_RATE * 2;
+      state.factions[unit.faction].stats.shotsFired += 3;
+      const x = unit.x + Math.sin(unit.turretYaw)*2.2, z = unit.z + Math.cos(unit.turretYaw)*2.2;
+      const hit = nextRand(state) < .63*accMod;
+      const spread = target.area ? 12 : 3;
+      state.events.push({type:'MUZZLE_FLASH',unitId:unit.id,faction:unit.faction,weaponKind:'mg',
+        x,y:muzzleY,z,yaw:aimYaw,intensity:.5});
+      state.events.push({type:'TRACER',unitId:unit.id,faction:unit.faction,weaponKind:'mg',
+        fromX:x,fromY:muzzleY,fromZ:z,toX:target.x+(nextRand(state)-.5)*spread,
+        toY:targetY,toZ:target.z+(nextRand(state)-.5)*spread,caliberMm:7.62,hit});
+      const damage = (hit ? 22 : 6)*accMod;
+      if (target.area) suppressArea(state,unit,target,damage,11*burstPressure);
+      else applyInfantryDamage(state,target,damage,11*burstPressure,unit);
+      return;
+    }
+  }
   if (unit.ammo <= 0) return;
 
   // 3. 125mm Main Battle Tank Smoothbore Cannon (APFSDS vs armor, HE-Frag vs infantry/buildings)
@@ -3732,14 +3780,16 @@ function updateUnitCombat(state, unit) {
   }
 
   // Rifle + LMG firefight burst
-  unit.ammo = Math.max(0, unit.ammo - 2);
+  // Infantry stores count bursts, like the ammunition shown on the card.
+  unit.ammo--;
   if (unit.crewWeapon === 'mg') {
     unit.weaponRecoil = 1;
     unit.crewActivity = 'Firing';
     unit.weaponYaw = aimYaw;
   }
   const braced = unit.variant === 'support' && unit.speed < 0.25;
-  unit.weaponCooldown = (braced ? 0.48 : 0.72) + nextRand(state) * 0.25;
+  const conserve = !unit.fireOrder && dist > 45 && lowAmmo(unit);
+  unit.weaponCooldown = ((braced ? 0.48 : 0.72) + nextRand(state) * 0.25) * (conserve ? 1.6 : 1);
   unit.firingRevealTicks = SIM_TICK_RATE * 2;
   state.factions[unit.faction].stats.shotsFired += 2;
 
@@ -4109,7 +4159,7 @@ export function stepGameState(state, commands = []) {
     if (!u.alive) continue;
     updateMoraleAndStamina(state, u);
     updateUnitMovement(state, u);
-    updateAmmoScavenging(state, u);
+    updateSupplies(state, u);
     if (u.variant === 'engineer' && state.tick % SIM_TICK_RATE === 0) serviceArmor(state, u);
   }
 
@@ -4186,6 +4236,9 @@ export function computeStateHash(state) {
     mixInt(Math.round(u.morale * 10));
     mixInt(Math.round(u.suppression * 10));
     mixInt(u.ammo);
+    mixInt(u.coaxAmmo);
+    if (u.drawingSupplies) mixInt(1);
+    mixInt(u.reserveUsed ? -1 : u.reserveTicks);
     mixInt(u.atgmAmmo);
     mixInt(u.eraBlocks);
     if (u.fireOrder) {
@@ -4212,6 +4265,7 @@ export function computeStateHash(state) {
     if (u.variant === 'engineer') mixInt(Math.round(u.repairParts * 10));
   }
 
+  for (const prop of state.props) if (prop.kind==='crates') mixInt(prop.ammoRemaining);
   for (const p of state.projectiles) {
     if (p.kind !== 'gun' && p.kind !== 'mortar') continue;
     mixInt(Math.round(p.aimX * 100));

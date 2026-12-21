@@ -1,4 +1,4 @@
-import { getUnitDefinition, SIM_TICK_RATE } from './simCore.js';
+import { getUnitDefinition, SIM_TICK_RATE, lowAmmo } from './simCore.js';
 import { unitInsignia } from './insignia.js';
 
 // Keep the command visible while the weapon is busy. Only the owning commander
@@ -28,7 +28,11 @@ export function crewPanel(state, u, projected, targeting, readOnly) {
     <button data-tool="FIRE" aria-pressed="${targeting==='FIRE'}" ${!u.ammo ? 'disabled':''}><kbd>F</kbd> ${tube ? 'Fire HE' : 'Fire'} · ${u.ammo}</button>
     ${tube ? `<button data-tool="POP_SMOKE" aria-pressed="${targeting==='SMOKE_FIRE'}" ${!u.crewSmoke ? 'disabled':''}><kbd>G</kbd> Smoke · ${u.crewSmoke}</button>` : ''}
     </div>`;
-  const hint = u.abandoned ? 'Move the survivors to cover.' : u.waypoints.length ? 'Stop to set up · ' + def.setupSeconds + 's'
+  const hint = u.abandoned ? 'Move the survivors to cover.'
+    : u.drawingSupplies ? 'Resupplying at crate'
+    : u.reserveTicks ? 'Reserve opens in ' + seconds(u.reserveTicks)
+    : lowAmmo(u) || !u.crewSmoke && tube ? 'O · Right-click a green ammo crate'
+    : u.waypoints.length ? 'Stop to set up · ' + def.setupSeconds + 's'
     : tube ? def.minRange + '–' + def.mainRange + ' m · O for range map' : 'Direct · ' + def.mainRange + ' m';
   return `<div class="card-meta">${unitInsignia(u)}<div><strong>${u.shortName}</strong>
     <div class="muted">${projected ? 'Planned · ' : ''}${intent}</div></div>

@@ -465,7 +465,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') solution.reason = 'RETREATING';
     const planned = !preview && order.cmd === 'ORDER_UNITS';
     const ordnance = u.crewWeapon === 'mortar' || u.crewWeapon === 'gun';
-    const danger = !smoke && !solution.reason && (ordnance || (u.modelKey === 'tank' && !point.isVehicle)) &&
+    const danger = !smoke && !solution.reason && (ordnance || (u.modelKey === 'tank' && u.ammo > 0 && !point.isVehicle)) &&
       state.units.some(ally => ally.faction === u.faction && ally.alive &&
         Math.hypot(ally.x-point.x,ally.z-point.z) <= (ordnance ? solution.radius + solution.scatter : 13.5));
     lanes.push({u,point,solution,planned,danger,smoke,ordnance});
@@ -568,7 +568,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     }[reason] || reason.replaceAll('_',' '));
     const salvo = ordnance && (!focused || u.crewWeapon === 'mortar');
     const rounds = !aim && !planned ? u.fireOrder.roundsLeft : Math.min(u.ammo,2);
-    let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : focused ? 'FOCUS FIRE' : 'AREA FIRE';
+    let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : u.coaxAmmo && !u.ammo ? 'COAX MG' : focused ? 'FOCUS FIRE' : 'AREA FIRE';
     if (aim) {
       const meters = Math.round(Math.hypot(u.x-point.x,u.z-point.z));
       if (problem) label = problem;

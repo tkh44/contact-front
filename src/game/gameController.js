@@ -19,7 +19,7 @@ import {
 } from './mapData.js';
 import {
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, rallyInfo, seekCoverPoints,
-  UNIT_CATALOG, isInsideBuilding,
+  UNIT_CATALOG, isInsideBuilding, lowAmmo,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
   PRESET_LOADOUTS,
@@ -622,6 +622,11 @@ export function initPlayableGame(rootEl) {
   function weaponStatus(unit) {
     if (unit.breach) return 'Clearing ' + Math.floor(unit.breach.progress*100) + '%';
     if (unit.abandoned) return 'Gun lost';
+    if (unit.reserveTicks) return 'Reserve ' + Math.ceil(unit.reserveTicks/SIM_TICK_RATE) + 's';
+    if (unit.drawingSupplies) return 'Resupplying';
+    if (!unit.ammo && unit.coaxAmmo) return 'Coax MG only';
+    if (!unit.ammo && unit.crewSmoke) return 'Smoke only';
+    if (unit.ammo && lowAmmo(unit)) return 'Low ammo';
     if (unit.crewWeapon && unit.crewActivity && !unit.waypoints.length) return unit.crewActivity;
     if (unit.ammo <= 0 && !unit.atgmAmmo && !unit.breachCharges) return 'Out of ammo';
     if (unit.modelKey === 'tank' && unit.weaponCooldown > 0) return 'Reload ' + Math.ceil(unit.weaponCooldown) + 's';
@@ -635,7 +640,7 @@ export function initPlayableGame(rootEl) {
       if (!u) continue;
       btn.disabled = !u.alive;
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
-      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.breachCharges) || u.suppression > 55 || u.moraleState === 'Routed');
+      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
       const status = !u.alive ? 'Lost' : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
@@ -1275,7 +1280,10 @@ export function initPlayableGame(rootEl) {
           });
         }
       }
-      if ((t === 'BUILDING_BREACH' || t === 'BUILDING_CLEARED') && ev.faction === playerFaction) {
+      if (t === 'RESERVE_OPENED' && ev.faction === playerFaction) {
+        const u = state.units.find(v=>v.id===ev.unitId);
+        pushRadio(unitLabel(u) + ' · Reserve opened +' + ev.amount + ' · O shows ammo crates', 'info', ev, u.id);
+      } else if ((t === 'BUILDING_BREACH' || t === 'BUILDING_CLEARED') && ev.faction === playerFaction) {
         const site = state.buildings.find(b=>b.id===ev.buildingId);
         const outcome = t === 'BUILDING_CLEARED' ? 'Secured' : ev.defending ? 'Under assault' : 'Clearing entrance';
         pushRadio(outcome + ' · ' + (site?.name || 'Building'),t === 'BUILDING_CLEARED' ? 'good' : 'danger',ev,ev.unitId);
@@ -1650,7 +1658,7 @@ export function initPlayableGame(rootEl) {
       const infantry = selUnits.filter(canEnter).length;
       const pinned = selUnits.filter(u=>['Pinned','Routed','Panicked'].includes(u.moraleState)).length;
       const moving = selUnits.filter(u=>u.waypoints.length).length;
-      const low = selUnits.filter(u=>u.ammo < u.maxAmmo*.25).length;
+      const low = selUnits.filter(lowAmmo).length;
       const guns = selUnits.length - infantry - armor;
       const filters = [guns,infantry,armor].filter(Boolean).length > 1;
       inspectorEl.innerHTML = `
@@ -1726,7 +1734,8 @@ export function initPlayableGame(rootEl) {
         ${primary.isVehicle ? `<span>Hull <b>${Math.round(primary.hp * 100 / primary.maxHp)}%</b></span>` : ''}
         ${primary.maxAtgmAmmo ? `<span>Missiles <b>${primary.atgmAmmo}/${primary.maxAtgmAmmo}</b></span>` : ''}
         <span>Smoke <b>${primary.smokeCharges}</b></span>
-        <span>Ammo <b>${primary.ammo}/${primary.maxAmmo}</b></span>
+        <span>${primary.modelKey === 'tank' ? 'Shells' : 'Ammo'} <b>${primary.ammo}/${primary.maxAmmo}</b></span>
+        ${primary.modelKey === 'tank' ? `<span>MG <b>${primary.coaxAmmo}</b></span>` : ''}
       </div>
       ${bodyDetail}
 
@@ -1738,7 +1747,7 @@ export function initPlayableGame(rootEl) {
           </div>
         </div>
         <div>
-          <div class="card-meta"><span class="muted">AMMO</span><span>${ammoPct}%</span></div>
+          <div class="card-meta"><span class="muted">${primary.faction === playerFaction && lowAmmo(primary) ? 'O · CRATES' : 'AMMO'}</span><span>${ammoPct}%</span></div>
           <div class="morale-meter-bar" style="block-size: 0.45rem;">
             <div class="morale-meter-fill" style="inline-size: ${ammoPct}%; background: ${ammoPct < 25 ? 'var(--signal-danger)' : 'var(--accent)'};"></div>
           </div>
@@ -1779,7 +1788,7 @@ export function initPlayableGame(rootEl) {
           btn.title = mortarOnly ? 'Aim a two-round HE salvo [F]' :
             gunOnly ? 'Direct fire [F] · Click terrain for a two-round salvo' :
             'Fire from here [F] · Click an enemy to focus or terrain to suppress for ' + AREA_FIRE_SECONDS + ' seconds';
-          disabled = !ownUnits.some(u => !u.abandoned && u.ammo > 0);
+          disabled = !ownUnits.some(u => !u.abandoned && (u.ammo > 0 || u.coaxAmmo || u.atgmAmmo || u.breachCharges));
         }
       } else if (cmd === 'ASSAULT') {
         isActiveBtn = targetingMode === 'ASSAULT';
@@ -1992,7 +2001,8 @@ export function initPlayableGame(rootEl) {
     if (!mapOpen || proposal) return;
     const indirect = (targetingMode==='SMOKE_FIRE'||targetingMode==='FIRE') &&
       getSelectedOwnUnits().some(u=>u.crewWeapon==='mortar');
-    mapHelp.textContent = indirect
+    const supply = !targetingMode && getSelectedOwnUnits().some(u => lowAmmo(u) || u.reserveUsed || (u.crewWeapon==='mortar' && !u.crewSmoke));
+    mapHelp.textContent = supply ? 'Right-click a green crate to reload within 16 m · O closes map' : indirect
       ? 'Aim between the range arcs · ' + (targetingMode==='SMOKE_FIRE' ? 'One smoke round' : 'Dashed ring includes scatter') + ' · O closes map'
       : targetingMode ? 'Click to order · Esc cancels · O closes map'
       : 'Click a unit to select · Right-click to move · Shift queues · O closes map';
@@ -2146,6 +2156,8 @@ export function initPlayableGame(rootEl) {
     const mx = ((e.clientX - rect.left) / rect.width) * minimapCanvas.width;
     const my = ((e.clientY - rect.top) / rect.height) * minimapCanvas.height;
     const unit = mapOpen && mapContacts.find(c => c.unitId && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
+    const cache = !unit && mapOpen && mapContacts.find(c=>c.crate && Math.abs(mx-c.x)<=c.hw && Math.abs(my-c.y)<=c.hh);
+    if (cache) return [cache.crate.x,cache.crate.z];
     const label = !unit && mapOpen && mapContacts.find(c => c.vl && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
     return label ? [label.vl.x, label.vl.z] : miniToWorld(mx,my);
   }

@@ -5,32 +5,32 @@ export function crewTeams(infantry, prefix) {
     {
       variant: 'mortar_light', crewWeapon: 'mortar', shortName: '60mm mortar',
       name: '60mm Light Mortar Team', role: 'Mobile indirect fire · 45–320 m · 2 s setup',
-      weapons: '12 HE rounds, 5 smoke rounds', cost: 105, squadSize: 3,
-      moveSpeed: 2.65, sprintSpeed: 3.7, sightRange: 150, maxAmmo: 12, maxCrewSmoke: 5,
+      weapons: '24 HE rounds, 5 smoke rounds', cost: 105, squadSize: 3,
+      moveSpeed: 2.65, sprintSpeed: 3.7, sightRange: 150, maxAmmo: 24, maxCrewSmoke: 5,
       caliberMm: 60, minRange: 45, mainRange: 320, setupSeconds: 2, reloadSeconds: 2.7,
       blastRadius: 12, mainDamage: 64, suppressionPower: 43
     },
     {
       variant: 'mortar_medium', crewWeapon: 'mortar', shortName: '82mm mortar',
       name: '82mm Medium Mortar Section', role: 'Heavy indirect fire · 65–420 m · 3 s setup',
-      weapons: '10 HE rounds, 4 smoke rounds', cost: 140, squadSize: 4,
-      moveSpeed: 2.1, sprintSpeed: 2.75, sightRange: 150, maxAmmo: 10, maxCrewSmoke: 4,
+      weapons: '18 HE rounds, 4 smoke rounds', cost: 140, squadSize: 4,
+      moveSpeed: 2.1, sprintSpeed: 2.75, sightRange: 150, maxAmmo: 18, maxCrewSmoke: 4,
       caliberMm: 82, minRange: 65, mainRange: 420, setupSeconds: 3, reloadSeconds: 3.6,
       blastRadius: 15, mainDamage: 88, suppressionPower: 53
     },
     {
       variant: 'at_gun', crewWeapon: 'gun', shortName: 'AT gun',
       name: '100mm Anti-Tank Gun', role: 'Direct fire against armor · 275 m · 4 s setup',
-      weapons: '16 rounds · armor piercing or HE', cost: 170, squadSize: 4,
-      moveSpeed: 1.65, sprintSpeed: 1.65, sightRange: 230, maxAmmo: 16,
+      weapons: '24 rounds · armor piercing or HE', cost: 170, squadSize: 4,
+      moveSpeed: 1.65, sprintSpeed: 1.65, sightRange: 230, maxAmmo: 24,
       caliberMm: 100, minRange: 0, mainRange: 275, setupSeconds: 4, reloadSeconds: 4.1,
       blastRadius: 8, mainPen: 450, armorDamage: 155, mainDamage: 75, suppressionPower: 39
     },
     {
       variant: 'field_gun', crewWeapon: 'gun', shortName: 'Field gun',
       name: '122mm Field Gun', role: 'Direct HE against buildings · 255 m · 5 s setup',
-      weapons: '12 high-explosive rounds', cost: 190, squadSize: 5,
-      moveSpeed: 1.3, sprintSpeed: 1.3, sightRange: 215, maxAmmo: 12,
+      weapons: '20 high-explosive rounds', cost: 190, squadSize: 5,
+      moveSpeed: 1.3, sprintSpeed: 1.3, sightRange: 215, maxAmmo: 20,
       caliberMm: 122, minRange: 0, mainRange: 255, setupSeconds: 5, reloadSeconds: 5.2,
       blastRadius: 14, mainPen: 56, armorDamage: 54, mainDamage: 115, suppressionPower: 56
     }
