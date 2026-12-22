@@ -3,6 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 require('./runSimCli.js');
+// Node has no DOM image loader. Let Three resolve each embedded JPEG via
+// its real blob URL and verify the header before supplying a bitmap stand-in.
+globalThis.self ??= globalThis;
+globalThis.createImageBitmap ??= async blob => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  assert.deepEqual([...bytes.slice(0,3)], [255,216,255]);
+  assert.deepEqual([...bytes.slice(-2)], [255,217]);
+  return {width:1024,height:1024,close(){}};
+};
 const { GLTFLoader } = require('three/addons/loaders/GLTFLoader.js');
 const { BattleRenderer } = require('./battleRenderer.js');
 const { createGameState, stepGameState, SIM_TICK_RATE } = require('./simCore.js');
@@ -32,14 +41,40 @@ async function rendererWithTroops() {
 test('each faction has a complete, one-draw field kit with animated riflemen', async () => {
   const renderer = await rendererWithTroops();
   for (const faction of ['orelia', 'severia']) {
-    for (const role of ['standing', 'prone', 'crouched', 'atgm', 'breach', 'assault', 'officer', 'operator', 'drone']) {
+    const field = path.resolve(__dirname,'../../assets/models/field_'+faction+'.glb');
+    assert.ok(fs.statSync(field).size < 5*1024*1024);
+    const base = renderer._soldierTemplates.get(faction+'_standing');
+    for (const role of ['standing', 'prone', 'crouched', 'atgm', 'breach', 'assault', 'officer', 'operator', 'drone', 'crew',
+      'standing_recon','standing_heavy','crouched_recon','crouched_heavy','prone_recon','prone_heavy']) {
       const mesh = renderer._soldierTemplates.get(faction + '_' + role);
       assert.ok(mesh?.isMesh && !Array.isArray(mesh.material), faction + ' ' + role);
       assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
-      if (role === 'standing') {
+      assert.ok(mesh.material.map && mesh.material.normalMap && mesh.material.roughnessMap);
+      assert.equal(mesh.material.map,base.material.map);
+      assert.equal(mesh.geometry.attributes.uv.count,mesh.geometry.attributes.position.count);
+      assert.ok(mesh.geometry.index.count / 3 < 12000);
+      if (role.startsWith('prone')) assert.equal(mesh.morphTargetInfluences.length,8);
+      if (role.startsWith('standing')) {
         assert.equal(mesh.morphTargetInfluences.length, 10, 'eight strides plus two low-ready postures');
         for (const frame of mesh.geometry.morphAttributes.position) assert.ok(frame.array.every(Number.isFinite));
       }
+    }
+  }
+});
+
+test('field uniforms follow squad role without changing the posture used by equipment anchors',async()=>{
+  const r=await rendererWithTroops();
+  for(const side of ['orelia','severia']) {
+    for(const pose of ['standing','march','crouched','prone']) {
+      const anchor=pose==='march'?'standing':pose;
+      const uniforms = new Set();
+      for(const [role,suffix] of [['rifle',''],['leader','_recon'],['mg','_heavy']]) {
+        const soldier=r._buildIndividualSoldierMesh(side,pose,1,'infantry',null,role);
+        assert.equal(soldier.name,anchor);
+        assert.equal(soldier.geometry,r._soldierTemplates.get(side+'_'+anchor+suffix).geometry);
+        uniforms.add(soldier.geometry);
+      }
+      assert.equal(uniforms.size,3);
     }
   }
 });

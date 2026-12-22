@@ -96,7 +96,7 @@ export function computeAiCommands(state, faction) {
     return [];
   }
 
-  const allies = state.units.filter((u) => u.alive && u.faction === faction);
+  const allies = state.units.filter((u) => u.alive && !u.carrierId && u.faction === faction);
   const mission = planCrewMission(state, faction, allies);
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
   if (myUnits.length === 0) return mission ? [mission] : [];

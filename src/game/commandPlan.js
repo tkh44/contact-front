@@ -29,6 +29,7 @@ export class CommandPlan {
     let moving = Boolean(unit.waypoints?.length);
     for (const cmd of this.commands) {
       if (!cmd.unitIds?.includes(unit.id)) continue;
+      if (cmd.cmd === 'BOARD' || cmd.cmd === 'DISEMBARK') order=cmd.cmd;
       if (cmd.cmd === 'SET_HOLD_FIRE') hold = cmd.holdFire;
       if (cmd.cmd === 'POP_UNIT_SMOKE') smoke = false;
       if (cmd.cmd === 'ORDER_UNITS') {
@@ -43,6 +44,11 @@ export class CommandPlan {
 
 export const objectiveNames = isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
+  HALT_FIRST: 'Halt both units before boarding.',
+  NO_SEATS: 'Choose one foot squad that fits in the vehicle.',
+  BOARD_UNDER_FIRE: 'Wait for the squad to recover before boarding.',
+  BOARD_RANGE: 'Stop on clear ground within 18 m of each other.',
+  NO_EXIT: 'Halt on dry ground with room to dismount.',
   NO_ROCKETS: 'No AT rounds. Resupply at a crate or use X up close.',
   NO_CHARGE: 'Select a foot squad with a charge remaining.',
   IMMOBILIZED: 'Tracks out. Engineers can restore mobility.',
@@ -83,7 +89,7 @@ export function situation(state, side) {
 // with a pending order belongs to the current plan and is not idle.
 export function idleUnits(state, side, pending) {
   const busy = new Set(pending.flatMap(c=>c.unitIds || []));
-  return state.units.filter(u=>u.alive && u.faction === side && !busy.has(u.id) &&
+  return state.units.filter(u=>u.alive && !u.carrierId && u.faction === side && !busy.has(u.id) &&
     u.order === 'IDLE' && !u.waypoints.length && !u.fireOrder && !u.autoTargetId &&
     !u.holdFire && !u.garrisonBuildingId && !u.repairingId && u.speed < .25 &&
     u.moraleState === 'Stable' && !state.vls.some(v=>Math.hypot(u.x-v.x,u.z-v.z) <= v.radius));

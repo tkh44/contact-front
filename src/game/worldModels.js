@@ -56,10 +56,13 @@ export function prepareMarch(mesh) {
     for (let i=0; i<pos.count; i++) {
       const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
       const upper=THREE.MathUtils.smoothstep(y,.15,1.14);
-      const head=THREE.MathUtils.smoothstep(y,1.50,1.63)*(1-THREE.MathUtils.smoothstep(z,.24,.31));
+      // Folded optical pods extend farther forward than the face. Keep
+      // everything above the rifle sight rigid with the helmet as it turns.
+      const crown=THREE.MathUtils.smoothstep(y,1.63,1.685);
+      const head=THREE.MathUtils.smoothstep(y,1.50,1.63)*(1-(1-crown)*THREE.MathUtils.smoothstep(z,.24,.31));
       const angle=.32*head*side;
       const level=THREE.MathUtils.smoothstep(z,.105,.31)*THREE.MathUtils.smoothstep(y,1.09,1.25);
-      const pitch=.265*level;
+      const pitch=.265*level*(1-crown);
       const px=x+.045, py=y-1.46, pz=z-.115;
       deltas[i*3]=side*.047*upper+px*(cos(angle)-1)+pz*sin(angle);
       deltas[i*3+1]=-.029*upper+py*(cos(pitch)-1)-pz*sin(pitch);
@@ -764,12 +767,14 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
       }
     } else if (variant === 'scout' && !prone) {
       const rand = randomStream(686);
-      for (let i = 0; i < 19; i++) {
-        const angle = i * 2.4;
-        const r = .165 * Math.sqrt(i / 19);
+      // Tie the scrim along the rear rim, clear of the hinged optics,
+      // face and identification strobe. Never draw a solid bush over them.
+      for (let i = 0; i < 15; i++) {
+        const angle = -.55 + i * (Math.PI + 1.1) / 14;
+        const r = .113 + rand()*.016;
         parts.push(['scrim', [0x42472e, 0x737745, 0x948a55, 0x515530][i % 4],
-          -.03 + cos(angle) * r, top - .04 + rand() * .08 - r * .18, z + sin(angle) * r,
-          .154, .125, .177, angle, rand(), angle]);
+          -.035 + cos(angle)*r, top - .086 + rand()*.042, z - sin(angle)*r,
+          .084, .105, .092, angle, rand(), angle]);
       }
       parts.push(['tube', 0x494e36, 0, top - .48, z - .366, .19, .48, .19, 0, 0, Math.PI / 2],
         ['tube', 0x232920, .17, top - .04, z - .35, .016, .75, .016]);

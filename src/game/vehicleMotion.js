@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 
 const axles = {
+  cavalry: [[.48,1.56,.50],[.48,-1.56,.50]],
   btr: [2.42,1.12,-.58,-1.88].map(z => [.54,z,.55]),
   tank: [2.15,1.29,.46,-.405,-1.22,-2.05].map(z => [.39,z,.34])
     .concat([[.50,-2.84,.346],[.52,2.88,.318]]),
@@ -17,7 +18,7 @@ export function wheelAxes(geometry, type) {
   const wheels = new Float32Array(p.count*3);
   // Inboard struts and suspension links stay fixed. Reject the entire
   // triangle at a boundary so a vertex never pulls a strut out of shape.
-  const inner = {btr:1.05,tank:1.20,ifv:1.11}[type];
+  const inner = {cavalry:.76,btr:1.05,tank:1.20,ifv:1.11}[type];
   const idx = geometry.index?.array;
   const fixed = new Uint8Array(p.count);
   for (let i=0; i<(idx?.length ?? p.count); i+=3) {
@@ -40,7 +41,7 @@ export function wheelAxes(geometry, type) {
 }
 
 export function rigVehicle(model, type) {
-  const wheel = model.getObjectByName(type === 'btr' ? 'Wheels_8x8' : 'Running_Gear');
+  const wheel = model.getObjectByName(type === 'cavalry' ? 'Wheels_4x4' : type === 'btr' ? 'Wheels_8x8' : 'Running_Gear');
   const travel = { value: 0 };
   if (wheel?.isMesh) {
     wheelAxes(wheel.geometry,type);
@@ -62,14 +63,14 @@ export function rigVehicle(model, type) {
         `);
     };
   }
-  const gun = model.getObjectByName(type === 'tank' ? 'Cannon_125mm' : 'Autocannon_30mm');
+  const gun = model.getObjectByName(type === 'cavalry' ? 'Heavy_MG' : type === 'tank' ? 'Cannon_125mm' : 'Autocannon_30mm');
   const muzzle = new THREE.Vector3();
   if (gun) {
     // The 125 mm tube is offset from its pivot by the turret translation.
     // Use the actual muzzle for both flash and tracer at all tactical scales.
     gun.geometry.computeBoundingBox();
     const box = gun.geometry.boundingBox;
-    muzzle.set(0,(box.max.y+box.min.y)*.5,box.max.z);
+    muzzle.set(0,type==='cavalry' ? .25 : (box.max.y+box.min.y)*.5,box.max.z);
   }
   return { model, travel, gun, rest:gun?.position.z, muzzle, recoil:0, tank:type==='tank', x:null, z:null, dustDistance:0 };
 }
@@ -94,7 +95,7 @@ export function moveVehicle(rig, pos, yaw, dt, scale) {
     rig.recoil = Math.max(0,rig.recoil-dt);
     const t = 1 - rig.recoil/duration;
     const kick = t < .14 ? 1-(1-t/.14)**2 : 1-THREE.MathUtils.smoothstep(t,.14,1);
-    rig.gun.position.z = rig.rest - (rig.tank ? .36 : .104)*kick;
+    rig.gun.position.z = rig.rest - (rig.tank ? .36 : rig.gun.name==='Heavy_MG' ? .025 : .104)*kick;
   }
   return distance;
 }

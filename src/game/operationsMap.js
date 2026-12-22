@@ -124,7 +124,7 @@ export function drawOperations(ctx, state, controls, project) {
   }
 
   for (const u of state.units) {
-    if (!u.alive || u.faction !== side) continue;
+    if (!u.alive || u.carrierId || u.faction !== side) continue;
     const legs = controls.proposal?.filter(c => c.unitIds.includes(u.id));
     const proposed = legs?.length;
     if (!proposed && !selected.has(u.id) && !pending.some(c => c.cmd === 'ORDER_UNITS' && c.unitIds.includes(u.id))) continue;
@@ -171,7 +171,7 @@ export function drawOperations(ctx, state, controls, project) {
     },width,ctx.canvas.height,true);
   }
   for (const u of state.units) {
-    if (u.faction !== side || !u.alive) continue;
+    if (u.faction !== side || !u.alive || u.carrierId) continue;
     const [x,y] = project(u.x,u.z);
     const hw = Math.round(14*scale), hh = Math.round(11*scale);
     let xi, yi;

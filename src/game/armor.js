@@ -12,7 +12,7 @@ export function assaultSeconds(unit) {
 }
 
 export function hasContact(side,target) {
-  return target?.alive && target.faction!==side &&
+  return target?.alive && !target.carrierId && target.faction!==side &&
     (side==='orelia' ? target.spottedByOrelia : target.spottedBySeveria);
 }
 
@@ -25,9 +25,9 @@ export function canAssaultVehicle(u) {
 export function blastEffect(u,x,z,caliber,kind) {
   if (kind==='gun_ap') return null;
   const dx=x-u.x,dz=z-u.z,cs=Math.cos(u.hullYaw),sn=Math.sin(u.hullYaw);
-  const heavy=u.modelKey==='tank';
-  const across=Math.max(0,Math.abs(dx*cs-dz*sn)-(heavy ? 1.9 : 1.55));
-  const along=Math.max(0,Math.abs(dx*sn+dz*cs)-(heavy ? 3.6 : 3.2));
+  const heavy=u.modelKey==='tank', truck=u.variant==='cavalry';
+  const across=Math.max(0,Math.abs(dx*cs-dz*sn)-(heavy ? 1.9 : truck ? 1.16 : 1.55));
+  const along=Math.max(0,Math.abs(dx*sn+dz*cs)-(heavy ? 3.6 : truck ? 2.4 : 3.2));
   const gap=Math.hypot(across,along);
   const reach=caliber>=115 ? 4.5 : 3.2;
   if (gap>=reach) return null;

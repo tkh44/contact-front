@@ -19,7 +19,7 @@ import {
   isInSetupZone
 } from './mapData.js';
 import {
-  SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, rallyInfo, seekCoverPoints,
+  boardingProblem, BOARD_RANGE, SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, rallyInfo, seekCoverPoints,
   UNIT_CATALOG, isInsideBuilding, lowAmmo,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
@@ -81,9 +81,10 @@ function formatCatalogSummary(u) {
   if (u.isVehicle) {
     const arm = u.armor ? `F${u.armor.front}/S${u.armor.side}/R${u.armor.rear}mm` : 'Armored';
     const era = u.eraBlocks ? ` · ${u.eraBlocks} ERA` : '';
-    return `${arm}${era} · ${u.mobility}`;
+    return `${arm}${era} · ${u.mobility}${u.seats ? " · "+u.seats+" seats" : ""}`;
   }
   const bits = [`${u.squadSize || 1}-man`];
+  if (u.rockets) bits.push(`${u.rockets} AT`);
   if (u.atgmAmmo) bits.push(`${u.atgmAmmo} ATGM`);
   if (u.breachCharges) bits.push(`${u.breachCharges} Thermo`);
   if (u.hasReconDrone) bits.push('Recon Drone');
@@ -358,7 +359,7 @@ export function initPlayableGame(rootEl) {
   const hud = rootEl.querySelector('#game-hud-layer');
   const roster = rootEl.querySelector('#platoon');
   const actions = {
-    u: 'SNEAK', k: 'SEEK_COVER', y: 'RALLY', i: 'IDLE_UNIT', j: 'FAST_MOVE', q: 'ATTACK_MOVE', x: 'ASSAULT', f: 'FIRE', g: 'POP_SMOKE',
+    n:'TRANSPORT', u: 'SNEAK', k: 'SEEK_COVER', y: 'RALLY', i: 'IDLE_UNIT', j: 'FAST_MOVE', q: 'ATTACK_MOVE', x: 'ASSAULT', f: 'FIRE', g: 'POP_SMOKE',
     b: 'OFFMAP_SMOKE', e: 'OFFMAP_HE', r: 'FALLBACK', h: 'STOP', t: 'FOLLOW', l: 'ALERT', c: 'CUTAWAY', v: 'STYLE'
   };
 
@@ -661,9 +662,9 @@ export function initPlayableGame(rootEl) {
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
       btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
-      const status = !u.alive ? 'Lost' : paused && future.order ? 'Plan · ' + orderName(future.order)
+      const status = !u.alive ? 'Lost' : u.carrierId ? 'Aboard '+u.carrierId.split('_').pop() : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
-        : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
+        : u.passengerId ? 'Carrying '+u.passengerId.split('_').pop() : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
         : future.hold ? 'Ambush' : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
           ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
           : 'Area fire ' + Math.ceil((u.fireOrder.untilTick - state.tick) / SIM_TICK_RATE) + 's'
@@ -818,7 +819,8 @@ export function initPlayableGame(rootEl) {
         onSelectUnits: (unitIds, opts = {}) => {
           audio.unlock?.();
           if (targetingMode) setTargetingMode(null);
-          const ids = Array.isArray(unitIds) ? unitIds : [];
+          const ids = [...new Set((Array.isArray(unitIds) ? unitIds : []).map(id=>
+            state?.units.find(u=>u.id===id && u.faction===playerFaction)?.carrierId || id))];
           if (!opts.additive) {
             selectedUnitIds = new Set();
           }
@@ -1303,7 +1305,20 @@ export function initPlayableGame(rootEl) {
           });
         }
       }
-      if (t === 'HULL_DAMAGE') {
+      if ((t==='BOARDED' || t==='DISEMBARKED') && ev.faction===playerFaction) {
+        const boarded=t==='BOARDED';
+        const before=boarded?ev.teamId:ev.vehicleId;
+        if (renderer?.followId===before) renderer.followId=ev.unitId;
+        if (selectedUnitIds.has(before) && mode!=='replay') {
+          selectedUnitIds.delete(before);
+          selectedUnitIds.add(ev.unitId);
+          primarySelectedId=ev.unitId;
+          syncRendererSelection();
+        }
+        const label=unitLabel(state.units.find(u=>u.id===(boarded?ev.teamId:ev.unitId)));
+        pushRadio(label+(boarded?' aboard · N to unload':ev.emergency?' bailed out · Suppressed':' dismounted'),
+          ev.emergency?'danger':'info',ev,ev.unitId);
+      } else if (t === 'HULL_DAMAGE') {
         const target = state.units.find(u=>u.id===ev.unitId);
         const ours = ev.faction===playerFaction;
         if (target?.alive && (ours || hasContact(playerFaction,target))) {
@@ -1606,6 +1621,31 @@ export function initPlayableGame(rootEl) {
     return rallyOfficer(state, units, pendingLocalCmds);
   }
 
+  function transportChoice(units) {
+    if (!units.length || units.length>2 || state.phase!=='battle') return null;
+    const vehicle=units.find(u=>u.seats);
+    const team=units.find(canEnter);
+    if (units.length===2 && (!vehicle || !team)) return null;
+    if (vehicle?.passengerId) {
+      const rider=state.units.find(u=>u.id===vehicle.passengerId);
+      return {vehicle,team:rider,cmd:'DISEMBARK',label:'Unload '+unitLabel(rider)};
+    }
+    if (!vehicle && !team) return null;
+    const pairs=[];
+    for (const other of state.units) {
+      const v=vehicle || other, u=team || other;
+      if (!v.seats || !v.alive || !u.alive || u.isVehicle || u.carrierId || !canEnter(u) ||
+          v.faction!==playerFaction || u.faction!==playerFaction || v.passengerId || u.aliveCount>v.seats) continue;
+      const d=Math.hypot(v.x-u.x,v.z-u.z);
+      if (d<=BOARD_RANGE) pairs.push({vehicle:v,team:u,d,problem:boardingProblem(state,u,v)});
+      if (vehicle && team) break;
+    }
+    const pair=pairs.sort((a,b)=>Number(!!a.problem)-Number(!!b.problem)||a.d-b.d)[0];
+    if (!pair) return null;
+    const other=vehicle ? pair.team : pair.vehicle;
+    return {...pair,cmd:'BOARD',label:'Board '+other.id.split('_').pop()+' '+unitLabel(other)};
+  }
+
   function squadTools(units) {
     if (mode === 'replay' || state.phase !== 'battle' || units[0]?.faction !== playerFaction) return '';
     const infantry = units.filter(canEnter);
@@ -1620,9 +1660,14 @@ export function initPlayableGame(rootEl) {
         'Rally within ' + info.radius + ' m · ' + info.targets.map(unitLabel).join(', ');
       rally = `<button data-tool="RALLY" title="${tip}" ${queued || info.reason ? 'disabled':''}><kbd>Y</kbd> Rally ${label}</button>`;
     }
-    return infantry.length ? `<div class="squad-tools">
+    const choice=transportChoice(units);
+    const queued=choice && pendingLocalCmds.some(c=>c.vehicleId===choice.vehicle.id || c.teamId===choice.team.id);
+    const transport=choice ? `<button data-tool="TRANSPORT" title="${choice.problem ? orderProblems[choice.problem] : choice.label}" ${queued?'disabled':''}><kbd>N</kbd> ${queued?'Planned':choice.label}</button>` : '';
+    if (!infantry.length) return transport ? `<div class="squad-tools">${transport}</div>` :
+      units.length===1 && units[0].seats ? `<div class="crew-hint">${units[0].seats} seats · Halt within 18 m of a foot squad</div>` : '';
+    return `<div class="squad-tools">
       <button data-tool="SEEK_COVER" aria-pressed="${targetingMode === 'SEEK_COVER'}" title="Infantry take the best cover within 18 m of your click"><kbd>K</kbd> Seek cover</button>
-      <button data-tool="SNEAK" title="Crawl and withhold fire until arrival" aria-pressed="${targetingMode === 'SNEAK'}"><kbd>U</kbd> Sneak</button>${rally}</div>` : '';
+      <button data-tool="SNEAK" title="Crawl and withhold fire until arrival" aria-pressed="${targetingMode === 'SNEAK'}"><kbd>U</kbd> Sneak</button>${rally}${transport}</div>`;
   }
 
   inspectorEl.addEventListener('click', e => {
@@ -1892,6 +1937,16 @@ export function initPlayableGame(rootEl) {
     updateCommandBarState();
     if (cmdBarEl.querySelector(`[data-cmd="${cmd}"]`)?.disabled) return;
     const ownUnits = getSelectedOwnUnits();
+    if (cmd==='TRANSPORT') {
+      const option=transportChoice(ownUnits);
+      if (!option || option.problem) return pushRadio(orderProblems[option?.problem || 'BOARD_RANGE'],'info');
+      const {cmd:action,team,vehicle}=option;
+      if (pendingLocalCmds.some(c=>c.vehicleId===vehicle.id || c.teamId===team.id)) return;
+      enqueueCommand({cmd:action,unitIds:[vehicle.id,team.id],teamId:team.id,vehicleId:vehicle.id,faction:playerFaction});
+      audio.playRadioClick?.('order');
+      renderInspector();
+      return;
+    }
     if (cmd === 'IDLE_UNIT' && state.phase === 'battle') {
       const idle = idleUnits(state,playerFaction,pendingLocalCmds);
       if (!idle.length) return pushRadio('No idle units away from objectives.');
@@ -2115,7 +2170,7 @@ export function initPlayableGame(rootEl) {
 
     // Units (respecting Fog-of-War!)
     for (const u of state.units || []) {
-      if (u.alive === false) continue;
+      if (u.alive === false || u.carrierId) continue;
       const isFriendly = u.faction === playerFaction || mode === 'replay';
       const isSpotted =
         playerFaction === 'orelia' ? u.spottedByOrelia !== false : u.spottedBySeveria !== false;
@@ -2565,6 +2620,7 @@ export function initPlayableGame(rootEl) {
               <button type="button" class="chip" id="btn-req-preset" data-force="balanced">Balanced force</button>
               <button type="button" class="chip" data-force="armor">Armored column</button>
               <button type="button" class="chip" data-force="infantry">Light infantry</button>
+              <button type="button" class="chip" data-force="mobile">Mechanized</button>
               <button type="button" class="chip" data-force="guns">Gun line</button>
               <button type="button" class="chip" id="btn-req-clear">Clear force</button>
             </div>

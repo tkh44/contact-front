@@ -11,13 +11,13 @@ const intersects = (a,b) => a.x < b.x+b.w+3 && a.x+a.w+3 > b.x && a.y < b.y+b.h+
 const roleNames = {
   mortar_light: 'Light mortar', mortar_medium: 'Med. mortar', at_gun: 'AT gun', field_gun: 'Field gun',
   officer_drone: 'Command', infantry: 'Rifles', breach: 'Breach', atgm: 'ATGM', btr: 'Carrier',
-  ifv: 'IFV', tank: 'Tank', scout: 'Scouts', support: 'MG team', recon: 'Recon car', engineer: 'Engineers'
+  cavalry:'Cavalry', ifv: 'IFV', tank: 'Tank', scout: 'Scouts', support: 'MG team', recon: 'Recon car', engineer: 'Engineers'
 };
 
 const codes = {
   mortar_light: 'LM', mortar_medium: 'MM', at_gun: 'ATG', field_gun: 'FG',
   officer_drone: 'HQ', infantry: 'RFL', breach: 'CQB', atgm: 'AT', btr: 'APC',
-  ifv: 'IFV', tank: 'MBT', scout: 'SCT', support: 'MG', recon: 'REC', engineer: 'ENG'
+  cavalry:'CAV', ifv: 'IFV', tank: 'MBT', scout: 'SCT', support: 'MG', recon: 'REC', engineer: 'ENG'
 };
 
 export function unitLabel(u) {
@@ -79,7 +79,10 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const p = rec.displayCenter || rec.root.position;
     const point = view.worldToScreen(p.x,p.y+1,p.z);
     if (!point.visible || point.x < -6 || point.x > w+6 || point.y < -6 || point.y > h+6) continue;
-    const radius = clamp(scale * (u.isVehicle ? 5.2 : 3.5),13,86);
+    // Keep the marker off helmets and roof weapons in close inspection.
+    const close = clamp((25-view.camHeight)/16,0,1);
+    const radius = clamp(scale * (u.isVehicle ? 5.2 : 3.5),13,86) +
+      close * h * (u.isVehicle ? .16 : .128);
     centers.push({ x:point.x-radius, y:point.y-radius, w:2*radius, h:2*radius });
     entries.push({ rec, u, point, radius });
   }
@@ -110,7 +113,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const pressure = { Cowering:'Suppressed', Pinned:'Pinned', Panicked:'Panicked', Routed:'Routed' }[u.moraleState];
     const action = u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
       : u.immobilized ? 'Tracks out' + (u.stunnedTicks ? ' · Stun '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '') : u.stunnedTicks ? 'Stunned '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '';
-    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '');
+    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.passengerId ? 'Aboard '+u.passengerId.split('_').pop() : u.holdFire ? 'Ambush' : '');
     const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
     const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
     const label = name + (alert && (!compact || pressure || action) ? ' · ' + alert : '');

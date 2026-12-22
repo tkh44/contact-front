@@ -29,7 +29,7 @@ export function openingOrders(state, faction, kind, pending, committed) {
     // A gun position is deliberate. A general advance must not pack up
     // the tube or drag a stationary gun out of its firing lane.
     if (u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') continue;
-    if (u.faction !== faction || !u.alive || assigned.has(u.id) || u.waypoints.length ||
+    if (u.faction !== faction || !u.alive || u.carrierId || assigned.has(u.id) || u.waypoints.length ||
         u.garrisonBuildingId || u.repairingId || u.holdFire || u.firingRevealTicks > 0 ||
         u.suppression > 25 || u.moraleState !== 'Stable' || u.order !== 'IDLE') continue;
     let goal;

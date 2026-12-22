@@ -21,10 +21,10 @@ function modelParts(type,faction) {
   };
 }
 
-test('all six vehicle GLBs have usable wheel stations, attachments and independently recoiling guns',async()=>{
+test('all eight vehicle GLBs have usable wheel stations, attachments and independently recoiling guns',async()=>{
   const THREE=await import('three');
   const kitCache=new Map();
-  for (const type of ['tank','ifv','btr']) for (const faction of ['orelia','severia']) {
+  for (const type of ['tank','ifv','btr','cavalry']) for (const faction of ['orelia','severia']) {
     const get=modelParts(type,faction);
     const model=new THREE.Group();
     const turret=new THREE.Group();
@@ -38,16 +38,20 @@ test('all six vehicle GLBs have usable wheel stations, attachments and independe
       parent.add(mesh);
       return mesh;
     }
-    const wheels=part(type==='btr'?'Wheels_8x8':'Running_Gear',model);
-    part(type==='tank'?'Cannon_125mm':'Autocannon_30mm',turret);
+    const wheels=part(type==='cavalry'?'Wheels_4x4':type==='btr'?'Wheels_8x8':'Running_Gear',model);
+    part(type==='cavalry'?'Heavy_MG':type==='tank'?'Cannon_125mm':'Autocannon_30mm',turret);
     const rig=rigVehicle(model,type);
     const pivots=wheels.geometry.getAttribute('aWheel');
     const centers=new Set();
     for(let i=0;i<pivots.count;i++) if(pivots.getZ(i)>0) centers.add(pivots.getY(i));
-    assert.equal(centers.size,type==='btr'?4:8);
-    assert.ok(fitVehicleStores(kitCache,model,type,faction,false).geometry.attributes.position.array.every(Number.isFinite));
-    assert.equal(model.getObjectByName('Field_stores').parent,type==='tank'?turret:model);
-    assert.ok(fireGun(rig).z>3);
+    assert.equal(centers.size,type==='cavalry'?2:type==='btr'?4:8);
+    if (type==='cavalry') {
+      for(let i=0;i<3;i++) assert.ok(get('Passenger_'+i).every(Number.isFinite));
+    } else {
+      assert.ok(fitVehicleStores(kitCache,model,type,faction,false).geometry.attributes.position.array.every(Number.isFinite));
+      assert.equal(model.getObjectByName('Field_stores').parent,type==='tank'?turret:model);
+    }
+    assert.ok(fireGun(rig).z>(type==='cavalry'?1:3));
     moveVehicle(rig,{x:0,z:0},0,.04,1);
     assert.ok(rig.gun.position.z<0);
     moveVehicle(rig,{x:0,z:1},0,.08,1);

@@ -555,7 +555,7 @@ export class BattleRenderer {
   // Updates directional shadow frustum to tightly track camera target & zoom height (texel-snapped for zero shimmer!)
   _updateShadowFrustum() {
     if (!this.sun) return;
-    const span = clamp(this.camHeight * 1.10, 34, 495);
+    const span = clamp(this.camHeight * 1.10, 17, 495);
     const texelWorld = (span * 2) / this._shadowMapSize;
     const snapX = Math.round(this.camTarget.x / texelWorld) * texelWorld;
     const snapZ = Math.round(this.camTarget.z / texelWorld) * texelWorld;
@@ -1751,8 +1751,8 @@ export class BattleRenderer {
       if (this._disposed) return;
       this._preparePbrTree(scene);
       for (const mesh of scene.children) {
-        if (mesh.name === 'standing') prepareMarch(mesh);
-        if (mesh.name === 'prone') prepareCrawl(mesh);
+        if (mesh.name.startsWith('standing')) prepareMarch(mesh);
+        if (mesh.name.startsWith('prone')) prepareCrawl(mesh);
         this._soldierTemplates.set(faction + '_' + mesh.name, mesh);
       }
       this._upgradeInfantryVisuals(faction);
@@ -2592,7 +2592,7 @@ export class BattleRenderer {
   }
 
   _isUnitVisibleToPlayer(u, state) {
-    if (!u) return false;
+    if (!u || u.carrierId) return false;
     if (u.faction === this.playerFaction) return true;
     if (state?.phase === 'ended' || state?.done) return true;
     // Knocked-out vehicle wrecks remain visible once destroyed on the battlefield
@@ -2674,6 +2674,10 @@ export class BattleRenderer {
       rec.preview = state.phase === 'preview';
       if (!rec.motion) rec.displayCenter.copy(rec.root.position);
       if (rec.isVehicle) {
+        if (rec.riders) {
+          const count=u.passengerId ? state.units.find(t=>t.id===u.passengerId)?.aliveCount : 0;
+          rec.riders.forEach((mesh,i)=>{ mesh.visible=i<count; });
+        }
         if (isDead && !rec.markedWreck) {
           this._convertVehicleToWreck(rec);
         }
@@ -2811,15 +2815,16 @@ export class BattleRenderer {
       }
     }
     const active = selected || hovered;
-    rec.selRingMat.opacity = selected ? 1 : hovered ? .97 : .58 + .21 * THREE.MathUtils.smoothstep(height, 95, 275);
+    const detail = 1-THREE.MathUtils.smoothstep(height,9,40);
+    rec.selRingMat.opacity = (selected ? 1 : hovered ? .97 : .58 + .21 * THREE.MathUtils.smoothstep(height, 95, 275)) * (1-.5*detail);
     rec.selRingMat.color.copy(rec.accent);
     if (hovered && !selected) rec.selRingMat.color.lerp(this._baseWhite ??= new THREE.Color(0xffffff), .6);
-    rec.outerSelRing.material.opacity = active ? .9 : .54;
+    rec.outerSelRing.material.opacity = (active ? .9 : .54)*(1-.65*detail);
     if (!rec.markedWreck) {
       for (const mat of rec.kitMaterials) {
         mat.emissive.copy(rec.accent);
-        mat.emissiveIntensity = selected ? .058 : hovered ? .037 : .002;
-        mat.color.setScalar(active ? 1.42 : 1.12);
+        mat.emissiveIntensity = (selected ? .058 : hovered ? .037 : .002)*(1-.94*detail);
+        mat.color.setScalar(active ? 1.42-.25*detail : 1.12);
       }
     }
     if (!vehicle && rec.droneObj) {
@@ -2846,7 +2851,8 @@ export class BattleRenderer {
         marker.position.y += .085;
       }
       if (vehicle) {
-        marker.scale.set(2.47*scale,1,4.49*scale);
+        const size = rec.variant==='cavalry' ? .68 : 1;
+        marker.scale.set(2.47*scale*size,1,4.49*scale*size);
       } else {
         marker.rotation.set(0, slots[i].rotation.y,0);
         marker.scale.set(.60*scale,1,(rec.activePose==='prone' ? 1.29 : .66)*scale);
@@ -2854,7 +2860,7 @@ export class BattleRenderer {
       marker.updateMatrix();
       rec.contactShadow.setMatrixAt(count,marker.matrix);
       if (!visible) { count++; continue; }
-      const radius = vehicle ? (rec.modelKey === 'tank' ? 4.0 : 3.80) :
+      const radius = vehicle ? (rec.variant==='cavalry' ? 2.86 : rec.modelKey === 'tank' ? 4.0 : 3.80) :
         (active ? .475 : .366) + .069 * THREE.MathUtils.smoothstep(height, 125, 290);
       marker.scale.setScalar(scale * radius);
       marker.updateMatrix();
@@ -2872,7 +2878,7 @@ export class BattleRenderer {
     rec.bodyGroup.add(fallback);
     rec.turretObj = fallback.getObjectByName('Turret') || null;
 
-    const key = rec.modelKey === 'btr' ? 'btr' : rec.modelKey === 'ifv' ? 'ifv' : 'tank';
+    const key = rec.modelKey === 'cavalry' ? 'cavalry' : rec.modelKey === 'btr' ? 'btr' : rec.modelKey === 'ifv' ? 'ifv' : 'tank';
     const url = `./assets/models/${key}_${rec.faction}.glb`;
 
     this._loadGltf(url)
@@ -2889,7 +2895,7 @@ export class BattleRenderer {
         clone.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(clone);
         const rawLen = Math.max(1, box.max.z - box.min.z);
-        const targetLen = key === 'tank' ? 8.8 : key === 'btr' ? 7.3 : 6.9;
+        const targetLen = key === 'cavalry' ? 5.15 : key === 'tank' ? 8.8 : key === 'btr' ? 7.3 : 6.9;
         const uniformScale = clamp(targetLen / rawLen, 0.72, 1.35);
         clone.scale.setScalar(uniformScale);
         if (Number.isFinite(box.min.y)) {
@@ -2897,8 +2903,13 @@ export class BattleRenderer {
         }
 
         rec.rig = rigVehicle(clone,key);
+        if (key==='cavalry') {
+          rec.riders=[0,1,2].map(i=>clone.getObjectByName('Passenger_'+i)).filter(Boolean);
+          const riders=rec.unitData.passengerId ? this._latestState?.units.find(u=>u.id===rec.unitData.passengerId)?.aliveCount : 0;
+          rec.riders.forEach((mesh,i)=>{mesh.visible=i<riders;});
+        }
         this._vehicleStores ??= new Map();
-        fitVehicleStores(this._vehicleStores, clone, key, rec.faction, rec.variant === 'recon');
+        if (key!=='cavalry') fitVehicleStores(this._vehicleStores, clone, key, rec.faction, rec.variant === 'recon');
         if (rec.variant === 'recon') {
           this._specialistKits ??= new Map();
           const pods = clone.getObjectByName('ATGM_Pods');
@@ -3020,7 +3031,7 @@ export class BattleRenderer {
     return 'standing';
   }
 
-  _buildIndividualSoldierMesh(faction, pose, roleIndex, modelKey) {
+  _buildIndividualSoldierMesh(faction, pose, roleIndex, modelKey, variant, role) {
     let key = pose;
     if (pose === 'march') key = 'standing';
     else if (pose !== 'prone') {
@@ -3028,8 +3039,15 @@ export class BattleRenderer {
       if (modelKey === 'breach') key = roleIndex === 0 ? 'breach' : 'assault';
       if (modelKey === 'officer_drone' && roleIndex < 2) key = roleIndex === 0 ? 'officer' : 'operator';
     }
-    const template = this._soldierTemplates.get(faction + '_' + key);
-    return template ? template.clone() : this._buildProceduralSoldier(faction, pose === 'crew' ? 'crouched' : pose, key === 'atgm');
+    const cut = variant==='scout' || ['leader','spotter','rto'].includes(role) ? '_recon'
+      : modelKey==='breach' || ['mg','at','engineer','loader','gunner'].includes(role) ? '_heavy' : '';
+    const base = faction + '_' + key;
+    const template = this._soldierTemplates.get(base + cut) || this._soldierTemplates.get(base);
+    if (!template) return this._buildProceduralSoldier(faction, pose === 'crew' ? 'crouched' : pose, key === 'atgm');
+    const mesh = template.clone();
+    // Equipment anchors are named by posture, independent of the uniform cut.
+    mesh.name = key;
+    return mesh;
   }
 
   _buildProceduralSoldier(faction, pose, isAtgm = false) {
@@ -3139,7 +3157,7 @@ export class BattleRenderer {
       rec.droneObj = null;
 
       for (let s = 0; s < desiredCount; s++) {
-        const mesh = this._buildIndividualSoldierMesh(rec.faction, crewKey[s] === '1' ? 'crew' : desiredPose, s, rec.modelKey);
+        const mesh = this._buildIndividualSoldierMesh(rec.faction, crewKey[s] === '1' ? 'crew' : desiredPose, s, rec.modelKey, rec.variant, soldiers?.[s]?.role);
         if (mesh.isMesh) {
           this._specialistKits ??= new Map();
           fitSpecialistKit(this._specialistKits, mesh, rec.variant, soldiers?.[s]?.role, rec.faction);
@@ -4398,7 +4416,7 @@ export class BattleRenderer {
         }
         case 'MUZZLE_FLASH': {
           const shooter = this._unitRecords.get(ev.unitId);
-          let muzzle = shooter?.root.visible && shooter.rig && ev.weaponKind !== 'mg' ? fireGun(shooter.rig) : null;
+          let muzzle = shooter?.root.visible && shooter.rig && (ev.weaponKind !== 'mg' || shooter.variant==='cavalry') ? fireGun(shooter.rig) : null;
           // The event identifies the firing member by his simulated position.
           // Anchor the burst to that gun after local pose, terrain and zoom scaling.
           if (shooter?.root.visible && !shooter.isVehicle && ev.weaponKind === 'mg') {
@@ -5225,7 +5243,7 @@ export class BattleRenderer {
       if (this.inMenu || this.suspended) return;
       const following = this.followId;
       const amount = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this._viewH : 1);
-      const height = clamp(this._desiredCamHeight * Math.exp(clamp(amount * 0.0017, -0.36, 0.36)), 22,
+      const height = clamp(this._desiredCamHeight * Math.exp(clamp(amount * 0.0017, -0.36, 0.36)), 9,
         following ? 815 : Math.max(550,this._desiredCamHeight));
       if (following && this._followRig?.id === following) {
         this._desiredCamHeight = this._followRig.manual = height;
@@ -5523,7 +5541,7 @@ export class BattleRenderer {
     const cz = clamp(Number(z) || 0, bounds.minZ + 20, bounds.maxZ - 20);
     this._desiredCamTarget.set(cx, getSurfaceY(cx, cz), cz);
     if (Number.isFinite(height)) {
-      this._desiredCamHeight = clamp(height, 22, 550);
+      this._desiredCamHeight = clamp(height, 9, 550);
     }
   }
 
@@ -5566,7 +5584,8 @@ export class BattleRenderer {
 
   _cameraPitch(height) {
     return this.renderStyle === 'cc2' ? THREE.MathUtils.degToRad(72)
-      : this.camPitch + THREE.MathUtils.degToRad(21) * clamp((height - 70) / 240, 0, 1);
+      : this.camPitch - THREE.MathUtils.degToRad(11) * (1-THREE.MathUtils.smoothstep(height,9,25))
+        + THREE.MathUtils.degToRad(21) * clamp((height - 70) / 240, 0, 1);
   }
 
   _frameFollow(follow, dt) {
@@ -5759,7 +5778,7 @@ export class BattleRenderer {
       if (this._keys.has('d') || this._keys.has('arrowright')) kx += 1;
       if (kx !== 0 || kz !== 0) {
         const invLen = 1 / Math.hypot(kx, kz);
-        const panSpeed = clamp(this.camHeight * 1.45, 52, 345) * cameraDt;
+        const panSpeed = clamp(this.camHeight * 1.45, 15, 345) * cameraDt;
         this._nudgeCameraTarget(kx * invLen * panSpeed, kz * invLen * panSpeed);
       }
     }

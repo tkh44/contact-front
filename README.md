@@ -26,6 +26,14 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **Close assault.** Select a foot squad with a charge, press **X** and click a spotted vehicle. The squad closes to 6 m and needs three uninterrupted seconds, or two for engineers and breach teams. Alert infantry within 22 m can stop the attack. Pin them first. Press **H** to cancel and keep the charge. A hit breaks the tracks, stuns the crew for seven seconds and can finish damaged armor. The gun recovers even if the vehicle cannot move. Engineers restore mobility at 55% hull. Keep infantry with your own tank, too.
 
+**Try the mechanized platoon.** Choose **Plan deployment → Mechanized → Start battle** on either map. Select scouts (**3**) and press **N** to board the light cavalry truck (**6**). Select rifles (**2**) and press **N** to board the tracked IFV (**5**). The inspector names the pickup before you commit. Right-click to drive. Once stopped, press **N** again to unload and take control of the squad.
+
+A truck carries one team of up to three soldiers. An IFV or wheeled carrier takes one squad of up to eight. Halt both teams within 18 m on clear ground. Riders cannot spot, fire, protect the vehicle or capture a flag until they dismount. If the carrier is destroyed, they bail out under suppression when there is a safe exit. A vehicle lost in deep water can take its passengers with it.
+
+![Orelian and Severian infantry with rifle, reconnaissance and heavy equipment, rendered from the in-game models](./docs/images/field-teams.jpg)
+
+*Studio view of the playable infantry models. Scroll in close during battle to inspect the different kits.* [See the scouts and cavalry truck in Chrome](./docs/images/cavalry.jpg).
+
 **Ammunition.** At 15% primary ammunition, each unit automatically opens one reserve over eight seconds. It adds half a load. Infantry pace their automatic bursts when low. Tanks can use their coaxial machine gun on exposed infantry to conserve shells. Use **F** to insist on the main gun while shells remain.
 
 **Resupply.** Press **O** and right-click a green crate. Stay within 16 m to draw from its finite stock. Mortars can replenish explosive and smoke rounds this way. A light mortar starts with 24 explosive rounds and five smoke rounds, with 12 more explosive rounds in reserve. Off-map barrages are separate.
@@ -208,6 +216,7 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | Z, Home | Select platoon, frame selection. Click Infantry or Armor in the group panel to narrow selection. |
 | I | Find the next idle unit |
 | U, then click | Crawl quietly and withhold fire for this leg. Previous hold-fire orders still apply on arrival. |
+| N | Board a nearby carrier or dismount a squad once stopped |
 | X then click a spotted vehicle | Close assault with a foot squad’s one-use charge |
 | Right-click building, X then click building | Occupy a building, assault a defended building |
 | K, then click | Seek cover within 18 m of the chosen point |

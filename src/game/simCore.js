@@ -80,6 +80,24 @@ function specialistTeams(faction) {
       turretTraverse: 2.25, maxAmmo: 168, atgmAmmo: 0, smokeCharges: 3,
       mainWeapon: 'autocannon_30mm', mainRange: 190, mainPen: 42, mainDamage: 16, suppressionPower: 8, stealth: 0.14
     }),
+    Object.freeze({
+      id: prefix+'cavalry', faction, variant:'cavalry', category:'vehicle', modelKey:'cavalry',
+      mobility:'wheeled', isVehicle:true, name:south?'Kestrel Light Cavalry':'Jackal Light Cavalry',
+      shortName:'Cavalry', role:'Fast scout truck · carries a patrol of three', weapons:'Mounted heavy MG, 2× smoke',
+      cost:115, squadSize:1, baseMorale:74, moveSpeed:14.5, sprintSpeed:15, reverseSpeed:7.4,
+      sightRange:290, maxHp:74, armor:Object.freeze({front:9,side:6,rear:4}), eraBlocks:0,
+      turretTraverse:2.75, maxAmmo:144, atgmAmmo:0, smokeCharges:2, seats:3,
+      mainWeapon:'heavy_mg', mainRange:168, suppressionPower:11, stealth:.17
+    }),
+    ...(south ? [Object.freeze({
+      id:'otf_ifv', faction, category:'vehicle', modelKey:'ifv', mobility:'tracked', isVehicle:true,
+      name:'Marten Tracked IFV', shortName:'Marten IFV', role:'Tracked fire support · carries one squad',
+      weapons:'30mm autocannon, 2× ATGM', cost:215, squadSize:1, baseMorale:78,
+      moveSpeed:8.3, sprintSpeed:9.4, reverseSpeed:5.2, sightRange:230, maxHp:184, seats:8,
+      armor:Object.freeze({front:55,side:28,rear:16}), eraBlocks:1, turretTraverse:1.7,
+      maxAmmo:264, atgmAmmo:2, atgmRange:270, atgmPen:665, atgmDamage:118, smokeCharges:2,
+      mainWeapon:'autocannon_30mm', mainRange:245, mainPen:65, mainDamage:27, suppressionPower:14, stealth:.04
+    })] : []),
     ...crewTeams(infantry, prefix)
   ];
 }
@@ -212,7 +230,7 @@ export const UNIT_CATALOG = Object.freeze({
       faction: 'orelia',
       name: 'BTR-V4 "Korsar" 8x8 30mm IFV',
       shortName: 'BTR-V4 30mm',
-      role: 'Fast Wheeled Fire Support',
+      role: 'Wheeled fire support · carries one squad', seats:8,
       weapons: '30mm Autocannon + Coax MG',
       category: 'vehicle',
       isVehicle: true,
@@ -425,7 +443,7 @@ export const UNIT_CATALOG = Object.freeze({
       faction: 'severia',
       name: 'BMP-9 "Viper" Amphibious IFV',
       shortName: 'BMP-9 IFV',
-      role: 'Tracked Amphibious 30mm + ATGM',
+      role: 'Amphibious fire support · carries one squad', seats:8,
       weapons: '30mm Autocannon + 2× ATGM',
       category: 'vehicle',
       isVehicle: true,
@@ -559,7 +577,9 @@ export function buildTaskForce(faction, scheme) {
   const prefix = south ? 'otf_' : 'sga_';
   const carrier = south ? 'btr' : 'ifv';
   let roles;
-  if (scheme === 'guns') {
+  if (scheme === 'mobile') {
+    roles = ['command','rifle','scout','support','ifv','cavalry','engineer','tank','mortar_light','mortar_smoke'];
+  } else if (scheme === 'guns') {
     roles = ['command','rifle','scout','support','rifle','mortar_light','mortar_medium','at_gun','field_gun'];
   } else if (scheme === 'armor') {
     roles = ['command','rifle','support','atgm',carrier,'tank','scout','engineer','tank','mortar_smoke'];
@@ -1019,7 +1039,7 @@ export function rallyInfo(state, officer) {
   }
   const next = state.factions[officer.faction].rallyReadyTick || 0;
   const cooldown = Math.max(0, Math.ceil((next - state.tick) / SIM_TICK_RATE));
-  const targets = state.units.filter(u => u.alive && !u.isVehicle && u.faction === officer.faction &&
+  const targets = state.units.filter(u => u.alive && !u.carrierId && !u.isVehicle && u.faction === officer.faction &&
     u.moraleState !== 'Routed' && (u.suppression >= 25 || u.morale <= 42) &&
     dist2D(officer.x, officer.z, u.x, u.z) <= radius);
   const reason = officer.moraleState === 'Panicked' || officer.moraleState === 'Routed' ? 'BROKEN'
@@ -1075,9 +1095,9 @@ function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
 
   if (isOrchard) {
     const slots = {
-      scout: [-118, 190], infantry: [-18, 189], officer_drone: [19, 216],
+      cavalry: [-106, 194], scout: [-118, 190], infantry: [-18, 189], officer_drone: [19, 216],
       mortar_light: [-37, 211], mortar_medium: [48, 216], at_gun: [-11, 185], field_gun: [9, 187],
-      support: [35, 194], tank: [0, 202], btr: [0, 202], ifv: [0, 202]
+      support: [35, 194], tank: [0, 202], btr: [-8, 190], ifv: [-8, 190]
     };
     const [x, z] = slots[def.variant || def.modelKey] || [12 * (slotIdx % 9 - 4), 235];
     return { x: x * dir, z: z * dir, facingYaw };
@@ -1116,7 +1136,7 @@ function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
   let preferred;
   if (def.variant) {
     const positions = {
-      scout: [-300, 222], support: [32, 237], engineer: [-15, 258], recon: [0, 214],
+      cavalry: [-288, 223], scout: [-300, 222], support: [32, 237], engineer: [-15, 258], recon: [0, 214],
       mortar_light: [-43, 231], mortar_medium: [46, 252], at_gun: [-14, 204], field_gun: [17, 206]
     };
     const [x, z] = positions[def.variant];
@@ -1129,7 +1149,7 @@ function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
   } else if (def.modelKey === 'btr') {
     return { x: 8 * dir, z: 235 * dir, facingYaw };
   } else if (def.modelKey === 'ifv') {
-    return { x: -312, z: 215 * dir, facingYaw };
+    return isSouth ? { x: 8, z:235, facingYaw } : { x: -312, z: 215 * dir, facingYaw };
   } else if (def.modelKey === 'officer_drone') {
     preferred = { x: -19 + (slotIdx % 2) * 10, z: isSouth ? zFront + 14 : zFront - 14 };
   } else if (def.modelKey === 'atgm') {
@@ -1169,9 +1189,14 @@ function openDeploySlot(state, faction, def, slot) {
   throw new RangeError('No open deployment slot');
 }
 
-function createUnitInstance(state, faction, def, seqNum, slotIdx) {
+function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) {
   const duplicate = state.units.some(u => u.faction === faction && u.typeId === def.id);
   const slot = getDefaultDeploySlot(faction, def, slotIdx, duplicate);
+  // Keep the mechanized detachment's two pickup pairs within boarding reach.
+  if (mobile && def.modelKey==='ifv' && !isOrchard) {
+    const team=state.units.find(u=>u.faction===faction && u.modelKey==='infantry' && !u.variant);
+    if (team) { slot.x=team.x-11; slot.z=team.z; }
+  }
   const { x: ux, z: uz } = openDeploySlot(state, faction, def, slot);
 
   const soldiers = [];
@@ -1202,6 +1227,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx) {
     shortName: def.shortName,
     role: def.role,
     category: def.category,
+    seats: def.seats || 0, passengerId: null, carrierId: null,
     isVehicle: Boolean(def.isVehicle),
     modelKey: def.modelKey,
     variant: def.variant || null,
@@ -1304,6 +1330,7 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
   const acceptedLoadout = [];
   let seqNum = 1;
   let slotIdx = 0;
+  const mobile = typeIds?.includes(faction==='orelia' ? 'otf_cavalry' : 'sga_cavalry');
 
   for (const typeId of typeIds || []) {
     const def = getUnitDefinition(typeId);
@@ -1317,7 +1344,7 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
       if (def.supportKind === 'he') heCharges += def.charges || 2;
       else if (def.supportKind === 'smoke') smokeCharges += def.charges || 3;
     } else {
-      const unit = createUnitInstance(state, faction, def, seqNum++, slotIdx++);
+      const unit = createUnitInstance(state, faction, def, seqNum++, slotIdx++,mobile);
       state.units.push(unit);
     }
   }
@@ -1718,6 +1745,42 @@ function skipLeg(state, unit) {
   unit.waypoints.splice(0, last + 1, ...route);
 }
 
+export const BOARD_RANGE = 18;
+
+export function boardingProblem(state,team,vehicle) {
+  if (!vehicle?.seats || !vehicle.alive || !team?.alive || team.faction!==vehicle.faction ||
+      !canEnter(team) || team.abandoned || team.carrierId || team.garrisonBuildingId ||
+      team.aliveCount>vehicle.seats || vehicle.passengerId) return 'NO_SEATS';
+  if (team.moraleState!=='Stable' || team.assaultTicks) return 'BOARD_UNDER_FIRE';
+  if (vehicle.speed>.3 || team.speed>.3 || vehicle.waypoints.length || team.waypoints.length) return 'HALT_FIRST';
+  if (dist2D(team.x,team.z,vehicle.x,vehicle.z)>BOARD_RANGE || !hasClearShot(state,team,vehicle) ||
+      !getSpeedMultiplierAt(vehicle.x,vehicle.z,team)) return 'BOARD_RANGE';
+  return null;
+}
+
+function unloadTeam(state,vehicle,emergency) {
+  const team=state.units.find(u=>u.id===vehicle.passengerId);
+  if (!team || (!emergency && (vehicle.speed>.3 || vehicle.waypoints.length))) return false;
+  // Prefer the ramp behind the vehicle. Check the flanks on bridges and in streets.
+  for (const offset of [Math.PI,2.4,-2.4,1.57,-1.57,.78,-.78,0]) {
+    const yaw=vehicle.hullYaw+offset;
+    const x=vehicle.x+Math.sin(yaw)*6, z=vehicle.z+Math.cos(yaw)*6;
+    if (Math.abs(x)>MAP_BOUNDS.maxX-5 || Math.abs(z)>MAP_BOUNDS.maxZ-5 ||
+        !getSpeedMultiplierAt(x,z,team) || state.units.some(u=>u!==vehicle && u.isVehicle && u.alive && dist2D(u.x,u.z,x,z)<4) ||
+        state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+          (isInsideBuilding(b,x,z,2) || segmentIntersectsBox2D(x,z,vehicle.x,vehicle.z,b,0)))) continue;
+    vehicle.passengerId=team.carrierId=null;
+    team.x=x; team.z=z; team.y=getElevationAt(x,z);
+    team.hullYaw=team.targetFacingYaw=vehicle.hullYaw;
+    if (emergency) team.suppression=Math.max(70,team.suppression);
+    updateSoldierPositions(state,team);
+    evaluateUnitCover(state,team);
+    state.events.push({type:'DISEMBARKED',unitId:team.id,vehicleId:vehicle.id,faction:team.faction,emergency,x,z});
+    return true;
+  }
+  return false;
+}
+
 function processCommands(state, commands) {
   if (!Array.isArray(commands) || commands.length === 0) return;
 
@@ -1756,10 +1819,33 @@ function processCommands(state, commands) {
       continue;
     }
 
+    if (kind==='BOARD' || kind==='DISEMBARK') {
+      if (state.phase!=='battle') continue;
+      const vehicle=state.units.find(u=>u.id===cmdObj.vehicleId && u.alive && u.faction===cmdObj.faction && u.seats);
+      if (!vehicle) continue;
+      if (kind==='DISEMBARK') {
+        if (vehicle.passengerId && !unloadTeam(state,vehicle,false)) rejectOrder(state,vehicle,'NO_EXIT');
+        continue;
+      }
+      const team=state.units.find(u=>u.id===cmdObj.teamId && u.faction===vehicle.faction && u.alive);
+      if (!team) continue;
+      const problem=boardingProblem(state,team,vehicle);
+      if (problem) { rejectOrder(state,team,problem); continue; }
+      team.waypoints.length=0;
+      activateLeg(team,'IDLE',null);
+      team.speed=team.vx=team.vz=0;
+      team.autoTargetId=team.repairingId=team.breach=null;
+      team.carrierId=vehicle.id;
+      vehicle.passengerId=team.id;
+      team.spottedByOrelia=team.spottedBySeveria=false;
+      state.events.push({type:'BOARDED',unitId:vehicle.id,teamId:team.id,faction:vehicle.faction,x:vehicle.x,z:vehicle.z});
+      continue;
+    }
+
     if (kind === 'SET_HOLD_FIRE') {
       const ids = new Set(cmdObj.unitIds || []);
       for (const u of state.units) {
-        if (!u.alive || !ids.has(u.id)) continue;
+        if (!u.alive || u.carrierId || !ids.has(u.id)) continue;
         if (cmdObj.faction && u.faction !== cmdObj.faction) continue;
         u.holdFire = Boolean(cmdObj.holdFire);
         if (u.holdFire) u.fireOrder = null;
@@ -1769,7 +1855,7 @@ function processCommands(state, commands) {
 
     if (kind === 'RALLY') {
       if (state.phase !== 'battle' || !Array.isArray(cmdObj.unitIds)) continue;
-      const leader = state.units.find(u => u.isOfficer && u.alive && u.faction === cmdObj.faction &&
+      const leader = state.units.find(u => u.isOfficer && u.alive && !u.carrierId && u.faction === cmdObj.faction &&
         cmdObj.unitIds.includes(u.id));
       if (leader) rally(state, leader);
       continue;
@@ -1778,7 +1864,7 @@ function processCommands(state, commands) {
     if (kind === 'POP_UNIT_SMOKE') {
       const ids = new Set(cmdObj.unitIds || []);
       for (const u of state.units) {
-        if (!u.alive || !ids.has(u.id)) continue;
+        if (!u.alive || u.carrierId || !ids.has(u.id)) continue;
         if (cmdObj.faction && u.faction !== cmdObj.faction) continue;
         if (u.smokeCharges <= 0 || u.smokeCooldown > 0) continue;
 
@@ -1852,7 +1938,7 @@ function processCommands(state, commands) {
           ? state.units.find(t => t.id === cmdObj.targetUnitId && t.alive)
           : Number.isFinite(cmdObj.x) && Number.isFinite(cmdObj.z) ? clampToMap(cmdObj.x, cmdObj.z, 0) : null;
         for (const u of state.units) {
-          if (!u.alive || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
+          if (!u.alive || u.carrierId || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
           if (orderType === 'SMOKE_FIRE' && u.crewWeapon !== 'mortar') continue;
           if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') {
             rejectOrder(state, u, 'BROKEN');
@@ -1900,7 +1986,7 @@ function processCommands(state, commands) {
 
       const selected = state.units.filter(
         (u) =>
-          u.alive &&
+          u.alive && !u.carrierId &&
           ids.includes(u.id) && (!(seeking || orderType === 'SNEAK') || canEnter(u)) &&
           (!cmdObj.faction || u.faction === cmdObj.faction) &&
           u.moraleState !== 'Routed' &&
@@ -2106,6 +2192,7 @@ export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, 
   // Distinguish a vehicle silhouette from identifying individual infantry.
   // Long-range weapons can still put area fire on a reported position.
   if (!unit.ammo && unit.coaxAmmo && !target.isVehicle) return 170;
+  if (unit.variant==='cavalry' && target.isVehicle) return 0;
   if (unit.isVehicle) return unit.ammo > 0 ? (target.isVehicle ? def.mainRange : Math.min(def.mainRange, 170)) : 0;
   if (target.isVehicle) return unit.rockets ? def.lightAtRange || 0 : 0;
   if (unit.ammo > 0) return Math.min(def.rifleRange, unit.variant === 'support' ? 180 : 155);
@@ -2195,7 +2282,7 @@ function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
 }
 
 function refreshOfficerAuras(state) {
-  const officers = state.units.filter((u) => u.alive && u.isOfficer);
+  const officers = state.units.filter((u) => u.alive && !u.carrierId && u.isOfficer);
   for (const u of state.units) {
     if (!u.alive) {
       u.inOfficerAura = false;
@@ -2290,7 +2377,7 @@ function refreshSpotting(state) {
   const oreliaUnits = [];
   const severiaUnits = [];
   for (const u of state.units) {
-    if (!u.alive) continue;
+    if (!u.alive || u.carrierId) continue;
     if (u.faction === 'orelia') {
       u.spottedByOrelia = true;
       u.spottedBySeveria = false;
@@ -2595,7 +2682,7 @@ function contestEntrance(state,unit,b,defenders) {
 // Only identified escorts appear in the preview. The actual attempt
 // also checks unseen defenders once the squad reaches the vehicle.
 export function screenedVehicle(state,vehicle,side,preview=true) {
-  return state.units.some(u => u.alive && u.faction===vehicle.faction && canEnter(u) &&
+  return state.units.some(u => u.alive && !u.carrierId && u.faction===vehicle.faction && canEnter(u) &&
     u.ammo>0 && !u.holdFire && u.order!=='SNEAK' && !u.abandoned &&
     !['Pinned','Cowering','Routed','Panicked'].includes(u.moraleState) &&
     (!preview || hasContact(side,u)) && dist2D(u.x,u.z,vehicle.x,vehicle.z)<=22 &&
@@ -3175,6 +3262,14 @@ function destroyUnit(state, unit, attacker) {
 
   if (unit.isVehicle) {
     state.factions[unit.faction].stats.vehiclesLost += 1;
+    if (unit.passengerId && !unloadTeam(state,unit,true)) {
+      // No safe exit (for instance an amphibious vehicle lost midriver).
+      const team=state.units.find(u=>u.id===unit.passengerId);
+      unit.passengerId=team.carrierId=null;
+      state.factions[team.faction].stats.soldiersLost+=team.aliveCount;
+      for (const soldier of team.soldiers) { soldier.alive=false; soldier.hp=0; }
+      destroyUnit(state,team,attacker);
+    }
     if (attacker && attacker.faction!==unit.faction) {
       state.factions[attacker.faction].stats.killsVehicles += 1;
       state.factions[attacker.faction].stats.explosionsCaused += 1;
@@ -3194,7 +3289,7 @@ function destroyUnit(state, unit, attacker) {
 
   // Nearby friendly units within 32m suffer morale shock from witnessing destruction
   for (const ally of state.units) {
-    if (!ally.alive || ally.faction !== unit.faction) continue;
+    if (!ally.alive || ally.carrierId || ally.faction !== unit.faction) continue;
     if (dist2D(ally.x, ally.z, unit.x, unit.z) <= 32) {
       ally.morale = Math.max(0, ally.morale - (unit.isVehicle ? 11 : 6));
       ally.suppression = Math.min(100, ally.suppression + 12);
@@ -3282,7 +3377,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
 
   // Splash damage & concussive suppression to units inside blast radius
   for (const u of state.units) {
-    if (!u.alive || collapsed?.has(u)) continue;
+    if (!u.alive || u.carrierId || collapsed?.has(u)) continue;
     const d = dist2D(x, z, u.x, u.z);
     if (d > radius) continue;
     const falloff = 1 - (d / radius) * 0.72;
@@ -3353,7 +3448,7 @@ function suppressArea(state, unit, point, damage, suppression) {
   // Keep the beaten zone fixed, even if a hidden squad enters or leaves it.
   // Masonry and intervening trees shield squads on the far side.
   for (const other of state.units) {
-    if (!other.alive || other.isVehicle || other.faction === unit.faction) continue;
+    if (!other.alive || other.carrierId || other.isVehicle || other.faction === unit.faction) continue;
     const d = dist2D(other.x,other.z,point.x,point.z);
     if (d > 12 || !hasClearShot(state,unit,other)) continue;
     const weight = 1 - .7 * d / 12;
@@ -3703,14 +3798,20 @@ function updateUnitCombat(state, unit) {
   // Keep the big gun for armor, buildings and player-directed HE. Once
   // the ready rack runs down, use the coax on exposed infantry. Also avoid
   // automatic HE on top of friendlies, even if the coax belt is empty.
-  if (unit.modelKey === 'tank' && !target.isVehicle && dist <= 170) {
+  const patrol=unit.variant==='cavalry';
+  if ((patrol || unit.modelKey === 'tank') && !target.isVehicle && dist <= 170) {
     const unsafe = !unit.fireOrder && state.units.some(other => other.alive &&
       other.faction === unit.faction && dist2D(other.x,other.z,target.x,target.z) < 16);
-    if (unsafe || !unit.ammo || (!unit.fireOrder && !target.garrisonBuildingId &&
+    if (patrol || unsafe || !unit.ammo || (!unit.fireOrder && !target.garrisonBuildingId &&
         unit.ammo <= unit.maxAmmo*.65 && unit.coaxAmmo)) {
-      if (!unit.coaxAmmo) return;
-      unit.coaxAmmo--;
-      unit.weaponCooldown = 1.6;
+      if (patrol) {
+        if (!unit.ammo) return;
+        unit.ammo--;
+      } else {
+        if (!unit.coaxAmmo) return;
+        unit.coaxAmmo--;
+      }
+      unit.weaponCooldown = patrol ? 1.05 : 1.6;
       unit.firingRevealTicks = SIM_TICK_RATE * 2;
       state.factions[unit.faction].stats.shotsFired += 3;
       const x = unit.x + Math.sin(unit.turretYaw)*2.2, z = unit.z + Math.cos(unit.turretYaw)*2.2;
@@ -4093,7 +4194,7 @@ function stepVictoryLocationsAndWinConditions(state) {
     let sPresence = 0;
 
     for (const u of state.units) {
-      if (!u.alive || u.moraleState === 'Routed') continue;
+      if (!u.alive || u.carrierId || u.moraleState === 'Routed') continue;
       if (dist2D(u.x, u.z, vl.x, vl.z) <= vl.radius) {
         const weight = u.isVehicle ? 1.4 : 1.0 + u.aliveCount * 0.18;
         if (u.faction === 'orelia') oPresence += weight;
@@ -4271,18 +4372,22 @@ export function stepGameState(state, commands = []) {
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
-    if (!u.alive) continue;
+    if (!u.alive || u.carrierId) continue;
     updateMoraleAndStamina(state, u);
     updateUnitMovement(state, u);
     updateSupplies(state, u);
     if (u.variant === 'engineer' && state.tick % SIM_TICK_RATE === 0) serviceArmor(state, u);
   }
 
+  for (const u of state.units) if (u.carrierId) {
+    const v=state.units.find(t=>t.id===u.carrierId);
+    u.x=v.x; u.y=v.y; u.z=v.z;
+  }
   refreshSpotting(state);
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
-    if (!u.alive) continue;
+    if (!u.alive || u.carrierId) continue;
     updateUnitCombat(state, u);
   }
 
@@ -4352,6 +4457,7 @@ export function computeStateHash(state) {
     mixInt(Math.round(u.suppression * 10));
     mixInt(u.ammo);
     mixInt(u.coaxAmmo);
+    if (u.carrierId) mixInt(Number(u.carrierId.split('_').pop()));
     if (u.drawingSupplies) mixInt(1);
     mixInt(u.reserveUsed ? -1 : u.reserveTicks);
     mixInt(u.atgmAmmo);

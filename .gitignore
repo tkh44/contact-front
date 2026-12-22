@@ -9,3 +9,6 @@ dist-solo/
 .DS_Store
 *.log
 playtest/
+
+# Local Blender and Python asset builds
+__pycache__/
