@@ -148,12 +148,45 @@ function main() {
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   ensureDir(DIST_DIR);
 
+  // Copy assets/models/*.glb and optimize embedded textures
+  const modelsSrcDir = path.join(ROOT_DIR, 'assets', 'models');
+  const modelsDestDir = path.join(DIST_DIR, 'assets', 'models');
+  ensureDir(modelsDestDir);
+
+  let glbCount = 0;
+  if (fs.existsSync(modelsSrcDir)) {
+    for (const entry of fs.readdirSync(modelsSrcDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.glb')) {
+        fs.copyFileSync(path.join(modelsSrcDir, entry.name), path.join(modelsDestDir, entry.name));
+        glbCount += 1;
+      }
+    }
+  }
+  console.log(`[build_dist] Copied ${glbCount} .glb models to dist/assets/models/`);
+
+  if (glbCount > 0) {
+    const pyBin = fs.existsSync(BLENDER_PYTHON) ? BLENDER_PYTHON : 'python3';
+    execFileSync(pyBin, [OPTIMIZE_SCRIPT, modelsDestDir, '--threshold-mib', '9.5', '--max-mib', '10.0'], {
+      stdio: 'inherit'
+    });
+    shareModelTextures(modelsDestDir);
+  }
+
+  // Hash the delivered bytes after optimization and texture sharing. The
+  // runtime uses these versions to invalidate only changed models in browsers.
+  const modelVersions = {};
+  for (const file of fs.readdirSync(modelsDestDir).sort()) {
+    if (!file.endsWith('.glb')) continue;
+    const data = fs.readFileSync(path.join(modelsDestDir, file));
+    modelVersions[file] = createHash('sha256').update(data).digest('hex').slice(0,16);
+  }
+
   // A single module avoids chained requests for Three, its addons and the
   // dynamically imported game controller. Only fingerprinted files are immutable.
   const result = buildSync({
     absWorkingDir: ROOT_DIR,
     entryPoints: ['src/app.js'],
-    define: { __SOLO_BUILD__: String(solo) },
+    define: { __SOLO_BUILD__: String(solo), __MODEL_VERSIONS__: JSON.stringify(modelVersions) },
     entryNames: 'runtime/[name]-[hash]',
     outdir: DIST_DIR,
     format: 'esm',
@@ -194,30 +227,6 @@ function main() {
   console.log(
     `[build_dist] Copied ${previewCount} concept previews, and ${textureCount} PBR terrain textures`
   );
-
-  // Copy assets/models/*.glb and optimize embedded textures
-  const modelsSrcDir = path.join(ROOT_DIR, 'assets', 'models');
-  const modelsDestDir = path.join(DIST_DIR, 'assets', 'models');
-  ensureDir(modelsDestDir);
-
-  let glbCount = 0;
-  if (fs.existsSync(modelsSrcDir)) {
-    for (const entry of fs.readdirSync(modelsSrcDir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.toLowerCase().endsWith('.glb')) {
-        fs.copyFileSync(path.join(modelsSrcDir, entry.name), path.join(modelsDestDir, entry.name));
-        glbCount += 1;
-      }
-    }
-  }
-  console.log(`[build_dist] Copied ${glbCount} .glb models to dist/assets/models/`);
-
-  if (glbCount > 0) {
-    const pyBin = fs.existsSync(BLENDER_PYTHON) ? BLENDER_PYTHON : 'python3';
-    execFileSync(pyBin, [OPTIMIZE_SCRIPT, modelsDestDir, '--threshold-mib', '9.5', '--max-mib', '10.0'], {
-      stdio: 'inherit'
-    });
-    shareModelTextures(modelsDestDir);
-  }
 
   // Write Cloudflare Static Assets _headers and .assetsignore
   const headersContent = [
