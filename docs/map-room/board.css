@@ -147,3 +147,6 @@ h3 { margin-block:1.2rem .4rem }
   h1 { font-size:clamp(2.8rem,6.5dvb,3.85rem) }
   .scene { min-block-size:clamp(7.5rem,19dvb,11rem) }
 }
+header .atlas-return { display:inline-block; text-underline-offset:.25rem }
+.atlas-return:focus-visible { outline:2px solid var(--gold); outline-offset:.25rem }
+.atlas-return:active { color:var(--gold) }

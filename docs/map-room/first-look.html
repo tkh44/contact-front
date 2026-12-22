@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#101716">
+  <title>Beyond the bridge · Contact Front map room</title>
+  <link rel="stylesheet" href="../../src/game/type.css">
+  <link rel="stylesheet" href="board.css">
+  <script type="module" src="board.js"></script>
+</head>
+<body>
+  <header>
+    <img src="../../src/game/wordmark.svg" alt="Contact Front">
+    <span class="kicker">Map room</span>
+    <a class="stamp atlas-return" href="./index.html">Regional atlas ↗</a>
+  </header>
+  <main>
+    <div class="intro">
+      <div><h1>Beyond the bridge</h1>
+        <p>Four ways to change the battle. Pick a map to compare opening moves.</p>
+      </div>
+      <div class="tools">
+        <div class="key"><span>Start</span><span>Opposition</span><span>Objective</span></div>
+        <button id="routes" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20Q2 9 12 12T21 4m-6 2 6-3 1 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Routes</button>
+      </div>
+    </div>
+    <div id="gallery"></div>
+  </main>
+  <dialog aria-labelledby="study-title">
+    <div class="bar">
+      <button id="back" autofocus>← All maps</button>
+      <span id="count" class="kicker"></span><button id="next">Next map →</button>
+    </div>
+    <div id="study"></div>
+  </dialog>
+</body>
+</html>

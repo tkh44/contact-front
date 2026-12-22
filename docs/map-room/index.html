@@ -5,35 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#101716">
-  <title>Beyond the bridge · Contact Front map room</title>
+  <title>Regional atlas · Contact Front</title>
   <link rel="stylesheet" href="../../src/game/type.css">
   <link rel="stylesheet" href="board.css">
-  <script type="module" src="board.js"></script>
+  <link rel="stylesheet" href="atlas.css">
+  <script type="module" src="atlas.js"></script>
 </head>
 <body>
   <header>
     <img src="../../src/game/wordmark.svg" alt="Contact Front">
-    <span class="kicker">Map room</span>
-    <span class="stamp">Concept studies</span>
+    <span class="kicker">Map room &nbsp;/&nbsp; 02</span>
+    <a href="first-look.html">Original studies ↗</a>
   </header>
   <main>
     <div class="intro">
-      <div><h1>Beyond the bridge</h1>
-        <p>Four ways to change the battle. Pick a map to compare opening moves.</p>
+      <div><h1>Regional operations</h1>
+        <p>Four battlefield concepts. Choose a region to follow two plans through first contact.</p>
       </div>
       <div class="tools">
-        <div class="key"><span>Start</span><span>Opposition</span><span>Objective</span></div>
+        <div class="key"><span>Plan A</span><span>Plan B</span></div>
         <button id="routes" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20Q2 9 12 12T21 4m-6 2 6-3 1 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Routes</button>
       </div>
     </div>
-    <div id="gallery"></div>
+    <div id="regions"></div>
   </main>
-  <dialog aria-labelledby="study-title">
+  <dialog aria-labelledby="region-name">
     <div class="bar">
-      <button id="back" autofocus>← All maps</button>
-      <span id="count" class="kicker"></span><button id="next">Next map →</button>
+      <button id="back" autofocus>← All regions</button>
+      <span id="count" class="kicker"></span><button id="next">Next region →</button>
     </div>
-    <div id="study"></div>
+    <div id="operation"></div>
   </dialog>
 </body>
 </html>

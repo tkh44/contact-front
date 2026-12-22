@@ -1,0 +1,96 @@
+header a { color:var(--muted); margin-inline-start:auto; font-size:.92rem; text-underline-offset:.25rem }
+header a:focus-visible { outline:2px solid var(--gold); outline-offset:.3rem }
+header a:active { color:var(--gold) }
+.key span::before,.key span:last-child::before {
+  background:none; border:0; border-block-start:3px dashed var(--gold);
+  inline-size:1.55rem; block-size:0; border-radius:0; clip-path:none;
+}
+.key span:last-child::before { border-color:var(--teal) }
+#regions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,33rem),1fr)); gap:var(--gap) }
+.region {
+  display:grid; grid-template-columns: 33.5fr 66.5fr; gap:0; align-items:stretch;
+  container-type:inline-size; padding:0; overflow:clip; text-align:start;
+}
+.cover { grid-column:2; grid-row:1; display:grid; align-items:center; background:var(--ink) }
+.regional { display:block; inline-size:100%; font:600 18px var(--ui) }
+.bare .overlay { display:none }
+.summary { grid-column:1; grid-row:1; display:flex; flex-direction:column; padding:clamp(.8rem,2.45cqi,1.25rem); gap:clamp(.4rem,1.3cqi,.8rem) }
+.summary .kicker { font-size:clamp(.65rem,1.56cqi,.78rem); letter-spacing:.04em; color:var(--muted) }
+.title,#region-name { font:700 clamp(1.85rem,5.9cqi,3.4rem)/.96 var(--display); text-transform:uppercase; text-wrap:balance; color:var(--paper) }
+.mission { color:var(--gold); font-weight:600; font-size:clamp(.84rem,2cqi,1.06rem) }
+.blurb { color:var(--muted); font-weight:400; line-height:1.4; font-size:clamp(.85rem,2.15cqi,1.05rem); text-wrap:pretty }
+.cta { display:flex; justify-content:space-between; margin-block-start:auto; padding-block-start:.55rem; border-block-start:1px solid var(--line); font-size:.88rem }
+.cta span { color:var(--gold) }
+dialog { inline-size:min(88rem,96vw) }
+#operation { --route:var(--gold); display:grid; grid-template-columns:31fr 69fr }
+#operation[data-plan="1"] { --route:var(--teal) }
+.dossier { padding:clamp(1.1rem,2.2cqi,2rem); display:flex; flex-direction:column; gap:1rem }
+#region-name { margin-block:.5rem; font-size:clamp(2.65rem,5cqi,4.7rem) }
+.background { color:var(--muted); text-wrap:pretty; line-height:1.42 }
+.size { font:500 .8rem var(--mono); color:var(--muted) }
+.theater { background:var(--ink); padding:var(--gap) }
+.sheet { position:relative }
+#plot { max-inline-size:94dvb; margin-inline:auto }
+.layers { display:flex; gap:.5rem; position:absolute; inset-block-end:.65rem; inset-inline-end:.65rem }
+.layers button { background:var(--ink); font-size:.855rem; padding:.4rem .7rem }
+#plot:not(.scaled) .comparison,.scaled .overlay { display:none }
+
+.choices { display:grid; gap:.5rem; margin-block-start:.7rem }
+.choices button { justify-content:start; font-size:1rem; padding:.65rem; gap:.85rem }
+.choices span,.sequence span { font-family:var(--mono); font-size:.8rem }
+.choices span { color:var(--gold) }
+.choices button:last-child span { color:var(--teal) }
+.playbook { margin-block-start:auto }
+#distance { margin-block-start:.6rem }
+.sequence { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-block:1rem }
+.sequence button { padding-inline:.3rem }
+.sequence button[aria-pressed="true"] { color:var(--route); border-color:var(--route); background:color-mix(in oklch,var(--route) 8%,var(--panel)) }
+.situation { display:flex; gap:var(--gap); align-items:baseline; min-block-size:4.4rem }
+#legend { color:var(--route); flex:none }
+#legend::before { content:''; display:inline-block; inline-size:1rem; border-block-start:3px dashed currentColor; vertical-align:middle; margin-inline-end:.5rem }
+#operation[data-phase="1"] #legend,#operation[data-phase="1"] [data-step="1"] { color:var(--red); border-color:var(--red) }
+#operation[data-phase="1"] #legend::before { border-block-start-style:solid }
+@media (hover:hover) and (pointer:fine) {
+  header a:hover { color:var(--gold) }
+  .region:hover .cta { color:var(--gold) }
+}
+@container (inline-size < 32rem) {
+  .cover,.summary { grid-column:1/-1 }
+  .summary { grid-row:2; display:grid; grid-template-columns:1fr auto; align-items:center }
+  .summary .kicker { grid-column:1/-1 }
+  .title { font-size:clamp(1.55rem,6.5cqi,2rem) }
+  .mission { text-align:end }
+  .blurb { grid-column:1/-1 }
+  .cta { grid-column:1/-1 }
+}
+@container (inline-size < 59rem) {
+  #operation { grid-template-columns:1fr }
+  .dossier { display:contents }
+  .identity,.playbook,.background { padding:1rem }
+  .identity { padding-block-end:0 }
+  .playbook { padding-block-start:0 }
+  .choices { grid-template-columns:1fr 1fr }
+  .choices button { padding-inline:.55rem; gap:.4rem; font-size:.88rem }
+  .background { grid-row:4 }
+  .situation { flex-direction:column; gap:.5rem }
+  #plot { max-inline-size:none }
+}
+@container (inline-size < 34rem) {
+  .sequence span { display:none }
+  .sequence button { font-size:.875rem }
+  .layers { position:static; margin-block-start:.5rem }
+  .layers button { flex:1; padding-inline:.25rem }
+}
+@media (width < 36rem) {
+  header {gap:.7rem}
+  header img {inline-size:4rem}
+  header .kicker {padding-inline-start:.65rem; font-size:.65rem}
+  header a {font-size:.8rem}
+}
+
+@media (min-width:72rem) and (max-height:60rem) {
+  .intro { padding-block:.72rem }
+  .dossier { padding:1.15rem }
+  .background h3 { margin-block-start:.9rem }
+  .playbook h3 { margin-block-start:0 }
+}
