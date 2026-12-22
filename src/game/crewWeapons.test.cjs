@@ -246,3 +246,49 @@ test('smoke and HE orders round-trip through JSON replays during flight and afte
   assert.equal(u.crewSmoke,3);
   assert.equal(u.ammo,u.maxAmmo-2);
 });
+
+test('a guard covers the mortar during a salvo without spending a shell or turning the tube',()=>{
+  const state=exercise();
+  const [tube,raider]=state.units;
+  place(tube,0,190); place(raider,8,152);
+  ticks(state,hz);
+  assert.equal(tube.guardAmmo,30,'ambush holds the guard too');
+  const events=ticks(state,5*hz,[order(tube,{x:0,z:60})]);
+  assert.equal(events.filter(e=>e.type==='CREW_FIRE').length,2);
+  assert.ok(events.some(e=>e.type==='MUZZLE_FLASH' && e.soldierIndex===2 && e.weaponKind==='rifle'));
+  assert.ok(tube.guardAmmo<30);
+  assert.equal(tube.ammo,tube.maxAmmo-2);
+  assert.equal(tube.autoTargetId,null);
+  assert.ok(Math.cos(tube.weaponYaw)<-.99);
+  assert.equal(raider.recentAttackerId,tube.id);
+  tube.soldiers[1].alive=false;
+  tube.aliveCount=2;
+  const remaining=tube.guardAmmo;
+  ticks(state,3*hz);
+  assert.equal(tube.guardAmmo,remaining,'only the gunner and replacement loader remain');
+});
+
+test('automatic return fire favors a real shooter, respects focus and cannot shoot through smoke',()=>{
+  const state=exercise(['otf_rifle'],['sga_rifle','sga_rifle']);
+  const [unit,near,shooter]=state.units;
+  place(unit,0,190);place(near,5,150);place(shooter,0,115);
+  unit.holdFire=false;
+  stepGameState(state);
+  assert.equal(unit.autoTargetId,near.id);
+  stepGameState(state,[order(shooter,unit)]);
+  assert.equal(unit.recentAttackerId,shooter.id);
+  stepGameState(state);
+  assert.equal(unit.autoTargetId,shooter.id);
+  assert.ok(unit.aimReadyTick-state.tick<=hz/2);
+  ticks(state,hz);
+  assert.ok(unit.ammo<unit.maxAmmo);
+  stepGameState(state,[order(unit,near)]);
+  assert.equal(unit.autoTargetId,near.id);
+  state.smokes.push({x:0,z:170,radius:16,density:1,ttl:12*hz,maxTtl:12*hz});
+  const ammo=unit.ammo;
+  ticks(state,2*hz);
+  assert.equal(unit.autoTargetId,null);
+  assert.equal(unit.ammo,ammo);
+  ticks(state,4*hz);
+  assert.equal(unit.recentAttackerId,null);
+});

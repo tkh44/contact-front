@@ -97,3 +97,80 @@ test('a wreck ejects survivors under suppression and the patrol truck cannot use
   assert.ok(scouts.alive && scouts.suppression>58);
   assert.ok(s.events.some(e=>e.type==='DISEMBARKED' && e.emergency));
 });
+
+function deploy(team,car) {
+  return {cmd:'ORDER_UNITS',faction:car.faction,unitIds:[car.id,team.id],orderType:'RIDE',
+    x:car.x,z:car.z-Math.sign(car.z)*45};
+}
+
+test('ride boards only after a legal route, dismounts at the end and replays for both sides',()=>{
+  for (const side of ['orelia','severia']) {
+    const {opts,s,scouts,truck}=mobile(side);
+    const order=deploy(scouts,truck), log=createReplayRecorder(opts);
+    log.frames.push([1,[order]]);
+    stepGameState(s,[order]);
+    assert.equal(truck.passengerId,scouts.id);
+    assert.ok(truck.autoDeploy);
+    const destination=truck.waypoints.at(-1); // May snap to the nearest passable ground.
+    advance(s,10*hz);
+    assert.equal(scouts.carrierId,null);
+    assert.equal(truck.passengerId,null);
+    assert.equal(truck.autoDeploy,false);
+    assert.ok(Math.hypot(truck.x-destination.x,truck.z-destination.z)<1);
+    assert.equal(computeStateHash(stepReplayPlayback(log,s.tick)),computeStateHash(s));
+  }
+});
+
+test('failed pickup leaves both units alone and Halt cancels a pending automatic dismount',()=>{
+  const {s,rifles,truck,scouts}=mobile();
+  stepGameState(s,[deploy(rifles,truck)]);
+  assert.ok(s.events.some(e=>e.reason==='NO_SEATS'));
+  assert.equal(truck.waypoints.length+rifles.waypoints.length,0);
+  assert.equal(truck.passengerId,null);
+  truck.immobilized=true;
+  stepGameState(s,[deploy(scouts,truck)]);
+  assert.equal(scouts.carrierId,null);
+  truck.immobilized=false;
+  advance(s,hz,[deploy(scouts,truck)]);
+  advance(s,hz,[{cmd:'ORDER_UNITS',unitIds:[truck.id],faction:'orelia',orderType:'STOP'}]);
+  assert.equal(truck.speed,0);
+  assert.equal(truck.passengerId,scouts.id);
+  assert.equal(truck.autoDeploy,false);
+});
+
+test('loaded Advance stops on a clear contact and the IFV gunner stays in action after the ramp opens',()=>{
+  const s=createGameState({autoStartBattle:true,oreliaLoadout:['otf_rifle','otf_ifv'],severiaLoadout:['sga_rifle']});
+  const [team,car,target]=s.units;
+  Object.assign(car,{x:0,z:190});
+  Object.assign(team,{x:6,z:190});
+  Object.assign(target,{x:0,z:115,holdFire:true});
+  stepGameState(s,[ride(team,car)]);
+  assert.equal(car.passengerId,team.id);
+  const ammo=car.ammo;
+  stepGameState(s,[{...deploy(team,car),orderType:'ATTACK_MOVE',unitIds:[car.id]}]);
+  assert.ok(s.events.some(e=>e.type==='DISEMBARKED'));
+  assert.equal(team.carrierId,null);
+  assert.equal(car.waypoints.length,0);
+  assert.ok(car.z>185);
+  advance(s,2*hz);
+  assert.equal(car.autoTargetId,target.id);
+  assert.ok(car.ammo<ammo);
+  assert.ok(team.ammo<team.maxAmmo);
+});
+
+test('the AI pairs compatible teams at deployment without sending a second order to the riders',()=>{
+  const {computeAiCommands}=require('./aiCommander.js');
+  const {s}=mobile();
+  stepGameState(s,[]);
+  for (const variant of ['cavalry',null]) {
+    const orders=computeAiCommands(s,'orelia');
+    const rides=orders.filter(c=>c.orderType==='RIDE');
+    assert.equal(rides.length,1);
+    for (const id of rides[0].unitIds) assert.equal(orders.filter(c=>c.unitIds?.includes(id)).length,1);
+    const vehicle=s.units.find(u=>u.id===rides[0].unitIds[0]);
+    assert.equal(vehicle.variant,variant);
+    stepGameState(s,orders);
+    assert.ok(vehicle.autoDeploy);
+    if (variant) advance(s,14*hz+30-s.tick);
+  }
+});

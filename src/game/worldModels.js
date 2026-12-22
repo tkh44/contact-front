@@ -810,18 +810,28 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
           parts.push(['tube',i%3===0?0x64472f:0xca9b58,x-.076-.34*t,.928-.61*t*t,pivot,.037,.15,.037,Math.PI/2]);
         }
       }
-    } else if (['mortar_light','mortar_medium','at_gun','field_gun'].includes(variant) && !prone) {
-      // An ammunition vest and webbed carrier stay with each crew member.
+    } else if (target.name==='crew' && role==='loader') {
+      // The loader's gloved palms follow the original two-point grip.
+      // A banded round rests along that line, clear of the chest webbing.
       const gun=variant.endsWith('_gun');
-      const back=target.name==='crew'?-.406:low?-.58:-.365;
-      parts.push(['box',webbing,0,top-.45,back,.365,.433,.235],
-        ['box',0x30362b,0,top-.262,back,.393,.094,.258],
-        ['box',tape,0,top-.324,back-.119,.31,.044,.022]);
-      for(const side of [-1,1]) {
-        parts.push(['box',0x303327,side*.107,top-.46,back-.135,.031,.40,.043],
-          ['box',0x9b946d,side*.107,top-.46,back-.16,.048,.063,.031]);
-        if (!gun && role==='loader') parts.push(['tube',0x4c5438,side*.228,top-.483,back,.108,.47,.108],
-          ['tube',0x252923,side*.228,top-.258,back,.115,.052,.115]);
+      const shell=(shape,paint,t,d,length)=>{
+        parts.push([shape,paint,-.066+t*.17,.889+t*.23,.368+t*.958,d,length,d,1.34,.175]);
+      };
+      const brass=0xb99050, rim=0x534936, olive=0x495039;
+      if (gun) {
+        shell('tube',brass,-.102,.105,.36);
+        shell('tube',rim,-.282,.117,.021);
+        shell('tube',olive,.176,.099,.198);
+        shell('tube',0xd7ac59,.223,.103,.026);
+        shell('taper',0x303630,.326,.099,.105);
+      } else {
+        shell('tube',rim,-.164,.046,.176);
+        for(let i=0;i<3;i++) parts.push(['box',olive,-.105,.84,.158,.102,.078,.012,1.34,.175,i*Math.PI/3]);
+        shell('taper',olive,-.06,.104,.101);
+        shell('tube',olive,.044,.099,.167);
+        shell('tube',0xe2b443,.099,.103,.023);
+        shell('taper',olive,.173,.099,.096);
+        shell('tube',0x8f9184,.235,.042,.037);
       }
     } else if (variant === 'engineer' && !prone) {
       parts.push(['box', 0x41463b, 0, top - .51, z - .413, .39, .525, .215],

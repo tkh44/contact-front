@@ -283,6 +283,16 @@ test('both factions keep crew equipment through pose changes, travel, recoil and
     const u=rec.unitData, rig=rec.piece;
     assert.ok(rig && rig.root.parent===rec.root);
     assert.equal(rec.soldierSlots.filter(m=>m.name==='crew').length,2);
+    assert.ok(rec.soldierSlots[1].getObjectByName('kit_'+u.variant),'loader carries a round');
+    assert.equal(rec.soldierSlots[2].geometry,r._soldierTemplates.get(u.faction+'_crouched_recon').geometry);
+    const slot=rec.soldierSlots[0];
+    const offset=()=>Math.hypot(slot.position.x,slot.position.z)/rig.root.scale.x;
+    r.camHeight=170;
+    r._updateUnitReadability(rec);
+    const distant=offset();
+    r.camHeight=9;
+    r._updateUnitReadability(rec);
+    assert.ok(Math.abs(offset()-distant)<1e-6,'paused zoom keeps the gunner at the handwheel');
     assert.ok(rig.root.children.length<=7);
     for(const mesh of rig.root.children){
       for(const a of Object.values(mesh.geometry.attributes))assert.ok(a.array.every(Number.isFinite));

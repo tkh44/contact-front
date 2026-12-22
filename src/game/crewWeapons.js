@@ -45,9 +45,12 @@ export function isOrdnance(u) {
   return u.crewWeapon === 'mortar' || u.crewWeapon === 'gun';
 }
 
+export const GUARD_AMMO=30;
+
 export function initCrew(def, yaw) {
   if (!def.crewWeapon) return;
   return {
+    ...(def.crewWeapon==='mg' ? {} : {guardAmmo:GUARD_AMMO,guardReadyTick:0}),
     crewWeapon: def.crewWeapon, operatorIndex: def.crewWeapon === 'mg' ? 1 : 0,
     weaponYaw: yaw, weaponRecoil: 0, crewSmoke: def.maxCrewSmoke || 0,
     setupTicks: 0, reloadTicks: 0, handoffTicks: 0, abandoned: false, crewActivity: 'Ready'
@@ -80,6 +83,16 @@ export function updateOperator(state, u, tickRate) {
   u.crewActivity = 'Changing gunner';
   state.events.push({type:'CREW_HANDOFF', unitId:u.id, faction:u.faction, previous,
     operatorIndex:u.operatorIndex, x:u.x, y:u.y, z:u.z});
+}
+
+// Reassign stations by surviving roster order, including after a handoff.
+// The first spare rifle guards the team while the other two work the piece.
+export function crewRole(u,index) {
+  if (u.abandoned || !u.soldiers[index].alive) return 'rifle';
+  if (index===u.operatorIndex) return 'gunner';
+  let rank=0;
+  for (let i=0;i<index;i++) if (i!==u.operatorIndex && u.soldiers[i].alive) rank++;
+  return rank===0 ? 'loader' : rank===1 ? 'spotter' : 'rifle';
 }
 
 export function positionCrew(u) {

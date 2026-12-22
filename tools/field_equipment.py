@@ -177,6 +177,11 @@ def equipment(pose, kit, east):
         m.panel((s*.124,-.034,-.012),(.043,.119,.096),polymer,bevel=.44)
         m.panel((s*.145,-.031,-.015),(.024,.091,.081),shell,bevel=.51)
         m.pipe((s*.153,-.032,-.016),(s*.164,-.032,-.016),.017,pad,taper=.85)
+    if pose == 'crew':
+        # Ear defender boom wraps around the face guard to the throat mic.
+        m.pipe((-.151,-.056,.012),(-.139,-.102,.102),.009,polymer,n=6)
+        m.pipe((-.139,-.102,.102),(-.053,-.102,.151),.008,steel,'metal',n=6)
+        m.panel((-.038,-.101,.152),(.061,.032,.033),polymer,bevel=.51)
     if east or heavy:
         # Flexible throat guard and low face veil, clear of the optic.
         m.place((0,0,0),lean(-pi/2))

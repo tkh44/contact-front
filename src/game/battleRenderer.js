@@ -27,6 +27,7 @@ import { addRiparianDetails } from './riparian.js';
 import { fieldMap, harvestShader } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
+import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
 import { engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
 import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
@@ -2805,7 +2806,20 @@ export class BattleRenderer {
     const height = this.camHeight ?? 100;
     const scale = preview ? (vehicle ? 1.1 : 1.25) : tacticalModelScale(height, vehicle);
     if (vehicle) rec.bodyGroup.scale.setScalar(scale);
-    if (rec.piece) placeCrewWeapon(rec.piece,rec,scale,getSurfaceY,dt);
+    if (rec.piece) {
+      // Zoom remains live while paused. Scale both ends of each crewman's
+      // transition with the carriage so hands stay on the weapon.
+      if (!rec.unitData.abandoned && rec.crewScale && rec.crewScale!==scale) {
+        const ratio=scale/rec.crewScale;
+        rec.motion.forEach((m,i)=>{
+          m.x*=ratio; m.z*=ratio; m.tx*=ratio; m.tz*=ratio;
+          m.wx=rec.root.position.x+m.x; m.wz=rec.root.position.z+m.z;
+          rec.soldierSlots[i].position.set(m.x,getSurfaceY(m.wx,m.wz)-rec.root.position.y,m.z);
+        });
+      }
+      rec.crewScale=scale;
+      placeCrewWeapon(rec.piece,rec,scale,getSurfaceY,dt);
+    }
     rec.selRing.visible = rec.outerSelRing.visible = visible;
     rec.contactShadow.visible = !rec.inBuilding;
     if (!vehicle) {
@@ -3144,8 +3158,10 @@ export class BattleRenderer {
 
     const scale = rec.preview || this.inMenu ? 1.25 : tacticalModelScale(this.camHeight ?? 100,false);
     const serving = rec.piece && !u.abandoned && desiredPose === 'crouched';
-    const crew = rec.piece && !u.abandoned ? u.soldiers.map((_,i)=>crewStation(u,i,scale)) : null;
-    const crewKey = serving ? crew.map(p=>p?.serving?'1':'0').join('') : '';
+    const crew = rec.piece && !u.abandoned ? u.soldiers.map((_,i)=>crewStation(u,i,rec.crewScale ?? scale)) : null;
+    if (crew) rec.crewScale ??= scale;
+    const roles = rec.piece && soldiers ? soldiers.map((_,i)=>crewRole(u,i)) : null;
+    const crewKey = roles ? (serving?'work':'travel') + roles.join('/') : '';
     if (rec.needsRebuild || rec.activePose !== desiredPose || rec.soldierSlots.length !== desiredCount ||
         rec.crewKey !== crewKey) {
       rec.crewKey = crewKey;
@@ -3157,10 +3173,11 @@ export class BattleRenderer {
       rec.droneObj = null;
 
       for (let s = 0; s < desiredCount; s++) {
-        const mesh = this._buildIndividualSoldierMesh(rec.faction, crewKey[s] === '1' ? 'crew' : desiredPose, s, rec.modelKey, rec.variant, soldiers?.[s]?.role);
+        const role = roles?.[s] ?? soldiers?.[s]?.role;
+        const mesh = this._buildIndividualSoldierMesh(rec.faction, serving && crew[s].serving ? 'crew' : desiredPose, s, rec.modelKey, rec.variant, role);
         if (mesh.isMesh) {
           this._specialistKits ??= new Map();
-          fitSpecialistKit(this._specialistKits, mesh, rec.variant, soldiers?.[s]?.role, rec.faction);
+          fitSpecialistKit(this._specialistKits, mesh, rec.variant, role, rec.faction);
           if (!rec.kitMaterials.size) {
             const kitMaterial = mesh.material.clone();
             kitMaterial.userData.clonedForInstance = true;
@@ -4417,6 +4434,10 @@ export class BattleRenderer {
         case 'MUZZLE_FLASH': {
           const shooter = this._unitRecords.get(ev.unitId);
           let muzzle = shooter?.root.visible && shooter.rig && (ev.weaponKind !== 'mg' || shooter.variant==='cavalry') ? fireGun(shooter.rig) : null;
+          if (shooter?.piece && ev.soldierIndex!=null) {
+            const slot=shooter.soldierSlots[ev.soldierIndex];
+            if (slot?.visible) muzzle=slot.localToWorld(new THREE.Vector3(-.06,.96,.78));
+          }
           // The event identifies the firing member by his simulated position.
           // Anchor the burst to that gun after local pose, terrain and zoom scaling.
           if (shooter?.root.visible && !shooter.isVehicle && ev.weaponKind === 'mg') {

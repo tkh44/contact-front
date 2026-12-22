@@ -184,7 +184,7 @@ def bake(side):
         ('officer', 'officer_drone', 'Officer'), ('operator', 'officer_drone', 'Operator'),
         ('drone', 'officer_drone', 'ISR airframe'), ('crew', 'infantry_crouched', 'Point')
     ]
-    styles = {'breach':'heavy', 'assault':'heavy', 'officer':'recon', 'operator':'recon', 'atgm':'heavy'}
+    styles = {'crew':'heavy', 'breach':'heavy', 'assault':'heavy', 'officer':'recon', 'operator':'recon', 'atgm':'heavy'}
     variants = [(pose,source,node,styles.get(pose,'line'),pose) for pose,source,node in poses]
     for pose, source, node in poses[:3]:
         for kit in ('recon','heavy'):

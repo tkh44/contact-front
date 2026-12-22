@@ -1,9 +1,10 @@
+import { isOnFord } from './mapData.js';
 import { isOrchard } from './scenario.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Zero Math.random(), zero state mutation. Produces standard command batches for stepGameState().
 
 import { canAssaultVehicle, hasContact } from './armor.js';
-import { SIM_TICK_RATE, fireSolution, screenedVehicle, hasClearShot } from './simCore.js';
+import { SIM_TICK_RATE, boardingProblem, fireSolution, screenedVehicle, hasClearShot } from './simCore.js';
 
 function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
@@ -103,8 +104,29 @@ export function computeAiCommands(state, faction) {
 
   // Only commit a team already alongside an isolated, stopped vehicle.
   // Protect the active leg from the regular movement planner.
-  const busyIds = new Set(myUnits.filter(u=>u.immobilized || u.waypoints[0]?.vehicleId).map(u=>u.id));
+  const busyIds = new Set(myUnits.filter(u=>u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId).map(u=>u.id));
   const cmds = mission ? [mission] : [];
+  // The patrol leaves first. Carriers pick up their squads on the
+  // main column's first planning tick. Preserve First Light's slower opening.
+  const columnTick=14*SIM_TICK_RATE;
+  if (!isOrchard && (state.tick===1 || (state.tick>=columnTick && state.tick<columnTick+35))) {
+    const near=state.vls.filter(v=>v.z*(faction==='orelia'?1:-1)>0);
+    for (const car of myUnits) {
+      if (!car.seats || car.passengerId || busyIds.has(car.id) ||
+          (car.variant==='cavalry')!==(state.tick===1)) continue;
+      const team=myUnits.filter(t=>!t.isOfficer && !busyIds.has(t.id) && !boardingProblem(state,t,car))
+        .sort((a,b)=>b.aliveCount-a.aliveCount)[0];
+      const distance=v=>dist2D(v.x,v.z,car.x,car.z);
+      const goal=near.filter(v=>distance(v)>40).sort((a,b)=>distance(a)-distance(b))[0];
+      if (!team || !goal) continue;
+      busyIds.add(car.id);
+      busyIds.add(team.id);
+      // Scouts finish the ford crossing on foot. Wheeled vehicles need a
+      // dry ramp position and cannot route directly onto the ford flag.
+      const z=isOnFord(goal.x,goal.z) ? goal.z+Math.sign(car.z)*52 : goal.z;
+      cmds.push({cmd:'ORDER_UNITS',faction,unitIds:[car.id,team.id],orderType:'RIDE',x:goal.x,z});
+    }
+  }
   for (const tank of state.units) {
     if (!tank.isVehicle || !hasContact(faction,tank) || tank.speed>.7 ||
         myUnits.some(u=>u.waypoints[0]?.vehicleId===tank.id) || screenedVehicle(state,tank,faction)) continue;

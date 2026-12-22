@@ -1,5 +1,6 @@
 // Articulated support weapons. Distances are in metres, local +Z points
 // downrange. One baked vertex-colour batch per independently moving part.
+import { crewRole } from './crewWeapons.js';
 import * as THREE from 'three';
 import { equipmentMesh } from './worldModels.js';
 
@@ -220,26 +221,21 @@ export function makeCrewWeapon(u,setupTime=1) {
 export function crewStation(u,index,scale) {
   if (u.abandoned || u.crewWeapon==='mg') return;
   const operator=index===u.operatorIndex;
-  let assistant = -1;
-  for(let i=0;i<u.soldiers.length;i++) if(i!==u.operatorIndex && u.soldiers[i].alive){
-    assistant=i;
-    break;
-  }
-  const serving=operator || index===assistant;
+  const serving=operator || crewRole(u,index)==='loader';
   const gun=u.crewWeapon==='gun', side=operator?-1:1;
   const moving=u.speed>.05 || u.crewActivity==='Moving';
   if(!serving){
     let position=0;
-    for(let i=0;i<index;i++)if(i!==u.operatorIndex && i!==assistant && u.soldiers[i].alive)position++;
+    for(let i=0;i<index;i++)if(u.soldiers[i].alive && ['spotter','rifle'].includes(crewRole(u,i)))position++;
     // Clear the ready ammunition, wheels and split trails. Stagger the last file.
-    const dx=(position===2 ? 0 : position ? 1 : -1)*(gun ? 1.85 : 1.22);
+    const dx=(position===2 ? 0 : position ? 1 : -1)*(gun ? 2.14 : 1.22);
     const dz=gun ? (position===2 ? -3 : -2.12) : (position ? -1.98 : -1.47);
     const yaw=u.weaponYaw ?? u.hullYaw;
     return {x:(dx*Math.cos(yaw)+dz*Math.sin(yaw))*scale,
-      z:(dz*Math.cos(yaw)-dx*Math.sin(yaw))*scale, yaw, serving};
+      z:(dz*Math.cos(yaw)-dx*Math.sin(yaw))*scale, yaw:!moving && !position ? u.guardYaw ?? yaw : yaw, serving};
   }
-  const lateral=side*(gun ? (moving?1.37:.63) : moving ? .67 : .45);
-  const forward=gun ? (moving ? .83 : -1.00) : moving ? .72 : (operator?-.244:-.175);
+  const lateral=side*(gun ? (moving?1.37:.985) : moving ? .67 : .45);
+  const forward=gun ? (moving ? .83 : -.88) : moving ? .72 : (operator?-.244:-.175);
   const yaw=u.weaponYaw ?? u.hullYaw;
   return {
     x:(lateral*Math.cos(yaw)+forward*Math.sin(yaw))*scale,

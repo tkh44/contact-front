@@ -34,7 +34,7 @@ export class CommandPlan {
       if (cmd.cmd === 'POP_UNIT_SMOKE') smoke = false;
       if (cmd.cmd === 'ORDER_UNITS') {
         order = cmd.orderType;
-        if (!(cmd.queue && moving) && (order === 'FIRE' || order === 'SMOKE_FIRE' || order === 'ASSAULT' || order === 'ATTACK_MOVE')) hold = false;
+        if (!(cmd.queue && moving) && (order === 'FIRE' || order === 'SMOKE_FIRE' || order === 'ASSAULT' || order === 'RIDE' || order === 'ATTACK_MOVE')) hold = false;
         moving = !['STOP','FIRE','SMOKE_FIRE'].includes(order);
       }
     }

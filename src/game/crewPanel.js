@@ -1,4 +1,5 @@
 import { getUnitDefinition, SIM_TICK_RATE, lowAmmo } from './simCore.js';
+import { crewRole } from './crewWeapons.js';
 import { unitInsignia } from './insignia.js';
 
 // Keep the command visible while the weapon is busy. Only the owning commander
@@ -18,9 +19,11 @@ export function crewPanel(state, u, projected, targeting, readOnly) {
   const flight = first ? (first.smoke ? 'Smoke' : 'Round') + ' in flight · ' + seconds(first.ttl) : '';
   const pieces = u.soldiers.map(s=>{
     const operator = s.index === u.operatorIndex;
-    const role = operator ? 'Gunner' : s.role === 'loader' ? 'Loader' : s.role === 'gunner' ? 'Gunner' : 'Assistant';
+    const station = crewRole(u,s.index);
+    const role = operator ? 'Gunner' : station==='loader' ? 'Loader' : station==='spotter' ? 'Guard' : 'Asst.';
+    const detail = station==='spotter' ? ' · '+u.guardAmmo+' rifle bursts' : '';
     const health = !s.alive ? 'Lost' : s.injured ? 'Hurt' : 'Fit';
-    return `<span class="crew-member ${!s.alive ? 'lost' : operator ? 'operator' : ''}" title="${role} · ${health}">${!s.alive ? '×' : operator ? 'Gunner' : s.injured ? 'Hurt' : role === 'Loader' ? 'Loader' : 'Asst.'}</span>`;
+    return `<span class="crew-member ${!s.alive ? 'lost' : operator ? 'operator' : ''}" title="${role} · ${health}${detail}">${!s.alive ? '×' : operator ? 'Gunner' : s.injured ? 'Hurt' : role}</span>`;
   }).join('');
   const ready = u.moraleState === 'Stable';
   const status = u.abandoned ? 'Weapon abandoned' : u.crewActivity || 'Ready';
@@ -29,6 +32,7 @@ export function crewPanel(state, u, projected, targeting, readOnly) {
     ${tube ? `<button data-tool="POP_SMOKE" aria-pressed="${targeting==='SMOKE_FIRE'}" ${!u.crewSmoke ? 'disabled':''}><kbd>G</kbd> Smoke · ${u.crewSmoke}</button>` : ''}
     </div>`;
   const hint = u.abandoned ? 'Move the survivors to cover.'
+    : u.guardYaw!=null ? 'Guard firing · '+u.guardAmmo+' bursts left'
     : u.drawingSupplies ? 'Resupplying at crate'
     : u.reserveTicks ? 'Reserve opens in ' + seconds(u.reserveTicks)
     : lowAmmo(u) || !u.crewSmoke && tube ? 'O · Right-click a green ammo crate'

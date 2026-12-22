@@ -28,6 +28,10 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **Try the mechanized platoon.** Choose **Plan deployment → Mechanized → Start battle** on either map. Select scouts (**3**) and press **N** to board the light cavalry truck (**6**). Select rifles (**2**) and press **N** to board the tracked IFV (**5**). The inspector names the pickup before you commit. Right-click to drive. Once stopped, press **N** again to unload and take control of the squad.
 
+**Ride & deploy.** Select either half of a nearby pair, choose **Ride & deploy** and click the destination. The squad boards automatically. The driver brakes on a clear contact within 110 m, on sighting a more distant attacker firing at the vehicle, or at the destination. The squad exits behind the carrier if the ramp is clear. The vehicle gunner keeps fighting. **Q** on open ground does the same for troops already aboard. A plain right-click keeps them mounted.
+
+**Return fire.** Units favor visible enemies firing at them and keep their aim through a crossfire. An explicit target or fire mission takes priority. Ambush and Sneak still hold fire, and smoke still blocks direct shots.
+
 A truck carries one team of up to three soldiers. An IFV or wheeled carrier takes one squad of up to eight. Halt both teams within 18 m on clear ground. Riders cannot spot, fire, protect the vehicle or capture a flag until they dismount. If the carrier is destroyed, they bail out under suppression when there is a safe exit. A vehicle lost in deep water can take its passengers with it.
 
 ![Orelian and Severian infantry with rifle, reconnaissance and heavy equipment, rendered from the in-game models](./docs/images/field-teams.jpg)
@@ -63,6 +67,8 @@ Each faction starts with **10 field units** in the default platoon. Hover over a
 Choose **Plan deployment** to build a force with 1,650 points. Try **Armored column** for two tanks and nine total units, or **Light infantry** for thirteen units and a second scout team. The Field Manual uses the same catalog and can send your selection to deployment.
 
 **Gun line** fields nine teams, including these four weapons. Each has its own crew and ammunition. Moving costs setup time. A surviving crew member can replace a fallen gunner, but too few survivors will abandon the weapon. An airborne round still lands if you cancel the rest of a salvo.
+
+With at least three crew members, a guard covers the gunner and loader with a separate supply of 30 rifle bursts. The guard engages visible infantry within 75 m or returns fire out to 110 m. The piece can keep firing its assigned mission. Mortar rounds still require your order.
 
 | Team | Range | Setup after moving | Use |
 | --- | --- | --- | --- |

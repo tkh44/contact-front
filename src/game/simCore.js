@@ -28,7 +28,7 @@ import {
 } from './mapData.js';
 import { terrainObstruction } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
-  crewSolution, stepRound } from './crewWeapons.js';
+  crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
 import { strikeProfile } from './strikeProfile.js';
 
 export const SIM_TICK_RATE = 30;
@@ -1720,6 +1720,7 @@ function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null
 function activateLeg(unit, order, targetUnitId) {
   unit.fireOrder = null;
   unit.assaultTicks = 0;
+  if (unit.autoDeploy) unit.autoDeploy=false;
   unit.order = order;
   unit.targetUnitId = targetUnitId;
   if (targetUnitId || order === 'ATTACK_MOVE' || order === 'ASSAULT') unit.holdFire = false;
@@ -1758,6 +1759,17 @@ export function boardingProblem(state,team,vehicle) {
   return null;
 }
 
+function boardTeam(state,team,vehicle) {
+  team.waypoints.length=0;
+  activateLeg(team,'IDLE',null);
+  team.speed=team.vx=team.vz=0;
+  team.autoTargetId=team.repairingId=team.breach=null;
+  team.carrierId=vehicle.id;
+  vehicle.passengerId=team.id;
+  team.spottedByOrelia=team.spottedBySeveria=false;
+  state.events.push({type:'BOARDED',unitId:vehicle.id,teamId:team.id,faction:vehicle.faction,x:vehicle.x,z:vehicle.z});
+}
+
 function unloadTeam(state,vehicle,emergency) {
   const team=state.units.find(u=>u.id===vehicle.passengerId);
   if (!team || (!emergency && (vehicle.speed>.3 || vehicle.waypoints.length))) return false;
@@ -1770,6 +1782,7 @@ function unloadTeam(state,vehicle,emergency) {
         state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
           (isInsideBuilding(b,x,z,2) || segmentIntersectsBox2D(x,z,vehicle.x,vehicle.z,b,0)))) continue;
     vehicle.passengerId=team.carrierId=null;
+    vehicle.autoDeploy=false;
     team.x=x; team.z=z; team.y=getElevationAt(x,z);
     team.hullYaw=team.targetFacingYaw=vehicle.hullYaw;
     if (emergency) team.suppression=Math.max(70,team.suppression);
@@ -1779,6 +1792,26 @@ function unloadTeam(state,vehicle,emergency) {
     return true;
   }
   return false;
+}
+
+// An advance with passengers ends at contact. Keep crossing until the
+// ramp can open on dry ground. A plain Move always keeps the team aboard.
+function updateDeployment(state,vehicle) {
+  if (!vehicle.passengerId || !vehicle.autoDeploy) return;
+  if (vehicle.waypoints.length) {
+    if (isOnBridge(vehicle.x,vehicle.z) || isOnFord(vehicle.x,vehicle.z)) return;
+    const contact=state.units.some(t=>hasContact(vehicle.faction,t) &&
+      (t.id===vehicle.recentAttackerId || dist2D(t.x,t.z,vehicle.x,vehicle.z)<=110) && hasClearShot(state,vehicle,t));
+    if (!contact) return;
+    vehicle.waypoints.length=0;
+    vehicle.order='IDLE';
+    vehicle.targetFacingYaw=vehicle.hullYaw;
+  }
+  if (vehicle.speed>.3) return;
+  if (!unloadTeam(state,vehicle,false)) {
+    vehicle.autoDeploy=false;
+    rejectOrder(state,vehicle,'NO_EXIT');
+  }
 }
 
 function processCommands(state, commands) {
@@ -1831,14 +1864,7 @@ function processCommands(state, commands) {
       if (!team) continue;
       const problem=boardingProblem(state,team,vehicle);
       if (problem) { rejectOrder(state,team,problem); continue; }
-      team.waypoints.length=0;
-      activateLeg(team,'IDLE',null);
-      team.speed=team.vx=team.vz=0;
-      team.autoTargetId=team.repairingId=team.breach=null;
-      team.carrierId=vehicle.id;
-      vehicle.passengerId=team.id;
-      team.spottedByOrelia=team.spottedBySeveria=false;
-      state.events.push({type:'BOARDED',unitId:vehicle.id,teamId:team.id,faction:vehicle.faction,x:vehicle.x,z:vehicle.z});
+      boardTeam(state,team,vehicle);
       continue;
     }
 
@@ -1984,7 +2010,7 @@ function processCommands(state, commands) {
         b.garrisonable && b.state !== 'rubbled' &&
         (cmdObj.buildingId ? b.id === cmdObj.buildingId : isInsideBuilding(b, baseX, baseZ, 3.5)));
 
-      const selected = state.units.filter(
+      let selected = state.units.filter(
         (u) =>
           u.alive && !u.carrierId &&
           ids.includes(u.id) && (!(seeking || orderType === 'SNEAK') || canEnter(u)) &&
@@ -1994,6 +2020,20 @@ function processCommands(state, commands) {
       );
       if (selected.length === 0) continue;
 
+      // Validate the whole pickup before moving either unit. Board only
+      // after pathfinding succeeds so a refused order leaves both intact.
+      let pickup;
+      if (orderType==='RIDE') {
+        const car=selected.find(u=>u.seats);
+        if (!car || state.phase!=='battle' || !cmdObj.faction || cmdObj.queue ||
+            !Number.isFinite(cmdObj.x) || !Number.isFinite(cmdObj.z)) continue;
+        if (!car.passengerId) {
+          pickup=selected.find(u=>!u.isVehicle);
+          const problem=boardingProblem(state,pickup,car);
+          if (problem || selected.length!==2) { rejectOrder(state,car,problem || 'NO_SEATS'); continue; }
+        } else if (selected.length!==1) { rejectOrder(state,car,'NO_SEATS'); continue; }
+        selected=[car];
+      }
       const sites = seeking && seekCoverPoints(state, selected, baseX, baseZ);
       // Formation spread across multiple ordered units
       const avgX = selected.reduce((acc, u) => acc + u.x, 0) / selected.length;
@@ -2009,6 +2049,7 @@ function processCommands(state, commands) {
         const u = selected[i];
 
         if (orderType === 'STOP') {
+          u.autoDeploy=false;
           u.fireOrder = null;
           u.order = 'IDLE';
           u.waypoints.length = 0;
@@ -2035,7 +2076,8 @@ function processCommands(state, commands) {
           continue;
         }
 
-        let effectiveOrder = orderType;
+        const deploy = orderType==='RIDE' || (u.passengerId && orderType==='ATTACK_MOVE' && !focus && !cmdObj.queue);
+        let effectiveOrder = deploy ? 'ATTACK_MOVE' : orderType;
         let destX = baseX;
         let destZ = baseZ;
         let bldgId = null;
@@ -2175,8 +2217,10 @@ function processCommands(state, commands) {
           u.waypoints.push(...newWps);
         } else {
           if (u.garrisonBuildingId) ungarrisonUnit(state, u);
+          if (pickup) boardTeam(state,pickup,u);
           u.waypoints = newWps;
           activateLeg(u, effectiveOrder, enemy?.id || null);
+          if (deploy) u.autoDeploy=true;
         }
       }
     }
@@ -2566,7 +2610,7 @@ function collectSupplies(state, unit) {
   // Start drawing a fresh belt or box at three quarters. Once unpacked,
   // finish loading it. A single burst shouldn't tap a nearby cache.
   if (unit.ammo >= unit.maxAmmo * .75 && !unit.drawingSupplies && unit.atgmAmmo >= unit.maxAtgmAmmo && unit.rockets>=unit.maxRockets &&
-      (!hasCoax || unit.coaxAmmo >= COAX_LOAD*.75) && (!maxSmoke || unit.crewSmoke >= maxSmoke)) return;
+      (!hasCoax || unit.coaxAmmo >= COAX_LOAD*.75) && (!maxSmoke || unit.crewSmoke >= maxSmoke) && (!piece || unit.guardAmmo>=GUARD_AMMO*.75)) return;
   unit.drawingSupplies = false;
   for (const p of state.props) {
     if (p.kind !== 'crates' || p.ammoRemaining <= 0 ||
@@ -2577,16 +2621,17 @@ function collectSupplies(state, unit) {
       p.ammoRemaining -= amount*cost;
       return amount;
     };
+    const guard = piece ? draw('guardAmmo',GUARD_AMMO,8,1) : 0;
     const shells = piece || hasCoax;
     const amount = draw('ammo',unit.maxAmmo,shells ? 2 : 24,shells ? 6 : 1);
     const smoke = maxSmoke ? draw('crewSmoke',maxSmoke,1,6) : 0;
     const rockets = unit.maxRockets ? draw('rockets',unit.maxRockets,1,18) : 0;
     const missiles = unit.maxAtgmAmmo ? draw('atgmAmmo',unit.maxAtgmAmmo,1,25) : 0;
     const coax = hasCoax ? draw('coaxAmmo',COAX_LOAD,12,1) : 0;
-    if (amount || smoke || rockets || missiles || coax) {
+    if (amount || smoke || rockets || missiles || coax || guard) {
       unit.drawingSupplies = unit.ammo < unit.maxAmmo || (hasCoax && unit.coaxAmmo < COAX_LOAD);
       state.events.push({type:'AMMO_SCAVENGED',unitId:unit.id,faction:unit.faction,
-        source:'crates',amount,smoke,rockets,missiles,coax,x:unit.x,y:unit.y,z:unit.z});
+        source:'crates',amount,smoke,rockets,missiles,coax,guard,x:unit.x,y:unit.y,z:unit.z});
       return;
     }
   }
@@ -2848,7 +2893,7 @@ function updateUnitMovement(state, unit) {
       return;
     }
   } else if (
-    activeOrder === 'ATTACK_MOVE' && !unit.holdFire &&
+    activeOrder === 'ATTACK_MOVE' && !unit.holdFire && !unit.autoDeploy &&
     unit.autoTargetId &&
     unit.weaponCooldown <= 0.35 &&
     !isOnBridge(unit.x, unit.z) &&
@@ -3395,7 +3440,18 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
   }
 }
 
-function selectTargetForUnit(state, unit) {
+function recordShots(state,shooter,target,count) {
+  state.factions[shooter.faction].stats.shotsFired+=count;
+  if (!target?.id || target.area || target.faction===shooter.faction) return;
+  // Keep tracking the current threat through a crossfire. Contact and
+  // line of sight are still required before any return shot is allowed.
+  if (target.recentAttackerId!==shooter.id && target.recentAttackerId &&
+      target.autoTargetId===target.recentAttackerId && state.tick<target.returnUntilTick) return;
+  target.recentAttackerId=shooter.id;
+  target.returnUntilTick=state.tick+5*SIM_TICK_RATE;
+}
+
+function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
   const enemyFaction = unit.faction === 'orelia' ? 'severia' : 'orelia';
   const isSpotted = (foe) => (unit.faction === 'orelia' ? foe.spottedByOrelia : foe.spottedBySeveria);
   const def = getUnitDefinition(unit.typeId);
@@ -3425,6 +3481,8 @@ function selectTargetForUnit(state, unit) {
 
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
     let score = -d * 0.6;
+    if (foe.id===unit.recentAttackerId) score+=100;
+    if (foe.id===previous) score+=14;
     if (foe.isVehicle) {
       if (unit.atgmAmmo > 0 || def.mainWeapon === 'cannon_125mm' || unit.variant === 'at_gun') score += 160;
       else if (def.mainWeapon === 'autocannon_30mm') score += foe.modelKey === 'tank' ? -40 : 95;
@@ -3491,7 +3549,7 @@ function updatePiece(state, u, def) {
   }
   if (u.holdFire) return 'Holding fire';
   const point = fire ? (fire.targetUnitId ? state.units.find(t => t.id === fire.targetUnitId) : fire)
-    : !mortar && selectTargetForUnit(state, u);
+    : !mortar && selectTargetForUnit(state, u, previous);
   if (!point) {
     if (fire) u.fireOrder = null;
     if (!u.ammo) return u.crewSmoke ? 'Smoke only' : 'Out of ammo';
@@ -3508,7 +3566,7 @@ function updatePiece(state, u, def) {
     fire.z = point.z;
   }
   u.autoTargetId = point.id || null;
-  if (!fire && previous !== point.id) u.aimReadyTick = state.tick + Math.ceil(1.65 * SIM_TICK_RATE);
+  if (!fire && previous !== point.id) u.aimReadyTick = state.tick + Math.ceil((u.recentAttackerId===point.id ? .8 : 1.65) * SIM_TICK_RATE);
   const aimYaw = Math.atan2(point.x - u.x, point.z - u.z);
   u.weaponYaw = rotateToward(u.weaponYaw, aimYaw, SIM_DT * (mortar ? 3.4 : 1.25));
   u.hullYaw = u.targetFacingYaw = u.weaponYaw;
@@ -3537,7 +3595,7 @@ function updatePiece(state, u, def) {
   else u.ammo--;
   u.reloadTicks = Math.ceil(def.reloadSeconds * SIM_TICK_RATE *
     (u.aliveCount < def.squadSize ? 1.25 : 1));
-  state.factions[u.faction].stats.shotsFired++;
+  recordShots(state,u,mortar ? null : point,1);
   state.events.push({type:'CREW_FIRE', faction:u.faction, unitId:u.id, weapon:u.crewWeapon,
     x:u.x, y:startY, z:u.z, yaw:u.weaponYaw, smoke, caliberMm:def.caliberMm,
     targetX:dest.x, targetZ:dest.z, projectileId:id, impactDelaySec:durationTicks / SIM_TICK_RATE});
@@ -3576,9 +3634,42 @@ function impactPiece(state, p) {
     p.kind === 'mortar' ? 'mortar_he' : p.armorPiercing ? 'gun_ap' : 'gun_he', attacker);
 }
 
+// Only an uncommitted rifleman can defend the crew. He never changes
+// the gunner's target, traverse, primary reload, or outstanding fire mission.
+function updateCrewGuard(state,u) {
+  if (u.abandoned || u.holdFire || u.waypoints.length || u.speed>.05 || u.handoffTicks ||
+      u.aliveCount<3 || !u.guardAmmo || state.tick<u.guardReadyTick ||
+      u.moraleState!=='Stable' || u.order==='SNEAK') return;
+  const guard=u.soldiers.find(s=>s.alive && crewRole(u,s.index)==='spotter');
+  if (!guard) return;
+  const x=guard.worldX, z=guard.worldZ;
+  let target, best=Infinity;
+  for (const t of state.units) {
+    if (t.isVehicle || !hasContact(u.faction,t)) continue;
+    const d=dist2D(x,z,t.x,t.z);
+    const incoming=t.id===u.recentAttackerId;
+    if (d>(incoming?110:75) || !hasClearShot(state,{x,z},t)) continue;
+    const score=d-(incoming?110:0);
+    if (score<best) { target=t; best=score; }
+  }
+  if (!target) return;
+  u.guardAmmo--;
+  u.guardReadyTick=state.tick+2*SIM_TICK_RATE;
+  u.guardYaw=Math.atan2(target.x-x,target.z-z);
+  u.firingRevealTicks=Math.max(u.firingRevealTicks,2*SIM_TICK_RATE);
+  recordShots(state,u,target,2);
+  const y=getElevationAt(x,z)+1, hit=nextRand(state)<.44;
+  state.events.push({type:'MUZZLE_FLASH',unitId:u.id,faction:u.faction,weaponKind:'rifle',
+    soldierIndex:guard.index,x,y,z,yaw:u.guardYaw,intensity:.35},
+    {type:'TRACER',unitId:u.id,faction:u.faction,weaponKind:'rifle',fromX:x,fromY:y,fromZ:z,
+      toX:target.x,toY:target.y+1,toZ:target.z,hit,caliberMm:5.45});
+  applyInfantryDamage(state,target,hit ? 8 : 1,3,u);
+}
+
 function updateUnitCombat(state, unit) {
   if (unit.alive && isOrdnance(unit)) {
     unit.crewActivity = updatePiece(state, unit, getUnitDefinition(unit.typeId));
+    updateCrewGuard(state,unit);
     return;
   }
   if (unit.crewWeapon === 'mg') {
@@ -3646,7 +3737,8 @@ function updateUnitCombat(state, unit) {
   // An automatic contact takes time to acquire. Player-designated fire
   // still respects the weapon's traverse, reload and ammunition.
   if (target.id && previous !== target.id) {
-    unit.aimReadyTick = state.tick + Math.ceil((.45 + Math.min(2.1, dist / 120)) * SIM_TICK_RATE);
+    const delay = unit.recentAttackerId===target.id ? .45 : .45 + Math.min(2.1, dist / 120);
+    unit.aimReadyTick = state.tick + Math.ceil(delay * SIM_TICK_RATE);
   }
   if (unit.isVehicle) {
     unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT);
@@ -3703,7 +3795,7 @@ function updateUnitCombat(state, unit) {
     unit.atgmAmmo -= 1;
     unit.atgmCooldown = 6.5;
     unit.firingRevealTicks = SIM_TICK_RATE * 5; // Backblast reveals ATGM position!
-    state.factions[unit.faction].stats.shotsFired += 1;
+    recordShots(state,unit,target,1);
 
     const projId = `proj_${state.nextEntityId++}`;
     const speed = 78; // Guided ATGM flight (~3s across 230m river sightline so player sees smoke trail!)
@@ -3760,7 +3852,7 @@ function updateUnitCombat(state, unit) {
     unit.breachCharges -= 1;
     unit.weaponCooldown = 3.6;
     unit.firingRevealTicks = SIM_TICK_RATE * 4;
-    state.factions[unit.faction].stats.shotsFired += 1;
+    recordShots(state,unit,target,1);
 
     const scatter = (1 - accMod * 0.5) * 3.5;
     const ix = target.x + (nextRand(state) - 0.5) * scatter;
@@ -3813,7 +3905,7 @@ function updateUnitCombat(state, unit) {
       }
       unit.weaponCooldown = patrol ? 1.05 : 1.6;
       unit.firingRevealTicks = SIM_TICK_RATE * 2;
-      state.factions[unit.faction].stats.shotsFired += 3;
+      recordShots(state,unit,target,3);
       const x = unit.x + Math.sin(unit.turretYaw)*2.2, z = unit.z + Math.cos(unit.turretYaw)*2.2;
       const hit = nextRand(state) < .63*accMod;
       const spread = target.area ? 12 : 3;
@@ -3835,7 +3927,7 @@ function updateUnitCombat(state, unit) {
     unit.ammo -= 1;
     unit.weaponCooldown = 4.6;
     unit.firingRevealTicks = SIM_TICK_RATE * 5;
-    state.factions[unit.faction].stats.shotsFired += 1;
+    recordShots(state,unit,target,1);
 
     const muzzleX = unit.x + Math.sin(unit.turretYaw) * 4.2;
     const muzzleZ = unit.z + Math.cos(unit.turretYaw) * 4.2;
@@ -3898,7 +3990,7 @@ function updateUnitCombat(state, unit) {
     unit.ammo -= burstRounds;
     unit.weaponCooldown = 0.55;
     unit.firingRevealTicks = SIM_TICK_RATE * 3;
-    state.factions[unit.faction].stats.shotsFired += burstRounds;
+    recordShots(state,unit,target,burstRounds);
 
     const muzzleX = unit.x + Math.sin(unit.turretYaw) * 2.8;
     const muzzleZ = unit.z + Math.cos(unit.turretYaw) * 2.8;
@@ -3954,7 +4046,7 @@ function updateUnitCombat(state, unit) {
       if (unit.fireOrder) unit.fireOrder=null;
       unit.weaponCooldown = 4.2;
       unit.firingRevealTicks = SIM_TICK_RATE * 3;
-      state.factions[unit.faction].stats.shotsFired += 1;
+      recordShots(state,unit,target,1);
 
       const hit = nextRand(state) < Math.min(.97, (.91 + (target.speed<.5 ? .08 : 0))*accMod);
       state.events.push({
@@ -4003,7 +4095,7 @@ function updateUnitCombat(state, unit) {
   const conserve = !unit.fireOrder && dist > 45 && lowAmmo(unit);
   unit.weaponCooldown = ((braced ? 0.48 : 0.72) + nextRand(state) * 0.25) * (conserve ? 1.6 : 1);
   unit.firingRevealTicks = SIM_TICK_RATE * 2;
-  state.factions[unit.faction].stats.shotsFired += 2;
+  recordShots(state,unit,target,2);
 
   const manpowerScale = unit.aliveCount / Math.max(1, unit.maxCount);
   const rangeFalloff = Math.max(0.35, 1 - (dist / (def.rifleRange || 175)) * 0.55);
@@ -4373,6 +4465,8 @@ export function stepGameState(state, commands = []) {
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
     if (!u.alive || u.carrierId) continue;
+    if (u.guardReadyTick && state.tick>=u.guardReadyTick) u.guardYaw=null;
+    if (u.recentAttackerId && state.tick>=u.returnUntilTick) u.recentAttackerId=null;
     updateMoraleAndStamina(state, u);
     updateUnitMovement(state, u);
     updateSupplies(state, u);
@@ -4384,6 +4478,7 @@ export function stepGameState(state, commands = []) {
     u.x=v.x; u.y=v.y; u.z=v.z;
   }
   refreshSpotting(state);
+  for (const u of state.units) if (u.alive && u.autoDeploy) updateDeployment(state,u);
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
@@ -4458,6 +4553,15 @@ export function computeStateHash(state) {
     mixInt(u.ammo);
     mixInt(u.coaxAmmo);
     if (u.carrierId) mixInt(Number(u.carrierId.split('_').pop()));
+    if (u.autoDeploy) mixInt(2);
+    if (u.recentAttackerId) {
+      mixInt(Number(u.recentAttackerId.split('_').pop()));
+      mixInt(u.returnUntilTick);
+    }
+    if (u.guardReadyTick) {
+      mixInt(u.guardReadyTick);
+      mixInt(u.guardAmmo);
+    }
     if (u.drawingSupplies) mixInt(1);
     mixInt(u.reserveUsed ? -1 : u.reserveTicks);
     mixInt(u.atgmAmmo);

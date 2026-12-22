@@ -629,7 +629,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function orderName(order) {
-    return ({SNEAK:'Sneak', SMOKE_FIRE:'Mortar smoke', SEEK_COVER:'Seek cover', FIRE:'Fire', ATTACK_MOVE:'Advance', FAST_MOVE:'Rush', IDLE:'Ready', STOP:'Halt'})[order] || order.replaceAll('_',' ');
+    return ({RIDE:'Ride & deploy', SNEAK:'Sneak', SMOKE_FIRE:'Mortar smoke', SEEK_COVER:'Seek cover', FIRE:'Fire', ATTACK_MOVE:'Advance', FAST_MOVE:'Rush', IDLE:'Ready', STOP:'Halt'})[order] || order.replaceAll('_',' ');
   }
 
   function weaponStatus(unit) {
@@ -648,6 +648,8 @@ export function initPlayableGame(rootEl) {
     if (unit.crewWeapon && unit.crewActivity && !unit.waypoints.length) return unit.crewActivity;
     if (unit.ammo <= 0 && !unit.atgmAmmo && !unit.breachCharges) return 'Out of ammo';
     if (unit.modelKey === 'tank' && unit.weaponCooldown > 0) return 'Reload ' + Math.ceil(unit.weaponCooldown) + 's';
+    if (unit.autoDeploy) return unit.waypoints.length ? 'Riding' : 'Unloading';
+    if (unit.autoTargetId && unit.autoTargetId===unit.recentAttackerId && !unit.fireOrder && !unit.targetUnitId) return 'Return fire';
     if (unit.autoTargetId && !unit.fireOrder && state.tick < unit.aimReadyTick) return 'Aiming';
     return '';
   }
@@ -775,7 +777,9 @@ export function initPlayableGame(rootEl) {
         : gunOnly ? 'Direct fire · Click a visible unit to track it or ground for two HE rounds · Esc cancels'
         : `Fire from here · Click an enemy to focus or ground to suppress for ${AREA_FIRE_SECONDS}s · Esc cancels`,
       FAST_MOVE: 'Rush · Click ground to sprint past contact · Uses stamina · Esc cancels',
-      ATTACK_MOVE: 'Advance · Click ground or an enemy to move and engage · Esc cancels',
+      RIDE: 'Ride & deploy · Click a destination · Infantry dismount on contact or arrival · Esc cancels',
+      ATTACK_MOVE: selection.some(u=>u.passengerId) ? 'Advance · Click ground to dismount on contact or arrival · Esc cancels'
+        : 'Advance · Click ground or an enemy to move and engage · Esc cancels',
       ASSAULT: 'ASSAULT — Click a building or spotted vehicle · Pin escorts first [Esc to cancel]',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'OFF-MAP SMOKE BARRAGE — Click a drop zone [ESC to cancel]',
@@ -916,9 +920,9 @@ export function initPlayableGame(rootEl) {
               orderType: targetingMode,
               x: vehicle ? vehicle.x : x,
               z: vehicle ? vehicle.z : z,
-              targetUnitId: storm || targetingMode === 'SMOKE_FIRE' ? null : targetUnitId || null,
+              targetUnitId: storm || targetingMode === 'RIDE' || targetingMode === 'SMOKE_FIRE' ? null : targetUnitId || null,
               ...(storm ? {buildingId} : {}),
-              queue: targetingMode !== 'FIRE' && targetingMode !== 'SMOKE_FIRE' && Boolean(shiftKey)
+              queue: targetingMode !== 'RIDE' && targetingMode !== 'FIRE' && targetingMode !== 'SMOKE_FIRE' && Boolean(shiftKey)
             });
             audio.playRadioClick?.('order');
           }
@@ -1316,7 +1320,8 @@ export function initPlayableGame(rootEl) {
           syncRendererSelection();
         }
         const label=unitLabel(state.units.find(u=>u.id===(boarded?ev.teamId:ev.unitId)));
-        pushRadio(label+(boarded?' aboard · N to unload':ev.emergency?' bailed out · Suppressed':' dismounted'),
+        const riding=boarded && state.units.find(u=>u.id===ev.unitId)?.autoDeploy;
+        pushRadio(label+(riding?' aboard · Dismount on contact or arrival':boarded?' aboard · Q to advance and dismount':ev.emergency?' bailed out · Suppressed':' dismounted'),
           ev.emergency?'danger':'info',ev,ev.unitId);
       } else if (t === 'HULL_DAMAGE') {
         const target = state.units.find(u=>u.id===ev.unitId);
@@ -1661,8 +1666,11 @@ export function initPlayableGame(rootEl) {
       rally = `<button data-tool="RALLY" title="${tip}" ${queued || info.reason ? 'disabled':''}><kbd>Y</kbd> Rally ${label}</button>`;
     }
     const choice=transportChoice(units);
-    const queued=choice && pendingLocalCmds.some(c=>c.vehicleId===choice.vehicle.id || c.teamId===choice.team.id);
-    const transport=choice ? `<button data-tool="TRANSPORT" title="${choice.problem ? orderProblems[choice.problem] : choice.label}" ${queued?'disabled':''}><kbd>N</kbd> ${queued?'Planned':choice.label}</button>` : '';
+    const queued=choice && pendingLocalCmds.some(c=>c.vehicleId===choice.vehicle.id || c.teamId===choice.team.id ||
+      (c.orderType==='RIDE' && c.unitIds.includes(choice.vehicle.id)));
+    const ride=choice && !choice.problem && !queued && !choice.vehicle.immobilized && !choice.vehicle.autoDeploy
+      ? `<button data-tool="RIDE" aria-pressed="${targetingMode==='RIDE'}" title="Carry ${unitLabel(choice.team)} and dismount on contact or arrival">Ride &amp; deploy</button>` : '';
+    const transport=choice ? `<button data-tool="TRANSPORT" title="${choice.problem ? orderProblems[choice.problem] : choice.label}" ${queued?'disabled':''}><kbd>N</kbd> ${queued?'Planned':choice.label}</button>${ride}` : '';
     if (!infantry.length) return transport ? `<div class="squad-tools">${transport}</div>` :
       units.length===1 && units[0].seats ? `<div class="crew-hint">${units[0].seats} seats · Halt within 18 m of a foot squad</div>` : '';
     return `<div class="squad-tools">
@@ -1937,6 +1945,14 @@ export function initPlayableGame(rootEl) {
     updateCommandBarState();
     if (cmdBarEl.querySelector(`[data-cmd="${cmd}"]`)?.disabled) return;
     const ownUnits = getSelectedOwnUnits();
+    if (cmd==='RIDE') {
+      if (targetingMode==='RIDE') return setTargetingMode(null);
+      const pair=transportChoice(ownUnits);
+      if (!pair || pair.problem) return pushRadio(orderProblems[pair?.problem || 'BOARD_RANGE'],'info');
+      selectPlatoon(pair.vehicle.passengerId ? [pair.vehicle.id] : [pair.vehicle.id,pair.team.id]);
+      setTargetingMode('RIDE');
+      return;
+    }
     if (cmd==='TRANSPORT') {
       const option=transportChoice(ownUnits);
       if (!option || option.problem) return pushRadio(orderProblems[option?.problem || 'BOARD_RANGE'],'info');
