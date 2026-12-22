@@ -1,6 +1,7 @@
 import { mapId, mapName, isOrchard } from './scenario.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
+import { assaultSeconds, canAssaultVehicle, hasContact } from './armor.js';
 import { canEnter, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
 import { reviewPanel } from './reviewPanel.js';
@@ -248,7 +249,7 @@ export function initPlayableGame(rootEl) {
             <button type="button" class="cmd-btn" data-cmd="FIRE" title="Fire from here [F] · Click an enemy to focus or terrain to suppress for ${AREA_FIRE_SECONDS} seconds">
               <span class="cmd-key">F</span><span>Fire</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Close-Quarters Assault [X]">
+            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Assault [X] · Enter a building or plant a charge on a spotted vehicle">
               <span class="cmd-key">X</span><span>Assault</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="HOLD_FIRE" title="Toggle Hold-Fire Ambush [Shift+F]">
@@ -538,10 +539,21 @@ export function initPlayableGame(rootEl) {
       coach.querySelector('#coach-step').textContent = (step+1) + ' / 6   ' + title;
       const screen = pendingLocalCmds.some(c=>c.orderType === 'SMOKE_FIRE');
       const aimingSmoke = targetingMode === 'SMOKE_FIRE';
-      coachMortar.hidden = !firstEngagement || aimingSmoke || screen || !readyMortar() || Boolean(targetingMode);
-      coach.querySelector('#coach-copy').textContent = aimingSmoke
+      const armorThreat = firstEngagement && !friendly.some(u=>u.modelKey==='tank') &&
+        state.units.some(u=>u.isVehicle && hasContact(playerFaction,u));
+      const incoming = state.units.find(u=>u.assaultTicks && u.faction!==playerFaction &&
+        friendly.some(t=>t.id===u.waypoints[0]?.vehicleId));
+      const charging = friendly.find(u=>u.assaultTicks);
+      coachMortar.hidden = !firstEngagement || screen || !readyMortar() || Boolean(targetingMode) || armorThreat || !!incoming || !!charging;
+      coach.querySelector('#coach-copy').textContent = incoming
+        ? 'Our armor is under close assault. Move away now or bring infantry alongside.'
+        : charging ? 'Planting a charge. H cancels. If the tank loses its tracks, its gun can still recover.'
+        : targetingMode === 'ASSAULT'
+        ? 'Click an isolated vehicle or a building. Pin nearby defenders first. H cancels the assault.'
+        : aimingSmoke
         ? 'Aim at the blue marker up the road. Smoke blocks both sides, so leave the flag clear. Esc cancels.'
-        : screen ? 'Smoke planned. Press Space to fire. Wait for the cloud before crossing.' : hint;
+        : screen ? 'Smoke planned. Press Space to fire. Wait for the cloud before crossing.'
+        : armorThreat ? 'Tank lost. Use 6 then F on stopped armor. Rifles and scouts carry AT rounds. X orders a close assault on an isolated tank.' : hint;
       coach.querySelector('#coach-close').textContent = step === 5 ? 'Finish' : 'End guide';
       return;
     }
@@ -601,7 +613,7 @@ export function initPlayableGame(rootEl) {
       const button = document.createElement('button');
       button.className = 'squad';
       button.dataset.unit = u.id;
-      button.innerHTML = `<b>${String(i+1).padStart(2, '0')}</b>${unitInsignia(u)}<span>${unitLabel(u)}</span><small></small><i></i>`;
+      button.innerHTML = `<b>${String(i+1).padStart(2, '0')}</b>${unitInsignia(u)}<span data-callsign>${unitLabel(u)}</span><small></small><i></i>`;
       button.title = `${u.name} · Click to select and locate · Shift adds to selection`;
       button.onpointerenter = () => { if (renderer) renderer.rosterHoverId = u.id; };
       button.onpointerleave = () => { if (renderer) renderer.rosterHoverId = null; };
@@ -620,6 +632,11 @@ export function initPlayableGame(rootEl) {
   }
 
   function weaponStatus(unit) {
+    if (unit.assaultTicks) return 'Charge ' + Math.ceil(assaultSeconds(unit)-unit.assaultTicks/SIM_TICK_RATE) + 's';
+    if (unit.waypoints[0]?.vehicleId) return 'Closing';
+    if (unit.stunnedTicks) return 'Stunned ' + Math.ceil(unit.stunnedTicks/SIM_TICK_RATE) + 's';
+    if (unit.immobilized) return 'Tracks out';
+    if (!unit.ammo && unit.rockets) return 'AT only';
     if (unit.breach) return 'Clearing ' + Math.floor(unit.breach.progress*100) + '%';
     if (unit.abandoned) return 'Gun lost';
     if (unit.reserveTicks) return 'Reserve ' + Math.ceil(unit.reserveTicks/SIM_TICK_RATE) + 's';
@@ -639,10 +656,13 @@ export function initPlayableGame(rootEl) {
       const u = state.units.find(v => v.id === btn.dataset.unit);
       if (!u) continue;
       btn.disabled = !u.alive;
+      if (u.maxRockets) btn.querySelector('[data-callsign]').textContent =
+        unitLabel(u) + (u.alive ? ' · AT ' + u.rockets : '');
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
-      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
+      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
       const status = !u.alive ? 'Lost' : paused && future.order ? 'Plan · ' + orderName(future.order)
+        : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
         : future.hold ? 'Ambush' : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
           ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
@@ -755,7 +775,7 @@ export function initPlayableGame(rootEl) {
         : `Fire from here · Click an enemy to focus or ground to suppress for ${AREA_FIRE_SECONDS}s · Esc cancels`,
       FAST_MOVE: 'Rush · Click ground to sprint past contact · Uses stamina · Esc cancels',
       ATTACK_MOVE: 'Advance · Click ground or an enemy to move and engage · Esc cancels',
-      ASSAULT: 'ASSAULT — Click enemy strongpoint or building [ESC to cancel]',
+      ASSAULT: 'ASSAULT — Click a building or spotted vehicle · Pin escorts first [Esc to cancel]',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'OFF-MAP SMOKE BARRAGE — Click a drop zone [ESC to cancel]',
       OFFMAP_HE: 'OFF-MAP HE MORTAR — Click target coordinates for salvo [ESC to cancel]'
@@ -857,10 +877,13 @@ export function initPlayableGame(rootEl) {
             setTargetingMode(null);
             return;
           }
-          const storm = targetingMode === 'ASSAULT' && buildingId;
-          const assigned = ownUnits.filter(u=>targetingMode === 'SMOKE_FIRE' ? u.crewWeapon === 'mortar' :
+          const vehicle = targetingMode === 'ASSAULT' &&
+            state.units.find(u=>u.id===targetUnitId && u.isVehicle && hasContact(playerFaction,u));
+          const storm = !vehicle && targetingMode === 'ASSAULT' && buildingId;
+          const assigned = ownUnits.filter(u=>vehicle ? canAssaultVehicle(u) : targetingMode === 'SMOKE_FIRE' ? u.crewWeapon === 'mortar' :
             targetingMode === 'SEEK_COVER' || targetingMode === 'SNEAK' || storm ? canEnter(u) : true);
           const unitIds = assigned.map(u=>u.id);
+          if (!unitIds.length && vehicle) return pushRadio(orderProblems.NO_CHARGE,'danger');
           if (!unitIds.length) return pushRadio('Choose a foot squad to enter a building.');
           if (targetingMode === 'SMOKE_FIRE' || targetingMode === 'FIRE') {
             const point = targetingMode === 'FIRE' && targetUnitId ? state.units.find(u=>u.id===targetUnitId) : {x,z};
@@ -889,8 +912,8 @@ export function initPlayableGame(rootEl) {
               faction: playerFaction,
               unitIds,
               orderType: targetingMode,
-              x,
-              z,
+              x: vehicle ? vehicle.x : x,
+              z: vehicle ? vehicle.z : z,
               targetUnitId: storm || targetingMode === 'SMOKE_FIRE' ? null : targetUnitId || null,
               ...(storm ? {buildingId} : {}),
               queue: targetingMode !== 'FIRE' && targetingMode !== 'SMOKE_FIRE' && Boolean(shiftKey)
@@ -1280,7 +1303,21 @@ export function initPlayableGame(rootEl) {
           });
         }
       }
-      if (t === 'RESERVE_OPENED' && ev.faction === playerFaction) {
+      if (t === 'HULL_DAMAGE') {
+        const target = state.units.find(u=>u.id===ev.unitId);
+        const ours = ev.faction===playerFaction;
+        if (target?.alive && (ours || hasContact(playerFaction,target))) {
+          const hit = ev.source==='charge' ? 'Tracks out' : ev.source==='rocket' ? 'AT · '+ev.arc : ev.arc==='direct' ? 'Direct HE hit' : 'HE splash';
+          pushRadio(unitLabel(target)+' · '+hit+' · −'+ev.amount+' hull',ours?'danger':'good',ev,ours?ev.unitId:null);
+        }
+      } else if (t === 'CLOSE_ASSAULT') {
+        const ours = ev.faction===playerFaction;
+        pushRadio(ours ? 'Planting charge · H to cancel' : 'Close assault on our armor!',ours?'info':'danger',ev,ours?ev.unitId:ev.targetUnitId);
+      } else if (t === 'MOBILITY_RESTORED' && ev.faction===playerFaction) {
+        pushRadio('Tracks repaired · Ready to move','good',ev,ev.unitId);
+      } else if (t === 'ROCKET_MISS' && ev.faction===playerFaction) {
+        pushRadio('AT round missed','info',ev,ev.unitId);
+      } else if (t === 'RESERVE_OPENED' && ev.faction === playerFaction) {
         const u = state.units.find(v=>v.id===ev.unitId);
         pushRadio(unitLabel(u) + ' · Reserve opened +' + ev.amount + ' · O shows ammo crates', 'info', ev, u.id);
       } else if ((t === 'BUILDING_BREACH' || t === 'BUILDING_CLEARED') && ev.faction === playerFaction) {
@@ -1331,7 +1368,7 @@ export function initPlayableGame(rootEl) {
         }
       } else if (t === 'BUILDING_RUBBLED') {
         pushRadio('Heavy HE impact — building collapsed into rubble!', 'danger');
-      } else if (t === 'ERA_BLAST') {
+      } else if (t === 'ERA_BLAST' && !ev.lightRocket) {
         pushRadio('Reactive ERA brick detonated on armored hull!', 'info');
       } else if (t === 'FLAG_THREAT' && ev.faction === playerFaction) {
         pushRadio(ev.name + ' under attack. Click to locate.', 'danger', ev);
@@ -1649,7 +1686,7 @@ export function initPlayableGame(rootEl) {
       distance += Math.hypot(point.x - previous.x, point.z - previous.z);
       previous = point;
     }
-    const movement = distance > 1 || primary.speed > .1
+    const movement = primary.assaultTicks ? '<div class="move-status">Planting charge · H to cancel</div>' : distance > 1 || primary.speed > .1
       ? `<div class="move-status"><span>${(primary.speed * 3.6).toFixed(1)} km/h</span><span>${Math.round(distance)} m to go</span></div>` : '';
 
     const tools = squadTools(selUnits);
@@ -1732,6 +1769,8 @@ export function initPlayableGame(rootEl) {
       ${movement}
       <div class="supply-strip">
         ${primary.isVehicle ? `<span>Hull <b>${Math.round(primary.hp * 100 / primary.maxHp)}%</b></span>` : ''}
+        ${primary.maxRockets && primary.faction===playerFaction ? `<span>AT <b>${primary.rockets}/${primary.maxRockets}</b></span>` : ''}
+        ${canEnter(primary) && primary.faction===playerFaction ? `<span title="X · Assault a vehicle">Charge <b>${primary.assaultCharges}</b></span>` : ''}
         ${primary.maxAtgmAmmo ? `<span>Missiles <b>${primary.atgmAmmo}/${primary.maxAtgmAmmo}</b></span>` : ''}
         <span>Smoke <b>${primary.smokeCharges}</b></span>
         <span>${primary.modelKey === 'tank' ? 'Shells' : 'Ammo'} <b>${primary.ammo}/${primary.maxAmmo}</b></span>
@@ -1788,7 +1827,7 @@ export function initPlayableGame(rootEl) {
           btn.title = mortarOnly ? 'Aim a two-round HE salvo [F]' :
             gunOnly ? 'Direct fire [F] · Click terrain for a two-round salvo' :
             'Fire from here [F] · Click an enemy to focus or terrain to suppress for ' + AREA_FIRE_SECONDS + ' seconds';
-          disabled = !ownUnits.some(u => !u.abandoned && (u.ammo > 0 || u.coaxAmmo || u.atgmAmmo || u.breachCharges));
+          disabled = !ownUnits.some(u => !u.abandoned && (u.ammo > 0 || u.coaxAmmo || u.atgmAmmo || u.rockets || u.breachCharges));
         }
       } else if (cmd === 'ASSAULT') {
         isActiveBtn = targetingMode === 'ASSAULT';

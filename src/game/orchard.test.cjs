@@ -23,7 +23,10 @@ for (const side of ['orelia', 'severia']) {
     assert.equal(state.timeRemainingSec, 480);
     assert.equal(state.factions[side].tickets, 160);
     assert.equal(state.units.length, 12);
-    const crew = state.units.filter(u => u.faction === side)[5];
+    const teams = state.units.filter(u => u.faction === side);
+    assert.deepEqual(teams.map(u=>u.rockets),[0,2,1,0,0,0]);
+    assert.deepEqual(teams.map(u=>u.assaultCharges),[1,1,1,1,0,0]);
+    const crew = teams[5];
     assert.equal(crew.crewWeapon, 'mortar');
     assert.ok(state.units.every(u => isInSetupZone(u.faction, u.x, u.z)));
     const [first, center, far] = missionFor(side).tasks.map(t => state.vls[t.vl]);

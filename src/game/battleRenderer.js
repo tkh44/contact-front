@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { terrainObstruction } from './terrainSight.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
-import { combatContacts, drawEngagements, drawFieldMap, drawFireLanes, visibleEnemy } from './fieldMap.js';
+import { vehicleAssaultPreview, combatContacts, drawEngagements, drawFieldMap, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -4713,13 +4713,16 @@ export class BattleRenderer {
       (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion);
     const sneak = this.targetingMode === 'SNEAK';
     const fast = this.targetingMode === 'FAST_MOVE' || sneak;
-    if (selected.length && preview && !(hover.buildingId && this.targetingMode==='ASSAULT') &&
+    if (selected.length && preview && !(hover.buildingId && this.targetingMode==='ASSAULT' && !target?.unitData?.isVehicle) &&
         (aiming || fast || (enemy && !this.targetingMode))) {
       const unit = selected[0].unitData;
       const point = !fast && enemy ? target.unitData : hover;
       const distance = Math.hypot(unit.x-point.x,unit.z-point.z);
       const meters = Math.round(distance) + ' m';
-      if (fast) {
+      if (this.targetingMode==='ASSAULT' && enemy && point.isVehicle) {
+        const {label,risk}=vehicleAssaultPreview(state,this.playerFaction,own,point);
+        drawPath(selected[0],[point],risk?'#ff977c':'#a1edbc',true,label+' · '+meters);
+      } else if (fast) {
         const travel = Math.ceil(distance / (getUnitDefinition(unit.typeId).moveSpeed * .32));
         drawPath(selected[0],[point],'#8af1d0',true,sneak ? 'SNEAK · ' + meters + ' · ~' + travel + 's' : 'FAST MOVE  ·  ' + meters);
       } else {

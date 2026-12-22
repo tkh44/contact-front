@@ -305,7 +305,7 @@ test('scouts see concealed units outside rifle sight range and support teams bra
 });
 
 test('focus fire rejects an unusable weapon without discarding an existing route or breaking silence', () => {
-  for (const [type, separation, reason] of [['otf_scout', 90, 'NO_WEAPON'], ['otf_atgm', 22, 'MIN_RANGE']]) {
+  for (const [type, separation, reason] of [['otf_support', 90, 'NO_WEAPON'], ['otf_atgm', 22, 'MIN_RANGE']]) {
     const st = training([type], ['sga_tank']);
     const [unit, tank] = st.units;
     place(unit, 0, 180);
@@ -333,9 +333,10 @@ test('shift-queued focus waits for its turn, brakes on the bridge, and skips the
   ]);
   assert.equal(rifle.holdFire, true);
   assert.equal(rifle.targetUnitId, null);
-  for (let i = 0; i < 25 * SIM_TICK_RATE && rifle.ammo === rifle.maxAmmo; i++) stepGameState(st);
+  for (let i = 0; i < 25 * SIM_TICK_RATE && rifle.rockets === rifle.maxRockets; i++) stepGameState(st);
   assert.equal(rifle.targetUnitId, tank.id);
-  assert.equal(rifle.ammo, rifle.maxAmmo - 4);
+  assert.equal(rifle.ammo, rifle.maxAmmo);
+  assert.equal(rifle.rockets,1);
   for (let i = 0; i < SIM_TICK_RATE * 2; i++) stepGameState(st);
   assert.ok(rifle.z >= 26 && rifle.z < 30);
   assert.equal(rifle.speed, 0);

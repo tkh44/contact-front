@@ -22,6 +22,10 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 ![Old Post Office and Village Bakery at the Junction, captured in the game](./docs/images/junction-houses.jpg)
 
+**If you lose your tank.** Select rifles (**2**) or scouts (**3**), press **F** and click a spotted vehicle to fire from your position. Rifles carry two AT rounds and scouts carry one. These are separate from magazines and can be replenished at crates. Side and rear hits do more damage. With the mortar (**6**), use **F** on stopped armor. A direct HE hit damages the hull and briefly stuns the crew. The rounds land where they were aimed, so moving vehicles can escape.
+
+**Close assault.** Select a foot squad with a charge, press **X** and click a spotted vehicle. The squad closes to 6 m and needs three uninterrupted seconds, or two for engineers and breach teams. Alert infantry within 22 m can stop the attack. Pin them first. Press **H** to cancel and keep the charge. A hit breaks the tracks, stuns the crew for seven seconds and can finish damaged armor. The gun recovers even if the vehicle cannot move. Engineers restore mobility at 55% hull. Keep infantry with your own tank, too.
+
 **Ammunition.** At 15% primary ammunition, each unit automatically opens one reserve over eight seconds. It adds half a load. Infantry pace their automatic bursts when low. Tanks can use their coaxial machine gun on exposed infantry to conserve shells. Use **F** to insist on the main gun while shells remain.
 
 **Resupply.** Press **O** and right-click a green crate. Stay within 16 m to draw from its finite stock. Mortars can replenish explosive and smoke rounds this way. A light mortar starts with 24 explosive rounds and five smoke rounds, with 12 more explosive rounds in reserve. Off-map barrages are separate.
@@ -204,6 +208,7 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | Z, Home | Select platoon, frame selection. Click Infantry or Armor in the group panel to narrow selection. |
 | I | Find the next idle unit |
 | U, then click | Crawl quietly and withhold fire for this leg. Previous hold-fire orders still apply on arrival. |
+| X then click a spotted vehicle | Close assault with a foot squad’s one-use charge |
 | Right-click building, X then click building | Occupy a building, assault a defended building |
 | K, then click | Seek cover within 18 m of the chosen point |
 | Y | Rally nearby infantry with a selected commander |

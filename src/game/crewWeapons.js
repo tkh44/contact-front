@@ -110,7 +110,11 @@ export function crewSolution(unit, def, target, distance, orderType) {
     : !smoke && !unit.ammo ? 'NO_WEAPON'
     : distance < def.minRange ? 'MIN_RANGE' : distance > def.mainRange ? 'OUT_OF_RANGE' : null;
   const stress = unit.moraleState === 'Cowering' ? 1.5 : 1;
-  const scatter = (mortar ? smoke ? 2.4 : 3.5 + distance / 65 : 0.65 + distance / 175) * stress;
+  // Observers can correct onto a stationary vehicle. A moving vehicle
+  // can still leave the fixed impact area during flight.
+  const observed = target.isVehicle && target.speed < .75;
+  const heScatter = observed ? 1.75 + distance / 180 : 3.5 + distance / 65;
+  const scatter = (mortar ? smoke ? 2.4 : heScatter : 0.65 + distance / 175) * stress;
   const flightSeconds = mortar ? 2.75 + distance / 135 : Math.max(.2, distance / 350);
   return {reason, range:def.mainRange, minRange:def.minRange, target, scatter, flightSeconds,
     radius: smoke ? 17 : def.blastRadius};

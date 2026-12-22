@@ -1,5 +1,7 @@
 // Unit cards use the same designators as the roster. Resolve their screen-space
 // footprints before drawing leaders so a dense formation stays selectable.
+import { assaultSeconds } from './armor.js';
+import { SIM_TICK_RATE } from './simCore.js';
 const ink = '#101718';
 const paper = '#fff9e7';
 const font = '700 12px system-ui, sans-serif';
@@ -106,10 +108,12 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     // The useful moment to move is when the opposing squad is pinned.
     // Keep that visible at tactical zoom, without revealing hidden orders.
     const pressure = { Cowering:'Suppressed', Pinned:'Pinned', Panicked:'Panicked', Routed:'Routed' }[u.moraleState];
-    const alert = pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '');
+    const action = u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
+      : u.immobilized ? 'Tracks out' + (u.stunnedTicks ? ' · Stun '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '') : u.stunnedTicks ? 'Stunned '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '';
+    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.holdFire ? 'Ambush' : '');
     const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
     const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
-    const label = name + (alert && (!compact || pressure) ? ' · ' + alert : '');
+    const label = name + (alert && (!compact || pressure || action) ? ' · ' + alert : '');
     if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
     const box = placePlate(point, widths.get(label) + 42, 26, radius + 7, screen, blocked, centers);
     if (!box) continue;

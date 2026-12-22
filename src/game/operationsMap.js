@@ -1,13 +1,19 @@
 import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
-import { drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
+import { vehicleAssaultPreview, drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
 import { getUnitDefinition, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
 import { objectiveNames } from './commandPlan.js';
 
 export function mapFireTarget(state, side, x, z) {
-  return state.units.find(u => visibleEnemy(side,u) && Math.hypot(x-u.x,z-u.z) <= 9);
+  let nearest, distance=9;
+  for (const u of state.units) {
+    if (!visibleEnemy(side,u)) continue;
+    const d=Math.hypot(x-u.x,z-u.z);
+    if (d<=distance) { nearest=u; distance=d; }
+  }
+  return nearest;
 }
 
 // The expanded map shares the minimap projection. Positions are in world metres.
@@ -228,6 +234,14 @@ export function drawOperations(ctx, state, controls, project) {
       const offset = gap+14*scale;
       tag(p.x,p.y+(p.y<offset+16*scale ? offset : -offset),label,color);
     });
+  if (targeting==='ASSAULT' && pointer) {
+    const vehicle=mapFireTarget(state,side,pointer.x,pointer.z);
+    if (vehicle?.isVehicle) {
+      const {label,risk}=vehicleAssaultPreview(state,side,shooters.filter(u=>selected.has(u.id)),vehicle);
+      const [x,y]=project(vehicle.x,vehicle.z);
+      tag(x,y-30*scale,label,risk?'#ff977c':'#a1edbc');
+    }
+  }
   drawFireLanes(ctx,state,shooters,pending,aim,(x,z) => {
     const [sx,sy] = project(x,z);
     return {x:sx,y:sy,visible:true};

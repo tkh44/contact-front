@@ -1,3 +1,4 @@
+import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { canEnter, watching, windowSlots, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isOrchard, mapId, mapName } from './scenario.js';
@@ -49,7 +50,8 @@ function specialistTeams(faction) {
   return [
     Object.freeze({
       ...infantry, id: prefix + 'scout', variant: 'scout', name: south ? 'Pathfinder Patrol' : 'Ranger Patrol',
-      shortName: 'Scouts', role: 'Fast, concealed spotters · 305 m sight', weapons: 'Carbines, binoculars, 2× smoke',
+      shortName: 'Scouts', role: 'Fast, concealed spotters · 305 m sight', weapons: 'Carbines, binoculars, 1× light AT, 2× smoke',
+      lightAtRange: 95, lightAtPen: 270, rockets: 1,
       cost: 75, squadSize: 3, roles: Object.freeze(['leader', 'spotter', 'rifle']),
       moveSpeed: 3.65, sprintSpeed: 6.1, sightRange: 305, maxAmmo: 112, smokeCharges: 2,
       rifleRange: 140, rifleDps: 2.1, suppressionPower: 3.2, stealth: 0.48
@@ -90,7 +92,7 @@ export const UNIT_CATALOG = Object.freeze({
       name: 'OTF Rifle Squad (7-man)',
       shortName: 'OTF Rifle',
       role: 'Core Line Infantry',
-      weapons: '5× 5.45mm, LMG, AT-4, Smoke',
+      weapons: '5× 5.45mm, LMG, 2× AT-4, Smoke',
       category: 'infantry',
       isVehicle: false,
       modelKey: 'infantry',
@@ -109,7 +111,7 @@ export const UNIT_CATALOG = Object.freeze({
       rifleRange: 175,
       rifleDps: 4.4,
       suppressionPower: 7.2,
-      lightAtRange: 115,
+      rockets: 2, lightAtRange: 115,
       lightAtPen: 280,
       stealth: 0.22
     }),
@@ -304,7 +306,7 @@ export const UNIT_CATALOG = Object.freeze({
       name: 'SGA Motor-Rifle Squad (8-man)',
       shortName: 'SGA Rifle',
       role: 'Core Line Infantry',
-      weapons: '6× Rifle, PKM GPMG, RPG-29',
+      weapons: '6× Rifle, PKM GPMG, 2× RPG-29',
       category: 'infantry',
       isVehicle: false,
       modelKey: 'infantry',
@@ -323,7 +325,7 @@ export const UNIT_CATALOG = Object.freeze({
       rifleRange: 175,
       rifleDps: 4.6,
       suppressionPower: 7.6,
-      lightAtRange: 120,
+      rockets: 2, lightAtRange: 120,
       lightAtPen: 310,
       stealth: 0.2
     }),
@@ -1259,6 +1261,10 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx) {
     ammoState: 'Green', drawingSupplies: false,
     reserveTicks: 0, reserveUsed: false,
     coaxAmmo: def.mainWeapon === 'cannon_125mm' ? COAX_LOAD : 0,
+    rockets: def.rockets || (def.lightAtRange ? 2 : 0),
+    maxRockets: def.rockets || (def.lightAtRange ? 2 : 0),
+    assaultCharges: canEnter(def) ? 1 : 0,
+    assaultTicks: 0, stunnedTicks: 0, immobilized: false,
     atgmAmmo: def.atgmAmmo || 0,
     maxAtgmAmmo: def.atgmAmmo || 0,
     breachCharges: def.breachCharges || 0,
@@ -1686,6 +1692,7 @@ function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null
 
 function activateLeg(unit, order, targetUnitId) {
   unit.fireOrder = null;
+  unit.assaultTicks = 0;
   unit.order = order;
   unit.targetUnitId = targetUnitId;
   if (targetUnitId || order === 'ATTACK_MOVE' || order === 'ASSAULT') unit.holdFire = false;
@@ -1694,6 +1701,7 @@ function activateLeg(unit, order, targetUnitId) {
 // A lost target or refused entry ends this leg early. Replan the following
 // order from the actual stop, not from the far side of a wall or river.
 function skipLeg(state, unit) {
+  unit.assaultTicks = 0;
   const end = unit.waypoints.findIndex(w => w.facingYaw !== null);
   unit.waypoints.splice(0, end < 0 ? unit.waypoints.length : end + 1);
   unit.order = 'IDLE';
@@ -1703,7 +1711,10 @@ function skipLeg(state, unit) {
   const goal = unit.waypoints[last];
   if (!goal) return;
   const route = buildTacticalWaypoints(state, unit, goal.x, goal.z, goal.orderType, goal.facingYaw, goal.buildingId);
-  if (route.length) route[0].activate = unit.waypoints[0].activate;
+  if (route.length) {
+    route[0].activate = unit.waypoints[0].activate;
+    if (goal.vehicleId) for (const wp of route) wp.vehicleId=goal.vehicleId;
+  }
   unit.waypoints.splice(0, last + 1, ...route);
 }
 
@@ -1957,6 +1968,15 @@ function processCommands(state, commands) {
 
         const enemy = targetUnit && targetUnit.faction !== u.faction ? targetUnit : null;
         const queued = Boolean(cmdObj.queue && u.waypoints.length);
+        const stormVehicle = orderType === 'ASSAULT' && enemy?.isVehicle;
+        if (stormVehicle && (!canAssaultVehicle(u) || !hasContact(u.faction,enemy))) {
+          rejectOrder(state,u,canAssaultVehicle(u)?'NO_CONTACT':'NO_CHARGE',enemy.id);
+          continue;
+        }
+        if (u.immobilized && !(focus && enemy && canEngage(state,u,enemy))) {
+          rejectOrder(state,u,'IMMOBILIZED');
+          continue;
+        }
         if (focus && enemy && isOrdnance(u)) {
           // A right-click on a contact should never drag a mortar or wheeled
           // piece forward to try to find a firing position.
@@ -1970,13 +1990,16 @@ function processCommands(state, commands) {
           }
           continue;
         }
-        if (focus && enemy) {
+        if (stormVehicle) {
+          destX=enemy.x;
+          destZ=enemy.z;
+        } else if (focus && enemy) {
           // A focused attack closes to effective range, never to point-blank
           // range with an unusable weapon. Preserve earlier orders on rejection.
           const origin = queued ? u.waypoints.at(-1) : u;
           const range = engagementRange(u, enemy, dist2D(origin.x, origin.z, enemy.x, enemy.z));
           if (!range) {
-            rejectOrder(state, u, enemy.isVehicle && u.atgmAmmo > 0 ? 'MIN_RANGE' : 'NO_WEAPON', enemy.id);
+            rejectOrder(state, u, enemy.isVehicle && u.maxRockets ? 'NO_ROCKETS' : enemy.isVehicle && u.atgmAmmo > 0 ? 'MIN_RANGE' : 'NO_WEAPON', enemy.id);
             continue;
           }
           effectiveOrder = 'ATTACK_MOVE';
@@ -2059,6 +2082,7 @@ function processCommands(state, commands) {
         }
         // Only the short fallback toward home is legal while pinned.
         // Arbitrary map destinations and automatic rout paths must still stop.
+        if (stormVehicle) for (const wp of newWps) wp.vehicleId=enemy.id;
         if (localRetreat) for (const wp of newWps) wp.breakContact = true;
         if (queued) {
           newWps[0].activate = { targetUnitId: enemy?.id || null };
@@ -2083,7 +2107,7 @@ export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, 
   // Long-range weapons can still put area fire on a reported position.
   if (!unit.ammo && unit.coaxAmmo && !target.isVehicle) return 170;
   if (unit.isVehicle) return unit.ammo > 0 ? (target.isVehicle ? def.mainRange : Math.min(def.mainRange, 170)) : 0;
-  if (target.isVehicle) return unit.ammo >= 4 ? def.lightAtRange || 0 : 0;
+  if (target.isVehicle) return unit.rockets ? def.lightAtRange || 0 : 0;
   if (unit.ammo > 0) return Math.min(def.rifleRange, unit.variant === 'support' ? 180 : 155);
   return unit.breachCharges > 0 ? Math.min(59, def.breachRange) : 0;
 }
@@ -2137,6 +2161,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
   let reason = null;
   if (direct && (!target.alive || unit.faction === target.faction ||
       !(unit.faction === 'orelia' ? target.spottedByOrelia : target.spottedBySeveria))) reason = 'NO_CONTACT';
+  else if (direct && target.isVehicle && unit.maxRockets && !unit.rockets) reason = 'NO_ROCKETS';
   else if (!range) reason = target.isVehicle && unit.atgmAmmo > 0 && distance < 32 ? 'MIN_RANGE' : 'NO_WEAPON';
   else if (distance > range) reason = 'OUT_OF_RANGE';
   else reason = shotObstruction(state, unit, target);
@@ -2301,6 +2326,7 @@ function refreshSpotting(state) {
 function updateMoraleAndStamina(state, unit) {
   // Decay firing reveal & cooldowns
   if (unit.firingRevealTicks > 0) unit.firingRevealTicks -= 1;
+  if (unit.stunnedTicks > 0) unit.stunnedTicks--;
   if (unit.weaponCooldown > 0) unit.weaponCooldown = Math.max(0, unit.weaponCooldown - SIM_DT);
   if (unit.atgmCooldown > 0) unit.atgmCooldown = Math.max(0, unit.atgmCooldown - SIM_DT);
   if (unit.smokeCooldown > 0) unit.smokeCooldown = Math.max(0, unit.smokeCooldown - SIM_DT);
@@ -2443,7 +2469,7 @@ function updateSupplies(state, u) {
       state.events.push({type:'RESERVE_OPENED',faction:u.faction,unitId:u.id,amount,x:u.x,z:u.z});
     }
   }
-  u.ammoState = !u.ammo && !u.atgmAmmo && !u.coaxAmmo ? 'Dry' : lowAmmo(u) ? 'Low' : 'Green';
+  u.ammoState = !u.ammo && !u.atgmAmmo && !u.coaxAmmo && !u.rockets ? 'Dry' : lowAmmo(u) ? 'Low' : 'Green';
 }
 
 function collectSupplies(state, unit) {
@@ -2452,7 +2478,7 @@ function collectSupplies(state, unit) {
   const hasCoax = unit.modelKey === 'tank';
   // Start drawing a fresh belt or box at three quarters. Once unpacked,
   // finish loading it. A single burst shouldn't tap a nearby cache.
-  if (unit.ammo >= unit.maxAmmo * .75 && !unit.drawingSupplies && unit.atgmAmmo >= unit.maxAtgmAmmo &&
+  if (unit.ammo >= unit.maxAmmo * .75 && !unit.drawingSupplies && unit.atgmAmmo >= unit.maxAtgmAmmo && unit.rockets>=unit.maxRockets &&
       (!hasCoax || unit.coaxAmmo >= COAX_LOAD*.75) && (!maxSmoke || unit.crewSmoke >= maxSmoke)) return;
   unit.drawingSupplies = false;
   for (const p of state.props) {
@@ -2467,12 +2493,13 @@ function collectSupplies(state, unit) {
     const shells = piece || hasCoax;
     const amount = draw('ammo',unit.maxAmmo,shells ? 2 : 24,shells ? 6 : 1);
     const smoke = maxSmoke ? draw('crewSmoke',maxSmoke,1,6) : 0;
+    const rockets = unit.maxRockets ? draw('rockets',unit.maxRockets,1,18) : 0;
     const missiles = unit.maxAtgmAmmo ? draw('atgmAmmo',unit.maxAtgmAmmo,1,25) : 0;
     const coax = hasCoax ? draw('coaxAmmo',COAX_LOAD,12,1) : 0;
-    if (amount || smoke || missiles || coax) {
+    if (amount || smoke || rockets || missiles || coax) {
       unit.drawingSupplies = unit.ammo < unit.maxAmmo || (hasCoax && unit.coaxAmmo < COAX_LOAD);
       state.events.push({type:'AMMO_SCAVENGED',unitId:unit.id,faction:unit.faction,
-        source:'crates',amount,smoke,missiles,coax,x:unit.x,y:unit.y,z:unit.z});
+        source:'crates',amount,smoke,rockets,missiles,coax,x:unit.x,y:unit.y,z:unit.z});
       return;
     }
   }
@@ -2565,10 +2592,70 @@ function contestEntrance(state,unit,b,defenders) {
   return true;
 }
 
+// Only identified escorts appear in the preview. The actual attempt
+// also checks unseen defenders once the squad reaches the vehicle.
+export function screenedVehicle(state,vehicle,side,preview=true) {
+  return state.units.some(u => u.alive && u.faction===vehicle.faction && canEnter(u) &&
+    u.ammo>0 && !u.holdFire && u.order!=='SNEAK' && !u.abandoned &&
+    !['Pinned','Cowering','Routed','Panicked'].includes(u.moraleState) &&
+    (!preview || hasContact(side,u)) && dist2D(u.x,u.z,vehicle.x,vehicle.z)<=22 &&
+    watching(u,vehicle) && hasClearShot(state,u,vehicle));
+}
+
+function closeAssault(state,u,wp) {
+  const vehicle=state.units.find(t=>t.id===wp.vehicleId);
+  const abort=reason=>{
+    rejectOrder(state,u,reason,wp.vehicleId);
+    skipLeg(state,u);
+    brakeUnit(state,u);
+    return true;
+  };
+  if (!hasContact(u.faction,vehicle)) return abort('NO_CONTACT');
+  if (!canAssaultVehicle(u)) return abort('NO_CHARGE');
+  if (u.moraleState==='Pinned' || u.moraleState==='Cowering') return abort('ASSAULT_PINNED');
+  const range=dist2D(u.x,u.z,vehicle.x,vehicle.z);
+  // Advance to the original contact along the normal obstacle-aware route.
+  // No tracking a vehicle through fog or chasing a fast vehicle down a road.
+  if (range>6 || !hasClearShot(state,u,vehicle)) {
+    if (u.assaultTicks || (wp.facingYaw!==null && dist2D(u.x,u.z,wp.x,wp.z)<.6))
+      return abort('MOVED_OFF');
+    return false;
+  }
+  if (screenedVehicle(state,vehicle,u.faction,false)) return abort('ESCORTED');
+  u.speed=u.vx=u.vz=0;
+  u.pose='crouched';
+  u.hullYaw=u.targetFacingYaw=Math.atan2(vehicle.x-u.x,vehicle.z-u.z);
+  updateSoldierPositions(state,u);
+  evaluateUnitCover(state,u);
+  if (!u.assaultTicks) state.events.push({type:'CLOSE_ASSAULT',unitId:u.id,
+    targetUnitId:vehicle.id,faction:u.faction,x:vehicle.x,z:vehicle.z});
+  if (++u.assaultTicks < assaultSeconds(u)*SIM_TICK_RATE) return true;
+  u.assaultCharges--;
+  u.weaponCooldown=Math.max(u.weaponCooldown,2);
+  skipLeg(state,u);
+  vehicle.immobilized=true;
+  vehicle.waypoints.length=0;
+  vehicle.order='IDLE';
+  vehicle.targetFacingYaw=vehicle.hullYaw;
+  vehicle.speed=vehicle.vx=vehicle.vz=0;
+  const damage=Math.ceil(vehicle.maxHp*(vehicle.modelKey==='tank' ? .58 : .82));
+  state.events.push({type:'EXPLOSION',kind:'close_assault',faction:u.faction,x:vehicle.x,
+    y:vehicle.y+1,z:vehicle.z,radius:4,intensity:1.1,caliberMm:84});
+  damageHull(state,vehicle,u,damage,'charge','direct',7);
+  return true;
+}
+
 function updateUnitMovement(state, unit) {
   const def = getUnitDefinition(unit.typeId);
   if (!def) return;
 
+  if (!unit.waypoints[0]?.vehicleId) unit.assaultTicks=0;
+  if (unit.immobilized) {
+    unit.waypoints.length=0;
+    unit.speed=unit.vx=unit.vz=0;
+    unit.order='IDLE';
+    return;
+  }
   if (unit.breach && (unit.waypoints[0]?.orderType !== 'ASSAULT' ||
       unit.waypoints[0]?.buildingId !== unit.breach.buildingId ||
       !state.buildings.some(b => b.id === unit.breach.buildingId && b.state !== 'rubbled'))) unit.breach = null;
@@ -2591,6 +2678,11 @@ function updateUnitMovement(state, unit) {
       evaluateUnitCover(state, unit);
       return;
     }
+  }
+
+  if (unit.waypoints[0]?.vehicleId && unit.moraleState==='Pinned') {
+    rejectOrder(state,unit,'ASSAULT_PINNED',unit.waypoints[0].vehicleId);
+    skipLeg(state,unit);
   }
 
   // Pinning stops an advance. An explicit withdrawal can still get a
@@ -2640,6 +2732,8 @@ function updateUnitMovement(state, unit) {
     activateLeg(unit, activeOrder, wp.activate.targetUnitId);
     delete wp.activate;
   }
+
+  if (wp.vehicleId && closeAssault(state,unit,wp)) return;
 
   // Focused fire stops at the first clear shot, including on a crossing.
   // A ground attack-move continues across the deck to avoid blocking traffic.
@@ -2774,7 +2868,7 @@ function updateUnitMovement(state, unit) {
     terrMult = 0.45;
   }
 
-  let condMult = 1.0;
+  let condMult = unit.stunnedTicks ? .28 : 1;
   if (!unit.isVehicle) {
     if (unit.staminaState === 'Fatigued') condMult *= 0.72;
     else if (unit.staminaState === 'Winded') condMult *= 0.88;
@@ -2959,7 +3053,7 @@ function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacke
     target.suppression = Math.min(100, target.suppression + 14);
 
     state.factions[target.faction].stats.soldiersLost += 1;
-    if (attacker) {
+    if (attacker && attacker.faction!==target.faction) {
       state.factions[attacker.faction].stats.killsInfantry += 1;
     }
 
@@ -2984,28 +3078,29 @@ function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacke
 }
 
 // Directional Vehicle Armor: Front 60 deg (|angle| <= 30 deg), Side 120 deg (30..150 deg), Rear 60 deg (>150 deg)
+function damageHull(state,target,attacker,damage,source,arc,seconds) {
+  const amount=Math.min(target.hp,damage);
+  target.hp-=amount;
+  target.stunnedTicks=Math.max(target.stunnedTicks,seconds*SIM_TICK_RATE);
+  target.suppression=Math.min(100,target.suppression+(seconds?12:0));
+  state.events.push({type:'HULL_DAMAGE',unitId:target.id,faction:target.faction,
+    attackerId:attacker?.id,source,arc,amount,seconds,x:target.x,y:target.y,z:target.z});
+  if (target.hp<=0) destroyUnit(state,target,attacker);
+}
+
 function applyVehicleHit(state, target, fromX, fromZ, penMm, damage, isShapedCharge, attacker) {
   if (!target.alive || !target.isVehicle) return;
 
   const incomingYaw = Math.atan2(fromX - target.x, fromZ - target.z);
-  const absOff = Math.abs(angleDiff(incomingYaw, target.hullYaw));
-  let armorArc = 'side';
-  let armorMm = target.armor.side;
-
-  if (absOff <= Math.PI / 6) {
-    // Front 60° cone (±30°)
-    armorArc = 'front';
-    armorMm = target.armor.front;
-  } else if (absOff >= (Math.PI * 5) / 6) {
-    // Rear 60° cone (±30° off rear engine deck)
-    armorArc = 'rear';
-    armorMm = target.armor.rear;
-  }
+  const armorArc = impactedArc(target,fromX,fromZ);
+  const armorMm = target.armor[armorArc];
+  const lightRocket = isShapedCharge && attacker?.maxRockets > 0;
+  const protectedHit = isShapedCharge && target.eraBlocks > 0 && armorArc !== 'rear';
 
   target.suppression = Math.min(100, target.suppression + 12);
 
   // Explosive Reactive Armor (ERA) block detonation on shaped-charge ATGM / RPG hits to Front or Side!
-  if (isShapedCharge && target.eraBlocks > 0 && (armorArc === 'front' || armorArc === 'side')) {
+  if (protectedHit) {
     target.eraBlocks -= 1;
     target.morale = Math.max(15, target.morale - 6);
     state.events.push({
@@ -3017,13 +3112,20 @@ function applyVehicleHit(state, target, fromX, fromZ, penMm, damage, isShapedCha
       z: target.z + Math.cos(incomingYaw) * 2.1,
       normalYaw: incomingYaw,
       armorArc,
-      remainingEra: target.eraBlocks
+      lightRocket, remainingEra: target.eraBlocks
     });
     // Tandem warheads (>730mm pen) partially bleed through ERA on thinner side armor; standard shaped charges are defeated!
     penMm *= penMm >= 740 ? 0.34 : 0.18;
     damage *= 0.28;
   }
 
+  // A stopped light rocket can still damage external equipment. A
+  // screened front remains a poor trade for a squad's limited ammunition.
+  if (lightRocket && target.modelKey==='tank') {
+    const damage = armorArc==='rear' ? 158 : armorArc==='side' ? (protectedHit?86:126) : (protectedHit?31:47);
+    damageHull(state,target,attacker,damage,'rocket',armorArc,armorArc==='front'?2:3);
+    return;
+  }
   const obliquity = 0.9 + nextRand(state) * 0.22;
   const effectiveArmor = armorMm * obliquity;
 
@@ -3065,6 +3167,7 @@ function destroyUnit(state, unit, attacker) {
   unit.speed = 0;
   unit.waypoints = [];
   unit.breach = null;
+  unit.assaultTicks = 0;
 
   if (unit.garrisonBuildingId) {
     ungarrisonUnit(state, unit);
@@ -3072,7 +3175,7 @@ function destroyUnit(state, unit, attacker) {
 
   if (unit.isVehicle) {
     state.factions[unit.faction].stats.vehiclesLost += 1;
-    if (attacker) {
+    if (attacker && attacker.faction!==unit.faction) {
       state.factions[attacker.faction].stats.killsVehicles += 1;
       state.factions[attacker.faction].stats.explosionsCaused += 1;
     }
@@ -3190,12 +3293,9 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
       applyInfantryDamage(state, u, rawDamage * falloff, suppressionPower * falloff, attacker);
       u.cover = savedCover;
     } else {
-      // Heavy 120mm direct roof hits can damage lightly armored BTR/IFVs
       u.suppression = Math.min(100, u.suppression + suppressionPower * 0.45 * falloff);
-      if (caliberMm >= 120 && d < 6.5 && u.armor.rear < 35) {
-        u.hp = Math.max(0, u.hp - 48 * falloff);
-        if (u.hp <= 0) destroyUnit(state, u, attacker);
-      }
+      const impact=blastEffect(u,x,z,caliberMm,kind);
+      if (impact) damageHull(state,u,attacker,impact.damage,kind,impact.direct?'direct':'splash',impact.stun);
     }
   }
 }
@@ -3222,6 +3322,11 @@ function selectTargetForUnit(state, unit) {
     if (!foe.alive || foe.faction !== enemyFaction || !isSpotted(foe) || !watching(unit,foe)) continue;
     const d = dist2D(unit.x, unit.z, foe.x, foe.z);
     if (!canEngage(state, unit, foe, d)) continue;
+
+    // Save the last disposable rocket for a deliberate Fire order or
+    // close defence. Ordinary area fire never spends one.
+    if (unit.isVehicle && foe.assaultTicks && d<=6) continue;
+    if (foe.isVehicle && unit.rockets===1 && d>55 && impactedArc(foe,unit.x,unit.z)==='front') continue;
 
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
     let score = -d * 0.6;
@@ -3404,7 +3509,7 @@ function updateUnitCombat(state, unit) {
 
   // A quiet approach withholds automatic fire only for this leg. Never
   // overwrite the player's independent ambush setting or the next waypoint.
-  if (unit.holdFire || unit.order === 'SNEAK') {
+  if (unit.holdFire || unit.order === 'SNEAK' || unit.stunnedTicks || unit.waypoints[0]?.vehicleId) {
     unit.autoTargetId = null;
     return;
   }
@@ -3430,6 +3535,7 @@ function updateUnitCombat(state, unit) {
   const previous = unit.autoTargetId;
   unit.autoTargetId = target?.id || null;
 
+  if (unit.isVehicle && target?.assaultTicks && dist2D(unit.x,unit.z,target.x,target.z)<=6) return;
   if (!target) {
     // Return turret gently toward hull forward when out of combat
     if (unit.isVehicle) {
@@ -3449,7 +3555,7 @@ function updateUnitCombat(state, unit) {
   }
   if (unit.isVehicle) {
     unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT);
-    if (unit.speed < 0.25) {
+    if (!unit.immobilized && unit.speed < 0.25) {
       // Stationary tanks subtly angle frontal armor toward heavy threats
       if (target.isVehicle || target.modelKey === 'atgm') {
         unit.hullYaw = rotateToward(unit.hullYaw, aimYaw, 0.85 * SIM_DT);
@@ -3621,7 +3727,7 @@ function updateUnitCombat(state, unit) {
       return;
     }
   }
-  if (unit.ammo <= 0) return;
+  if (unit.ammo <= 0 && !(unit.rockets && target.isVehicle)) return;
 
   // 3. 125mm Main Battle Tank Smoothbore Cannon (APFSDS vs armor, HE-Frag vs infantry/buildings)
   if (def.mainWeapon === 'cannon_125mm') {
@@ -3740,13 +3846,16 @@ function updateUnitCombat(state, unit) {
 
   // 5. Squad Infantry Weapons: Disposable AT-4 / RPG-29 vs close armor, or Rifle + LMG bursts vs infantry
   if (target.isVehicle) {
-    if (def.lightAtRange && dist <= def.lightAtRange && unit.ammo >= 4) {
-      unit.ammo -= 4;
+    if (def.lightAtRange && dist <= def.lightAtRange && unit.rockets) {
+      unit.rockets--;
+      // F is a single deliberate launch. Never spend the last round
+      // following up a distant frontal shot without a new order.
+      if (unit.fireOrder) unit.fireOrder=null;
       unit.weaponCooldown = 4.2;
       unit.firingRevealTicks = SIM_TICK_RATE * 3;
       state.factions[unit.faction].stats.shotsFired += 1;
 
-      const hit = nextRand(state) < Math.min(0.82, 0.68 * accMod);
+      const hit = nextRand(state) < Math.min(.97, (.91 + (target.speed<.5 ? .08 : 0))*accMod);
       state.events.push({
         type: 'MUZZLE_FLASH',
         unitId: unit.id,
@@ -3772,6 +3881,8 @@ function updateUnitCombat(state, unit) {
         hit,
         caliberMm: 84
       });
+      if (!hit) state.events.push({type:'ROCKET_MISS',unitId:unit.id,faction:unit.faction,
+        targetUnitId:target.id,x:target.x,z:target.z});
       if (hit) {
         applyVehicleHit(state, target, unit.x, unit.z, def.lightAtPen || 280, 96, true, unit);
       }
@@ -3946,7 +4057,7 @@ function stepOffmapStrikesAndSmokes(state) {
         supp,
         st.caliberMm,
         'mortar_he',
-        null
+        {faction:st.faction}
       );
     }
 
@@ -4132,6 +4243,10 @@ function serviceArmor(state, crew) {
   const restored = Math.min(6, crew.repairParts, Math.floor(target.maxHp * 0.85) - target.hp);
   target.hp += restored;
   crew.repairParts -= restored;
+  if (target.immobilized && target.hp>=target.maxHp*.55) {
+    target.immobilized=false;
+    state.events.push({type:'MOBILITY_RESTORED',unitId:target.id,faction:target.faction,x:target.x,z:target.z});
+  }
 }
 
 export function stepGameState(state, commands = []) {
@@ -4240,6 +4355,16 @@ export function computeStateHash(state) {
     if (u.drawingSupplies) mixInt(1);
     mixInt(u.reserveUsed ? -1 : u.reserveTicks);
     mixInt(u.atgmAmmo);
+    // Preserve older checkpoint hashes until the new mechanics affect play.
+    if (u.rockets!==u.maxRockets || u.stunnedTicks || u.assaultTicks || u.immobilized ||
+        u.assaultCharges!==(canEnter(u)?1:0)) {
+      mixInt(u.rockets);
+      mixInt(u.stunnedTicks);
+      mixInt(u.assaultCharges);
+      mixInt(u.assaultTicks);
+      mixInt(u.immobilized ? 1 : 0);
+    }
+    for (const wp of u.waypoints) if (wp.vehicleId) mixInt(Number(wp.vehicleId.split('_').pop()));
     mixInt(u.eraBlocks);
     if (u.fireOrder) {
       mixInt(u.fireOrder.untilTick);

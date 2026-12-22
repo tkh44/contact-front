@@ -5,7 +5,8 @@ import {
   INITIAL_PROPS, getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
-import { AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
+import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
+import { screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
 import { isOrchard } from './scenario.js';
 import { parcels, orchardRows } from './farmland.js';
@@ -302,10 +303,7 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
 
 // Shared sight lines for the WebGL HUD, canvas battlefield and operations
 // map. Never follow a contact through fog, even for an order queued on pause.
-export function visibleEnemy(side, u) {
-  return u?.alive && u.faction !== side &&
-    (side === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria);
-}
+export { visibleEnemy };
 
 // Share one contact filter between Follow, the 3D HUD and the operations
 // chart. An order to attack a unit does not prove it is currently firing.
@@ -442,6 +440,15 @@ function drawMortarTiming(ctx, state, side, project, tag, suggestion, aim) {
   }
 }
 
+export function vehicleAssaultPreview(state,side,units,target) {
+  const squad=units.find(canAssaultVehicle);
+  if (!squad) return {label:'NO CHARGE',risk:true};
+  if (['Cowering','Pinned','Panicked','Routed'].includes(squad.moraleState)) return {label:'SQUAD SUPPRESSED',risk:true};
+  if (screenedVehicle(state,target,side)) return {label:'ESCORTED · PIN INFANTRY',risk:true};
+  if (target.speed>.7) return {label:'MOVING · MAY ESCAPE',risk:true};
+  return {label:'CLOSE ASSAULT · '+assaultSeconds(squad)+'s',risk:false};
+}
+
 export function drawFireLanes(ctx, state, units, pending, aim, project, tag, side, suggestion) {
   drawMortarTiming(ctx, state, side, project, tag, suggestion, aim);
   const lanes = [];
@@ -569,6 +576,8 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     const salvo = ordnance && (!focused || u.crewWeapon === 'mortar');
     const rounds = !aim && !planned ? u.fireOrder.roundsLeft : Math.min(u.ammo,2);
     let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : u.coaxAmmo && !u.ammo ? 'COAX MG' : focused ? 'FOCUS FIRE' : 'AREA FIRE';
+    if (point.isVehicle && u.maxRockets) label = 'AT ×' + u.rockets + ' · ' + armorArc(point,u.x,u.z).toUpperCase();
+    if (point.isVehicle && salvo && point.speed>.7) label += ' · MOVING';
     if (aim) {
       const meters = Math.round(Math.hypot(u.x-point.x,u.z-point.z));
       if (problem) label = problem;

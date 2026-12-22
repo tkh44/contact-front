@@ -2,7 +2,8 @@ import { isOrchard } from './scenario.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Zero Math.random(), zero state mutation. Produces standard command batches for stepGameState().
 
-import { SIM_TICK_RATE, fireSolution } from './simCore.js';
+import { canAssaultVehicle, hasContact } from './armor.js';
+import { SIM_TICK_RATE, fireSolution, screenedVehicle, hasClearShot } from './simCore.js';
 
 function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
@@ -100,22 +101,38 @@ export function computeAiCommands(state, faction) {
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
   if (myUnits.length === 0) return mission ? [mission] : [];
 
+  // Only commit a team already alongside an isolated, stopped vehicle.
+  // Protect the active leg from the regular movement planner.
+  const busyIds = new Set(myUnits.filter(u=>u.immobilized || u.waypoints[0]?.vehicleId).map(u=>u.id));
+  const cmds = mission ? [mission] : [];
+  for (const tank of state.units) {
+    if (!tank.isVehicle || !hasContact(faction,tank) || tank.speed>.7 ||
+        myUnits.some(u=>u.waypoints[0]?.vehicleId===tank.id) || screenedVehicle(state,tank,faction)) continue;
+    const team=myUnits.find(u=>!busyIds.has(u.id) && canAssaultVehicle(u) && !u.isOfficer &&
+      !u.garrisonBuildingId && !u.holdFire && u.moraleState==='Stable' &&
+      dist2D(u.x,u.z,tank.x,tank.z)<=9 && hasClearShot(state,u,tank));
+    if (!team) continue;
+    busyIds.add(team.id);
+    cmds.push({cmd:'ORDER_UNITS',faction,unitIds:[team.id],orderType:'ASSAULT',
+      targetUnitId:tank.id,x:tank.x,z:tank.z});
+  }
+
   // First Light teaches one pressure at a time. The defenders secure their
   // farm, contest the crossroads on foot, then commit their reserve.
   if (isOrchard) {
     const south = faction === 'orelia';
     const home = state.vls[south ? 1 : 2];
-    const orders = mission ? [mission] : [];
     for (const u of myUnits) {
+      if (busyIds.has(u.id)) continue;
       const guards = u.variant === 'scout' || u.variant === 'support';
       const delay = guards ? 12 : u.isVehicle ? 60 : 32;
       const goal = guards ? home : state.vls[0];
       if (state.tick < delay * SIM_TICK_RATE || u.waypoints.length || u.garrisonBuildingId ||
           u.moraleState !== 'Stable' || dist2D(u.x,u.z,goal.x,goal.z) < goal.radius * 0.75) continue;
-      orders.push({ cmd:'ORDER_UNITS', faction, orderType:'ATTACK_MOVE', unitIds:[u.id],
+      cmds.push({ cmd:'ORDER_UNITS', faction, orderType:'ATTACK_MOVE', unitIds:[u.id],
         x:goal.x, z:goal.z, facingYaw:south ? Math.PI : 0 });
     }
-    return orders;
+    return cmds;
   }
 
   const enemyFaction = faction === 'orelia' ? 'severia' : 'orelia';
@@ -123,7 +140,6 @@ export function computeAiCommands(state, faction) {
     (u) => u.alive && u.faction === enemyFaction && isSpottedToFaction(u, faction)
   );
 
-  const cmds = mission ? [mission] : [];
   const fState = state.factions[faction];
   const offmap = fState?.offmap || { he: 0, smoke: 0, heCooldown: 0, smokeCooldown: 0 };
   const isSouth = faction === 'orelia';
@@ -193,8 +209,8 @@ export function computeAiCommands(state, faction) {
   }
 
   // 3. Self-Preservation: heavily damaged vehicles or heavily suppressed squads pop organic unit smoke & reverse!
-  const busyIds = new Set();
   for (const u of myUnits) {
+    if (busyIds.has(u.id)) continue;
     if (u.moraleState === 'Routed' || u.moraleState === 'Panicked') {
       busyIds.add(u.id);
       continue;

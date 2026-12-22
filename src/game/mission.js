@@ -20,7 +20,7 @@ function firstLight(faction) {
       { vl: 0, label: 'Junction', detail: 'Screen the far side with mortar smoke. Send rifles into the mill houses.' },
       { vl: south ? 2 : 1, label: far + ' · Optional', detail: 'If the center stalls, circle behind the trees.' }
     ],
-    intel: 'Six teams. Select the mortar with 6. Use G for smoke or F for explosive rounds. Guided battle starts paused.'
+    intel: 'Six teams. Mortar (6) fires smoke with G or HE with F. Rifles and scouts carry AT rounds. Use X against isolated armor. Start paused.'
   };
 }
 

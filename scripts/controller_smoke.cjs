@@ -190,6 +190,16 @@ async function run(game) {
     assert.equal(renderer.plannedOrders[0].orderType,'ASSAULT');
     assert.equal(renderer.plannedOrders[0].buildingId,b.id);
     key('Backspace');
+    const armor = state().units.find(u=>u.id==='severia_5');
+    armor.spottedByOrelia=true;
+    key('x');
+    renderer.callbacks.onWorldClick({x:armor.x,z:armor.z,buildingId:b.id,targetUnitId:armor.id});
+    assert.equal(renderer.plannedOrders[0].orderType,'ASSAULT');
+    assert.equal(renderer.plannedOrders[0].targetUnitId,armor.id);
+    assert.equal(renderer.plannedOrders[0].buildingId,undefined);
+    armor.spottedByOrelia=false;
+    console.log('PASS  Vehicle assault selects a spotted tank in front of a building');
+    key('Backspace');
     key('z');
     assert.equal(renderer.selectedUnitIds.size,6);
     click('[data-filter="guns"]');

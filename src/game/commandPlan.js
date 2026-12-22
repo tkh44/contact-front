@@ -43,6 +43,12 @@ export class CommandPlan {
 
 export const objectiveNames = isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
+  NO_ROCKETS: 'No AT rounds. Resupply at a crate or use X up close.',
+  NO_CHARGE: 'Select a foot squad with a charge remaining.',
+  IMMOBILIZED: 'Tracks out. Engineers can restore mobility.',
+  MOVED_OFF: 'Contact moved away. Charge saved.',
+  ASSAULT_PINNED: 'Squad suppressed. Charge saved.',
+  ESCORTED: 'Assault stopped. Pin nearby defenders first.',
   NO_OFFICER: 'Select a command squad to rally.',
   NO_RALLY_TARGETS: 'No nearby infantry need rallying.',
   RALLY_COOLDOWN: 'Command is preparing the next rally.',
