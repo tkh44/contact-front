@@ -135,3 +135,15 @@ h3 { margin-block:1.2rem .4rem }
 @container (inline-size < 29rem) {
   #reaction { position:static; inline-size:100%; margin-block-start:.65rem }
 }
+/* Keep the full comparison in view on landscape laptop displays. */
+@media (min-width:72rem) and (max-height:60rem) {
+  :root { --gap:clamp(.75rem,1.8dvb,1rem) }
+  body { padding-block-end:var(--gap) }
+  header { padding-block:.7rem }
+  header img { inline-size:5rem }
+  .intro { padding-block:var(--gap) }
+  .intro p { margin-block-start:.35rem }
+  .hook { margin-block:.35rem .35rem }
+  h1 { font-size:clamp(2.8rem,6.5dvb,3.85rem) }
+  .scene { min-block-size:clamp(7.5rem,19dvb,11rem) }
+}
