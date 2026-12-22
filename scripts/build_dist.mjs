@@ -216,6 +216,7 @@ function main() {
   }
   fs.copyFileSync(path.join(ROOT_DIR, 'node_modules/three/LICENSE'), path.join(DIST_DIR, 'THREE-LICENSE.txt'));
   copyDirRecursive(path.join(ROOT_DIR, 'assets', 'type'), path.join(DIST_DIR, 'assets', 'type'));
+  copyDirRecursive(path.join(ROOT_DIR, 'docs', 'map-room'), path.join(DIST_DIR, 'map-room'));
   const previewCount = copyDirRecursive(
     path.join(ROOT_DIR, 'assets', 'previews'),
     path.join(DIST_DIR, 'assets', 'previews')
