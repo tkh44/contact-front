@@ -1,3 +1,4 @@
+import { nearEarthwork } from './earthworks.js';
 // Street furniture and planted yards are cosmetic. Avoid the simulation's
 // garrison footprints and leave the entrance to every road and yard open.
 export function addSettlement(THREE, worldGroup, map, kit) {
@@ -20,6 +21,7 @@ export function addSettlement(THREE, worldGroup, map, kit) {
     return sections.get(key);
   }
   const open = (x, z, clearance = 1) =>
+    !nearEarthwork(x,z,clearance) &&
     !buildings.some(b => Math.abs(b.x - x) < b.width / 2 + clearance && Math.abs(b.z - z) < b.depth / 2 + clearance) &&
     !cover.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.radius + clearance) ** 2) &&
     ['urban', 'field'].includes(map.getTerrainTypeAt(x, z));

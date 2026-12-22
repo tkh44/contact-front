@@ -18,6 +18,12 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **Screen the crossing.** At first contact, choose **Screen the road with mortar smoke** and click the blue marker up the road. Press **Space** and wait for the cloud. Smoke cuts visibility in both directions. Putting it beyond the Junction keeps the flag visible to your own defenders. To do this yourself, select **6**, press **G** and click the road. **O** shows the inner and outer range limits.
 
+**Hold from cover.** Select a squad or group and right-click a flag, or press **Q** and click its name to advance and engage. The order spreads squads across nearby buildings, trenches and craters. Armor takes separate supporting positions. Pause to see destinations, or right-drag to choose an exact location and facing.
+
+**Dig in.** Hover over a position with infantry selected to see which objective it holds. A settled squad watching the approach from a house or earthwork has an edge against an equally sized team in the open. Pinning the defenders removes that advantage. **K** finds nearby cover without entering a building.
+
+![An Orelian machine-gun section holding the approach to the Junction from a trench in First Light](./docs/images/field-defenses.jpg)
+
 **Fight from a house.** Right-click the Old Post Office just southeast of the Junction with rifles selected. The roof lifts to show occupied windows. A two-floor house and a three-floor mill can each hold two teams. Right-drag on the same building to turn the watch sector or use **F** to shift fire. Sentries still react to close threats from any direction. To clear an occupied house, suppress it first, then press **X** and click the building with fresh infantry. A pinned team may stall at the door. Shell damage lasts for the battle and a collapsed building cannot be occupied.
 
 ![Old Post Office and Village Bakery at the Junction, captured in the game](./docs/images/junction-houses.jpg)
@@ -64,7 +70,9 @@ During the first 90 seconds of a solo battle, press **P** to pause and preview a
 
 Each faction starts with **10 field units** in the default platoon. Hover over a numbered roster entry to highlight it in the field and on the minimap. Click to select and center it. **Z**, then **Home**, frames the whole formation.
 
-Choose **Plan deployment** to build a force with 1,650 points. Try **Armored column** for two tanks and nine total units, or **Light infantry** for thirteen units and a second scout team. The Field Manual uses the same catalog and can send your selection to deployment.
+Choose **Plan deployment** to build a force with 1,650 points. Pick a preset, browse the four categories, or select a unit in **Your force** to jump directly to its quantity controls. The budget stays visible as you make changes. Try **Armored column** for two tanks and nine total units, or **Light infantry** for thirteen units and a second scout team. The Field Manual uses the same catalog and can send your selection to deployment.
+
+![The force planner with the Balanced force roster and remaining budget](./docs/images/deployment.jpg)
 
 **Gun line** fields nine teams, including these four weapons. Each has its own crew and ammunition. Moving costs setup time. A surviving crew member can replace a fallen gunner, but too few survivors will abandon the weapon. An airborne round still lands if you cancel the rest of a salvo.
 

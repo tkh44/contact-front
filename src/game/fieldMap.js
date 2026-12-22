@@ -9,6 +9,7 @@ import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy
 import { screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
 import { isOrchard } from './scenario.js';
+import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
 import { parcels, orchardRows } from './farmland.js';
 
 const charts = new WeakMap();
@@ -208,6 +209,21 @@ function drawTerrain(ctx, owner, project, W, H) {
     }
     for (let z=-315; z<320; z+=10) {
       if (visible(0,z,10) && Math.abs(Math.abs(z)-235)>9) box(0,z,.28,4.8,'#d5cab1ac');
+    }
+  }
+  // Surveyed earthworks are public, unlike the troops occupying them.
+  for (const w of EARTHWORKS) {
+    if (!visible(w.x,w.z,w.rx+5)) continue;
+    if (w.kind==='crater') {
+      ring(w.x,w.z,w.rx*1.22,w.rz*1.22,'#927653','#d9b882');
+      ring(w.x,w.z,w.rx*.82,w.rz*.82,'#433929');
+    } else {
+      const edge=side=>Array.from({length:15},(_,i)=>{
+        const x=(i/7-1)*w.rx;
+        const p=earthworkPoint(w,x,traverse(w,x)+side*w.rz);
+        return [p.x,p.z];
+      });
+      path([...edge(-1),...edge(1).reverse()],'#342d24','#f4ce8d',1.5);
     }
   }
   for (const b of state?.buildings || INITIAL_BUILDINGS) {

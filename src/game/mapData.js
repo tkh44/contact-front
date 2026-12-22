@@ -1,6 +1,7 @@
 // Pure Zero-DOM Map & Terrain Data for IRON CROSSING
 // Runs identically in Browser ES Modules, Web Workers, and Node.js CLI.
 
+import { excavation } from './earthworks.js';
 import { isOrchard } from './scenario.js';
 import * as orchard from './orchardData.js';
 
@@ -552,7 +553,11 @@ export function isWaterAt(x, z) {
 }
 
 // Ground/riverbed elevation ignoring elevated bridge steel deck (useful for waterbed mesh)
-export function getGroundElevationAt(x, z) {
+export function getGroundElevationAt(x, z, soil, offset) {
+  return naturalElevation(x,z)+excavation(x,z,soil,offset);
+}
+
+function naturalElevation(x,z) {
   if (isOrchard) return orchard.elevation(x, z);
   const zc = getRiverZCenter(x);
   const hw = getRiverHalfWidth(x);

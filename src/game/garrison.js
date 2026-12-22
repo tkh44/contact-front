@@ -63,7 +63,7 @@ export function buildingIntel(state,b,side,pending=[]) {
     if (c.faction!==side || c.cmd!=='ORDER_UNITS') continue;
     for (const id of c.unitIds || []) {
       if (!c.queue) reserved.delete(id);
-      if (c.buildingId===b.id && (c.orderType==='GARRISON'||c.orderType==='ASSAULT') &&
+      if (c.buildingId===b.id && (c.orderType==='GARRISON'||c.orderType==='ASSAULT'||c.orderType==='ATTACK_MOVE') &&
           state.units.some(u=>u.id===id && u.alive && u.faction===side && canEnter(u) && u.garrisonBuildingId!==b.id)) reserved.add(id);
     }
   }

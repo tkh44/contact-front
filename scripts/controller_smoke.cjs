@@ -302,7 +302,16 @@ async function run(game) {
   click('[data-side="orelia"]');
   console.log('PASS  Two-sided mission, map links, objective values and bridge camera');
   click('#custom-battle');
+  assert.match(el('.force-strength').textContent, /10 field units/);
+  assert.match(el('.force-total').textContent, /30 pts left/);
+  assert.equal(el('[data-req-add="otf_rifle"]').disabled, true);
+  click('[data-show-unit="otf_tank"]');
+  assert.equal(el('[data-unit-group="vehicles"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.activeElement.dataset.reqRemove, 'otf_tank');
+  click('[data-unit-group="infantry"]');
   click('[data-req-remove="otf_rifle"]');
+  assert.match(el('.force-strength').textContent, /9 field units/);
+  assert.match(el('.force-total').textContent, /120 pts left/);
   assert.equal(el('[data-req-remove="otf_rifle"]').disabled, true);
   click('[data-req-add="otf_rifle"]');
   assert.equal(el('[data-req-remove="otf_rifle"]').disabled, false);
@@ -313,8 +322,11 @@ async function run(game) {
   assert.equal(el('#mix-volume').value, '37', 'Volume survives a planner refresh');
   click('#btn-req-clear');
   assert.ok(el('#btn-deploy-launch').disabled);
+  click('[data-unit-group="support"]');
   click('[data-req-add="sga_mortar_smoke"]');
+  assert.match(el('.force-strength').textContent, /0 field units · 3 off-map calls/);
   assert.ok(el('#btn-deploy-arrange').disabled, 'Support alone cannot deploy');
+  click('[data-unit-group="vehicles"]');
   click('[data-req-add="sga_tank"]');
   click('#btn-deploy-arrange');
   frames();

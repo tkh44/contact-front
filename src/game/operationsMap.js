@@ -1,3 +1,4 @@
+import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
 import { vehicleAssaultPreview, drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
@@ -18,7 +19,9 @@ export function mapFireTarget(state, side, x, z) {
 
 // The expanded map shares the minimap projection. Positions are in world metres.
 export function drawOperations(ctx, state, controls, project) {
-  const { side, pending, selected, pointer, targeting, width } = controls;
+  const { side, selected, pointer, targeting, width } = controls;
+  const pending=previewOrders(state,controls.pending);
+  const proposedOrders=previewOrders(state,controls.proposal,pending);
   const m = width / 960;
   ctx.save();
   ctx.lineJoin = 'round';
@@ -125,7 +128,7 @@ export function drawOperations(ctx, state, controls, project) {
 
   for (const u of state.units) {
     if (!u.alive || u.carrierId || u.faction !== side) continue;
-    const legs = controls.proposal?.filter(c => c.unitIds.includes(u.id));
+    const legs = proposedOrders.filter(c => c.unitIds.includes(u.id));
     const proposed = legs?.length;
     if (!proposed && !selected.has(u.id) && !pending.some(c => c.cmd === 'ORDER_UNITS' && c.unitIds.includes(u.id))) continue;
     const route = [...u.waypoints];

@@ -1,4 +1,5 @@
 import { isOnFord } from './mapData.js';
+import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { isOrchard } from './scenario.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Zero Math.random(), zero state mutation. Produces standard command batches for stepGameState().
@@ -34,24 +35,14 @@ function hasPendingHeNear(state, x, z, tol = 36) {
   return false;
 }
 
-function findBestGarrisonBuilding(state, preferKind, nearX, nearZ) {
-  let best = null;
-  let bestScore = -1e9;
-  for (let i = 0; i < state.buildings.length; i++) {
-    const b = state.buildings[i];
-    if (!b.garrisonable || b.state === 'rubbled') continue;
-    // Leave occupied structures to their current defenders.
-    if (b.garrisonIds.length) continue;
-
-    let score = -dist2D(b.x, b.z, nearX, nearZ);
-    if (preferKind && b.kind === preferKind) score += 85;
-    score += b.stories * 14;
-    if (score > bestScore) {
-      bestScore = score;
-      best = b;
-    }
-  }
-  return best;
+// Once in cover, keep the team watching its lane. In particular, don't
+// drag a garrison back onto the open flag because its centre lies outside.
+function defend(state,vl,u,cmds) {
+  if (u.waypoints.length || u.moraleState!=='Stable') return;
+  if (controlsObjective(state,vl,u) && (u.garrisonBuildingId || u.cover>=.5 || u.isVehicle)) return;
+  const [order]=planObjectiveDefense(state,vl,[u],cmds);
+  if (!order || (!order.buildingId && dist2D(u.x,u.z,order.x,order.z)<2)) return;
+  cmds.push(order);
 }
 
 // A crew is a reserve, not another rifle squad to send across the road.
@@ -149,10 +140,7 @@ export function computeAiCommands(state, faction) {
       const guards = u.variant === 'scout' || u.variant === 'support';
       const delay = guards ? 12 : u.isVehicle ? 60 : 32;
       const goal = guards ? home : state.vls[0];
-      if (state.tick < delay * SIM_TICK_RATE || u.waypoints.length || u.garrisonBuildingId ||
-          u.moraleState !== 'Stable' || dist2D(u.x,u.z,goal.x,goal.z) < goal.radius * 0.75) continue;
-      cmds.push({ cmd:'ORDER_UNITS', faction, orderType:'ATTACK_MOVE', unitIds:[u.id],
-        x:goal.x, z:goal.z, facingYaw:south ? Math.PI : 0 });
+      if (state.tick >= delay * SIM_TICK_RATE) defend(state,goal,u,cmds);
     }
     return cmds;
   }
@@ -293,7 +281,7 @@ export function computeAiCommands(state, faction) {
   // to the highway rather than doubling up on the silo.
   const reinforceFord = (state.seed & 1) === 0;
   const hasScout = myUnits.some(v => v.variant === 'scout');
-  const flank = myUnits.filter(u => u.variant === 'scout' || u.modelKey === 'ifv' ||
+  const flank = myUnits.filter(u => u.variant === 'scout' || u.mobility === 'amphibious' ||
     (u === wing && (isSouth ? reinforceFord : !hasScout)));
   const main = myUnits.filter(u => !u.isOfficer && u.modelKey !== 'atgm' && !flank.includes(u));
   const supportOnly = myUnits.every(u => u.isOfficer || u.modelKey === 'atgm');
@@ -319,27 +307,24 @@ export function computeAiCommands(state, faction) {
       }
     }
 
-    // A) ATGM Team: garrison Grain Silo (Orelia) or Town Square / Riverfront Apartments (Severia)!
+    // Anchor the rear of the advance with a covered anti-armor team.
     if (u.modelKey === 'atgm' && !supportOnly && u.atgmAmmo > 0) {
-      if (u.garrisonBuildingId || (u.waypoints.length > 0 && u.order === 'GARRISON')) continue;
-      const bldg = isSouth
-        ? findBestGarrisonBuilding(state, 'silo', 140, 115) ||
-          findBestGarrisonBuilding(state, 'house', -34, 84)
-        : findBestGarrisonBuilding(state, 'apartment', -50, -130) ||
-          findBestGarrisonBuilding(state, 'house', 32, -80);
-
-      if (bldg) {
-        cmds.push({
-          cmd: 'ORDER_UNITS',
-          faction,
-          unitIds: [u.id],
-          orderType: 'GARRISON',
-          x: bldg.x,
-          z: bldg.z,
-          facingYaw: forwardFacing
-        });
-      }
+      defend(state,state.vls[isSouth?3:2],u,cmds);
       continue;
+    }
+
+    // One infantry element holds each captured position under pressure;
+    // other troops remain available to advance to the next objective.
+    if (!u.isVehicle && !u.isOfficer && myUnits.length>3 && !u.waypoints.length) {
+      const held=state.vls.find(v=>v.owner===faction && controlsObjective(state,v,u));
+      if (held && (held.contested || u.garrisonBuildingId || u.variant==='support')) {
+        const guard=myUnits.find(t=>!t.isVehicle && !t.isOfficer && !t.waypoints.length &&
+          (t.garrisonBuildingId || t.variant==='support' || held.contested) && controlsObjective(state,held,t));
+        if (guard===u) {
+          defend(state,held,u,cmds);
+          continue;
+        }
+      }
     }
 
     // Follow the lead element, keeping the command aura on the approach.
@@ -361,21 +346,13 @@ export function computeAiCommands(state, faction) {
     // has reached the far bank rejoins the central force.
     if (flank.includes(u) && trestle && !u.waypoints.length) {
       if (trestle.owner !== faction && (state.timeSec < 100 || u.x < -180)) {
-        if (dist2D(u.x, u.z, trestle.x, trestle.z) > trestle.radius * 0.8) {
-          cmds.push({
-            cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE',
-            x: trestle.x, z: trestle.z, facingYaw: forwardFacing
-          });
-        }
+        defend(state,trestle,u,cmds);
         continue;
       }
       if (trestle.owner === faction && u.x < -200) {
         const goal = state.vls.find(v => v.id === (isSouth ? 'vl3' : 'vl4'));
         if (goal && goal.owner !== faction) {
-          cmds.push({
-            cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE',
-            x: goal.x, z: goal.z, facingYaw: forwardFacing
-          });
+          defend(state,goal,u,cmds);
           continue;
         }
       }
@@ -444,29 +421,7 @@ export function computeAiCommands(state, faction) {
       }
     }
 
-    if (targetVl) {
-      const jitter = ((u.id.charCodeAt(u.id.length - 1) % 3) - 1) * (targetVl.id === 'vl1' ? 2.0 : 8.0);
-      const gx = Math.round(targetVl.x + jitter);
-      const gz = Math.round(targetVl.z);
-      const holdRadius = Math.max(22, (targetVl.radius || 28) * 0.78);
-      if (dist2D(u.x, u.z, targetVl.x, targetVl.z) > holdRadius) {
-        const ord =
-          u.modelKey === 'breach' && dist2D(u.x, u.z, gx, gz) < 110
-            ? 'ASSAULT'
-            : u.z * (isSouth ? 1 : -1) > 130
-              ? 'FAST_MOVE'
-              : 'ATTACK_MOVE';
-        cmds.push({
-          cmd: 'ORDER_UNITS',
-          faction,
-          unitIds: [u.id],
-          orderType: ord,
-          x: gx,
-          z: gz,
-          facingYaw: Number(forwardFacing.toFixed(2))
-        });
-      }
-    }
+    if (targetVl) defend(state,targetVl,u,cmds);
   }
 
   return cmds;

@@ -1,6 +1,7 @@
 // Battlefield-only 3D assets. Seeded placement keeps the two sides' scenery identical.
 import * as THREE from 'three';
 import { parcels, orchardRows } from './farmland.js';
+import { nearEarthwork } from './earthworks.js';
 import { isOrchard } from './scenario.js';
 import { INITIAL_BUILDINGS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt } from './mapData.js';
@@ -323,6 +324,7 @@ function placeTrees(kit, group, placements, canopy) {
 }
 
 function clearSite(x, z) {
+  if (nearEarthwork(x,z,1)) return false;
   if (Math.abs(x) > 478 || Math.abs(z) > 318) return false;
   if (!['field', 'urban', 'forest'].includes(getTerrainTypeAt(x, z))) return false;
   if (INITIAL_BUILDINGS.some(b => Math.abs(x - b.x) < b.width / 2 + 3 && Math.abs(z - b.z) < b.depth / 2 + 3)) return false;

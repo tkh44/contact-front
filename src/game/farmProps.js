@@ -1,3 +1,4 @@
+import { nearEarthwork } from './earthworks.js';
 import { parcels } from './farmland.js';
 import { isOrchard } from './scenario.js';
 
@@ -148,7 +149,7 @@ export function addFarmProps(THREE, worldGroup, map) {
   const stagingWidth = isOrchard ? 137 : 76;
   function place(name, x, z, angle, radius, scale = 1) {
     const r = radius * scale;
-    if (Math.abs(x) + r > 476 || Math.abs(z) + r > 316 ||
+    if (nearEarthwork(x,z,r) || Math.abs(x) + r > 476 || Math.abs(z) + r > 316 ||
         (Math.abs(x) < stagingWidth + r && Math.abs(z) > map.SETUP_ZONES.orelia.minZ - r) || ground(x,z) < 1.7) return;
     if (map.INITIAL_BUILDINGS.some(b => Math.abs(b.x-x) < b.width/2+r+2 && Math.abs(b.z-z) < b.depth/2+r+2) ||
         map.INITIAL_PROPS.some(p => (p.x-x)**2 + (p.z-z)**2 < (p.radius+r+2)**2) ||

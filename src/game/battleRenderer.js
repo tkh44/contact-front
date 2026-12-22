@@ -1,3 +1,4 @@
+import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, dressHouse, dressFlats } from './village.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
@@ -22,6 +23,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
 import { isOrchard } from './scenario.js';
+import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
 import { fieldMap, harvestShader } from './farmland.js';
@@ -1125,14 +1127,18 @@ export class BattleRenderer {
     const bounds = getMapBounds();
     const geo = new THREE.PlaneGeometry(bounds.width, bounds.depth, 240, 160);
     geo.rotateX(-Math.PI / 2);
+    refineEarthworks(geo);
     const pos = geo.attributes.position;
+    const soil = new Float32Array(pos.count * 2);
     const biomes = new Float32Array(pos.count * 4);
     for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i);
-      // Align the last earthwork row with the ends of the elevated bridge deck.
+      // Keep the deck-end sample at 46 m. Interpolate the additional
+      // earthwork rows on either side so no triangle folds back on itself.
       const z = pos.getZ(i);
-      const wz = !isOrchard && Math.abs(z) === 48 ? Math.sign(z) * 46 : z;
-      const wy = getGroundY(wx, wz);
+      const shift = isOrchard ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
+      const wz = z-Math.sign(z)*shift;
+      const wy = MapData.getGroundElevationAt(wx,wz,soil,i*2);
       pos.setXYZ(i, wx, wy, wz);
       const distance = Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx);
       biomes[i * 4] = MapData.isInForestAt(wx, wz) ? 1 : 0;
@@ -1140,6 +1146,7 @@ export class BattleRenderer {
       biomes[i * 4 + 2] = clamp((wy - 5.2) / 15, 0, 0.65);
       biomes[i * 4 + 3] = getTerrainKind(wx, wz) === 'urban' ? 1 : 0;
     }
+    geo.setAttribute('aSoil', new THREE.BufferAttribute(soil, 2));
     geo.setAttribute('aBiomeB', new THREE.BufferAttribute(biomes, 4));
     geo.computeVertexNormals();
 
@@ -1179,6 +1186,8 @@ export class BattleRenderer {
           '#include <common>',
           `#include <common>
           attribute vec4 aBiomeB;
+          attribute vec2 aSoil;
+          varying vec2 vSoil;
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
           varying vec3 vViewAxisX;
@@ -1188,6 +1197,7 @@ export class BattleRenderer {
           '#include <begin_vertex>',
           `#include <begin_vertex>
           vBiomeB = aBiomeB;
+          vSoil = aSoil;
           vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vViewAxisX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
           `
@@ -1212,6 +1222,7 @@ export class BattleRenderer {
           uniform vec2 uMapSize;
           uniform float uDeployPhase;
           uniform float uPlayerIsOrelia;
+          varying vec2 vSoil;
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
           varying vec3 vViewAxisX;
@@ -1340,6 +1351,20 @@ export class BattleRenderer {
           float wet = max(bank * (1.0 - smoothstep(0.04, 0.5, vWorldPos.y)), rut * trail);
           wet = max(wet, max(road, cobble) * smoothstep(0.64, 0.81, midN + 0.05 * microN) * 0.9);
           float pbrRoughness = mix(0.42 + 0.51 * nr.z, 0.32, wet * 0.78);
+
+          // Dark, compacted hollows, broken clay on the shoulders and
+          // streaked surface spoil. Reuse the mud and bark normal samples.
+          if (vSoil.x > .0) {
+            float rim = smoothstep(.1, .95, vSoil.y);
+            float chips = smoothstep(.53,.82,microN+.36*wear);
+            float soil = smoothstep(.02,.86,vSoil.x+wear*.42);
+            float grit = dot(mix(texMud,texForest,.18+.13*microN),lum);
+            vec3 stain = mix(vec3(.22,.175,.14),vec3(1.12,.82,.60),rim);
+            vec3 spoil = min(.32,grit)*stain*(.76+.42*microN+.44*chips);
+            blended = mix(blended,spoil,soil);
+            pbrNormalXZ = mix(pbrNormalXZ,(nrMud.xy+nrForest.xy-1.)*.88,soil);
+            pbrRoughness = mix(pbrRoughness,.52+.36*rim,soil);
+          }
 
           // Subtle setup-zone boundary stripe during 'deploy' phase
           if (uDeployPhase > 0.5) {
@@ -1789,6 +1814,7 @@ export class BattleRenderer {
         this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
       }
       addFarmProps(THREE, this.worldGroup, MapData);
+      dressEarthworks(this.worldGroup);
       buildHedgerows(this._woodlandKit, this.worldGroup);
     }
 
@@ -4662,7 +4688,7 @@ export class BattleRenderer {
     tag(center,label,color,risk,gap);
   }
 
-  _drawRoutes(ctx, tags) {
+  _drawRoutes(ctx, tags, planned=previewOrders(this._latestState,this.plannedOrders)) {
     const state = this._latestState;
     if (state?.phase !== 'battle') return;
     const selected = [...this.selectedUnitIds].map(id => this._unitRecords.get(id))
@@ -4702,7 +4728,7 @@ export class BattleRenderer {
       const u = rec.unitData;
       const route = [...u.waypoints];
       let pending = false;
-      for (const cmd of this.plannedOrders || []) {
+      for (const cmd of planned) {
         if (!cmd.unitIds?.includes(u.id) || cmd.cmd !== 'ORDER_UNITS') continue;
         pending = true;
         if (!cmd.queue || cmd.orderType === 'FIRE' || cmd.orderType === 'SMOKE_FIRE') route.length = 0;
@@ -4746,9 +4772,9 @@ export class BattleRenderer {
         return p;
       },tag,this._viewW,this._viewH);
     }
-    tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,this.plannedOrders || [],
+    tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,planned,
       (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag);
-    drawFireLanes(ctx,state,own,this.plannedOrders || [],fireAim,
+    drawFireLanes(ctx,state,own,planned,fireAim,
       (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion);
     const sneak = this.targetingMode === 'SNEAK';
     const fast = this.targetingMode === 'FAST_MOVE' || sneak;
@@ -4778,7 +4804,7 @@ export class BattleRenderer {
       const strikeKind = this.targetingMode === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
       this._drawStrike(ctx,{x:hover.x,z:hover.z,strikeKind},tag,'preview');
     }
-    for (const cmd of this.plannedOrders || []) {
+    for (const cmd of planned) {
       if (cmd.cmd === 'CALL_OFFMAP' && cmd.faction === this.playerFaction) this._drawStrike(ctx,cmd,tag,'planned');
     }
     for (const strike of state.pendingStrikes) {
@@ -4802,13 +4828,14 @@ export class BattleRenderer {
 
     const tags = [];
     const state = this._latestState;
+    const planned=state ? previewOrders(state,this.plannedOrders) : [];
     if (state) drawGarrison(ctx,state,{
       side:this.playerFaction, selected:this.selectedUnitIds,
       drag:this._rightDrag, hoverId:this._hoverWorld.buildingId, targeting:this.targetingMode,
-      pending:this.plannedOrders || [], showFloors:this.cutawayAll || this.targetingMode==='ASSAULT'
+      pending:planned, showFloors:this.cutawayAll || this.targetingMode==='ASSAULT'
     },(x,z,h)=>this.worldToScreen(x,getSurfaceY(x,z)+h,z),
       (p,label,color,risk,gap)=>tags.push({p,label,color,risk,gap}));
-    this._drawRoutes(ctx,tags);
+    this._drawRoutes(ctx,tags,planned);
 
     const blocked = [...(this.hudObstacles || [])];
     // 1. Victory Location floating tactical badges

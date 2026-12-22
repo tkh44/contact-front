@@ -36,7 +36,7 @@ function icon(key) {
   return `<svg class="brief-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 }
 
-function badge(side) {
+export function factionBadge(side) {
   // Distinct heraldry keeps the two banks recognizable without relying on colour.
   const shape = side === 'orelia'
     ? '<path d="M6 9h5l7 6 7-6h5L18 24ZM8 15l10 12 10-12-3 9-7 6-7-6Z"/><path d="m18 5 3 4-3 3-3-3Z"/>'
@@ -105,7 +105,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
         <div class="brief-metadata"><span>${brief.sector}</span><span>${icon('clock')}${brief.time} local</span></div>
         <h1>${brief.operation}</h1>
         ${reviewing ? '' : `<div class="choose-bank" role="group" aria-label="Choose a side">
-          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${badge(f)}<span>${f}<small>${f==='orelia'?'South':'North'} ${isOrchard?'road':'bank'}</small></span></button>`).join('')}
+          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${factionBadge(f)}<span>${f}<small>${f==='orelia'?'South':'North'} ${isOrchard?'road':'bank'}</small></span></button>`).join('')}
         </div>`}
         <div class="brief-story"><h2>${brief.heading}</h2><p>${brief.situation}</p></div>
         <div class="task-heading"><span>Suggested objectives</span><span>${reviewing ? held + ' / ' + brief.tasks.length + ' held' : points + ' pts'}</span></div>

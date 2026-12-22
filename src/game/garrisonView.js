@@ -1,3 +1,5 @@
+import { buildingControlsObjective, defaultWindowYaw } from './objectiveDefense.js';
+import { objectiveNames } from './commandPlan.js';
 import { WATCH_HALF_ANGLE, buildingIntel, buildingLabel, canEnter } from './garrison.js';
 import { getElevationAt } from './mapData.js';
 import { shotBlockPoint } from './simCore.js';
@@ -55,7 +57,7 @@ export function drawGarrison(ctx,state,controls,project,tag) {
     if (turning && own.some(canEnter)) drawWatch(ctx,state,b,drag.facingYaw,project);
     else if (hover && !inside && !drag && own.some(canEnter)) {
       const u=own.find(canEnter);
-      drawWatch(ctx,state,b,Math.atan2(b.x-u.x,b.z-u.z),project);
+      drawWatch(ctx,state,b,defaultWindowYaw(state,b,u),project);
     } else if (inside?.garrisonBuildingId && !targeting && !drag && (!hoverId || hover)) {
       const plan = pending.findLast(c=>c.buildingId===b.id && c.unitIds?.includes(inside.id) && Number.isFinite(c.facingYaw));
       drawWatch(ctx,state,b,plan?.facingYaw ?? inside.windowYaw ?? inside.hullYaw,project);
@@ -64,7 +66,9 @@ export function drawGarrison(ctx,state,controls,project,tag) {
     if (hover || inside) {
       const intel=buildingIntel(state,b,side,pending);
       const risk=intel.enemy || intel.progress!==null;
-      const label = buildingLabel(b,intel,hover && targeting==='ASSAULT');
+      const index=state.vls.findIndex(v=>buildingControlsObjective(state,v,b));
+      const label = buildingLabel(b,intel,hover && targeting==='ASSAULT') +
+        (index>=0 && !risk && !targeting ? ' · Holds '+objectiveNames[index] : '');
       // Keep the activity line clear of the interior and the men at windows.
       const edge=Math.max(...[-1,1].flatMap(i=>[-1,1].map(j=>
         Math.abs(p.y-project(b.x+i*b.width/2,b.z+j*b.depth/2,1.5).y))));

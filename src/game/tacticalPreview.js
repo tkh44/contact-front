@@ -1,3 +1,7 @@
+import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
+import { flagAt } from './objectiveOrders.js';
+import { earthworkAt, earthworkPoint, traverse } from './earthworks.js';
+import { objectiveNames } from './commandPlan.js';
 import { canEnter } from './garrison.js';
 import { seekCoverPoints, rallyInfo, SEEK_COVER_RADIUS } from './simCore.js';
 
@@ -55,6 +59,47 @@ export function rallyOfficer(state, group, pending) {
 
 export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
   if (state.phase !== 'battle' || !group.length) return;
+  if (aim && (!mode || mode==='ATTACK_MOVE') && !aim.hoverUnitId && !aim.buildingId) {
+    const flag=flagAt(state,aim.x,aim.z);
+    const work=earthworkAt(aim.x,aim.z);
+    const color='#9ceaca';
+    if (flag && group.some(canEnter)) {
+      const orders=planObjectiveDefense(state,flag,group.filter(u=>canEnter(u)||u.isVehicle),pending);
+      const center=project(flag.x,flag.z);
+      ctx.save();
+      for (const order of orders) {
+        const p=project(order.x,order.z);
+        if (p.visible===false) continue;
+        mark(ctx,p,color,7);
+      }
+      const name=objectiveNames[state.vls.indexOf(flag)];
+      const house=orders.length===1 && state.buildings.find(b=>b.id===orders[0].buildingId);
+      tag(center,house ? name+' · '+house.name : 'Secure '+name+' · Take positions',color,false,45);
+      ctx.restore();
+      return;
+    }
+    if (work && group.some(canEnter)) {
+      const index=state.vls.findIndex(v=>controlsObjective(state,v,work));
+      const label=(work.kind==='trench'?'Trench':'Crater')+' · High cover'+
+        (index>=0 ? ' · Holds '+objectiveNames[index] : '');
+      ctx.save();
+      ctx.beginPath();
+      for (let i=0;i<=48;i++) {
+        const t=i/48, a=t*Math.PI*2;
+        const x=work.rx*(work.kind==='trench' ? 1-Math.abs(4*t-2) : Math.cos(a));
+        const z=work.kind==='trench' ? traverse(work,x)+(t<=.5?1:-1)*work.rz : work.rz*Math.sin(a);
+        const p=earthworkPoint(work,x,z), v=project(p.x,p.z);
+        if (i) ctx.lineTo(v.x,v.y); else ctx.moveTo(v.x,v.y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle=color;
+      ctx.lineWidth=1.4;
+      ctx.stroke();
+      ctx.restore();
+      tag(project(work.x,work.z),label,color,false,33);
+      return;
+    }
+  }
   const officer = rallyOfficer(state,group,pending);
   if (mode === 'SEEK_COVER' && aim) {
     const sites = seekCoverPoints(state,group.filter(canEnter),aim.x,aim.z);
@@ -81,7 +126,7 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     }
     const text = !list.length ? 'NO POSITION' : !protectedCount ? 'OPEN GROUND' :
       list.length > 1 ? protectedCount + ' / ' + list.length + ' IN COVER' :
-      list[0].coverQuality.toUpperCase() + ' COVER';
+      (earthworkAt(list[0].x,list[0].z)?.kind.toUpperCase() || list[0].coverQuality.toUpperCase()) + ' COVER';
     tag(origin,text,color,!protectedCount,gap);
     ctx.restore();
   } else if (!mode && officer) {

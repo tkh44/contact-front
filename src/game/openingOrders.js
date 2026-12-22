@@ -2,7 +2,7 @@ import { isOrchard } from './scenario.js';
 // Opening orders are ordinary player commands. Once accepted there is no AI
 // controlling the platoon, and the usual pause, undo and replay rules apply.
 export const openings = isOrchard ? [
-  { id: 'secure', name: 'Secure two', detail: 'Scouts take the near flag. Armor and infantry advance to the Junction. Mortars stay back.' },
+  { id: 'secure', name: 'Secure two', detail: 'Scouts take the near flag. Infantry take cover overlooking the Junction. Armor supports them. Mortars stay back.' },
   { id: 'flank', name: 'Wide flank', detail: 'Take both farms with scouts, rifles and armor. Cover the Junction with the gun team.' },
   { id: 'guard', name: 'Hold close', detail: 'Gather at the near flag. Leave scouts there, then send the rest to the Junction.' }
 ] : [
@@ -53,11 +53,11 @@ export function openingOrders(state, faction, kind, pending, committed) {
   return [...groups].flatMap(([goal, unitIds]) => {
     const move = {
       cmd: 'ORDER_UNITS', faction, orderType: 'ATTACK_MOVE', unitIds,
-      x: goal.x, z: goal.z, facingYaw: sign > 0 ? Math.PI : 0
+      x: goal.x, z: goal.z, ...(goal.id ? {objectiveId:goal.id} : {}), facingYaw: sign > 0 ? Math.PI : 0
     };
     if (!isOrchard || goal !== far) return [move];
     // The direct diagonal exposes armor to the center road. Pass behind
     // the trees before turning toward the far flag.
-    return [{ ...move, x: 175 * sign, z: 155 * sign }, { ...move, queue: true }];
+    return [{ ...move, objectiveId:undefined, x: 175 * sign, z: 155 * sign }, { ...move, queue: true }];
   });
 }

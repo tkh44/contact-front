@@ -1,0 +1,146 @@
+// Each faction has four rows in the preview sheet baked from the game meshes.
+export const previewKeys = ['rifle','command','scout','breach','atgm','support','engineer','tank',
+  'btr','ifv','cavalry','recon','mortar_light','mortar_medium','at_gun','field_gun'];
+
+import { unitInsignia } from './insignia.js';
+import { buildTaskForce, FORCE_BUDGET } from './simCore.js';
+
+const presets = [
+  ['balanced','Balanced force','Infantry with armor'],
+  ['armor','Armored column','Lead with two tanks'],
+  ['infantry','Light infantry','Control more ground'],
+  ['mobile','Mechanized','Carry troops forward'],
+  ['guns','Gun line','Mortars and field guns']
+];
+
+const sections = [
+  ['infantry','Infantry',['rifle','scout','command','support','atgm','breach','engineer']],
+  ['vehicles','Vehicles',['tank','ifv','btr','cavalry','recon']],
+  ['guns','Crew weapons',['mortar_light','mortar_medium','at_gun','field_gun']],
+  ['support','Off-map',['mortar_he','mortar_smoke']]
+];
+
+const fieldNotes = {
+  guns:'Move a crew into position and let it set up. Guns fire at visible targets. Mortars wait for your fire order.',
+  support:'These calls come from outside the map. Each purchase adds the listed number of calls. You still need a field unit to deploy.'
+};
+
+const labels={
+  rifle:['Rifle squad','Capture and hold ground · 2 anti-tank rounds'],
+  scout:['Scout patrol','Scout ahead · 305 m sight range'],
+  command:['Command team','Rally nearby troops and scout by drone'],
+  support:['Machine gun team','Suppress infantry from a fixed position'],
+  atgm:['Anti-tank missiles','Ambush armor from cover'],
+  breach:['Breach team','Clear occupied buildings at close range'],
+  engineer:['Engineers','Repair stationary vehicles within 14 m'],
+  tank:['Battle tank','Break through defenses and engage armor'],
+  ifv:['Tracked IFV','Carry one squad and provide covering fire'],
+  btr:['Wheeled carrier','Carry one squad with 30 mm fire support'],
+  cavalry:['Light cavalry','Transport three scouts at speed'],
+  recon:['Recon vehicle','Scout roads with 295 m sight range'],
+  mortar_light:['60 mm light mortar','Smoke or explosive rounds · 45–320 m'],
+  mortar_medium:['82 mm mortar','Heavy indirect fire · 65–420 m'],
+  at_gun:['100 mm anti-tank gun','Cover an approach out to 275 m'],
+  field_gun:['122 mm field gun','Destroy defended buildings out to 255 m'],
+  mortar_he:['Explosive barrage','Call in a bombardment on a fixed target'],
+  mortar_smoke:['Smoke screen','Conceal an advance or a withdrawal']
+};
+
+function portrait(u, key) {
+  if (u.category==='support') {
+    const path = u.supportKind==='he'
+      ? 'M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12ZM12 1V8M12 16V23M1 12H8M16 12H23'
+      : 'M2 20H22M5 16C0 16 2 10 5 10C4 6 9 4 12 8C13 1 22 4 19 9C21 14 13 14 14 10';
+    return `<svg class="force-call" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="${path}"/></svg>`;
+  }
+  const n=previewKeys.indexOf(key)+(u.faction==='severia'?16:0);
+  return `<span class="force-portrait" aria-hidden="true" style="background-position:${n%4*100/3}% ${Math.floor(n/4)*100/7}%"></span>`;
+}
+
+function row({u,key,qty},remaining,summary) {
+  const [label,role]=labels[key];
+  const calls=u.category==='support';
+  const spec=calls ? '+'+u.charges+' calls' : u.isVehicle ? u.shortName : u.squadSize+' troops';
+  const description=key==='ifv' && u.mobility==='amphibious' ? 'Cross the ford with one squad aboard' : role;
+  const title=(u.name+' · '+summary(u)).replaceAll('"','&quot;');
+  const deficit=u.cost-remaining;
+  return `
+    <div class="force-line ${qty?'assigned':''}" data-unit="${u.id}" title="${title}">
+      ${portrait(u,key)}
+      <div class="force-info"><strong>${label}</strong> <span>${spec}</span><small>${description}</small></div>
+      <span class="unit-price">${u.cost} pt</span>
+      <div class="quantity">
+        <button type="button" aria-label="Remove ${label}" data-req-remove="${u.id}" ${qty?'':'disabled'}>−</button>
+        <output aria-label="${label} selected">${qty}</output>
+        <button type="button" aria-label="Add ${label}" data-req-add="${u.id}"
+          ${deficit>0?`disabled title="Free ${deficit} more points to add ${label}"`:''}>+</button>
+      </div>
+    </div>`;
+}
+
+export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo}) {
+  const remaining=FORCE_BUDGET-spent;
+  const counts=new Map();
+  for (const id of loadout) counts.set(id,(counts.get(id)||0)+1);
+  const groups=sections.map(([id,name,keys])=>{
+    const items=keys.flatMap(key=>{
+      const u=catalog.find(entry=>entry.id.slice(4)===key);
+      return u ? [{key,u,qty:counts.get(u.id)||0}] : [];
+    });
+    return {id,name,items,qty:items.reduce((n,item)=>n+item.qty,0)};
+  });
+  const size=groups.filter(g=>g.id!=='support').reduce((n,g)=>n+g.qty,0);
+  const calls=groups.find(g=>g.id==='support').items.reduce((n,{u,qty})=>n+u.charges*qty,0);
+  const presetButtons=presets.map(([id,name,detail])=>{
+    const preset=buildTaskForce(faction,id);
+    const current=preset.length===loadout.length && preset.every((type,i)=>loadout[i]===type);
+    return `<button type="button" ${id==='balanced'?'id="btn-req-preset"':''} data-force="${id}" aria-pressed="${current}">
+      <strong>${name}</strong><small>${detail}</small></button>`;
+  }).join('');
+  const roster=groups.filter(g=>g.qty).map(g=>`
+    <div class="force-group"><h4>${g.name}</h4>
+      ${g.items.filter(item=>item.qty).map(({key,u,qty})=>`
+        <button type="button" data-show-unit="${u.id}" data-section="${g.id}" title="Edit ${labels[key][0]}">
+          ${unitInsignia(u.category==='support'?{variant:'mortar_medium'}:u)}
+          <span>${labels[key][0]}</span><b>${u.category==='support'?qty*u.charges+' calls':'×'+qty}</b>
+        </button>`).join('')}
+    </div>`).join('');
+  const ready=size>0;
+  const tip=!ready ? 'Add a field unit to start.' : catalog.every(u=>u.cost>remaining) ?
+    'Remove a unit to free up points.' : 'Use + and − to adjust your force.';
+  return `
+    <section class="force-workspace">
+      <div class="force-presets" role="group" aria-label="Choose a starting force">${presetButtons}</div>
+      <div class="force-editor">
+        <section class="force-catalog" aria-label="Available units">
+          <div class="force-filters" role="group" aria-label="Unit category">
+            ${groups.map(g=>`<button type="button" data-unit-group="${g.id}" aria-pressed="${section===g.id}">${g.name}</button>`).join('')}
+          </div>
+          <div class="force-list" aria-label="Unit quantities">
+            ${groups.map(g=>`<div data-catalog="${g.id}" aria-label="${g.name}" role="group" ${g.id===section?'':'hidden'}>
+              ${g.items.map(item=>row(item,remaining,summary)).join('')}
+              ${fieldNotes[g.id]?`<p class="force-note">${fieldNotes[g.id]}</p>`:''}</div>`).join('')}
+          </div>
+        </section>
+        <aside class="force-roster">
+          <div class="force-heading"><h3>Your force</h3><button type="button" id="btn-req-clear" ${!loadout.length?'disabled':''}>Clear force</button></div>
+          <div class="force-strength" role="status">${size} field unit${size===1?'':'s'} · ${calls} off-map call${calls===1?'':'s'}</div>
+          <div class="force-group-list">${roster || '<p>Choose a starting force above or add units with +.</p>'}</div>
+        </aside>
+      </div>
+    </section>
+    <footer class="force-actions">
+      <div class="force-total" role="status">
+        <div><strong>${remaining.toLocaleString('en-US')} pts left</strong>
+          <span>${spent.toLocaleString('en-US')} / ${FORCE_BUDGET.toLocaleString('en-US')} spent</span></div>
+        <div class="force-budget"><i style="inline-size:${Math.min(100,100*spent/FORCE_BUDGET)}%"></i></div>
+      </div>
+      <p>${tip}</p>
+      ${solo?`<div class="chip-row">
+        <button type="button" class="btn" id="btn-deploy-arrange" ${ready?'':'disabled'}>Place units first</button>
+        <button type="button" class="btn btn-primary" id="btn-deploy-launch" ${ready?'':'disabled'}>Start battle
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+        </button>
+      </div>`:''}
+    </footer>`;
+}

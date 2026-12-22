@@ -5,6 +5,7 @@ process.env.CONTACT_FRONT_MAP = 'orchard';
 require('./runSimCli.js');
 const { BattleRenderer } = require('./battleRenderer.js');
 const { createInitialMapObjects, getTerrainTypeAt } = require('./mapData.js');
+const { EARTHWORKS } = require('./earthworks.js');
 const { orchardRows } = require('./farmland.js');
 const { buildWoodland, createWoodlandKit } = require('./worldModels.js');
 
@@ -17,9 +18,14 @@ test('Vale terrain has no bridge row or wet banks and follows the actual setup a
   renderer._buildTerrainAndRiver();
   assert.equal(renderer.waterMesh, undefined);
   const { position, aBiomeB } = renderer.terrainMesh.geometry.attributes;
+  const {widthSegments:nx,heightSegments:nz,height} = renderer.terrainMesh.geometry.parameters;
   for (let i = 0; i < position.count; i++) {
     assert.equal(aBiomeB.getY(i), 0);
-    assert.ok(Math.abs(position.getZ(i)) % 4 === 0);
+    // Only the excavated patches and their transition triangles subdivide
+    // the 4 m grid. The Siversk bridge alignment must not leak into Vale.
+    if (i<(nx+1)*(nz+1)) assert.equal(position.getZ(i),Math.floor(i/(nx+1))*4-height/2);
+    else if (Math.abs(position.getZ(i)) % 4 !== 0)
+      assert.ok(EARTHWORKS.some(w=>Math.hypot(w.x-position.getX(i),w.z-position.getZ(i)) < w.rx+17));
   }
   const shader = { ...ShaderLib.standard, uniforms: {} };
   renderer.terrainMesh.material.onBeforeCompile(shader);

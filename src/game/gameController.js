@@ -1,3 +1,6 @@
+import { earthworkAt } from './earthworks.js';
+import { markObjective } from './objectiveOrders.js';
+import { controlsObjective } from './objectiveDefense.js';
 import { mapId, mapName, isOrchard } from './scenario.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
@@ -6,7 +9,8 @@ import { canEnter, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
 import { reviewPanel } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
-import { boardMarkup, connectBoard } from './briefingBoard.js';
+import { forcePlanner } from './forcePlanner.js';
+import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { missionFor, dispatchFor } from './mission.js';
 import { readSave, restoreSave, writeSave } from './soloSave.js';
 import { openingOrders, openings } from './openingOrders.js';
@@ -299,7 +303,7 @@ export function initPlayableGame(rootEl) {
             <span id="minimap-coords">0, 0</span>
           </div>
           <canvas id="game-minimap-canvas" width="260" height="174" aria-label="Battlefield map"></canvas>
-          <div class="map-help" hidden>Click a unit to select · Right-click to move · Shift queues · O closes map</div>
+          <div class="map-help" hidden>Right-click a flag to hold it from cover · Shift queues · O closes map</div>
         </div>
       </div>
 
@@ -531,7 +535,7 @@ export function initPlayableGame(rootEl) {
           ? 'Press P. Choose Secure two and confirm to advance. The mortar stays back.'
           : 'Select rifles with 2. Press Q, then click Junction at the top.'],
         ['Start the clock', 'Press Space to move at half speed. Press it again anytime to pause and change orders.'],
-        ['Watch the Junction', 'Press T to ride with your scouts. The game will pause when your first unit has a shot.'],
+        ['Watch the Junction', 'Press T to follow your scouts. Houses overlooking a flag can hold it. The game pauses at first contact.'],
         ['First contact', encounter && pendingLocalCmds.length
           ? 'Space runs your orders. Watch the firing arrows to see who is engaging whom.'
           : firstEngagement?.hint],
@@ -731,9 +735,11 @@ export function initPlayableGame(rootEl) {
   function enqueueCommand(cmd, continuation = false) {
     if (!state || state.done || mode === 'replay') return;
     if (proposal) setMapOpen(false);
+    cmd=markObjective(state,cmd);
     if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
       const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
-      const label = action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
+      const flag=cmd.objectiveId && state.vls.find(v=>v.id===cmd.objectiveId);
+      const label = flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
         : action.replaceAll('_', ' ').toUpperCase();
       const group = action === 'SEEK_COVER' ? getSelectedOwnUnits().filter(canEnter) : null;
       const destination = group ? seekCoverPoints(state,group,cmd.x,cmd.z).values().next().value || cmd : cmd;
@@ -1544,7 +1550,7 @@ export function initPlayableGame(rootEl) {
               type="button"
               class="hud-vl-pill ${ownerClass}"
               data-focus-vl="${idx}"
-              title="${vl.name} (${vl.contested ? 'Contested' : vl.owner || 'Neutral'}) · Click to view · Right-click to send selected units"
+              title="${vl.name} (${vl.contested ? 'Contested' : vl.owner || 'Neutral'}) · Click to view · Right-click to secure from nearby cover"
             >
               <span class="hud-vl-dot"></span>
               <span>${objectiveNames[idx]}</span><b></b>
@@ -1578,7 +1584,7 @@ export function initPlayableGame(rootEl) {
       btn.classList.toggle('under-attack',Boolean(vl.attacked && vl.owner === playerFaction));
       btn.classList.toggle('contested',Boolean(vl.contested));
       btn.title = vl.name + ' · ' + vl.points + ' pts · ' + (vl.owner || 'Neutral') +
-        (status ? ' · ' + status : '') + ' · Click to view · Right-click to send selected units';
+        (status ? ' · ' + status : '') + ' · Click to view · Right-click to secure from nearby cover';
       const pct = Math.min(100, Math.round(Math.abs(vl.capture)/.65));
       btn.style.setProperty('--control',pct+'%');
       btn.style.setProperty('--controlling',vl.capture >= 0 ? 'var(--faction-orelia)' : 'var(--faction-severia)');
@@ -1720,6 +1726,9 @@ export function initPlayableGame(rootEl) {
     }
     const building = state.buildings.find(b=>b.id === (primary.breach?.buildingId || primary.garrisonBuildingId));
     const inHouse = building && primary.faction === playerFaction;
+    const position = !primary.isVehicle && !inHouse && earthworkAt(primary.x,primary.z);
+    const flagIndex = primary.faction===playerFaction && !primary.carrierId && primary.moraleState!=='Routed'
+      ? state.vls.findIndex(v=>controlsObjective(state,v,primary)) : -1;
     const moraleName = primary.moraleState || 'Stable';
     const moraleColor = getMoraleTone(moraleName);
     const suppression = Math.round(clamp(primary.suppression ?? 0, 0, 100));
@@ -1782,7 +1791,7 @@ export function initPlayableGame(rootEl) {
     } else {
       const soldiers = primary.soldiers || [];
       const aliveCount = soldiers.filter((s) => s.alive).length;
-      const coverLabel = primary.garrisonBuildingId ? 'INDOORS' : String(primary.coverQuality || 'open').toUpperCase();
+      const coverLabel = primary.garrisonBuildingId ? 'INDOORS' : position ? position.kind.toUpperCase() : String(primary.coverQuality || 'open').toUpperCase();
       bodyDetail = `
         <div class="card-meta">
           <span class="muted">SQUAD (${aliveCount}/${soldiers.length}) · COVER: ${coverLabel}</span>
@@ -1807,7 +1816,7 @@ export function initPlayableGame(rootEl) {
           <strong style="font-size: var(--text-sm);">${primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
             ${weaponStatus(primary).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
-              : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${primary.inOfficerAura ? ' · OFFICER AURA' : ''}
+              : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveNames[flagIndex].toUpperCase() : primary.inOfficerAura ? ' · OFFICER AURA' : ''}
           </div>
         </div>
         <span class="badge" style="border-color: ${moraleColor}; color: ${moraleColor};">${moraleName.toUpperCase()}</span>
@@ -2065,7 +2074,7 @@ export function initPlayableGame(rootEl) {
     desk.hidden = true;
     openingToggle.setAttribute('aria-expanded','false');
     mapPanel.classList.remove('planning');
-    mapHelp.textContent = 'Click a unit to select · Right-click to move · Shift queues · O closes map';
+    mapHelp.textContent = 'Right-click a flag to hold it from cover · Shift queues · O closes map';
   }
   function previewOpening(kind) {
     const orders = availableReserves(kind);
@@ -2525,60 +2534,46 @@ export function initPlayableGame(rootEl) {
     briefingModalEl.querySelector('#btn-close-briefing').focus({preventScroll:true});
   }
 
-  function renderBriefingModal() {
+  function renderBriefingModal(section) {
     const focus = document.activeElement;
     const field = ['data-req-add', 'data-req-remove', 'data-force', 'data-set-mode', 'data-set-faction'].find(attr => focus?.hasAttribute(attr));
-    const scroll = briefingModalEl.querySelector('.game-modal-card')?.scrollTop || 0;
+    const previous = briefingModalEl.querySelector('.force-planner');
+    const keep = !section && previous;
+    section ??= previous?.querySelector('[data-unit-group][aria-pressed="true"]')?.dataset.unitGroup || 'infantry';
+    const positions = ['.game-modal-card','.force-list','.force-group-list','.force-workspace'].map(selector =>
+      [selector, keep && briefingModalEl.querySelector(selector)?.scrollTop || 0]);
     const catalog = UNIT_CATALOG?.[playerFaction] || [];
     const canDeploy = loadouts[playerFaction].some(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
     const curLoadout = loadouts[playerFaction] || [];
     const spent = calcLoadoutCost(playerFaction);
-    const remaining = BUDGET_CAP - spent;
-    const pct = clamp(Math.round((spent / BUDGET_CAP) * 100), 0, 100);
-    const counts = new Map();
-    curLoadout.forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
-
     briefingModalEl.innerHTML = `
       <div class="game-modal-card force-planner" role="dialog" aria-modal="true" aria-label="Plan deployment">
-        <div class="card-meta">
+        <header class="force-head">
           <div>
             <p class="eyebrow">${mapName} · ${missionFor(playerFaction).operation}</p>
             <h2>${mode === 'replay' ? 'Replays' : mode === 'mp' ? 'Multiplayer' : 'Plan deployment'}</h2>
           </div>
+          <div class="force-side" role="group" aria-label="Choose faction" ${mode==='replay'?'hidden':''}>
+            ${['orelia','severia'].map(f=>`<button type="button" class="chip ${playerFaction===f?'is-active':''}" data-set-faction="${f}">
+              ${factionBadge(f)}<span>${f==='orelia'?'Orelia':'Severia'}<small>${f==='orelia'?'South':'North'} ${isOrchard?'road':'bank'}</small></span></button>`).join('')}
+          </div>
           <div class="chip-row">
-            <label class="mix-slider">Volume
-              <input type="range" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
+            <label class="mix-slider" title="Volume">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.7">
+                <path d="M3 9H7L13 4V20L7 15H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19"/>
+              </svg>
+              <input type="range" aria-label="Volume" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
               <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
             </label>
+            ${mode!=='ai' ? '<button type="button" class="btn" data-set-mode="ai">Solo battle</button>':''}
+            ${multiplayerEnabled && !isOrchard && mode!=='mp' ? '<button type="button" class="btn" data-set-mode="mp">Multiplayer</button>':''}
+            ${mode!=='replay' ? '<button type="button" class="btn" data-set-mode="replay">Replays</button>':''}
             <button class="btn" data-jump-tab="overview">Field manual</button>
             ${savedSession?.mode === 'ai' && state.phase === 'battle' ? `<button type="button" class="btn" id="save-battle" title="One local save in this browser">${savedBattle() ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
             ${hasMatch ? '<button class="btn" id="btn-main-menu">End session</button>' : ''}
             <button class="btn" id="btn-close-briefing">${hasMatch ? 'Resume' : 'Back'}</button>
           </div>
-        </div>
-
-        <div class="card-meta">
-          <div class="chip-row" role="group" aria-label="Game Mode">
-            <button type="button" class="chip ${mode === 'ai' ? 'is-active' : ''}" data-set-mode="ai">
-              Solo battle
-            </button>
-            ${multiplayerEnabled && !isOrchard ? `<button type="button" class="chip ${mode === 'mp' ? 'is-active' : ''}" data-set-mode="mp">
-              Multiplayer
-            </button>` : ''}
-            <button type="button" class="chip ${mode === 'replay' ? 'is-active' : ''}" data-set-mode="replay">
-              Replays
-            </button>
-          </div>
-
-          <div class="chip-row" role="group" aria-label="Choose Faction" ${mode === 'replay' ? 'hidden' : ''}>
-            <button type="button" class="chip ${playerFaction === 'orelia' ? 'is-active' : ''}" data-set-faction="orelia">
-              Orelia · South
-            </button>
-            <button type="button" class="chip ${playerFaction === 'severia' ? 'is-active' : ''}" data-set-faction="severia">
-              Severia · North
-            </button>
-          </div>
-        </div>
+        </header>
 
         ${
           multiplayerEnabled && !isOrchard && mode === 'mp'
@@ -2628,65 +2623,24 @@ export function initPlayableGame(rootEl) {
             : ''
         }
 
-        ${
-          mode !== 'replay'
-            ? `
-          <div class="force-options">
-            <div class="chip-row" role="group" aria-label="Force presets">
-              <button type="button" class="chip" id="btn-req-preset" data-force="balanced">Balanced force</button>
-              <button type="button" class="chip" data-force="armor">Armored column</button>
-              <button type="button" class="chip" data-force="infantry">Light infantry</button>
-              <button type="button" class="chip" data-force="mobile">Mechanized</button>
-              <button type="button" class="chip" data-force="guns">Gun line</button>
-              <button type="button" class="chip" id="btn-req-clear">Clear force</button>
-            </div>
-            <div class="force-total" role="status">
-              <strong>${remaining} pts left</strong> · ${spent} / ${BUDGET_CAP}
-              <div class="force-budget"><i style="inline-size: ${pct}%"></i></div>
-            </div>
-          </div>
-          <div class="force-list" aria-label="Unit quantities">
-            ${catalog.map(u => {
-              const id = u.id || u.typeId;
-              const qty = counts.get(id) || 0;
-              const name = u.name.replaceAll('"', '&quot;');
-              const mark = u.category === 'support' ? { variant: 'support' } : u;
-              return `
-                <div class="force-line ${qty ? 'assigned' : ''}" title="${formatCatalogSummary(u)}">
-                  ${unitInsignia(mark)}
-                  <div><strong>${u.name}</strong><small>${u.role}</small></div>
-                  <span class="unit-price">${u.cost} pt</span>
-                  <div class="quantity">
-                    <button type="button" aria-label="Remove ${name}" data-req-remove="${id}" ${qty ? '' : 'disabled'}>−</button>
-                    <output>${qty}</output>
-                    <button type="button" aria-label="Add ${name}" data-req-add="${id}" ${remaining >= u.cost ? '' : 'disabled'}>+</button>
-                  </div>
-                </div>`;
-            }).join('')}
-          </div>
-          <footer class="force-actions">
-            <div>
-              <strong>${curLoadout.filter(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support').length} field units</strong>
-              <p>${canDeploy ? missionFor(playerFaction).heading + ' · ' + missionFor(playerFaction).sector : 'Add a field unit to deploy.'}</p>
-            </div>
-            ${mode === 'ai' ? `<div class="chip-row">
-              <button type="button" class="btn" id="btn-deploy-arrange" ${!canDeploy ? 'disabled' : ''}>Place units first</button>
-              <button type="button" class="btn btn-primary" id="btn-deploy-launch" ${!canDeploy ? 'disabled' : ''}>Start battle</button>
-            </div>` : ''}
-          </footer>`
-            : ''
-        }
+        ${mode==='replay' ? '' : forcePlanner({
+          faction:playerFaction, catalog, loadout:curLoadout, spent, section,
+          summary:formatCatalogSummary, solo:mode==='ai'
+        })}
       </div>
     `;
 
-    briefingModalEl.querySelector('.game-modal-card').scrollTop = scroll;
-    for (const button of briefingModalEl.querySelectorAll('[data-set-faction], [data-set-mode]')) {
+    for (const [selector,top] of positions) {
+      const panel=briefingModalEl.querySelector(selector);
+      if (panel) panel.scrollTop=top;
+    }
+    for (const button of briefingModalEl.querySelectorAll('[data-set-faction]')) {
       button.setAttribute('aria-pressed', String(button.classList.contains('is-active')));
     }
     if (field) {
       const target = briefingModalEl.querySelector(`[${field}="${focus.getAttribute(field)}"]`);
       const next = target?.disabled ? target.parentElement.querySelector('button:enabled') : target;
-      next?.focus({ preventScroll: true });
+      (next || briefingModalEl.querySelector('#btn-close-briefing'))?.focus({ preventScroll: true });
     }
     bindSessionActions();
 
@@ -2708,19 +2662,34 @@ export function initPlayableGame(rootEl) {
     });
 
     for (const button of briefingModalEl.querySelectorAll('[data-force]')) {
-      const preset = buildTaskForce(playerFaction, button.dataset.force);
-      const active = preset.length === curLoadout.length && preset.every((id,i) => curLoadout[i] === id);
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-pressed', String(active));
       button.onclick = () => {
-        loadouts[playerFaction] = preset;
-        renderBriefingModal();
+        const scheme=button.dataset.force;
+        loadouts[playerFaction] = buildTaskForce(playerFaction, scheme);
+        renderBriefingModal(({armor:'vehicles', mobile:'vehicles', guns:'guns'})[scheme] || 'infantry');
+      };
+    }
+
+    for (const button of briefingModalEl.querySelectorAll('[data-unit-group], [data-show-unit]')) {
+      button.onclick = () => {
+        const {unitGroup,showUnit,section}=button.dataset;
+        const category=unitGroup || section;
+        for (const tab of briefingModalEl.querySelectorAll('[data-unit-group]')) {
+          tab.setAttribute('aria-pressed',String(tab.dataset.unitGroup===category));
+        }
+        for (const group of briefingModalEl.querySelectorAll('[data-catalog]')) group.hidden=group.dataset.catalog!==category;
+        briefingModalEl.querySelector('.force-list').scrollTop=0;
+        if (showUnit) {
+          const row=briefingModalEl.querySelector(`[data-unit="${showUnit}"]`);
+          row.querySelector('button:enabled')?.focus({preventScroll:true});
+          row.scrollIntoView?.({block:'nearest'});
+        }
       };
     }
 
     briefingModalEl.querySelector('#btn-req-clear')?.addEventListener('click', () => {
       loadouts[playerFaction] = [];
-      renderBriefingModal();
+      renderBriefingModal('infantry');
+      briefingModalEl.querySelector('[data-req-add]:enabled')?.focus({preventScroll:true});
     });
 
     briefingModalEl.querySelectorAll('[data-req-add]').forEach((btn) => {

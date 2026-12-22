@@ -1,3 +1,4 @@
+import { controlsObjective } from './objectiveDefense.js';
 import { isOrchard } from './scenario.js';
 // One click can produce multiple sim commands (infantry garrison, armor cover).
 // Keep the click boundaries out of the replay and multiplayer wire format.
@@ -92,5 +93,5 @@ export function idleUnits(state, side, pending) {
   return state.units.filter(u=>u.alive && !u.carrierId && u.faction === side && !busy.has(u.id) &&
     u.order === 'IDLE' && !u.waypoints.length && !u.fireOrder && !u.autoTargetId &&
     !u.holdFire && !u.garrisonBuildingId && !u.repairingId && u.speed < .25 &&
-    u.moraleState === 'Stable' && !state.vls.some(v=>Math.hypot(u.x-v.x,u.z-v.z) <= v.radius));
+    u.moraleState === 'Stable' && !state.vls.some(v=>controlsObjective(state,v,u)));
 }

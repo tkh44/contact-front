@@ -1,3 +1,8 @@
+import { earthworkAt, earthworkSpots } from './earthworks.js';
+import { controlsObjective, defaultWindowYaw } from './objectiveDefense.js';
+import { resolveObjectiveOrder } from './objectiveOrders.js';
+import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
+export { isInsideBuilding };
 import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { canEnter, watching, windowSlots, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
@@ -634,20 +639,6 @@ function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
 }
 
-export function isInsideBuilding(b, x, z, pad = 0) {
-  if (!b) return false;
-  const hw = b.width * 0.5 + pad;
-  const hd = b.depth * 0.5 + pad;
-  // Account for 90-deg rotated footprints cleanly
-  const cosR = Math.cos(-b.rotY || 0);
-  const sinR = Math.sin(-b.rotY || 0);
-  const dx = x - b.x;
-  const dz = z - b.z;
-  const lx = dx * cosR - dz * sinR;
-  const lz = dx * sinR + dz * cosR;
-  return Math.abs(lx) <= hw && Math.abs(lz) <= hd;
-}
-
 function pushOutOfBuilding(b, x, z, pad = 2.4) {
   const hw = b.width * 0.5 + pad;
   const hd = b.depth * 0.5 + pad;
@@ -671,54 +662,6 @@ function pushOutOfBuilding(b, x, z, pad = 2.4) {
     x: b.x + lx * cosF - lz * sinF,
     z: b.z + lx * sinF + lz * cosF
   };
-}
-
-function segmentIntersectsBox2D(x1, z1, x2, z2, b, pad = 0, hit = null) {
-  const cosR = Math.cos(-b.rotY || 0);
-  const sinR = Math.sin(-b.rotY || 0);
-  const ax = (x1 - b.x) * cosR - (z1 - b.z) * sinR;
-  const az = (x1 - b.x) * sinR + (z1 - b.z) * cosR;
-  const bx = (x2 - b.x) * cosR - (z2 - b.z) * sinR;
-  const bz = (x2 - b.x) * sinR + (z2 - b.z) * cosR;
-  const hw = b.width * 0.5 + pad;
-  const hd = b.depth * 0.5 + pad;
-
-  let tmin = 0;
-  let tmax = 1;
-  const dx = bx - ax;
-  const dz = bz - az;
-
-  if (Math.abs(dx) < 1e-6) {
-    if (Math.abs(ax) > hw) return false;
-  } else {
-    let t1 = (-hw - ax) / dx;
-    let t2 = (hw - ax) / dx;
-    if (t1 > t2) {
-      const tmp = t1;
-      t1 = t2;
-      t2 = tmp;
-    }
-    tmin = Math.max(tmin, t1);
-    tmax = Math.min(tmax, t2);
-    if (tmin > tmax) return false;
-  }
-
-  if (Math.abs(dz) < 1e-6) {
-    if (Math.abs(az) > hd) return false;
-  } else {
-    let t1 = (-hd - az) / dz;
-    let t2 = (hd - az) / dz;
-    if (t1 > t2) {
-      const tmp = t1;
-      t1 = t2;
-      t2 = tmp;
-    }
-    tmin = Math.max(tmin, t1);
-    tmax = Math.min(tmax, t2);
-    if (tmin > tmax) return false;
-  }
-  if (hit) hit.t = tmin;
-  return tmax >= tmin;
 }
 
 function segmentCircleDistSq(x1, z1, x2, z2, cx, cz) {
@@ -758,6 +701,12 @@ export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
       z: cz + ((rows-1)/2 - Math.floor(i/2)) * 2.1 * sign,
       coverQuality: 'medium'
     }));
+  }
+
+  const work=earthworkAt(cx,cz);
+  if (work) {
+    const positions=earthworkSpots(work);
+    return Array.from({length:n},(_,i)=>({...positions[i%positions.length],coverQuality:coverGrade(work.cover)}));
   }
 
   const buildings = state?.buildings || [];
@@ -956,7 +905,7 @@ function coverGrade(cover) {
 // Temporary pose bonuses are applied separately after arrival.
 function infantryCoverAt(state, x, z) {
   const terr = getTerrainTypeAt(x, z);
-  let cov = TERRAIN_COVER[terr] ?? 0.12;
+  let cov = Math.max(TERRAIN_COVER[terr] ?? 0.12, earthworkAt(x,z)?.cover ?? 0);
 
   // Check nearby cover props, craters, or rubbled buildings
   for (let i = 0; i < state.props.length; i++) {
@@ -1013,14 +962,19 @@ export function seekCoverPoints(state, group, x, z) {
       const found = coverQuality !== 'open';
       // In an empty field preserve the exact click instead of wandering
       // off in search of a marginally better patch of open terrain.
-      const score = (found ? cover : 0) - distance * .008;
+      const work=earthworkAt(px,pz);
+      // Prefer the floor of the position over its exposed lip.
+      const score = (found ? cover : 0) - distance * .008 - (work ? Math.hypot(px-work.x,pz-work.z)*.004 : 0);
       sites.push({ score, point:{x:px, z:pz, cover, coverQuality, found} });
     }
   }
   sites.sort((a,b) => b.score - a.score);
   for (const unit of squads) {
-    const site = sites.find(({point}) => ![...result.values()].some(p =>
-      dist2D(point.x, point.z, p.x, p.z) < 6));
+    const site = sites.find(({point}) => {
+      const work=earthworkAt(point.x,point.z);
+      return ![...result.values()].some(p=>dist2D(point.x,point.z,p.x,p.z)<6 ||
+        (work && earthworkAt(p.x,p.z)===work));
+    });
     if (site) result.set(unit.id, site.point);
   }
   return result;
@@ -1955,6 +1909,11 @@ function processCommands(state, commands) {
       continue;
     }
 
+    if (kind === 'ORDER_UNITS' && cmdObj.objectiveId && state.phase==='battle') {
+      processCommands(state,resolveObjectiveOrder(state,cmdObj));
+      continue;
+    }
+
     if (kind === 'ORDER_UNITS') {
       const ids = Array.isArray(cmdObj.unitIds) ? cmdObj.unitIds : [];
       const orderType = cmdObj.orderType || 'MOVE';
@@ -2140,7 +2099,8 @@ function processCommands(state, commands) {
             continue;
           }
         } else if (!u.isVehicle && (effectiveOrder === 'GARRISON' ||
-            (clickedBuilding && (effectiveOrder === 'MOVE' || effectiveOrder === 'ASSAULT')))) {
+            (clickedBuilding && (effectiveOrder === 'MOVE' || effectiveOrder === 'ASSAULT' ||
+              (effectiveOrder==='ATTACK_MOVE' && cmdObj.buildingId))))) {
           const bTarget = clickedBuilding || (!cmdObj.buildingId && state.buildings.find(
             b => b.garrisonable && b.state !== 'rubbled' && dist2D(b.x, b.z, destX, destZ) < 28));
           if (!bTarget || !canEnter(u)) {
@@ -2155,7 +2115,7 @@ function processCommands(state, commands) {
             rejectOrder(state, u, 'GARRISON_FULL', null, bTarget.id);
             continue;
           }
-          if (effectiveOrder !== 'ASSAULT') effectiveOrder = 'GARRISON';
+          if (effectiveOrder === 'MOVE') effectiveOrder = 'GARRISON';
           bldgId = bTarget.id;
           destX = bTarget.x;
           destZ = bTarget.z;
@@ -2203,7 +2163,9 @@ function processCommands(state, commands) {
         }
         const start = queued ? u.waypoints.at(-1) : u.garrisonBuildingId
           ? { x: u.x, z: u.z, buildingId: u.garrisonBuildingId } : u;
-        const newWps = buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, cmdObj.facingYaw, bldgId, start);
+        const facing = bldgId && !Number.isFinite(cmdObj.facingYaw)
+          ? defaultWindowYaw(state,state.buildings.find(b=>b.id===bldgId),u) : cmdObj.facingYaw;
+        const newWps = buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, facing, bldgId, start);
         if (!newWps.length) {
           rejectOrder(state, u, 'NO_ROUTE', enemy?.id, bldgId);
           continue;
@@ -2469,7 +2431,7 @@ function updateMoraleAndStamina(state, unit) {
   let factionBonus = 1.0;
   if (unit.faction === 'orelia' && (unit.garrisonBuildingId || unit.cover >= 0.45)) {
     for (const vl of state.vls) {
-      if (vl.owner === 'orelia' && dist2D(unit.x, unit.z, vl.x, vl.z) <= vl.radius + 10) {
+      if (vl.owner === 'orelia' && (dist2D(unit.x,unit.z,vl.x,vl.z)<=vl.radius+10 || controlsObjective(state,vl,unit))) {
         factionBonus = 1.15;
         break;
       }
@@ -4287,8 +4249,12 @@ function stepVictoryLocationsAndWinConditions(state) {
 
     for (const u of state.units) {
       if (!u.alive || u.carrierId || u.moraleState === 'Routed') continue;
-      if (dist2D(u.x, u.z, vl.x, vl.z) <= vl.radius) {
-        const weight = u.isVehicle ? 1.4 : 1.0 + u.aliveCount * 0.18;
+      if (controlsObjective(state,vl,u)) {
+        // A settled team covering the approach can edge out equal numbers
+        // in the road. Pinning it or forcing it to turn removes that edge.
+        const defending = !u.isVehicle && u.speed<=.35 && !u.waypoints.length &&
+          u.moraleState==='Stable' && (u.garrisonBuildingId || earthworkAt(u.x,u.z)) && watching(u,vl);
+        const weight = u.isVehicle ? 1.4 : 1.0 + u.aliveCount * .18 + (defending ? .45 : 0);
         if (u.faction === 'orelia') oPresence += weight;
         else sPresence += weight;
       }

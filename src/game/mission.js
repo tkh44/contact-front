@@ -17,7 +17,7 @@ function firstLight(faction) {
     intent: 'Hold two flags to drain enemy tickets. The side with more points at eight minutes wins.',
     tasks: [
       { vl: south ? 1 : 2, label: near, detail: 'Send scouts up the lane to claim your nearest flag.' },
-      { vl: 0, label: 'Junction', detail: 'Screen the far side with mortar smoke. Send rifles into the mill houses.' },
+      { vl: 0, label: 'Junction', detail: 'Hold the Junction from the houses and trenches overlooking the road.' },
       { vl: south ? 2 : 1, label: far + ' · Optional', detail: 'If the center stalls, circle behind the trees.' }
     ],
     intel: 'Six teams. Mortar (6) fires smoke with G or HE with F. Rifles and scouts carry AT rounds. Use X against isolated armor. Start paused.'
