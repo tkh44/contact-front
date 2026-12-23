@@ -1,7 +1,7 @@
 import { earthworkAt } from './earthworks.js';
 import { markObjective } from './objectiveOrders.js';
 import { controlsObjective } from './objectiveDefense.js';
-import { bindConvoyPanel } from './convoyPanel.js';
+import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle } from './scenario.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
@@ -1163,7 +1163,7 @@ export function initPlayableGame(rootEl) {
         pushRadio('Saved battle restored. Press Space to resume.', 'good');
       } else pushRadio(
         autoStartBattle
-          ? isAxle ? 'P to plan an escort. Space starts the clock. Send trucks when the road is clear.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
+          ? isAxle ? 'Take the Fork, clear one bend, then secure its pump. Right-click a flag to hold it.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
           : 'Deployment phase active — arrange formations inside your Setup Zone, then click START BATTLE.',
         'good'
       );
@@ -1328,6 +1328,22 @@ export function initPlayableGame(rootEl) {
     const now = performance.now();
     for (const ev of events) {
       const t = ev.type || ev.kind;
+      if (t==='CROSS_ROAD') {
+        pushRadio('Reinforcements crossing from the '+(ev.route==='west'?'east':'west')+' to '+(ev.route==='west'?'Mill Bend':'Cottage')+'.', 'danger', ev);
+        audio.playRadioClick('alert');
+      } else if (t==='CONVOY_STAGED') {
+        pushRadio('Drivers waiting · Secure '+ev.gate+' to move on.', 'info', ev);
+      } else if (t==='FORK_REPORT') {
+        pushRadio('Fork lookout · Main ambush on the '+ev.route+' road.', 'info', ev);
+      } else if (t==='RESERVE_REPORTED') {
+        pushRadio('Enemy IFV moving '+ev.route+' on the north road. Cover the yard.', 'danger', ev);
+        audio.playRadioClick('alert');
+      } else if (t==='CONVOY_BLOCKED' || t==='CONVOY_UNLOAD') {
+        const yard=ev.route==='west' ? 'West Depot' : 'East Silos';
+        const blocked=t==='CONVOY_BLOCKED';
+        pushRadio(blocked ? 'Pump stopped · Secure '+yard+' with an escort.' :
+          yard+' · Unloading. Protect the pump.', blocked?'danger':'info', ev);
+      }
       if (t === 'CONVOY_DELIVERED' || t === 'CONVOY_FORK') {
         const name = state.units.find(u => u.id===ev.unitId)?.shortName;
         const road = ev.route==='west' ? 'West Depot' : 'East Silos';
@@ -1431,6 +1447,7 @@ export function initPlayableGame(rootEl) {
         pushRadio(ev.name + ' under attack. Click to locate.', 'danger', ev);
         audio.playRadioClick('alert');
       } else if (t === 'VL_CAPTURED') {
+        if (isAxle && ev.faction==='severia' && !ev.prevOwner && state.tick<10*SIM_TICK_RATE) continue;
         const who = ev.faction === 'orelia' ? 'Orelia (OTF)' : 'Severia (SGA)';
         pushRadio(`${who} secured ${ev.vlName || ev.name || 'Victory Location'}!`, ev.faction === playerFaction ? 'good' : 'danger', ev);
       } else if (t === 'UNIT_ROUTED') {
@@ -1609,7 +1626,8 @@ export function initPlayableGame(rootEl) {
     for (const btn of vlBarEl.children) {
       const vl = vls[Number(btn.dataset.focusVl)];
       const status = flagStatus(vl,playerFaction);
-      const label = status || (isAxle ? '' : String(vl.points));
+      const label = isAxle ? (vl.reserveWarning || vl.flankWarning ? convoyLocation(vl) : status || convoyLocation(vl))
+        : status || String(vl.points);
       const detail = btn.querySelector('b');
       if (detail.textContent !== label) detail.textContent = label;
       btn.classList.toggle('owner-orelia',vl.owner === 'orelia');
@@ -1627,7 +1645,7 @@ export function initPlayableGame(rootEl) {
       const {delivered,lost} = state.convoy;
       scoreOreliaEl.textContent = delivered + '/2 SAFE';
       scoreSeveriaEl.textContent = lost + ' LOST';
-      territory.textContent = 'Deliver 2 trucks';
+      territory.textContent = state.units.some(t=>t.convoyStatus==='blocked') ? 'Secure the yard' : 'Unload 2 trucks';
       scoreOreliaEl.title = 'Deliver two trucks to either depot';
       scoreSeveriaEl.title = 'Two losses end the mission';
       drivers.render(state,pendingLocalCmds,mode==='replay'||state.done,paused);
@@ -1645,13 +1663,16 @@ export function initPlayableGame(rootEl) {
       scoreSeveriaEl.title = `Severia · ${sTickets} tickets · ${state.factions.severia.score} objective points`;
     }
     const hints = rootEl.querySelector('#field-hint');
+    const waiting = state.convoy && state.units.find(t=>t.convoyStatus==='staged');
     hints.textContent = state.done ? 'Battle ended · Open report to review or play again'
       : mode === 'replay' && paused ? 'Replay paused · Space resumes playback'
-      : isAxle && paused && !state.tick && !plan.starts.length ? 'P  Plan escort  ·  Space  Start battle  ·  Send trucks when ready'
+      : isAxle && paused && !state.tick && !plan.starts.length ? 'P  Plan escort  ·  Space  Start  ·  Take the Fork first'
       : paused ? `Paused  /  ${plan.starts.length} planned  ·  Backspace undo  ·  Space resume`
       : state.phase === 'deploy' ? 'Right-click to place units in the marked zone'
       : returnReport ? 'Replay  ·  Space pauses  ·  Esc returns to report'
       : mode === 'replay' ? 'Replay  /  Space pauses playback'
+      : isAxle && state.units.some(t=>t.convoyStatus==='blocked') ? 'Pump stopped  ·  Select escorts and right-click the depot to secure it'
+      : waiting ? 'Drivers waiting  ·  Select escorts and right-click '+waiting.waitFor+'  ·  Trucks resume automatically'
       : !selectedUnitIds.size ? 'Select a squad or drag a box  ·  Z selects the platoon'
       : 'Right-click move  ·  F fire  ·  K seek cover  ·  I idle unit  ·  WASD pan';
     hints.hidden = Boolean(targetingMode);
@@ -2813,6 +2834,11 @@ export function initPlayableGame(rootEl) {
             input.reportValidity();
             return;
           }
+          if (isAxle && parsed.initialOpts.axleVersion!==2) {
+            input.setCustomValidity('This replay uses a different version of Broken Axle.');
+            input.reportValidity();
+            return;
+          }
           delete parsed._frameMap;
           stepReplayPlayback(parsed, 0);
           startNewMatch({ replayData: parsed });
@@ -2855,9 +2881,10 @@ export function initPlayableGame(rootEl) {
     const finalHash = computeStateHash(state);
     const mismatch = mode === 'replay' && reportReplay?.finalHash && reportReplay.finalHash !== finalHash;
     const reason = {
-      convoy_delivered: 'Two fuel trucks reached the depots in time.',
+      convoy_delivered: 'Two fuel trucks finished unloading in time.',
       convoy_lost: 'Two fuel trucks were destroyed.',
-      convoy_timeout: 'Eight minutes elapsed before the second delivery.',
+      convoy_stranded: 'No escorts remain to open a route for the remaining loads.',
+      convoy_timeout: 'The second load was still outstanding at 06:06.',
       enemy_eliminated: loser + ' lost its last unit.',
       enemy_routed: loser + ' could no longer hold the line. Its force broke.',
       vl_dominance: spent ? loser + ' ran out of tickets after falling behind on objective points.' : 'One side held every objective after the opening minute.',

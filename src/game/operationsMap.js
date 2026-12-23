@@ -1,3 +1,4 @@
+import { convoyLocation } from './convoyPanel.js';
 import { isAxle } from './scenario.js';
 import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
@@ -104,7 +105,7 @@ export function drawOperations(ctx, state, controls, project) {
   }
   for (const [index,vl] of state.vls.entries()) {
     const [x,y] = project(vl.x,vl.z);
-    const color = isAxle ? (index ? '#94f4d1' : '#ffe3a1') : vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
+    const color = isAxle && vl.contested ? '#ffac61' : vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
     const radius = vl.radius*m;
     ctx.strokeStyle = color;
     ctx.fillStyle = color+'1a';
@@ -119,7 +120,7 @@ export function drawOperations(ctx, state, controls, project) {
     const task = isAxle ? 0 : 1 + tasks.findIndex(t => t.vl === index);
     // A label is itself a move target. Keep it off the crate markers
     // and leave room for a right-click, including on narrow maps.
-    const caption=isAxle ? (index ? 'Exit · ' : '')+vl.name : objectiveNames[index]+'  '+vl.points+(vl.contested?' !':'');
+    const caption=isAxle ? vl.name+' · '+convoyLocation(vl) : objectiveNames[index]+'  '+vl.points+(vl.contested?' !':'');
     const hw=(ctx.measureText(caption).width+12+(task?26*scale:0))/2;
     const tx=Math.max(hw+2,Math.min(width-hw-2,x+sign*(radius+hw+6*scale)));
     const ty=[0,-32,32,-64,64].map(d=>y+d*scale).find(cy=>!labels.some(l=>

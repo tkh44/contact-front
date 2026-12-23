@@ -18,7 +18,7 @@ if (isAxle) {
 
 const FIELD_VIEWS = isAxle ? [{
   id:'axle', src:'./assets/previews/broken-axle.webp', tag:'Mission art', title:'Saint Anne',
-  notes:'Use P to send an escort ahead. Dispatch trucks with West or East. Hold and resume at any time, or change roads before the fork. Deliver two in eight minutes.'
+  notes:'P plans the opening. Take the Fork, then Mill Bend or Cottage. Right-click the matching depot to secure it. Send two loads in eight minutes. Each pump takes 18 seconds per truck and stops under attack. Switch routes before the Fork.'
 }] : isOrchard ? [
   {
     id: 'valley', src: './assets/previews/orchard-vale.jpg',

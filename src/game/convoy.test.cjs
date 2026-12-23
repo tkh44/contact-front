@@ -6,6 +6,7 @@ require('./runSimCli.js');
 const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash,
   createReplayRecorder, stepReplayPlayback, isInsideBuilding } = require('./simCore.js');
 const { computeAiCommands } = require('./aiCommander.js');
+const { checkConvoy, unloadSeconds } = require('./convoy.js');
 const { openingOrders } = require('./openingOrders.js');
 const { getTerrainTypeAt } = require('./mapData.js');
 const { westRoute, eastRoute } = require('./axleData.js');
@@ -40,6 +41,7 @@ test('drivers ignore normal combat, hostile, invalid and setup commands',()=>{
 test('hold brakes the truck, allows repair, and redirect only works before the fork',()=>{
   const state=battle();
   state.units=state.units.filter(u=>u.faction==='orelia');
+  for (const flag of state.vls) Object.assign(flag,{owner:'orelia',capture:100});
   const [truck]=convoy(state);
   const engineer=state.units.find(u=>u.variant==='engineer');
   stepGameState(state,[dispatch(truck,'west')]);
@@ -78,6 +80,7 @@ test('hold brakes the truck, allows repair, and redirect only works before the f
 test('simultaneous departures can split roads and pass a parked truck on clear terrain',()=>{
   const state=battle();
   state.units=state.units.filter(u=>u.faction==='orelia');
+  for (const flag of state.vls) Object.assign(flag,{owner:'orelia',capture:100});
   const [parked,left,right]=convoy(state);
   stepGameState(state,[dispatch(left,'west'),dispatch(right,'east')]);
   while(!state.done && state.timeSec<130) {
@@ -108,9 +111,9 @@ test('no deliveries means no victory even when all defenders are gone and all fl
   assert.equal(state.winner,'severia');
 });
 
-test('unescorted trucks can be spotted and destroyed by a real ambush',()=>{
+test('the opening preset alone leaves a live ambush beyond the bend',()=>{
   const state=battle();
-  const orders=convoy(state).map(t=>dispatch(t,'west'));
+  const orders=[...openingOrders(state,'orelia','west',[],new Set()),...convoy(state).map(t=>dispatch(t,'west'))];
   let losses=0;
   while(!state.done && state.timeSec<135){
     const cmds=computeAiCommands(state,'severia');
@@ -122,20 +125,111 @@ test('unescorted trucks can be spotted and destroyed by a real ambush',()=>{
   assert.equal(losses,2);
   assert.equal(state.convoy.lost,2);
   assert.equal(convoy(state).filter(t=>!t.alive && t.convoyStatus==='lost').length,2);
-  assert.equal(state.factions.orelia.stats.shotsFired,0);
+  assert.ok(state.factions.orelia.stats.shotsFired>0);
+});
+
+test('drivers stage outside each fight, can switch at the Fork and cannot capture flags',()=>{
+  const state=battle();
+  state.units=state.units.filter(u=>u.faction==='orelia');
+  const [truck]=convoy(state);
+  const [fork,,,mill,cottage]=state.vls;
+  state.units.find(u=>u.variant==='scout').z=135;
+  stepGameState(state,[dispatch(truck,'west')]);
+  advance(state,25);
+  assert.equal(truck.waitFor,'Fork');
+  assert.equal(fork.owner,null);
+  assert.ok(truck.z>140);
+  const team=state.units.find(u=>u.variant==='scout');
+  Object.assign(team,{x:-22,z:90});
+  advance(state,31);
+  assert.equal(fork.owner,'orelia');
+  assert.equal(truck.waitFor,mill.name);
+  assert.equal(truck.committed,false);
+  stepGameState(state,[dispatch(truck,'east')]);
+  assert.equal(truck.waitFor,cottage.name);
+  Object.assign(team,{x:149,z:-108});
+  advance(state,12);
+  assert.equal(truck.route,'east');
+  assert.equal(truck.committed,true);
+  assert.equal(truck.convoyStatus,'moving');
+  assert.equal(mill.owner,null);
+  advance(state,90);
+  assert.equal(truck.convoyStatus,'blocked');
+  assert.equal(state.convoy.delivered,0);
+  assert.equal(state.vls[2].owner,null);
+});
+
+test('one pump per yard, FIFO by arrival, pauses under attack and resumes without losing fuel',()=>{
+  const state=battle(), [second,first,other]=convoy(state);
+  state.units=state.units.filter(u=>u.faction==='orelia');
+  const [,west,east]=state.vls;
+  for (const flag of [west,east]) Object.assign(flag,{owner:'orelia',capture:100});
+  for (const [i,t] of [first,second,other].entries())
+    Object.assign(t,{convoyStatus:'queued',route:t===other?'east':'west',arrivalTick:i+1,unloadTicks:0,committed:true});
+  advance(state,4);
+  assert.equal(first.unloadLeft,unloadSeconds-4);
+  assert.equal(other.unloadLeft,unloadSeconds-4);
+  assert.equal(second.convoyStatus,'queued');
+  assert.equal(second.unloadTicks,0);
+  west.attacked=true;
+  checkConvoy(state,SIM_TICK_RATE);
+  assert.equal(first.convoyStatus,'blocked');
+  assert.equal(first.unloadTicks,4*SIM_TICK_RATE);
+  west.attacked=false;
+  stepGameState(state,[dispatch(first,'hold'),dispatch(second,'west')]);
+  assert.equal(first.unloadTicks,4*SIM_TICK_RATE+1);
+  assert.equal(second.convoyStatus,'queued');
+  advance(state,unloadSeconds);
+  assert.equal(first.convoyStatus,'delivered');
+  assert.equal(other.convoyStatus,'delivered');
+  assert.equal(state.winReason,'convoy_delivered');
+});
+
+test('unobserved plans and pressure on both bends keep the mobile defenders at home',()=>{
+  const state=battle();
+  const [, , ,west,east]=state.vls;
+  const [truck]=convoy(state);
+  Object.assign(truck,{route:'west',committed:true,x:west.x,z:west.z,spottedBySeveria:false});
+  const cars=state.units.filter(u=>u.faction==='severia' && u.isVehicle);
+  for (const u of state.units) u.spottedBySeveria=false;
+  checkConvoy(state,SIM_TICK_RATE);
+  assert.ok(cars.every(u=>!u.responseRoute));
+  west.contested=east.contested=true;
+  truck.spottedBySeveria=true;
+  checkConvoy(state,SIM_TICK_RATE);
+  assert.ok(cars.filter(u=>u.typeId!=='sga_ifv').every(u=>!u.responseRoute));
+  east.contested=false;
+  checkConvoy(state,SIM_TICK_RATE);
+  assert.equal(cars.find(u=>u.x>100).responseRoute,'west');
+  assert.equal(cars.find(u=>u.x<0).responseRoute,undefined);
 });
 
 for (const road of ['west','east']) {
-  test('escorted '+road+' route wins and replays deterministically',()=>{
-    const state=battle(), history=createReplayRecorder({seed:2026,autoStartBattle:true});
-    const trucks=convoy(state);
-    while (!state.done && state.timeSec<210) {
+  test('an escorted '+road+' push draws reinforcements across the map, wins and replays deterministically',()=>{
+    const seed=road==='west'?2027:2026;
+    const state=createGameState({seed,autoStartBattle:true}), history=createReplayRecorder({seed,autoStartBattle:true});
+    const trucks=convoy(state),west=road==='west';
+    const escorts=state.units.filter(u=>u.faction==='orelia'&&!u.isConvoy&&!u.isOfficer);
+    const push=(units,goal)=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:units.map(u=>u.id),
+      x:goal.x,z:goal.z,objectiveId:goal.id,faction:'orelia'});
+    const relief=state.units.find(u=>u.typeId==='sga_recon');
+    assert.ok(west ? relief.x>0 : relief.x<0);
+    let crossed=false, warning=false, reserve=false;
+    while (!state.done && state.timeSec<410) {
       const commands=computeAiCommands(state,'severia');
       if (!state.tick) commands.push(...openingOrders(state,'orelia',road,[],new Set()));
-      if (state.tick===60*SIM_TICK_RATE) commands.push(...trucks.map(t=>dispatch(t,road)));
+      if (state.tick===60*SIM_TICK_RATE) commands.push(push(escorts.filter(u=>!u.isVehicle),state.vls[west?3:4]));
+      if (state.tick===105*SIM_TICK_RATE) commands.push(push(escorts,state.vls[west?1:2]));
+      if (!west && state.tick===129*SIM_TICK_RATE) commands.push(push(escorts.filter(u=>u.isVehicle),{x:264,z:-249}));
+      if (state.tick===206*SIM_TICK_RATE) commands.push(...trucks.map(t=>dispatch(t,road)));
       if (commands.length) history.record(state.tick+1,commands);
       stepGameState(state,commands);
+      crossed ||= west ? relief.x<0 : relief.x>0;
+      warning ||= state.events.some(e=>e.type==='CROSS_ROAD' && e.route===road);
+      reserve ||= state.events.some(e=>e.type==='RESERVE_REPORTED' && e.route===road);
     }
+    assert.ok(crossed,'vehicle physically crossed the center line');
+    assert.ok(warning && reserve,'a lookout reports both enemy responses');
     assert.equal(state.winReason,'convoy_delivered');
     assert.equal(state.convoy.delivered,2);
     const replay=stepReplayPlayback(history.finalize(state),state.tick);
@@ -144,23 +238,34 @@ for (const road of ['west','east']) {
   });
 }
 
-test('losing the first truck still permits a rescue via the opposite depot',()=>{
-  const state=battle();
-  const trucks=convoy(state);
-  let lostAt=0;
-  while(!state.done && state.timeSec<250){
+test('a west push draws both reserves and two survivors can break through east',()=>{
+  const state=battle(), [lead,...survivors]=convoy(state);
+  const escorts=state.units.filter(u=>u.faction==='orelia' && !u.isConvoy).map(u=>u.id);
+  const push=v=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:escorts,
+    x:v.x,z:v.z,objectiveId:v.id,faction:'orelia'});
+  while (!state.done && state.timeSec<450) {
     const commands=computeAiCommands(state,'severia');
-    if (!state.tick) commands.push(dispatch(trucks[0],'west'));
-    if (!lostAt && state.convoy.lost) {
-      lostAt=state.tick;
-      commands.push(...openingOrders(state,'orelia','east',[],new Set()));
-    }
-    if (lostAt && state.tick===lostAt+60*SIM_TICK_RATE)
-      commands.push(dispatch(trucks[1],'east'),dispatch(trucks[2],'east'));
+    if (!state.tick) commands.push(...openingOrders(state,'orelia','west',[],new Set()),dispatch(lead,'west'));
+    if (state.tick===95*SIM_TICK_RATE) commands.push(push(state.vls[4]));
+    if (state.tick===183*SIM_TICK_RATE) commands.push(push(state.vls[2]));
+    if (state.tick===285*SIM_TICK_RATE) commands.push(...survivors.map(t=>dispatch(t,'east')));
     stepGameState(state,commands);
   }
+  assert.equal(lead.convoyStatus,'lost');
+  assert.equal(state.units.filter(u=>u.responseRoute==='west').length,2);
   assert.equal(state.winReason,'convoy_delivered');
   assert.deepEqual(state.convoy,{delivered:2,lost:1});
+});
+
+test('destroying the escort ends a stranded convoy but drivers can finish an open route',()=>{
+  for (const clear of [false,true]) {
+    const state=battle();
+    state.units=convoy(state);
+    if (clear) for (const v of state.vls) Object.assign(v,{owner:'orelia',capture:100});
+    stepGameState(state,convoy(state).map(t=>dispatch(t,'west')));
+    advance(state,150);
+    assert.equal(state.winReason,clear?'convoy_delivered':'convoy_stranded');
+  }
 });
 
 test('a different seed can shift the main ambush to the other road',()=>{

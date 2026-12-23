@@ -14,7 +14,9 @@ export const setupZones = Object.freeze({
 export const objectives = freezeRows([
   {id:'vl1',name:'Fork',x:0,z:60,radius:39,points:0,value:0},
   {id:'vl2',name:'West Depot',x:-315,z:-231,radius:36,points:0,value:0},
-  {id:'vl3',name:'East Silos',x:315,z:-231,radius:36,points:0,value:0}
+  {id:'vl3',name:'East Silos',x:315,z:-231,radius:36,points:0,value:0},
+  {id:'vl4',name:'Mill Bend',x:-150,z:-65,radius:46,points:0,value:0,road:'west'},
+  {id:'vl5',name:'Cottage',x:156,z:-80,radius:44,points:0,value:0,road:'east'}
 ]);
 
 function road(kind,halfWidth,route) {
@@ -70,6 +72,7 @@ export const buildings = freezeRows([
     width:28,depth:16,height:14,stories:4,cover:.85,maxHp:320},
   house('snack','Roadside Café',-245,-122,.16,'cutaway2','shepherd'),
   house('nursery','Orchard Lodge',-192,-65,.22,'intact','orchard'),
+  house('wheel','Wheelwright',-174,-102,-.16,'cutaway2','mill'),
   house('mill','Mill Ruins',-154,-37,.35,'rubbled'),
   // Low workshops, isolated grain towers and their dispatch yard.
   {...house('elevator','East Grain Elevator',350,-251),kind:'silo',width:30,depth:24,
@@ -79,6 +82,7 @@ export const buildings = freezeRows([
   house('compressor','Smashed Pumphouse',313,-267,.08,'rubbled'),
   house('stables','East Stables',258,-127,-.12,'intact','dairy'),
   house('forge','Ruined Workshop',202,-137,.09,'rubbled'),
+  house('lock','Lock Keeper’s House',124,-88,.13,'intact','lodge'),
   house('gatehouse','Canal Cottage',167,-58,.17,'cutaway2','dovecote'),
   house('pear','Pear Farm',113,107,-.1,'intact','orchard'),
   house('apiary','Apiary',-164,98,-.13,'intact','lodge'),

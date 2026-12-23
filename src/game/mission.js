@@ -65,23 +65,25 @@ const orders = {
 };
 
 export const axleSites = [
-  ['The Fork',800,463,'Use the church and roadside houses to watch both approaches. Drivers can change roads until they reach this junction.'],
-  ['West Depot',262,124,'The west road passes the mill ruins. Check the bends with scouts before sending a truck.'],
-  ['East Silos',1350,124,'The east road is more direct. Clear the stables and check the exposed stretch into the silo yard.']
+  ['The Fork',800,463,'Hold the church or nearby houses for a report on the main ambush. Leave a lookout here for warning of a counterattack.'],
+  ['West Depot',262,124,'The west road bends past the mill. Check the freight office above the pump. Rifle teams can hold the yard from the surrounding houses.'],
+  ['East Silos',1350,124,'The gate office hides the north road from the yard. Cover its far side with armor or screen the approach with smoke.'],
+  ['Mill Bend',490,297,'Secure the trench and orchard lodge. The crossroad behind the mill gives the enemy a short route from the east.'],
+  ['Cottage',1116,305,'Take the houses by the bend. Watch the track coming in from the west for enemy vehicles.']
 ];
 
 const escort = {
   operation:'Broken Axle', side:'Republic of Orelia', callsign:'Kestrel',
   sector:'Saint Anne · Orelia', time:'05:58',
   heading:'Get the fuel through',
-  situation:'Three tankers made it past the windmill. A barrage caught them at Saint Anne’s. Both roads are still open, but the drivers saw movement in the ruins. The brigade at Siversk needs two loads before 06:06.',
+  situation:'Siversk needs two loads by 06:06. Enemy patrols can switch roads behind the village. Draw them to one bend and the other gets thinner. An IFV guards the north road.',
   tasks:[
-    {vl:0,label:'Scout the fork',detail:'Your patrol is forward. Check the church and the houses above the road.'},
-    {vl:1,label:'West Depot',detail:'The winding road runs past the mill. Clear the bends before dispatch.'},
-    {vl:2,label:'East Silos',detail:'The open road is faster. Use smoke to screen the last stretch.'}
+    {vl:0,label:'Take the Fork',detail:'Hold the church for reports. Trucks wait here until you clear a bend.'},
+    {vl:1,label:'Mill Bend → West Depot',detail:'Follow the west road. Take the freight office overlooking the pump.'},
+    {vl:2,label:'Cottage → East Silos',detail:'Clear the houses, then cover the north side of the gate office.'}
   ],
-  intent:'Deliver two of three trucks to either depot in eight minutes. Both can take the same road.',
-  intel:'Start paused. Choose West or East beside each truck to send it. Hold stops a driver. You can switch roads until the fork.'
+  intent:'Unload two of three trucks. Each secure depot handles one load every 18 seconds.',
+  intel:'Select escorts and right-click a flag to hold it from cover. Send trucks with West or East. Switch roads until they leave the Fork.'
 };
 
 export function missionFor(faction) {

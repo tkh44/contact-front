@@ -643,7 +643,7 @@ function drawForces(ctx, owner, project, W, H) {
     project(u.x+Math.sin(yaw),u.y,u.z+Math.cos(yaw),ahead);
     return Math.atan2(ahead[1]-p[1],ahead[0]-p[0]) - Math.PI/2;
   };
-  if (!isAxle && !owner.inMenu) for (const vl of state.vls) {
+  if (!owner.inMenu) for (const vl of state.vls) {
     ctx.beginPath();
     for (let i = 0; i <= 48; i++) {
       const x = vl.x + vl.radius * Math.sin(i*tau/48);

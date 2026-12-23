@@ -7,7 +7,7 @@ import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, as
 import { canEnter, watching, windowSlots, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, mapId, mapName } from './scenario.js';
-import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, afterTruckMove, checkConvoy } from './convoy.js';
+import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
 // 100% Pure Zero-DOM Deterministic Headless State-Machine Core for CONTACT FRONT: THE LAST SPAN
 // Zero window, document, THREE, or WebGL imports. Runs identically in Browser ES Modules, Web Workers, and Node CLI.
 
@@ -1210,7 +1210,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     autoTargetId: null,
     aimReadyTick: 0,
     fireOrder: null,
-    holdFire: false,
+    holdFire: isAxle && def.id==='sga_ifv',
     garrisonBuildingId: null,
     garrisonedBuildingId: null,
     pose: def.modelKey === 'atgm' ? 'atgm' : 'standing',
@@ -4280,12 +4280,12 @@ function stepVictoryLocationsAndWinConditions(state) {
   let oreliaVls = 0;
   let severiaVls = 0;
 
-  if (!state.convoy) for (const vl of state.vls) {
+  for (const vl of state.vls) {
     let oPresence = 0;
     let sPresence = 0;
 
     for (const u of state.units) {
-      if (!u.alive || u.carrierId || u.moraleState === 'Routed') continue;
+      if (!u.alive || u.isConvoy || u.carrierId || u.moraleState === 'Routed') continue;
       if (controlsObjective(state,vl,u)) {
         // A settled team covering the approach can edge out equal numbers
         // in the road. Pinning it or forcing it to turn removes that edge.
@@ -4297,6 +4297,7 @@ function stepVictoryLocationsAndWinConditions(state) {
       }
     }
 
+    if (state.convoy) vl.guarded = oPresence > 0;
     vl.contested = oPresence > 0 && sPresence > 0;
     const prevOwner = vl.owner;
     const before = vl.capture;
@@ -4355,7 +4356,7 @@ function stepVictoryLocationsAndWinConditions(state) {
     state.factions.orelia.stats.explosionsCaused + state.factions.severia.stats.explosionsCaused;
 
   // The depots are destinations. Clearing the map alone cannot deliver fuel.
-  if (state.convoy) return checkConvoy(state);
+  if (state.convoy) return checkConvoy(state,SIM_TICK_RATE);
 
   // Ticket bleed when one faction holds higher VL point total
   if (oreliaScore > severiaScore) {
@@ -4477,7 +4478,7 @@ export function stepGameState(state, commands = []) {
       // Drivers always follow dispatch. They brake for a hold order, never
       // flee into a field or use the gunner/automatic supply routines.
       if (u.stunnedTicks) u.stunnedTicks--;
-      if (u.convoyStatus==='moving') {
+      if (driverCanRoll(state,u)) {
         updateUnitMovement(state,u);
         u.turretYaw=u.hullYaw;
         afterTruckMove(state,u);
@@ -4558,10 +4559,15 @@ export function computeStateHash(state) {
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
     mixInt(u.alive ? 1 : 0);
+    if (u.responseRoute) mixInt(u.responseRoute==='west' ? 1 : 2);
     if (u.isConvoy) {
       mixInt(u.route==='west' ? 1 : u.route==='east' ? 2 : 0);
-      mixInt(['waiting','moving','held','delivered','lost'].indexOf(u.convoyStatus));
+      mixInt(['waiting','moving','held','delivered','lost','queued','blocked','unloading','staged'].indexOf(u.convoyStatus));
       mixInt(u.nextStop);
+      if (u.arrivalTick) {
+        mixInt(u.arrivalTick);
+        mixInt(u.unloadTicks);
+      }
     }
     mixInt(Math.round(u.x * 100));
     mixInt(Math.round(u.z * 100));
@@ -4637,6 +4643,7 @@ export function computeStateHash(state) {
 export function createReplayRecorder(initialOpts = {}) {
   const cleanOpts = {
     mapId,
+    ...(isAxle ? {axleVersion:2} : {}),
     seed: (initialOpts.seed ?? 2026) >>> 0,
     playerFaction: initialOpts.playerFaction || 'orelia',
     budget: initialOpts.budget || FORCE_BUDGET,

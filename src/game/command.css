@@ -665,7 +665,8 @@
 #convoy-panel .driver button[aria-pressed=true] { background:var(--mint); color:var(--ink); opacity:1 }
 #convoy-panel [data-driver=resume] { color:var(--brass) }
 #convoy-panel [data-status=lost] :is(b,span) { color:var(--signal-danger) }
-#convoy-panel [data-status=delivered] span { color:var(--mint) }
+#convoy-panel :is([data-status=delivered],[data-status=unloading]) span { color:var(--mint); font-variant-numeric:tabular-nums }
+#convoy-panel [data-status=blocked] span { color:var(--brass); font-weight:700 }
 .game-hud-layer:has(#convoy-panel) .game-radio-feed { inset-block-start:calc(var(--header-end) + 13rem) }
 .game-hud-layer:has(#drivers-list[hidden]) .game-radio-feed { inset-block-start:calc(var(--header-end) + 2.7rem) }
 .game-hud-layer:has(#convoy-panel) .hud-tug-track { visibility:hidden; block-size:0 }
@@ -688,3 +689,12 @@
 .convoy-report [data-status=delivered] { color:var(--signal-good) }
 .game-hud-layer:has(.game-hud-minimap.expanded) #convoy-panel { display:none }
 .game-hud-layer:has(.game-hud-minimap.expanded) .game-radio-feed { display:none }
+
+/* Read the two supply lines from the Fork outward. */
+.game-hud-layer:has(#convoy-panel) #hud-vl-bar {
+  [data-focus-vl="1"] { order:-2 }
+  [data-focus-vl="3"] { order:-1 }
+  [data-focus-vl="2"] { order:2; border-inline-end:0 }
+  [data-focus-vl="4"] { order:1; border-inline-end:1px solid var(--rule) }
+}
+#convoy-panel [data-status=staged] span { color:var(--brass) }

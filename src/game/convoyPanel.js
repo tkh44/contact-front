@@ -2,7 +2,7 @@
 // same queue feeds pause/undo, save/restore, and the next replay frame.
 export function projectedDriver(truck, queued) {
   let status = truck.convoyStatus, route = truck.route, planned = false;
-  if (truck.alive) for (const c of queued) {
+  if (truck.alive && !truck.arrivalTick) for (const c of queued) {
     if (c.cmd !== 'CONVOY' || c.unitId !== truck.id) continue;
     if (c.action === 'hold') status = 'held';
     else {
@@ -12,6 +12,26 @@ export function projectedDriver(truck, queued) {
     planned = true;
   }
   return {status,route,planned};
+}
+
+export function pumpLabel(truck) {
+  switch (truck.convoyStatus) {
+    case 'staged': return 'Wait · '+truck.waitFor;
+    case 'blocked': return 'Secure yard';
+    case 'queued': return 'In line';
+    case 'unloading': return 'Unload · '+truck.unloadLeft+'s';
+    default: return '';
+  }
+}
+
+export function convoyLocation(vl) {
+  if (vl.contested) return 'Contested';
+  if (vl.flankWarning) return 'Enemy inbound';
+  if (vl.reserveWarning) return 'IFV inbound';
+  if (vl.id==='vl1') return vl.owner==='orelia' && vl.report ? 'Heavy '+vl.report : 'Take first';
+  if (vl.road) return vl.owner==='orelia' && !vl.attacked ? 'Road open' : 'Clear road';
+  if (vl.owner==='orelia' && !vl.attacked) return 'Pump ready';
+  return vl.owner==='severia' ? 'Enemy held' : 'Secure yard';
 }
 
 export function bindConvoyPanel(panel, order, locate) {
@@ -58,15 +78,15 @@ export function bindConvoyPanel(panel, order, locate) {
       hasPlan ||= planned;
       hasRoute ||= !!route;
       const hp = Math.max(0,Math.round(t.hp/t.maxHp*100));
-      const key = [t.id,route,status,planned,t.committed,hp,readOnly,t.immobilized].join('|');
+      const key = [t.id,route,status,planned,t.committed,t.waitFor,t.unloadLeft,hp,readOnly,t.immobilized].join('|');
       if (row.dataset.key===key) continue;
       row.dataset.key = key;
       row.dataset.id = t.id;
       row.dataset.status = status;
       const direction = route === 'west' ? 'West' : 'East';
-      const label = {waiting:'At farm',moving:direction+(t.committed?' · locked':''),held:'Held · '+direction,
+      const label = (!planned && pumpLabel(t)) || {waiting:'At farm',moving:direction+(t.committed?' · locked':''),held:'Held · '+direction,
         lost:'Lost',delivered:'Delivered'}[status];
-      focus.lastElementChild.textContent = t.immobilized && t.alive ? 'Disabled' : planned ? 'Plan · '+(status==='held'?'hold':direction) : label;
+      focus.lastElementChild.textContent = t.immobilized && t.alive && !t.arrivalTick ? 'Disabled' : planned ? 'Plan · '+(status==='held'?'hold':direction) : label;
       focus.title = (t.alive ? 'Follow truck ' : 'View truck ')+t.truckNumber+' · '+label+' · '+hp+'% hull';
       focus.style.setProperty('--hull',hp+'%');
       for (const b of [west,east]) {
@@ -77,10 +97,11 @@ export function bindConvoyPanel(panel, order, locate) {
       halt.dataset.driver = status==='held' ? 'resume' : 'hold';
       halt.textContent = status==='held' ? 'Go' : 'Hold';
       halt.setAttribute('aria-label',(status==='held'?'Resume':'Hold')+' truck '+t.truckNumber);
-      halt.disabled = readOnly || !t.alive || !route;
+      halt.disabled = readOnly || !t.alive || !route || !!t.arrivalTick;
     }
     note.textContent = readOnly ? 'Dispatch log' : paused && hasPlan ? 'Space to roll' :
-      !hasRoute ? 'Pick a road' : state.convoy.delivered+' of 2 through';
+      trucks.some(t=>t.convoyStatus==='blocked') ? 'Pump stopped' :
+      trucks.some(t=>t.convoyStatus==='staged') ? 'Road closed' : !hasRoute ? 'Pick a road' : state.convoy.delivered+' of 2 through';
   }
   return {render,expand:()=>toggle(true)};
 }

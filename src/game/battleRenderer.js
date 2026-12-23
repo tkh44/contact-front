@@ -22,6 +22,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { convoyLocation } from './convoyPanel.js';
 import { isOrchard, isAxle } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
 import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
@@ -4867,7 +4868,7 @@ export class BattleRenderer {
       const scr = this.worldToScreen(vl.x, vl.y + 8.6, vl.z);
       if (!scr.visible || scr.x < -80 || scr.x > W + 80 || scr.y < -40 || scr.y > H + 40) continue;
 
-      const label = isAxle ? (vl.index ? 'EXIT  ·  ' : '') + vl.name.toUpperCase() :
+      const label = isAxle ? (vl.name+'  ·  '+convoyLocation(state.vls[vl.index])).toUpperCase() :
         `${vl.name.toUpperCase()}  +${vl.points}${vl.contested ? '  /  CONTESTED' : ''}`;
       const tw = ctx.measureText(label).width;
       const bw = tw + 16;
@@ -4878,7 +4879,7 @@ export class BattleRenderer {
 
       ctx.fillStyle = 'rgba(14, 18, 22, 0.82)';
       ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = isAxle ? (vl.index ? '#94f4d1' : '#efc780') :
+      ctx.strokeStyle = isAxle && vl.contested ? '#ff9442' :
         vl.owner === 'orelia'
           ? '#f2bf30'
           : vl.owner === 'severia'
@@ -5948,7 +5949,7 @@ export class BattleRenderer {
       vl.gem.visible = false;
       vl.beaconMat.visible = false;
       vl.fillMat.visible = false;
-      vl.ringMat.opacity = isAxle ? 0 : vl.contested ? 0.52 + 0.25 * Math.sin(t * 6.5) : this.targetingMode ? 0.32 : 0.09;
+      vl.ringMat.opacity = vl.contested ? 0.52 + 0.25 * Math.sin(t * 6.5) : this.targetingMode ? 0.32 : 0.09;
     }
 
     for (const sm of this._smokeRecords.values()) {

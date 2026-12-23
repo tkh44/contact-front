@@ -1,6 +1,6 @@
 // Unit cards use the same designators as the roster. Resolve their screen-space
 // footprints before drawing leaders so a dense formation stays selectable.
-import { projectedDriver } from './convoyPanel.js';
+import { projectedDriver, pumpLabel } from './convoyPanel.js';
 import { assaultSeconds } from './armor.js';
 import { SIM_TICK_RATE } from './simCore.js';
 const ink = '#101718';
@@ -123,7 +123,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
       const {status,route,planned} = projectedDriver(u,view.plannedOrders || []);
       const driver = u.immobilized ? 'Disabled' : status==='held' ? 'Held' :
         route==='west' ? 'West' : route==='east' ? 'East' : 'Ready';
-      label = (planned ? 'Plan · ' : 'Fuel · ')+driver;
+      label = (!planned && pumpLabel(u)) || (planned ? 'Plan · ' : 'Fuel · ')+driver;
     }
     if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
     const box = placePlate(point, widths.get(label) + 42, 26, radius + 7, screen, blocked, centers);

@@ -43,7 +43,7 @@ export class CommandPlan {
   }
 }
 
-export const objectiveNames = isAxle ? ['Fork','West Depot','East Silos'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
+export const objectiveNames = isAxle ? ['Fork','West Depot','East Silos','Mill Bend','Cottage'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
   HALT_FIRST: 'Halt both units before boarding.',
   NO_SEATS: 'Choose one foot squad that fits in the vehicle.',

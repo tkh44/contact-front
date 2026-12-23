@@ -62,11 +62,15 @@ See the [27 playtest changes](./docs/PLAYTEST_27.md) for the battle report, mode
 
 ![Three fuel trucks turning east beside Saint Anne’s church during a WebGL battle in Chrome](docs/images/broken-axle.jpg)
 
-Start paused. Press **P** to pick an escort plan, confirm the order and press **Space**. Your six combat units can also move independently. Use the **Fuel convoy** panel to dispatch each driver when the road looks clear. Both deliveries can use the same route.
+Start paused. Press **P** to plan the opening and **Space** to run the clock. Select escorts and right-click a flag to take it from nearby buildings, trenches and cover. Trucks cannot claim ground.
 
-- **West** or **East** sends a truck. Switch roads before the fork.
-- **Hold** stops the truck. **Go** resumes its route. Click a truck’s name to follow it.
-- **O** opens the tactical map. Mint diamonds mark the trucks. The church, trenches and craters offer infantry cover.
+1. **Take the Fork.** Keep a lookout there for reports about the ambush, vehicles crossing from the other road and the northern IFV.
+2. **Open a road.** Take **Mill Bend** for West Depot or **Cottage** for East Silos. If one road is quiet, a patrol can leave it to reinforce the other. You can draw the patrol across and change plans.
+3. **Secure a pump.** Clear the freight office in the west or cover the northern approach in the east. Each depot unloads one truck at a time in 18 seconds. Enemy pressure pauses the pump. Both trucks can use one yard, or you can split them.
+
+Dispatch each driver with **West** or **East**. Trucks stage outside an unsecured Fork and wait at the Fork for the chosen bend. They resume automatically when the road opens. Change routes until they leave the Fork. **Hold** and **Go** control individual departures. Click a truck’s name to follow it. **O** opens the tactical map.
+
+The revised mission uses a separate save slot. Saves and replays from the original three-location version of Broken Axle are incompatible with this layout.
 
 The [briefing illustration](assets/previews/broken-axle.webp) is a concept view. The screenshot above shows the playable map. [Art notes and prompt](docs/BROKEN_AXLE.md).
 

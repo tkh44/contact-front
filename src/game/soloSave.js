@@ -1,9 +1,9 @@
-import { mapId } from './scenario.js';
+import { mapId, isAxle } from './scenario.js';
 import { MAX_BATTLE_TICKS, computeStateHash, stepReplayPlayback } from './simCore.js';
 
 // Persist the command history, not a snapshot of transient renderer objects.
 // Re-simulate on load and verify the checkpoint before replacing the menu.
-export const saveKey = `contact-front.${mapId}.solo.1`;
+export const saveKey = `contact-front.${mapId}.solo.${isAxle ? 2 : 1}`;
 
 export function readSave(storage) {
   const record = JSON.parse(storage.getItem(saveKey) || 'null');

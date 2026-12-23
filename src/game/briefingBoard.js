@@ -47,7 +47,7 @@ export function factionBadge(side) {
     <path d="M2 2h32v17q0 10-16 18Q2 29 2 19Z" stroke="currentColor" stroke-width="1.6" fill="none"/>${shape}</svg>`;
 }
 
-const number = n => String(n+1).padStart(2, '0');
+const number = n => isAxle ? ['01','W','E'][n] : String(n+1).padStart(2, '0');
 export function boardMarkup(side, saveLabel, locations = null) {
   const reviewing = locations !== null;
   const status = index => {
@@ -151,7 +151,7 @@ export function connectBoard(root, side, onCameraChange) {
     const id = control.dataset.task ?? control.dataset.site;
     active = active === id ? null : id;
     for (const c of controls) c.setAttribute('aria-pressed', String(active === (c.dataset.task ?? c.dataset.site)));
-    for (const lane of board.querySelectorAll('[data-lane]')) lane.classList.toggle('faint', active !== null && active !== lane.dataset.lane);
+    for (const lane of board.querySelectorAll('[data-lane]')) lane.classList.toggle('faint', active !== null && (isAxle && Number(active)>2 ? String(Number(active)-2) : active) !== lane.dataset.lane);
     heading.textContent = active === null ? 'Field intelligence' : sites[active][0] + (isAxle ? '' : '  /  ' + INITIAL_VLS[active].points + ' pts');
     text.textContent = active === null ? brief.intel : sites[active][3];
     if (control.hasAttribute('data-task') && window.getComputedStyle(board.querySelector('.brief-map')).position === 'relative') {
