@@ -232,7 +232,7 @@ export function initPlayableGame(rootEl) {
         <!-- Deploy Phase Floating Bar -->
         <div class="game-deploy-bar hud-interactive" id="game-deploy-bar" hidden>
           <div class="deploy-bar-head">
-            <span class="badge badge-accent">CLOSE COMBAT DEPLOY</span>
+            <span class="badge badge-accent">TACTICAL DEPLOYMENT</span>
             <span class="deploy-status-pill" id="deploy-status-pill" aria-live="polite">Select a unit to inspect cover &amp; LOS</span>
           </div>
           <div class="deploy-bar-presets" id="deploy-presets" role="group" aria-label="Deployment formations">

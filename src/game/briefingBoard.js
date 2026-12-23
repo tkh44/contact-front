@@ -122,9 +122,9 @@ export function boardMarkup(side, saveLabel, locations = null) {
         <div class="launch-orders">
           ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : isAxle ? `
             <button class="launch" id="quick-battle">Start escort ${icon('arrow')}</button>
-            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Place units <small>Close Combat</small></span></button>` : `
+            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical deploy <small>Place units</small></span></button>` : `
             <button class="launch" id="${isOrchard ? 'guided-battle' : 'quick-battle'}">${isOrchard ? 'Guided battle' : 'Deploy platoon'} ${icon('arrow')}</button>
-            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Place units <small>Close Combat</small></span></button>
+            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical deploy <small>Place units</small></span></button>
             <button id="custom-battle">${icon('sliders')}Plan deployment</button>
             ${isOrchard ? `<button id="quick-battle">${icon('arrow')}Deploy platoon</button>`
               : `<button id="guided-battle">${icon('guide')}Guided battle</button>`}`}

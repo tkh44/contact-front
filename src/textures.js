@@ -635,7 +635,7 @@ export const TERRAIN_MATERIALS = [
     wheeledSpeed: '135%',
     trackedSpeed: '110%',
     tacticalRole:
-      'Signature Close Combat urban street surface linking the North Bridgehead & Town Square Flats at full 135% wheeled BTR mobility.',
+      'Tactical urban street surface linking the North Bridgehead & Town Square Flats at full 135% wheeled BTR mobility.',
     texturePaths: {
       albedo: './assets/textures/terrain/cobblestone_albedo.jpg',
       normal: './assets/textures/terrain/cobblestone_normal.jpg',

@@ -586,7 +586,7 @@
   max-inline-size: min(24%, 12.2rem);
 }
 
-/* Briefing Close Combat entry button (loads after briefing.css). */
+/* Briefing Tactical Deployment entry button (loads after briefing.css). */
 .brief-board .launch-orders .place-launch {
   grid-column: 1 / -1;
   justify-content: center;

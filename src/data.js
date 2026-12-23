@@ -1,6 +1,6 @@
 export const GAME_CONCEPT = {
   title: 'CONTACT FRONT: THE LAST SPAN',
-  subtitle: 'Modern Real-Time Tactical Wargame — Spiritual Successor to Close Combat: A Bridge Too Far',
+  subtitle: 'Modern Real-Time Tactical Wargame',
   tagline: 'Platoon-scale modern combined arms. Every soldier has a pulse, a breaking point, and a finite magazine.',
   pillars: [
     {
@@ -476,7 +476,7 @@ export const ARCHITECTURE_STACK = {
       deliverables: [
         'Full Siversk Steel Bridge 3D diorama map with cutaway apartments & birch forests',
         'Complete 6-unit rosters per faction + off-map mortar & smoke strikes',
-        'Classic Close Combat command UI (Move, Move Fast, Sneak, Fire, Smoke, Ambush, Defend)',
+        'Classic real-time tactical command UI (Move, Move Fast, Sneak, Fire, Smoke, Ambush, Defend)',
         'Local AI skirmish opponent + Victory Location tug-of-war scoring'
       ]
     },

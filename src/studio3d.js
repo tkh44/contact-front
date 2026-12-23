@@ -48,7 +48,7 @@ export const STUDIO_ASSETS = [
     polyBudget: '~18,000 tris · 1K PBR GLB',
     scale: '14m × 7.5m × 9.5m (3-story)',
     description:
-      'Signature Close Combat multi-story precast concrete building with instant roof cutaway revealing interior rooms and stairwells, plus battle-damaged rubbled ruins.',
+      'Multi-story precast concrete building with instant roof cutaway revealing interior rooms and stairwells, plus battle-damaged rubbled ruins.',
     hasBuildingState: true
   },
   {
@@ -2752,7 +2752,7 @@ export class Studio3D {
     const aspect = w / h;
 
     const isCC2 = this.state.renderMode === 'cc2';
-    // "Render it down" intentionally quantizes internal buffer for crisp Close Combat miniature feel
+    // "Render it down" intentionally quantizes internal buffer for crisp tactical miniature feel
     const pixelRatio = isCC2 ? 0.55 : Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(w, h, false);
