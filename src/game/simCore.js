@@ -6,7 +6,8 @@ export { isInsideBuilding };
 import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { canEnter, watching, windowSlots, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
-import { isOrchard, mapId, mapName } from './scenario.js';
+import { isAxle, isOrchard, mapId, mapName } from './scenario.js';
+import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, afterTruckMove, checkConvoy } from './convoy.js';
 // 100% Pure Zero-DOM Deterministic Headless State-Machine Core for CONTACT FRONT: THE LAST SPAN
 // Zero window, document, THREE, or WebGL imports. Runs identically in Browser ES Modules, Web Workers, and Node CLI.
 
@@ -38,7 +39,7 @@ import { strikeProfile } from './strikeProfile.js';
 
 export const SIM_TICK_RATE = 30;
 export const SIM_DT = 1 / SIM_TICK_RATE;
-export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * (isOrchard ? 8 : 15);
+export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * (isOrchard || isAxle ? 8 : 15);
 export const START_TICKETS = isOrchard ? 160 : 500;
 
 export const FORCE_BUDGET = 1650;
@@ -541,7 +542,7 @@ export const UNIT_CATALOG = Object.freeze({
 });
 
 // First Light deploys a half platoon. The Last Span uses the full roster.
-export const PRESET_LOADOUTS = Object.freeze(isOrchard ? {
+export const PRESET_LOADOUTS = isAxle ? escortLoadouts : Object.freeze(isOrchard ? {
   orelia: Object.freeze(['otf_command','otf_rifle','otf_scout','otf_support','otf_tank','otf_mortar_light','otf_mortar_smoke']),
   severia: Object.freeze(['sga_command','sga_rifle','sga_scout','sga_support','sga_tank','sga_mortar_light','sga_mortar_smoke'])
 } : {
@@ -604,6 +605,8 @@ for (const faction of ['orelia', 'severia']) {
     UNIT_DEF_MAP[def.id] = def;
   }
 }
+
+if (isAxle) UNIT_DEF_MAP[fuelTruck.id] = fuelTruck;
 
 export function getUnitDefinition(typeId) {
   return UNIT_DEF_MAP[typeId] || null;
@@ -1145,13 +1148,14 @@ function openDeploySlot(state, faction, def, slot) {
 
 function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) {
   const duplicate = state.units.some(u => u.faction === faction && u.typeId === def.id);
-  const slot = getDefaultDeploySlot(faction, def, slotIdx, duplicate);
+  const slot = isAxle ? escortSlot(def.id, slotIdx, state.seed) : getDefaultDeploySlot(faction, def, slotIdx, duplicate);
   // Keep the mechanized detachment's two pickup pairs within boarding reach.
-  if (mobile && def.modelKey==='ifv' && !isOrchard) {
+  if (mobile && def.modelKey==='ifv' && !isOrchard && !isAxle) {
     const team=state.units.find(u=>u.faction===faction && u.modelKey==='infantry' && !u.variant);
     if (team) { slot.x=team.x-11; slot.z=team.z; }
   }
-  const { x: ux, z: uz } = openDeploySlot(state, faction, def, slot);
+  // The convoy scenario has pre-positioned patrols outside the free setup zones.
+  const { x: ux, z: uz } = isAxle ? slot : openDeploySlot(state, faction, def, slot);
 
   const soldiers = [];
   if (!def.isVehicle) {
@@ -1271,6 +1275,11 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
   if (state.phase !== 'deploy') return state;
   if (faction !== 'orelia' && faction !== 'severia') return state;
 
+  if (isAxle) {
+    typeIds = escortLoadouts[faction];
+    budget = FORCE_BUDGET;
+  }
+
   // Clear any garrison refs from old units of this faction
   const oldIds = new Set(state.units.filter((u) => u.faction === faction).map((u) => u.id));
   for (const b of state.buildings) {
@@ -1300,6 +1309,15 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
     } else {
       const unit = createUnitInstance(state, faction, def, seqNum++, slotIdx++,mobile);
       state.units.push(unit);
+    }
+  }
+
+  if (isAxle && faction==='orelia') {
+    state.convoy = {delivered:0, lost:0};
+    for (let number=1; number<=3; number++) {
+      const truck = createUnitInstance(state, faction, fuelTruck, seqNum++, number);
+      initTruck(truck,number);
+      state.units.push(truck);
     }
   }
 
@@ -1346,7 +1364,7 @@ export function createGameState(opts = {}) {
 
   const state = {
     version: 1,
-    mapId: isOrchard ? mapId : 'map01',
+    mapId: isOrchard || isAxle ? mapId : 'map01',
     mapName,
     seed: seed >>> 0,
     rngState: (seed >>> 0) || 2026,
@@ -1476,6 +1494,7 @@ function getBuildingMask(pad) {
 
 // Leave clearance for the formation along both banks and at the ramps.
 function canTraverseRiver(x, z, canFord) {
+  if (isAxle) return true;
   if (!isOrchard && Math.abs(z) < 49 && Math.abs(x) < 14) return Math.abs(x) <= 7;
   if (!isOrchard && Math.abs(z) < 47 && Math.abs(x - FORD_BOUNDS.centerX) < 14) {
     return canFord && Math.abs(x - FORD_BOUNDS.centerX) <= 7;
@@ -1783,12 +1802,17 @@ function processCommands(state, commands) {
       continue;
     }
 
+    if (kind === 'CONVOY') {
+      if (state.convoy) convoyOrder(state, cmdObj);
+      continue;
+    }
+
     if (kind === 'DEPLOY_PLACE') {
       if (state.phase !== 'deploy') continue;
       const unit = state.units.find(
         (u) => u.id === cmdObj.unitId && (!cmdObj.faction || u.faction === cmdObj.faction)
       );
-      if (!unit) continue;
+      if (!unit || unit.isConvoy) continue;
       const clamped = clampToSetupZone(unit.faction, Number(cmdObj.x) || 0, Number(cmdObj.z) || 0);
       if (!isWaterAt(clamped.x, clamped.z)) {
         unit.x = clamped.x;
@@ -1825,7 +1849,7 @@ function processCommands(state, commands) {
     if (kind === 'SET_HOLD_FIRE') {
       const ids = new Set(cmdObj.unitIds || []);
       for (const u of state.units) {
-        if (!u.alive || u.carrierId || !ids.has(u.id)) continue;
+        if (!u.alive || u.isConvoy || u.carrierId || !ids.has(u.id)) continue;
         if (cmdObj.faction && u.faction !== cmdObj.faction) continue;
         u.holdFire = Boolean(cmdObj.holdFire);
         if (u.holdFire) u.fireOrder = null;
@@ -1923,7 +1947,7 @@ function processCommands(state, commands) {
           ? state.units.find(t => t.id === cmdObj.targetUnitId && t.alive)
           : Number.isFinite(cmdObj.x) && Number.isFinite(cmdObj.z) ? clampToMap(cmdObj.x, cmdObj.z, 0) : null;
         for (const u of state.units) {
-          if (!u.alive || u.carrierId || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
+          if (!u.alive || u.isConvoy || u.carrierId || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
           if (orderType === 'SMOKE_FIRE' && u.crewWeapon !== 'mortar') continue;
           if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') {
             rejectOrder(state, u, 'BROKEN');
@@ -1971,7 +1995,7 @@ function processCommands(state, commands) {
 
       let selected = state.units.filter(
         (u) =>
-          u.alive && !u.carrierId &&
+          u.alive && !u.isConvoy && !u.carrierId &&
           ids.includes(u.id) && (!(seeking || orderType === 'SNEAK') || canEnter(u)) &&
           (!cmdObj.faction || u.faction === cmdObj.faction) &&
           u.moraleState !== 'Routed' &&
@@ -2198,6 +2222,9 @@ export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, 
   // Distinguish a vehicle silhouette from identifying individual infantry.
   // Long-range weapons can still put area fire on a reported position.
   if (!unit.ammo && unit.coaxAmmo && !target.isVehicle) return 170;
+  // Soft-skinned fuel trucks are vulnerable to sustained small-arms fire.
+  if (target.isConvoy && unit.ammo && (!unit.isVehicle || unit.variant==='cavalry'))
+    return Math.min(def.rifleRange || def.mainRange, 135);
   if (unit.variant==='cavalry' && target.isVehicle) return 0;
   if (unit.isVehicle) return unit.ammo > 0 ? (target.isVehicle ? def.mainRange : Math.min(def.mainRange, 170)) : 0;
   if (target.isVehicle) return unit.rockets ? def.lightAtRange || 0 : 0;
@@ -3267,6 +3294,12 @@ function destroyUnit(state, unit, attacker) {
     ungarrisonUnit(state, unit);
   }
 
+  if (unit.isConvoy) {
+    unit.convoyStatus='lost';
+    state.convoy.lost++;
+    state.events.push({type:'CONVOY_LOST',unitId:unit.id,faction:unit.faction,
+      route:unit.route,x:unit.x,z:unit.z});
+  }
   if (unit.isVehicle) {
     state.factions[unit.faction].stats.vehiclesLost += 1;
     if (unit.passengerId && !unloadTeam(state,unit,true)) {
@@ -3439,7 +3472,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
     // Save the last disposable rocket for a deliberate Fire order or
     // close defence. Ordinary area fire never spends one.
     if (unit.isVehicle && foe.assaultTicks && d<=6) continue;
-    if (foe.isVehicle && unit.rockets===1 && d>55 && impactedArc(foe,unit.x,unit.z)==='front') continue;
+    if (foe.isVehicle && !foe.isConvoy && unit.rockets===1 && d>55 && impactedArc(foe,unit.x,unit.z)==='front') continue;
 
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
     let score = -d * 0.6;
@@ -3853,7 +3886,7 @@ function updateUnitCombat(state, unit) {
   // the ready rack runs down, use the coax on exposed infantry. Also avoid
   // automatic HE on top of friendlies, even if the coax belt is empty.
   const patrol=unit.variant==='cavalry';
-  if ((patrol || unit.modelKey === 'tank') && !target.isVehicle && dist <= 170) {
+  if ((patrol || unit.modelKey === 'tank') && (!target.isVehicle || target.isConvoy && patrol) && dist <= 170) {
     const unsafe = !unit.fireOrder && state.units.some(other => other.alive &&
       other.faction === unit.faction && dist2D(other.x,other.z,target.x,target.z) < 16);
     if (patrol || unsafe || !unit.ammo || (!unit.fireOrder && !target.garrisonBuildingId &&
@@ -3878,7 +3911,9 @@ function updateUnitCombat(state, unit) {
         toY:targetY,toZ:target.z+(nextRand(state)-.5)*spread,caliberMm:7.62,hit});
       const damage = (hit ? 22 : 6)*accMod;
       if (target.area) suppressArea(state,unit,target,damage,11*burstPressure);
-      else applyInfantryDamage(state,target,damage,11*burstPressure,unit);
+      else if (target.isConvoy) {
+        if (hit) damageHull(state,target,unit,damage*.6,'mg','direct',0);
+      } else applyInfantryDamage(state,target,damage,11*burstPressure,unit);
       return;
     }
   }
@@ -4000,7 +4035,7 @@ function updateUnitCombat(state, unit) {
   }
 
   // 5. Squad Infantry Weapons: Disposable AT-4 / RPG-29 vs close armor, or Rifle + LMG bursts vs infantry
-  if (target.isVehicle) {
+  if (target.isVehicle && (!target.isConvoy || unit.rockets && dist<=def.lightAtRange)) {
     if (def.lightAtRange && dist <= def.lightAtRange && unit.rockets) {
       unit.rockets--;
       // F is a single deliberate launch. Never spend the last round
@@ -4105,7 +4140,9 @@ function updateUnitCombat(state, unit) {
   const rawDmg = (def.rifleDps || 4.2) * 7.8 * manpowerScale * rangeFalloff * accMod * cqb * (hit ? 1.25 : 0.35);
   const supp = (def.suppressionPower || 6.8) * manpowerScale * burstPressure * (0.65 + rangeFalloff * 0.5);
   if (target.area) suppressArea(state,unit,target,rawDmg,supp);
-  else applyInfantryDamage(state, target, rawDmg, supp, unit);
+  else if (target.isConvoy) {
+    if (hit) damageHull(state,target,unit,rawDmg*.32,'rifle','direct',0);
+  } else applyInfantryDamage(state, target, rawDmg, supp, unit);
 }
 
 function stepProjectiles(state) {
@@ -4243,7 +4280,7 @@ function stepVictoryLocationsAndWinConditions(state) {
   let oreliaVls = 0;
   let severiaVls = 0;
 
-  for (const vl of state.vls) {
+  if (!state.convoy) for (const vl of state.vls) {
     let oPresence = 0;
     let sPresence = 0;
 
@@ -4316,6 +4353,9 @@ function stepVictoryLocationsAndWinConditions(state) {
   state.stats.severiaArmorLost = state.factions.severia.stats.vehiclesLost;
   state.stats.explosions =
     state.factions.orelia.stats.explosionsCaused + state.factions.severia.stats.explosionsCaused;
+
+  // The depots are destinations. Clearing the map alone cannot deliver fuel.
+  if (state.convoy) return checkConvoy(state);
 
   // Ticket bleed when one faction holds higher VL point total
   if (oreliaScore > severiaScore) {
@@ -4433,6 +4473,17 @@ export function stepGameState(state, commands = []) {
     if (!u.alive || u.carrierId) continue;
     if (u.guardReadyTick && state.tick>=u.guardReadyTick) u.guardYaw=null;
     if (u.recentAttackerId && state.tick>=u.returnUntilTick) u.recentAttackerId=null;
+    if (u.isConvoy) {
+      // Drivers always follow dispatch. They brake for a hold order, never
+      // flee into a field or use the gunner/automatic supply routines.
+      if (u.stunnedTicks) u.stunnedTicks--;
+      if (u.convoyStatus==='moving') {
+        updateUnitMovement(state,u);
+        u.turretYaw=u.hullYaw;
+        afterTruckMove(state,u);
+      } else if (u.speed>0) brakeUnit(state,u);
+      continue;
+    }
     updateMoraleAndStamina(state, u);
     updateUnitMovement(state, u);
     updateSupplies(state, u);
@@ -4448,7 +4499,7 @@ export function stepGameState(state, commands = []) {
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
-    if (!u.alive || u.carrierId) continue;
+    if (!u.alive || u.isConvoy || u.carrierId) continue;
     updateUnitCombat(state, u);
   }
 
@@ -4507,6 +4558,11 @@ export function computeStateHash(state) {
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
     mixInt(u.alive ? 1 : 0);
+    if (u.isConvoy) {
+      mixInt(u.route==='west' ? 1 : u.route==='east' ? 2 : 0);
+      mixInt(['waiting','moving','held','delivered','lost'].indexOf(u.convoyStatus));
+      mixInt(u.nextStop);
+    }
     mixInt(Math.round(u.x * 100));
     mixInt(Math.round(u.z * 100));
     mixInt(Math.round(u.hullYaw * 1000));

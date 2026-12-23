@@ -1,6 +1,6 @@
 import { nearEarthwork } from './earthworks.js';
 import { parcels } from './farmland.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 
 // Rural set dressing only. Each implement is a single reusable, vertex-painted
 // mesh. Placement follows the field rows and never enters the navigation data.
@@ -146,7 +146,7 @@ export function addFarmProps(THREE, worldGroup, map) {
   });
 
   const placed = [];
-  const stagingWidth = isOrchard ? 137 : 76;
+  const stagingWidth = isAxle || isOrchard ? 137 : 76;
   function place(name, x, z, angle, radius, scale = 1) {
     const r = radius * scale;
     if (nearEarthwork(x,z,r) || Math.abs(x) + r > 476 || Math.abs(z) + r > 316 ||
@@ -194,7 +194,9 @@ export function addFarmProps(THREE, worldGroup, map) {
     }
   }
   // Old metal post boxes at farm entrances. Keep the highway verges clear.
-  const entrances = isOrchard
+  const entrances = isAxle
+    ? [[-54,226],[69,152],[-171,94],[121,123],[-198,-54],[-243,-107],[177,-63],[258,-143]]
+    : isOrchard
     ? [[-54,-10],[-127,57],[-127,127],[127,-127],[127,-57],[189,-11],[-202,12],[312,-12]]
     : [[-93,224],[-126,246],[151,211],[196,222],[-204,-223],[109,-248],[175,151],[-302,211]];
   for (const [x,z] of entrances) {

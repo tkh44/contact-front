@@ -1,7 +1,8 @@
 import { earthworkAt } from './earthworks.js';
 import { markObjective } from './objectiveOrders.js';
 import { controlsObjective } from './objectiveDefense.js';
-import { mapId, mapName, isOrchard } from './scenario.js';
+import { bindConvoyPanel } from './convoyPanel.js';
+import { mapId, mapName, isOrchard, isAxle } from './scenario.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
 import { assaultSeconds, canAssaultVehicle, hasContact } from './armor.js';
@@ -192,7 +193,7 @@ export function initPlayableGame(rootEl) {
           <div class="hud-cluster hud-interactive">
             <span class="badge badge-accent" id="hud-phase-badge">DEPLOY</span>
 
-            <div class="hud-score-bar" aria-label="Victory points and battle clock">
+            <div class="hud-score-bar" aria-label="${isAxle?'Convoy progress':'Victory points'} and battle clock">
               <strong style="color: var(--faction-orelia);" id="hud-score-orelia">OTF 0</strong>
               <div class="hud-tug-track" aria-hidden="true">
                 <div id="hud-tug-orelia" style="inline-size: 50%; background: var(--faction-orelia);"></div>
@@ -202,10 +203,10 @@ export function initPlayableGame(rootEl) {
               <span class="muted">|</span>
               <strong id="hud-clock">${formatClock(MATCH_DURATION_SEC)}</strong>
             </div>
-            <span id="territory" aria-label="Your objective points and ticket trend"></span>
+            <span id="territory" aria-label="${isAxle?'Convoy objective':'Your objective points and ticket trend'}"></span>
           </div>
 
-          <div class="hud-cluster hud-interactive" id="hud-vl-bar" aria-label="Victory Locations"></div>
+          <div class="hud-cluster hud-interactive" id="hud-vl-bar" aria-label="${isAxle?'Convoy locations':'Victory Locations'}"></div>
 
           <div class="hud-cluster hud-interactive" role="group" aria-label="Battle controls">
             <button type="button" class="hud-mini-btn" id="btn-hud-pause" title="Pause / Resume [Space]">⏸</button>
@@ -236,6 +237,7 @@ export function initPlayableGame(rootEl) {
         <!-- Tactical Radio Feed -->
         <div class="game-radio-feed" id="game-radio-feed" aria-live="polite"></div>
 
+        ${isAxle ? '<section id="convoy-panel" class="hud-interactive" aria-label="Dispatch fuel trucks"></section>' : ''}
         <nav id="platoon" class="hud-interactive" aria-label="Platoon roster"></nav>
         <!-- Bottom-Left Unit Inspector -->
         <aside class="game-hud-inspector hud-interactive" id="game-hud-inspector" aria-label="Selected Unit Inspector"></aside>
@@ -367,6 +369,18 @@ export function initPlayableGame(rootEl) {
     b: 'OFFMAP_SMOKE', e: 'OFFMAP_HE', r: 'FALLBACK', h: 'STOP', t: 'FOLLOW', l: 'ALERT', c: 'CUTAWAY', v: 'STYLE'
   };
 
+  const drivers = isAxle ? bindConvoyPanel(rootEl.querySelector('#convoy-panel'), cmd => {
+    if (mode !== 'ai' || state.phase !== 'battle' || state.done || briefingOpen) return;
+    audio.playRadioClick('order');
+    enqueueCommand(cmd);
+  }, id => {
+    const truck = state.units.find(u => u.id===id);
+    if (!truck || !renderer) return;
+    const follow = truck.alive && renderer.followId !== id;
+    renderer.focusWorldPos(truck.x,truck.z,follow ? 96 : null);
+    if (follow) renderer.followId = id;
+  }) : null;
+
   // The opening scene uses the playable map and live models. It has no simulation clock.
   function savedBattle() {
     try { return readSave(window.localStorage); } catch { return null; }
@@ -414,18 +428,18 @@ export function initPlayableGame(rootEl) {
       loadouts[playerFaction] = [...checkpoint.history.initialOpts[playerFaction + 'Loadout']];
       startNewMatch({ checkpoint, recovered });
     });
-    briefingModalEl.querySelector('#guided-battle').onclick = () => {
+    if (!isAxle) briefingModalEl.querySelector('#guided-battle').onclick = () => {
       audio.unlock();
       mode = 'ai';
       loadouts[playerFaction] = [...PRESET_LOADOUTS[playerFaction]];
       startNewMatch({ guided: true });
     };
-    briefingModalEl.querySelector('#custom-battle').onclick = () => openPlanner('ai');
+    if (!isAxle) briefingModalEl.querySelector('#custom-battle').onclick = () => openPlanner('ai');
     briefingModalEl.querySelectorAll('[data-choice]').forEach(btn => btn.onclick = () => openPlanner(btn.dataset.choice));
   }
 
   function openPlanner(choice, pauseMenu = false) {
-    if ((!multiplayerEnabled || isOrchard) && choice === 'mp') return;
+    if ((!multiplayerEnabled || isOrchard || isAxle) && choice === 'mp') return;
     if (mode === 'mp' && mp.ws && hasMatch && !state.done && !briefingOpen) return;
     setTargetingMode(null);
     setMapOpen(false);
@@ -613,7 +627,7 @@ export function initPlayableGame(rootEl) {
     if (renderer) renderer.rosterHoverId = null;
     roster.replaceChildren();
     roster.style.setProperty('--team-color',playerFaction === 'orelia' ? '#ffce4a' : '#ff7769');
-    const own = state.units.filter(u => u.faction === playerFaction);
+    const own = state.units.filter(u => !u.isConvoy && u.faction === playerFaction);
     own.forEach((u, i) => {
       const button = document.createElement('button');
       button.className = 'squad';
@@ -803,7 +817,7 @@ export function initPlayableGame(rootEl) {
 
   function getSelectedOwnUnits() {
     if (!state) return [];
-    return (state.units || []).filter((u) => u.alive !== false && u.faction === playerFaction && selectedUnitIds.has(u.id));
+    return (state.units || []).filter((u) => u.alive !== false && !u.isConvoy && u.faction === playerFaction && selectedUnitIds.has(u.id));
   }
 
   // --- BattleRenderer Initialization ---
@@ -837,6 +851,13 @@ export function initPlayableGame(rootEl) {
           for (const id of ids) {
             const u = (state?.units || []).find((unit) => unit.id === id && unit.alive !== false);
             if (!u) continue;
+            if (u.isConvoy) {
+              if (ids.length===1) {
+                drivers?.expand();
+                pushRadio(u.shortName+' · Choose a road or hold in Fuel convoy.', 'info', u);
+              }
+              continue;
+            }
             if (opts.toggle && selectedUnitIds.has(id)) {
               selectedUnitIds.delete(id);
             } else {
@@ -1084,7 +1105,8 @@ export function initPlayableGame(rootEl) {
     lastFrameMs = accumulator = 0;
     aarShown = false;
     aarModalEl.hidden = true;
-    paused = guided || Boolean(checkpoint);
+    paused = guided || Boolean(checkpoint) || (isAxle && !replayData);
+    drivers?.expand();
     if (guided) simSpeed = .5;
     targetingMode = null;
     selectedUnitIds = new Set();
@@ -1141,7 +1163,7 @@ export function initPlayableGame(rootEl) {
         pushRadio('Saved battle restored. Press Space to resume.', 'good');
       } else pushRadio(
         autoStartBattle
-          ? mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
+          ? isAxle ? 'P to plan an escort. Space starts the clock. Send trucks when the road is clear.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
           : 'Deployment phase active — arrange formations inside your Setup Zone, then click START BATTLE.',
         'good'
       );
@@ -1155,8 +1177,8 @@ export function initPlayableGame(rootEl) {
     renderer?.setMenu(false);
     if (renderer) renderer.timeScale = paused ? 0 : simSpeed;
     setTargetingMode(null);
-    const own = state.units.filter(u => u.faction === playerFaction);
-    const lead = (isOrchard && own.find(u => u.variant === 'scout')) || own.find(u => u.modelKey === 'tank') || own[0];
+    const own = state.units.filter(u => !u.isConvoy && u.faction === playerFaction);
+    const lead = ((isOrchard || isAxle) && own.find(u => u.variant === 'scout')) || own.find(u => u.modelKey === 'tank') || own[0];
     if (lead) {
       selectedUnitIds.add(lead.id);
       primarySelectedId = lead.id;
@@ -1168,7 +1190,9 @@ export function initPlayableGame(rootEl) {
       const cz = (Math.min(...core.map(u => u.z)) + Math.max(...core.map(u => u.z))) / 2;
       const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16 / 9;
       const height = clamp(138 / aspect, 88, 135);
-      if (isOrchard && lead.variant === 'scout' && autoStartBattle && !checkpoint) {
+      if (isAxle && !checkpoint) {
+        renderer?.framePosition(-30, 166, 515, -.13);
+      } else if (isOrchard && lead.variant === 'scout' && autoStartBattle && !checkpoint) {
         // Put the first flag above the patrol and the rest of the platoon on
         // the right, clear of the roster and order bar on desktop.
         const sign = south ? 1 : -1;
@@ -1304,6 +1328,13 @@ export function initPlayableGame(rootEl) {
     const now = performance.now();
     for (const ev of events) {
       const t = ev.type || ev.kind;
+      if (t === 'CONVOY_DELIVERED' || t === 'CONVOY_FORK') {
+        const name = state.units.find(u => u.id===ev.unitId)?.shortName;
+        const road = ev.route==='west' ? 'West Depot' : 'East Silos';
+        const delivered = t === 'CONVOY_DELIVERED';
+        pushRadio(name + (delivered ? ' delivered to ' : ' past the fork · ') + road, delivered?'good':'info', ev);
+        if (delivered) audio.playRadioClick('order');
+      }
       if (t === 'EXPLOSION' || t === 'ERA_BLAST' || t === 'BUILDING_RUBBLED') {
         if (Number.isFinite(ev.x) && Number.isFinite(ev.z)) {
           minimapFlashes.push({
@@ -1414,7 +1445,7 @@ export function initPlayableGame(rootEl) {
   let nextMovementAudio = 0;
   let nextHud = 0;
   let nextInspector = 0;
-  const hudPanels = hud.querySelectorAll('.hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar');
+  const hudPanels = hud.querySelectorAll('#convoy-panel, .hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar');
   function reserveHudSpace() {
     if (!renderer || hud.hidden || !hud.clientWidth) return;
     const origin = hud.getBoundingClientRect();
@@ -1527,8 +1558,10 @@ export function initPlayableGame(rootEl) {
     const sTickets = Math.ceil(state.factions.severia.tickets);
     const total = Math.max(1, oTickets + sTickets);
     const oPct = Math.round((oTickets / total) * 100);
-    scoreOreliaEl.textContent = `OTF ${oTickets}`;
-    scoreSeveriaEl.textContent = `SGA ${sTickets}`;
+    if (!isAxle) {
+      scoreOreliaEl.textContent = `OTF ${oTickets}`;
+      scoreSeveriaEl.textContent = `SGA ${sTickets}`;
+    }
     tugOreliaEl.style.inlineSize = `${oPct}%`;
     tugSeveriaEl.style.inlineSize = `${100 - oPct}%`;
 
@@ -1576,32 +1609,45 @@ export function initPlayableGame(rootEl) {
     for (const btn of vlBarEl.children) {
       const vl = vls[Number(btn.dataset.focusVl)];
       const status = flagStatus(vl,playerFaction);
-      const label = status || String(vl.points);
+      const label = status || (isAxle ? '' : String(vl.points));
       const detail = btn.querySelector('b');
       if (detail.textContent !== label) detail.textContent = label;
       btn.classList.toggle('owner-orelia',vl.owner === 'orelia');
       btn.classList.toggle('owner-severia',vl.owner === 'severia');
       btn.classList.toggle('under-attack',Boolean(vl.attacked && vl.owner === playerFaction));
       btn.classList.toggle('contested',Boolean(vl.contested));
-      btn.title = vl.name + ' · ' + vl.points + ' pts · ' + (vl.owner || 'Neutral') +
+      btn.title = vl.name + ' · ' + (isAxle ? '' : vl.points + ' pts · ') + (vl.owner || 'Neutral') +
         (status ? ' · ' + status : '') + ' · Click to view · Right-click to secure from nearby cover';
       const pct = Math.min(100, Math.round(Math.abs(vl.capture)/.65));
       btn.style.setProperty('--control',pct+'%');
       btn.style.setProperty('--controlling',vl.capture >= 0 ? 'var(--faction-orelia)' : 'var(--faction-severia)');
     }
-    const trend = situation(state,playerFaction);
     const territory = rootEl.querySelector('#territory');
-    const forecast = ticketForecast(state);
-    const losing = forecast?.side === 'orelia' ? 'OTF' : 'SGA';
-    territory.textContent = trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
-      ? losing + ' out ~' + formatClock(forecast.seconds)
-      : state.done ? 'Final' : trend.flow);
-    territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
-      ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
-    territory.dataset.trend = Math.sign(trend.margin);
+    if (isAxle && state.convoy) {
+      const {delivered,lost} = state.convoy;
+      scoreOreliaEl.textContent = delivered + '/2 SAFE';
+      scoreSeveriaEl.textContent = lost + ' LOST';
+      territory.textContent = 'Deliver 2 trucks';
+      scoreOreliaEl.title = 'Deliver two trucks to either depot';
+      scoreSeveriaEl.title = 'Two losses end the mission';
+      drivers.render(state,pendingLocalCmds,mode==='replay'||state.done,paused);
+    } else {
+      const trend = situation(state,playerFaction);
+      const forecast = ticketForecast(state);
+      const losing = forecast?.side === 'orelia' ? 'OTF' : 'SGA';
+      territory.textContent = trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
+        ? losing + ' out ~' + formatClock(forecast.seconds)
+        : state.done ? 'Final' : trend.flow);
+      territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
+        ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
+      territory.dataset.trend = Math.sign(trend.margin);
+      scoreOreliaEl.title = `Orelia · ${oTickets} tickets · ${state.factions.orelia.score} objective points`;
+      scoreSeveriaEl.title = `Severia · ${sTickets} tickets · ${state.factions.severia.score} objective points`;
+    }
     const hints = rootEl.querySelector('#field-hint');
     hints.textContent = state.done ? 'Battle ended · Open report to review or play again'
       : mode === 'replay' && paused ? 'Replay paused · Space resumes playback'
+      : isAxle && paused && !state.tick && !plan.starts.length ? 'P  Plan escort  ·  Space  Start battle  ·  Send trucks when ready'
       : paused ? `Paused  /  ${plan.starts.length} planned  ·  Backspace undo  ·  Space resume`
       : state.phase === 'deploy' ? 'Right-click to place units in the marked zone'
       : returnReport ? 'Replay  ·  Space pauses  ·  Esc returns to report'
@@ -1615,8 +1661,6 @@ export function initPlayableGame(rootEl) {
     btnSlow.classList.toggle('is-active', simSpeed === 0.5);
     btnSlow.disabled = btnSpeed2.disabled = mode === 'mp';
     btnBriefing.disabled = mode === 'mp' && !state.done && mp.ws?.readyState === WebSocket.OPEN;
-    scoreOreliaEl.title = `Orelia · ${oTickets} tickets · ${state.factions.orelia.score} objective points`;
-    scoreSeveriaEl.title = `Severia · ${sTickets} tickets · ${state.factions.severia.score} objective points`;
     if (renderer?.followId && !paused && !state.done) hints.textContent = 'Following ' + state.units.find(u => u.id === renderer.followId)?.shortName + '  ·  T or pan to release';
     btnPause.textContent = paused ? '▶' : '⏸';
     btnPause.classList.toggle('is-active', paused);
@@ -1707,7 +1751,7 @@ export function initPlayableGame(rootEl) {
     const selUnits = (state.units || []).filter(u => u.alive && selectedUnitIds.has(u.id) &&
       (u.faction === playerFaction || (playerFaction === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria)));
     if (selUnits.length === 0) {
-      const ownAlive = (state.units || []).filter((u) => u.alive !== false && u.faction === playerFaction).length;
+      const ownAlive = (state.units || []).filter((u) => u.alive !== false && !u.isConvoy && u.faction === playerFaction).length;
       inspectorEl.innerHTML = `
         <div class="card-meta">
           <span class="eyebrow">TACTICAL INSPECTOR</span>
@@ -1931,8 +1975,10 @@ export function initPlayableGame(rootEl) {
     if (cmd === 'ALERT') return focusIncident(lastIncident);
     if (cmd === 'FOLLOW') {
       const unit = getSelectedOwnUnits().find(u => u.id === primarySelectedId);
-      if (!unit || !renderer) return;
-      renderer.followId = renderer.followId === unit.id ? null : unit.id;
+      if (!renderer) return;
+      if (renderer.followId && state.units.some(u=>u.id===renderer.followId && u.isConvoy)) {
+        renderer.followId = null;
+      } else if (unit) renderer.followId = renderer.followId === unit.id ? null : unit.id;
       updateCommandBarState();
       return;
     }
@@ -2203,7 +2249,12 @@ export function initPlayableGame(rootEl) {
 
       const [mx, my] = worldToMini(u.x, u.z);
       ctx.fillStyle = u.faction === 'orelia' ? '#f4c434' : '#e44848';
-      if (u.isVehicle || u.category === 'vehicle') {
+      if (u.isConvoy) {
+        ctx.fillStyle = '#94f4d1';
+        ctx.beginPath();
+        ctx.moveTo(mx,my-5); ctx.lineTo(mx+5,my); ctx.lineTo(mx,my+5); ctx.lineTo(mx-5,my);
+        ctx.closePath(); ctx.fill();
+      } else if (u.isVehicle || u.category === 'vehicle') {
         ctx.fillRect(mx - 3.2, my - 3.2, 6.4, 6.4);
       } else {
         ctx.beginPath();
@@ -2362,7 +2413,7 @@ export function initPlayableGame(rootEl) {
   function connectMp(action) {
     // Keep the socket client out of the static release, even if a mode is forced.
     if (typeof __SOLO_BUILD__ !== 'undefined' && __SOLO_BUILD__) return;
-    if (!multiplayerEnabled || isOrchard) return;
+    if (!multiplayerEnabled || isOrchard || isAxle) return;
     disconnectMp();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
@@ -2493,7 +2544,7 @@ export function initPlayableGame(rootEl) {
       <section class="game-modal-card pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
         <div class="operation-name">${mode === 'replay' ? 'Replay paused' : 'Battle paused'} · ${elapsed}</div>
         <h2 id="pause-heading">${missionFor(playerFaction).operation}</h2>
-        <p class="muted">${side} · ${own.vlsHeld ?? 0} of ${state.vls.length} objectives · ${Math.ceil(own.tickets)} tickets</p>
+        <p class="muted">${side} · ${isAxle ? state.convoy.delivered+' of 2 delivered · '+state.convoy.lost+' lost' : (own.vlsHeld ?? 0)+' of '+state.vls.length+' objectives · '+Math.ceil(own.tickets)+' tickets'}</p>
         <button class="btn btn-primary" id="btn-close-briefing">${paused ? 'Back to paused field' : 'Resume'} <kbd>Esc</kbd></button>
         <button class="btn" id="review-mission">Mission brief · ${missionFor(playerFaction).heading}</button>
         <div class="pause-choices">
@@ -2529,7 +2580,8 @@ export function initPlayableGame(rootEl) {
     };
     briefingModalEl.querySelector('#btn-change-battle').onclick = () => {
       mode = 'ai';
-      renderBriefingModal();
+      if (isAxle) returnToBoard();
+      else renderBriefingModal();
     };
     briefingModalEl.querySelector('#btn-close-briefing').focus({preventScroll:true});
   }
@@ -2565,8 +2617,8 @@ export function initPlayableGame(rootEl) {
               <input type="range" aria-label="Volume" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
               <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
             </label>
-            ${mode!=='ai' ? '<button type="button" class="btn" data-set-mode="ai">Solo battle</button>':''}
-            ${multiplayerEnabled && !isOrchard && mode!=='mp' ? '<button type="button" class="btn" data-set-mode="mp">Multiplayer</button>':''}
+            ${mode!=='ai' && !isAxle ? '<button type="button" class="btn" data-set-mode="ai">Solo battle</button>':''}
+            ${multiplayerEnabled && !isOrchard && !isAxle && mode!=='mp' ? '<button type="button" class="btn" data-set-mode="mp">Multiplayer</button>':''}
             ${mode!=='replay' ? '<button type="button" class="btn" data-set-mode="replay">Replays</button>':''}
             <button class="btn" data-jump-tab="overview">Field manual</button>
             ${savedSession?.mode === 'ai' && state.phase === 'battle' ? `<button type="button" class="btn" id="save-battle" title="One local save in this browser">${savedBattle() ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
@@ -2576,7 +2628,7 @@ export function initPlayableGame(rootEl) {
         </header>
 
         ${
-          multiplayerEnabled && !isOrchard && mode === 'mp'
+          multiplayerEnabled && !isOrchard && !isAxle && mode === 'mp'
             ? `
           <div class="panel-card" style="padding: 0.75rem;">
             <div class="card-meta">
@@ -2646,7 +2698,7 @@ export function initPlayableGame(rootEl) {
 
     briefingModalEl.querySelectorAll('[data-set-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if ((!multiplayerEnabled || isOrchard) && btn.dataset.setMode === 'mp') return;
+        if ((!multiplayerEnabled || isOrchard || isAxle) && btn.dataset.setMode === 'mp') return;
         if (mp.ws && btn.dataset.setMode !== 'mp') disconnectMp();
         mode = btn.dataset.setMode;
         renderBriefingModal();
@@ -2803,6 +2855,9 @@ export function initPlayableGame(rootEl) {
     const finalHash = computeStateHash(state);
     const mismatch = mode === 'replay' && reportReplay?.finalHash && reportReplay.finalHash !== finalHash;
     const reason = {
+      convoy_delivered: 'Two fuel trucks reached the depots in time.',
+      convoy_lost: 'Two fuel trucks were destroyed.',
+      convoy_timeout: 'Eight minutes elapsed before the second delivery.',
       enemy_eliminated: loser + ' lost its last unit.',
       enemy_routed: loser + ' could no longer hold the line. Its force broke.',
       vl_dominance: spent ? loser + ' ran out of tickets after falling behind on objective points.' : 'One side held every objective after the opening minute.',
@@ -2814,7 +2869,9 @@ export function initPlayableGame(rootEl) {
     const duration = formatClock((state.tick || 0) / SIM_TICK_RATE);
     const oStats = state.factions?.orelia?.stats || {};
     const sStats = state.factions?.severia?.stats || {};
-    const review = reviewPanel(state, SIM_TICK_RATE, formatClock, reportReplay && !mismatch);
+    const review = isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
+      ${state.units.filter(u=>u.isConvoy).map(u=>`<div><b>${u.shortName}</b><span>${u.route==='west'?'West Depot':u.route==='east'?'East Silos':'At farm'}</span><strong data-status="${u.convoyStatus}">${u.convoyStatus}</strong></div>`).join('')}
+    </section>`} : reviewPanel(state, SIM_TICK_RATE, formatClock, reportReplay && !mismatch);
 
 
     aarModalEl.innerHTML = `
@@ -2835,9 +2892,9 @@ export function initPlayableGame(rootEl) {
           <thead><tr><th scope="col">After action</th><th scope="col">Orelia</th><th scope="col">Severia</th></tr></thead>
           <tbody>
             ${[
-              ['Objective points', state.factions.orelia.score, state.factions.severia.score],
+              ...(isAxle ? [] : [['Objective points', state.factions.orelia.score, state.factions.severia.score],
               ['Positions held', oVls, sVls],
-              ['Tickets left', Math.ceil(state.factions.orelia.tickets), Math.ceil(state.factions.severia.tickets)],
+              ['Tickets left', Math.ceil(state.factions.orelia.tickets), Math.ceil(state.factions.severia.tickets)]]),
               ['Infantry casualties', oStats.soldiersLost, sStats.soldiersLost],
               ['Vehicles lost', oStats.vehiclesLost, sStats.vehiclesLost]
             ].map(([name, left, right]) => `<tr><th scope="row">${name}</th><td>${left ?? 0}</td><td>${right ?? 0}</td></tr>`).join('')}
@@ -2990,7 +3047,7 @@ export function initPlayableGame(rootEl) {
 
     if (k === 'z' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
-      selectPlatoon(state.units.filter(u => u.alive && u.faction === playerFaction).map(u => u.id));
+      selectPlatoon(state.units.filter(u => !u.isConvoy && u.alive && u.faction === playerFaction).map(u => u.id));
       return;
     }
     if (k === 'backspace' && paused && pendingLocalCmds.length) {
@@ -3051,7 +3108,8 @@ export function initPlayableGame(rootEl) {
   window.addEventListener('keydown', onKeyDown);
 
   function framePreview() {
-    if (isOrchard) renderer?.framePosition(-46, -6, 74, -.30);
+    if (isAxle) renderer?.framePosition(0,64,110,-.22);
+    else if (isOrchard) renderer?.framePosition(-46, -6, 74, -.30);
     else renderer?.framePosition(-12, 49, 63, Math.PI / 3.7);
   }
 
@@ -3066,6 +3124,11 @@ export function initPlayableGame(rootEl) {
     });
     // Stage a south-bank patrol without changing the match's spawn positions.
     state.phase = 'preview';
+    if (isAxle) {
+      state.units = state.units.filter(u=>u.faction==='orelia');
+      showTitle();
+      return;
+    }
     const patrol = isOrchard ? {tank: [-12, 0], infantry: [-23, -4]} : {tank: [1, 62], infantry: [-4, 49], btr: [-2, 27], breach: [4, 37]};
     state.units = state.units.filter(u => u.faction === 'orelia' && !u.variant && patrol[u.modelKey]);
     for (const u of state.units) {
@@ -3124,6 +3187,7 @@ export function initPlayableGame(rootEl) {
       return renderer;
     },
     planForce(faction, ids) {
+      if (isAxle) return;
       if (mode === 'mp' && mp.ws && hasMatch && !briefingOpen && !state.done) return;
       if (mp.ws) disconnectMp();
       if (hasMatch && !savedSession) savedSession = {playerFaction, mode};

@@ -18,8 +18,9 @@ const errors = [];
 const virtualConsole = new VirtualConsole();
 virtualConsole.on('jsdomError', error => errors.push(error.cause || error));
 const orchard = process.argv.includes('--orchard');
+const axle = process.argv.includes('--axle');
 const { window } = new JSDOM(read('index.html'), {
-  virtualConsole, url: orchard ? 'http://localhost/#play' : 'http://localhost/?map=siversk#play', pretendToBeVisual: true
+  virtualConsole, url: axle ? 'http://localhost/?map=axle#play' : orchard ? 'http://localhost/#play' : 'http://localhost/?map=siversk#play', pretendToBeVisual: true
 });
 const { document } = window;
 const nativeFetch = globalThis.fetch;
@@ -146,6 +147,55 @@ async function run(game) {
   assert.equal(state().phase, 'preview');
   assert.ok(el('#game-battle-canvas').getContext('2d').getImageData(682, 384, 1, 1).data[3],
     'Field map should paint the center of the canvas');
+  if (axle) {
+    assert.equal(state().mapId,'axle');
+    assert.equal(el('.missions a[aria-current]').getAttribute('href'),'?map=axle');
+    assert.equal(document.querySelector('#custom-battle'),null);
+    click('[data-site="1"]');
+    assert.match(el('.recon-tip').textContent,/west road/i);
+    click('#quick-battle');
+    frames();
+    assert.equal(state().tick,0);
+    assert.equal(document.querySelectorAll('#platoon .squad').length,6);
+    assert.equal(document.querySelectorAll('.driver').length,3);
+    const first = '[data-number="1"] ';
+    const truck = () => state().units.find(u=>u.truckNumber===1);
+    click(first+'[data-driver=west]');
+    click(first+'[data-driver=east]');
+    assert.equal(truck().route,null,'A paused order should not move the truck');
+    assert.match(el(first+'.find-truck').textContent,/East/);
+    key('Backspace');
+    assert.match(el(first+'.find-truck').textContent,/West/);
+    click(first+'[data-driver=hold]');
+    click('#btn-hud-pause');
+    frames(5);
+    assert.equal(truck().convoyStatus,'held');
+    click(first+'[data-driver=resume]');
+    frames(10);
+    assert.equal(truck().route,'west');
+    assert.ok(truck().z<240);
+    click('#btn-hud-pause');
+    click('#opening-toggle');
+    click('[data-opening=east]');
+    click('#orders-apply');
+    assert.equal(truck().route,'west','Opening orders must not redirect a driver');
+    click(first+'[data-driver=east]');
+    click('#btn-hud-briefing');
+    click('#save-battle');
+    click('#continue-battle');
+    await new Promise(resolve=>setTimeout(resolve,1));
+    frames(4);
+    await Promise.resolve();
+    frames(3);
+    assert.equal(state().phase,'battle');
+    assert.match(el(first+'.find-truck').textContent,/East/);
+    click('#btn-hud-pause');
+    frames(6);
+    assert.equal(truck().route,'east');
+    assert.equal(truck().convoyStatus,'moving');
+    console.log('PASS  Broken Axle briefing, dispatch, undo, hold, reroute, save and resume');
+    return;
+  }
   if (orchard) {
     click('#guided-battle');
     frames();

@@ -2,8 +2,11 @@
 // Runs identically in Browser ES Modules, Web Workers, and Node.js CLI.
 
 import { excavation } from './earthworks.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 import * as orchard from './orchardData.js';
+import * as axle from './axleData.js';
+
+const inland = isAxle ? axle : isOrchard ? orchard : null;
 
 export const MAP_BOUNDS = Object.freeze({
   minX: -480,
@@ -14,7 +17,7 @@ export const MAP_BOUNDS = Object.freeze({
   depth: 640
 });
 
-export const SETUP_ZONES = isOrchard ? orchard.setupZones : Object.freeze({
+export const SETUP_ZONES = inland ? inland.setupZones : Object.freeze({
   severia: Object.freeze({ minX: -456, maxX: 456, minZ: -310, maxZ: -210 }),
   orelia: Object.freeze({ minX: -456, maxX: 456, minZ: 210, maxZ: 310 })
 });
@@ -45,7 +48,7 @@ export const FORD_BOUNDS = Object.freeze({
   southEntryZ: 52
 });
 
-export const CROSSINGS = isOrchard ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS]);
+export const CROSSINGS = inland ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS]);
 
 // Speed multipliers per terrain type for infantry, wheeled (BTR), tracked (MBT), and amphibious (BMP-9)
 export const TERRAIN_SPEED_MULTIPLIERS = Object.freeze({
@@ -72,7 +75,7 @@ export const TERRAIN_COVER = Object.freeze({
   water: 0.0
 });
 
-export const INITIAL_VLS = isOrchard ? orchard.objectives : Object.freeze([
+export const INITIAL_VLS = inland ? inland.objectives : Object.freeze([
   Object.freeze({
     id: 'vl1',
     name: 'Central Steel Span',
@@ -130,7 +133,7 @@ export const INITIAL_VLS = isOrchard ? orchard.objectives : Object.freeze([
 ]);
 
 // 14 tactical structures across Map 01
-export const INITIAL_BUILDINGS = isOrchard ? orchard.buildings : Object.freeze([
+export const INITIAL_BUILDINGS = inland ? inland.buildings : Object.freeze([
   Object.freeze({
     id: 'bldg_apt_sq_west',
     name: 'Town Square West Flats',
@@ -357,7 +360,7 @@ export const INITIAL_BUILDINGS = isOrchard ? orchard.buildings : Object.freeze([
   })
 ]);
 
-export const INITIAL_FORESTS = isOrchard ? orchard.forests : Object.freeze([
+export const INITIAL_FORESTS = inland ? inland.forests : Object.freeze([
   // Northeast Pine & Birch Ridge
   Object.freeze({ id: 'forest_ne_crest', name: 'NE Pine Ridge Crest', x: 320, z: -162, radius: 46 }),
   Object.freeze({ id: 'forest_ne_west', name: 'NE Ridge West Slope', x: 256, z: -136, radius: 40 }),
@@ -376,7 +379,7 @@ export const INITIAL_FORESTS = isOrchard ? orchard.forests : Object.freeze([
   Object.freeze({ id: 'forest_s_silo_copse', name: 'Silo South Copse', x: 80, z: 162, radius: 28 })
 ]);
 
-export const INITIAL_PROPS = isOrchard ? orchard.props : Object.freeze([
+export const INITIAL_PROPS = inland ? inland.props : Object.freeze([
   // Field checkpoints. Leave both carriageways and deployment slots clear.
   ...[-1, 1].flatMap(side => [
     ['sandbags', -21, 217, .08, .60, 2.2],
@@ -442,7 +445,7 @@ export const INITIAL_PROPS = isOrchard ? orchard.props : Object.freeze([
 ]);
 
 // Analytic road polylines for fast deterministic terrain queries & renderer/minimap hints
-export const ROAD_SEGMENTS = isOrchard ? orchard.roads : Object.freeze([
+export const ROAD_SEGMENTS = inland ? inland.roads : Object.freeze([
   // Main North-South Paved Asphalt Highway (broken across bridge [-46, 46])
   Object.freeze({ kind: 'asphalt', halfWidth: 9.0, x1: 0, z1: -320, x2: 0, z2: -46 }),
   Object.freeze({ kind: 'asphalt', halfWidth: 9.0, x1: 0, z1: 46, x2: 0, z2: 320 }),
@@ -511,17 +514,17 @@ export function clampToSetupZone(faction, x, z) {
 
 // Subtle S-curve centered at Z=0 at both X=0 (Central Bridge) and X=-312 (Western Ford)
 export function getRiverZCenter(x) {
-  if (isOrchard) return -2000;
+  if (inland) return -2000;
   return Math.sin((x / 312) * Math.PI) * 14.0;
 }
 
 export function getRiverHalfWidth(x) {
-  if (isOrchard) return 0;
+  if (inland) return 0;
   return 35.0 + 2.5 * Math.cos(x * 0.016);
 }
 
 export function isOnBridge(x, z) {
-  if (isOrchard) return false;
+  if (inland) return false;
   return (
     x >= BRIDGE_BOUNDS.minX &&
     x <= BRIDGE_BOUNDS.maxX &&
@@ -531,7 +534,7 @@ export function isOnBridge(x, z) {
 }
 
 export function isOnFord(x, z) {
-  if (isOrchard) return false;
+  if (inland) return false;
   return (
     x >= FORD_BOUNDS.minX &&
     x <= FORD_BOUNDS.maxX &&
@@ -541,7 +544,7 @@ export function isOnFord(x, z) {
 }
 
 export function isRiverChannelAt(x, z) {
-  if (isOrchard) return false;
+  if (inland) return false;
   const zc = getRiverZCenter(x);
   const hw = getRiverHalfWidth(x);
   return Math.abs(z - zc) <= hw;
@@ -558,7 +561,7 @@ export function getGroundElevationAt(x, z, soil, offset) {
 }
 
 function naturalElevation(x,z) {
-  if (isOrchard) return orchard.elevation(x, z);
+  if (inland) return inland.elevation(x, z);
   const zc = getRiverZCenter(x);
   const hw = getRiverHalfWidth(x);
   const riverDist = Math.abs(z - zc);
@@ -576,11 +579,11 @@ function naturalElevation(x,z) {
   }
 
   // Gentle inland rise from 0m at water's edge to ~2.2m rolling steppe plateau
-  const inland = riverDist - hw;
-  let elev = 2.2 * smoothstep(0, 32, inland);
+  const bankDistance = riverDist - hw;
+  let elev = 2.2 * smoothstep(0, 32, bankDistance);
 
   // Subtle natural rolling steppe undulation
-  elev += 0.45 * Math.sin(x * 0.014) * Math.cos(z * 0.018) * smoothstep(6, 40, inland);
+  elev += 0.45 * Math.sin(x * 0.014) * Math.cos(z * 0.018) * smoothstep(6, 40, bankDistance);
 
   // Northeast Pine Ridge (X > 190, Z < -80) rises smoothly up to +16m
   if (x > 150 && z < -55) {
@@ -649,8 +652,8 @@ export function getTerrainTypeAt(x, z) {
     }
   }
 
-  if (isOrchard) {
-    if (orchard.isCourtyard(x, z)) return 'urban';
+  if (inland) {
+    if (inland.isCourtyard(x, z)) return 'urban';
   } else {
     // Paved slabs around North Town Square and South Silo Compound.
     if (x >= -180 && x <= 82 && z >= -198 && z <= -68) return 'urban';
@@ -700,8 +703,8 @@ export function createInitialMapObjects() {
     })),
     buildings: INITIAL_BUILDINGS.map((b) => ({
       ...b,
-      hp: b.maxHp,
-      state: 'intact', // 'intact' | 'cutaway2' | 'rubbled'
+      hp: b.state === 'rubbled' ? 0 : b.state === 'cutaway2' ? b.maxHp * .4 : b.maxHp,
+      state: b.state || 'intact', // 'intact' | 'cutaway2' | 'rubbled'
       garrisonIds: []
     })),
     forests: INITIAL_FORESTS.map((f) => ({ ...f })),

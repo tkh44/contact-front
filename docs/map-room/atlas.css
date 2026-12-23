@@ -94,3 +94,13 @@ dialog { inline-size:min(88rem,96vw) }
   .background h3 { margin-block-start:.9rem }
   .playbook h3 { margin-block-start:0 }
 }
+.play-axle {
+  display:grid; gap:.2rem; margin-block-start:1rem; padding:.6rem .9rem;
+  color:var(--ink); background:var(--gold); font-weight:600; text-decoration:none
+}
+.play-axle small { font-weight:400 }
+.play-axle:focus-visible { outline:2px solid var(--paper); outline-offset:3px }
+.play-axle:active { filter:brightness(.85) }
+@media (hover:hover) and (pointer:fine) {
+  .play-axle:hover { background:var(--paper) }
+}

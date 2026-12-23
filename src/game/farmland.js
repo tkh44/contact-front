@@ -1,9 +1,9 @@
 import { INITIAL_FORESTS, getTerrainTypeAt } from './mapData.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 
 // Harvested plots measured in map metres. A winding verge and headland separate
 // each field from its neighbours. Rows run along local Z, shared with farm props.
-// Center X, center Z, width, depth, yaw, crop (straw, ploughed earth, fallow).
+// Center X, center Z, width, depth, yaw, crop (straw, ploughed earth, fallow, sunflowers).
 const siverskParcels = [
   [-107, 97, 90, 60, -.058, 1], [-198, 79, 75, 55, -.115, 0],
   [-100, 175, 106, 80, -.05, 0], [-178, 164, 37, 105, .03, 2],
@@ -49,7 +49,35 @@ const orchardParcels = [
   [167,-270,96,71,.04,0], [285,-271,99,84,-.032,1],
   [404,-266,116,71,.081,0]
 ];
-export const parcels = isOrchard ? orchardParcels : siverskParcels;
+// Broken Axle. The bright fields on the approaches make the dark church
+// village and burned hedgerows readable from the distant command camera.
+const axleParcels = [
+  [-414,263,126,86,-.08,1],[-292,261,92,94,.1,2],
+  [-179,262,111,82,-.12,3],[-70,283,80,60,-.06,0],
+  [109,277,113,72,-.17,3],[214,273,81,78,-.07,0],
+  [405,271,99,78,-.05,1],
+  [-398,168,132,59,-.04,0],[-279,155,76,64,.12,2],
+  [-147,176,91,52,.19,0],[-56,170,66,73,.16,1],
+  [87,194,108,68,-.15,0],[170,173,45,53,.09,2],
+  [255,191,91,69,.15,1],[388,132,85,70,.21,3],
+  [-443,13,66,73,-.18,3],[-150,67,73,63,-.21,2],
+  [-49,96,70,41,.06,3],[85,78,91,83,-.18,3],
+  [207,77,74,74,.13,0],[317,117,70,53,.09,2],
+  [-440,-80,64,77,.13,1],[-285,-61,73,51,.02,0],
+  [-162,-44,75,64,.19,0],[-70,-45,70,49,-.14,2],
+  [23,-82,84,64,.12,1],[140,-30,83,67,.21,2],
+  [296,-111,121,56,-.12,3],[422,-17,90,120,.1,0],
+  [-446,-235,68,91,.15,2],[-383,-151,67,94,.13,3],
+  [-278,-142,67,76,-.13,2],[-172,-212,89,53,-.17,0],
+  [-79,-185,74,85,-.1,3],[4,-178,75,63,.06,0],
+  [149,-176,111,81,.17,2],[235,-196,58,68,.23,1],
+  [430,-235,79,84,-.12,0],
+  [-353,-294,114,37,.07,0],[-231,-289,93,44,-.03,2],
+  [-125,-283,97,50,.04,1],[-20,-281,86,65,-.07,0],
+  [130,-287,99,48,-.12,3],[275,-295,78,32,.14,0],
+  [404,-296,109,35,.03,2]
+];
+export const parcels = isAxle ? axleParcels : isOrchard ? orchardParcels : siverskParcels;
 
 // Use a common planting grid across adjacent circular cover volumes. Assign
 // each tree to a single grove where the volumes overlap, for canopy cutaway.
@@ -85,7 +113,7 @@ export function fieldMap(THREE, bounds) {
         if (value <= data[i]) continue;
         data[i] = value;
         data[i+1] = Math.round(128 + s*510);
-        data[i+2] = kind * 100;
+        data[i+2] = Math.min(255, kind * 100);
         data[i+3] = Math.round((cx + 2*cz + 1200) % 127) * 2;
       }
     }
@@ -117,6 +145,13 @@ export const harvestShader = `
   vec3 stubble = mix(vec3(.258,.171,.072),vec3(.126,.082,.05),plowed);
   stubble = mix(stubble,vec3(.122,.139,.061),fallow);
   ${isOrchard ? 'stubble *= mix(vec3(1.28,1.33,.97),vec3(.94,1.42,.92),fallow);' : ''}
+  ${isAxle ? `
+  // The final crop code has a warm, broken canopy over darker wheel lanes.
+  float flower = smoothstep(.86,.98,plot.b);
+  vec3 sunflower = mix(vec3(.235,.194,.034),vec3(.63,.40,.025),
+    smoothstep(.15,.82,swath+.18*furrow+.25*(midN-.5)));
+  stubble = mix(stubble, sunflower, flower);
+  ` : ''}
   stubble *= .65 + .51*macroN + .20*plot.a + .46*(swath-.5) + .25*wear;
   stubble *= 1. + (.12 + .07*plowed)*furrow - .30*pair - .28*scrape;
   float openGround = smoothstep(1.,1.84,min(roadDist.r,min(roadDist.g,roadDist.b)))

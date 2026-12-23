@@ -8,8 +8,9 @@ import {
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
 import { screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
+import { westRoute,eastRoute } from './axleData.js';
 import { parcels, orchardRows } from './farmland.js';
 
 const charts = new WeakMap();
@@ -94,12 +95,12 @@ function drawTerrain(ctx, owner, project, W, H) {
 
   // Cultivated parcels, contour lines and tree crowns. All variation is
   // tied to the map, never the frame or simulation's random stream.
-  if (isOrchard) {
+  if (isOrchard || isAxle) {
     ctx.fillStyle = '#737f51';
     ctx.fillRect(0, 0, W, H);
     for (const [x,z,w,d,a,kind] of parcels) {
       if (!visible(x,z,Math.hypot(w,d)*.5)) continue;
-      box(x,z,w,d,['#b09a60','#896f51','#869059'][kind],a,'#536340');
+      box(x,z,w,d,['#b09a60','#896f51','#869059','#c9a442'][kind],a,'#536340');
       const c = Math.cos(a), s = Math.sin(a);
       ctx.beginPath();
       for (let u=-w/2+3; u<w/2; u+=4.5) {
@@ -160,7 +161,7 @@ function drawTerrain(ctx, owner, project, W, H) {
     }
   }
 
-  if (!isOrchard) {
+  if (!isOrchard && !isAxle) {
     function bank(side, pad) {
       const points = [];
       for (let x=-480; x<=480; x+=12) points.push([x,getRiverZCenter(x) + side*(getRiverHalfWidth(x)+pad),0]);
@@ -188,6 +189,13 @@ function drawTerrain(ctx, owner, project, W, H) {
   if (isOrchard) {
     for (let z=-315; z<320; z+=10) {
       if (visible(0,z,10) && Math.abs(z)>13 && Math.abs(Math.abs(z)-205)>9) box(0,z,.32,4.8,'#e3d3a7bf');
+    }
+  } else if (isAxle) {
+    for (const {x1,z1,x2,z2,kind} of ROAD_SEGMENTS) {
+      if (kind!=='asphalt') continue;
+      ctx.setLineDash([6,6]);
+      path([[x1,z1],[x2,z2]],null,'#f7d18b99',1.5);
+      ctx.setLineDash([]);
     }
   } else {
     // Deck, girders and their cast shadows.
@@ -310,6 +318,17 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
     }, w, h);
   dst.fillStyle = '#101c19a1';
   dst.fillRect(0, 0, w, h);
+  if (isAxle) {
+    dst.setLineDash([13,7]);
+    dst.lineWidth = 4.8;
+    dst.lineJoin = 'round';
+    dst.strokeStyle = '#9af4cfdf';
+    for (const route of [westRoute,eastRoute.slice(2)]) {
+      dst.beginPath();
+      for (const p of route) dst.lineTo(p.x-minX,p.z-minZ);
+      dst.stroke();
+    }
+  }
   dst.restore();
   if (canvas) {
     ctx.drawImage(canvas, 0, 0, width, height);
@@ -624,7 +643,7 @@ function drawForces(ctx, owner, project, W, H) {
     project(u.x+Math.sin(yaw),u.y,u.z+Math.cos(yaw),ahead);
     return Math.atan2(ahead[1]-p[1],ahead[0]-p[0]) - Math.PI/2;
   };
-  if (!owner.inMenu) for (const vl of state.vls) {
+  if (!isAxle && !owner.inMenu) for (const vl of state.vls) {
     ctx.beginPath();
     for (let i = 0; i <= 48; i++) {
       const x = vl.x + vl.radius * Math.sin(i*tau/48);
@@ -655,7 +674,18 @@ function drawForces(ctx, owner, project, W, H) {
       ctx.ellipse(0,0,5.4*scale,4.4*scale,0,0,tau);
       ctx.stroke();
     }
-    if (u.isVehicle) {
+    if (u.isConvoy) {
+      ctx.scale(scale,scale);
+      ctx.rotate(yaw);
+      ctx.fillStyle = '#191f18';
+      ctx.fillRect(-1.45,-4,2.9,8);
+      ctx.fillStyle = u.alive ? '#a6ad8e' : '#4d4037';
+      ctx.fillRect(-1.22,-3.83,2.44,5.24);
+      ctx.fillStyle = u.alive ? '#63775b' : '#504036';
+      ctx.fillRect(-1.23,1.68,2.46,2.1);
+      ctx.fillStyle = u.alive ? '#ffca54' : '#232122';
+      for (const z of [-3.26,.65]) ctx.fillRect(-1.24,z,2.48,.34);
+    } else if (u.isVehicle) {
       ctx.scale(scale,scale);
       ctx.rotate(yaw);
       ctx.fillStyle = '#181d1ac4';

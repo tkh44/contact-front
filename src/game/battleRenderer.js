@@ -22,7 +22,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
+import { fuelTruck, churchExterior } from './axleModels.js';
+import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
 import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
@@ -35,6 +37,7 @@ import { engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from 
 import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 
+const hasRiver = !isOrchard && !isAxle;
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
 
 function getMapBounds() {
@@ -419,7 +422,7 @@ export class BattleRenderer {
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
-    if (!isOrchard) this._buildCentralBridge();
+    if (hasRiver) this._buildCentralBridge();
     this._buildTacticalPreviewGizmos();
     this._mountHudOverlayCanvas();
     this._bindInputEvents();
@@ -534,8 +537,8 @@ export class BattleRenderer {
     this.scene.add(this.hemiLight);
 
     // First light catches the south-facing sails and the orchard rows.
-    this._sunDir = (isOrchard ? new THREE.Vector3(.72, .68, .54) : new THREE.Vector3(.79, .73, -.52)).normalize();
-    this.sun = new THREE.DirectionalLight(isOrchard ? 0xffe5be : 0xffefd5, 2.6);
+    this._sunDir = (isAxle ? new THREE.Vector3(.71,.81,-.4) : isOrchard ? new THREE.Vector3(.72, .68, .54) : new THREE.Vector3(.79, .73, -.52)).normalize();
+    this.sun = new THREE.DirectionalLight(isAxle ? 0xffe4c1 : isOrchard ? 0xffe5be : 0xffefd5, 2.6);
     this.sun.position.copy(this._sunDir).multiplyScalar(240);
     this.sun.castShadow = true;
 
@@ -833,7 +836,7 @@ export class BattleRenderer {
       mudroad: createSeedSet('mudroad'),
       forest: createSeedSet('forest'),
       rubble: createSeedSet('rubble'),
-      river: isOrchard ? null : createSeedSet('river')
+      river: !hasRiver ? null : createSeedSet('river')
     };
 
     // Shared normal-mapped PBR materials for 3D craters, rubble aprons, forest floors & tank track ruts
@@ -871,7 +874,7 @@ export class BattleRenderer {
     // Async hot-upgrade from baked 1024×1024 ./assets/textures/terrain/{id}_{albedo,normal,roughness}.jpg
     if (typeof Image !== 'undefined') {
       for (const id of ['asphalt', 'mudroad', 'cobblestone', 'forest', 'rubble', 'river']) {
-        if (isOrchard && id === 'river') continue;
+        if (!hasRiver && id === 'river') continue;
         this._upgradeTerrainPbrFromDisk(id);
       }
     }
@@ -1076,7 +1079,7 @@ export class BattleRenderer {
     };
     const { minX, maxX, minZ, maxZ } = getMapBounds();
     for (const side of [-1, 1]) {
-      if (!isOrchard) for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
+      if (hasRiver) for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
         if (Math.abs(at) < 15 || Math.abs(at + 312) < 12) continue;
         const rock = random() < 0.64;
         const reach = rock ? random() * 5 - 0.5 : 3.4 + random() * 8;
@@ -1131,18 +1134,19 @@ export class BattleRenderer {
     const pos = geo.attributes.position;
     const soil = new Float32Array(pos.count * 2);
     const biomes = new Float32Array(pos.count * 4);
+    const burned = isAxle ? blastMask(bounds) : null;
     for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i);
       // Keep the deck-end sample at 46 m. Interpolate the additional
       // earthwork rows on either side so no triangle folds back on itself.
       const z = pos.getZ(i);
-      const shift = isOrchard ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
+      const shift = !hasRiver ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
       const wz = z-Math.sign(z)*shift;
       const wy = MapData.getGroundElevationAt(wx,wz,soil,i*2);
       pos.setXYZ(i, wx, wy, wz);
       const distance = Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx);
       biomes[i * 4] = MapData.isInForestAt(wx, wz) ? 1 : 0;
-      biomes[i * 4 + 1] = isOrchard ? 0 : clamp((10 - distance) / 12, 0, 1);
+      biomes[i * 4 + 1] = burned ? burned(wx,wz) : !hasRiver ? 0 : clamp((10 - distance) / 12, 0, 1);
       biomes[i * 4 + 2] = clamp((wy - 5.2) / 15, 0, 0.65);
       biomes[i * 4 + 3] = getTerrainKind(wx, wz) === 'urban' ? 1 : 0;
     }
@@ -1308,6 +1312,7 @@ export class BattleRenderer {
           colUrban = mix(colUrban, colField * 0.83, yard * smoothstep(0.30, 0.55, macroN + 0.34 * wear));
 
           float bank = smoothstep(0.0, 0.46, vBiomeB.y + (wear * 0.28) * step(0.001, vBiomeB.y));
+          ${isAxle ? 'bank = 0.;' : ''}
           float urban = smoothstep(0.16, 0.80, vBiomeB.w + wear * 0.31);
           vec3 base = mix(colField, colForest, smoothstep(0.0, 1.0, vBiomeB.x));
           base = mix(base, colRidge, vBiomeB.z);
@@ -1334,12 +1339,18 @@ export class BattleRenderer {
           colAsphalt *= 1.25 + 0.87 * wear + 0.48 * macroN - 0.20 * roadWear;
           float side = 1.0 - smoothstep(0.005, 0.022, abs(roadDist.x - 0.84));
           float center = (1.0 - smoothstep(0.07, 0.15, abs(wp.x))) * step(0.52, fract(wp.y / 8.0));
+          ${isAxle ? 'center = 0.;' : ''}
           float paint = smoothstep(0.28, 0.73, midN + 0.32 * microN);
           float junction = smoothstep(1.01, 1.35, min(roadDist.y, roadDist.z));
           vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
           colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);
           vec3 blended = mix(mix(mix(base, colMud, trail), colCobble, cobble), colAsphalt, road);
           blended *= mix(0.39, 1.0, smoothstep(0.0, 0.47, network.a));
+          ${isAxle ? `
+            float blast = vBiomeB.y;
+            float ash = smoothstep(.15,.88,blast+blast*(.91*wear+.41*(macroN-.5)));
+            blended = mix(blended, (texMud*.34 + vec3(.019,.014,.013))*(.92+.74*wear),ash*.96);
+          ` : ''}
           // Passing cloud cover at landscape scale, fixed in world coordinates.
           float shade = vnoise(wp*.0079 + vec2(7.8, 23.));
           blended *= mix(vec3(.73,.79,.84), vec3(1.10,1.055,.99), smoothstep(.17,.82,shade));
@@ -1412,7 +1423,7 @@ export class BattleRenderer {
     this.terrainMesh.name = 'battlefield-terrain';
     this.worldGroup.add(this.terrainMesh);
 
-    if (isOrchard) {
+    if (!hasRiver) {
       if (this.isWebGL) this._scatterVerges();
       return;
     }
@@ -1810,9 +1821,10 @@ export class BattleRenderer {
     if (this.isWebGL && !this._woodlandKit) {
       this._woodlandKit = createWoodlandKit();
       this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
-      if (!isOrchard) {
+      if (hasRiver) {
         this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
       }
+      if (isAxle) this._parish = addAxleLandscape(this.worldGroup);
       addFarmProps(THREE, this.worldGroup, MapData);
       dressEarthworks(this.worldGroup);
       buildHedgerows(this._woodlandKit, this.worldGroup);
@@ -1896,7 +1908,9 @@ export class BattleRenderer {
       simState: b.state || 'intact'
     };
 
-    if (b.kind === 'windmill') {
+    if (b.kind === 'church') {
+      rec.variants = { intact:churchExterior(), cutaway2:interior(b), rubbled:masonryDebris(b,true) };
+    } else if (b.kind === 'windmill') {
       const { rotor, ...variants } = buildWindmill();
       this._millRotor = rotor;
       rec.variants = variants;
@@ -2619,7 +2633,7 @@ export class BattleRenderer {
   }
 
   _isUnitVisibleToPlayer(u, state) {
-    if (!u || u.carrierId) return false;
+    if (!u || u.carrierId || u.convoyStatus==='delivered') return false;
     if (u.faction === this.playerFaction) return true;
     if (state?.phase === 'ended' || state?.done) return true;
     // Knocked-out vehicle wrecks remain visible once destroyed on the battlefield
@@ -2788,7 +2802,7 @@ export class BattleRenderer {
       contactShadow,
       marker: new THREE.Object3D(),
       variant: u.variant,
-      accent: new THREE.Color(pal.primaryHex),
+      accent: new THREE.Color(u.isConvoy ? 0x94f4d1 : pal.primaryHex),
       kitMaterials: new Set(),
       turretObj: null,
       droneObj: null,
@@ -2900,7 +2914,7 @@ export class BattleRenderer {
       marker.updateMatrix();
       rec.contactShadow.setMatrixAt(count,marker.matrix);
       if (!visible) { count++; continue; }
-      const radius = vehicle ? (rec.variant==='cavalry' ? 2.86 : rec.modelKey === 'tank' ? 4.0 : 3.80) :
+      const radius = vehicle ? (rec.variant==='fuel_truck' ? 4.35 : rec.variant==='cavalry' ? 2.86 : rec.modelKey === 'tank' ? 4.0 : 3.80) :
         (active ? .475 : .366) + .069 * THREE.MathUtils.smoothstep(height, 125, 290);
       marker.scale.setScalar(scale * radius);
       marker.updateMatrix();
@@ -2914,6 +2928,14 @@ export class BattleRenderer {
   }
 
   _populateVehicleVisual(rec) {
+    if (rec.unitData.isConvoy) {
+      const {truck,wheels} = fuelTruck(rec.unitData.truckNumber);
+      rec.rig = rigVehicle(truck,'fuel_truck');
+      rec.rig.wheels = wheels;
+      truck.traverse(obj=>{ if (obj.isMesh) rec.kitMaterials.add(obj.material); });
+      rec.bodyGroup.add(truck);
+      return;
+    }
     const fallback = this._buildProceduralVehicle(rec.faction, rec.modelKey);
     rec.bodyGroup.add(fallback);
     rec.turretObj = fallback.getObjectByName('Turret') || null;
@@ -4835,6 +4857,7 @@ export class BattleRenderer {
       pending:planned, showFloors:this.cutawayAll || this.targetingMode==='ASSAULT'
     },(x,z,h)=>this.worldToScreen(x,getSurfaceY(x,z)+h,z),
       (p,label,color,risk,gap)=>tags.push({p,label,color,risk,gap}));
+    if (isAxle && state) drawConvoyRoad(ctx,this,state);
     this._drawRoutes(ctx,tags,planned);
 
     const blocked = [...(this.hudObstacles || [])];
@@ -4844,7 +4867,8 @@ export class BattleRenderer {
       const scr = this.worldToScreen(vl.x, vl.y + 8.6, vl.z);
       if (!scr.visible || scr.x < -80 || scr.x > W + 80 || scr.y < -40 || scr.y > H + 40) continue;
 
-      const label = `${vl.name.toUpperCase()}  +${vl.points}${vl.contested ? '  /  CONTESTED' : ''}`;
+      const label = isAxle ? (vl.index ? 'EXIT  ·  ' : '') + vl.name.toUpperCase() :
+        `${vl.name.toUpperCase()}  +${vl.points}${vl.contested ? '  /  CONTESTED' : ''}`;
       const tw = ctx.measureText(label).width;
       const bw = tw + 16;
       const bh = 18;
@@ -4854,7 +4878,7 @@ export class BattleRenderer {
 
       ctx.fillStyle = 'rgba(14, 18, 22, 0.82)';
       ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle =
+      ctx.strokeStyle = isAxle ? (vl.index ? '#94f4d1' : '#efc780') :
         vl.owner === 'orelia'
           ? '#f2bf30'
           : vl.owner === 'severia'
@@ -5884,6 +5908,7 @@ export class BattleRenderer {
         if (rec.rig && !rec.markedWreck) {
           const p = rec.root.position;
           const distance = moveVehicle(rec.rig,p,rec.visualHullYaw,dt,rec.bodyGroup.scale.x);
+          if (rec.rig.wheels) for (const wheel of rec.rig.wheels) wheel.rotation.x = rec.rig.travel.value / .593;
           if (this._wheelDust && this._latestState?.phase === 'battle' && rec.unitData.speed > 1.2) {
             rec.rig.dustDistance += Math.abs(distance);
             if (rec.rig.dustDistance > 1.06) {
@@ -5916,13 +5941,14 @@ export class BattleRenderer {
       this._updateUnitReadability(rec,dt);
     }
 
+    this._parish?.update(t,this.camHeight);
     this._wheelDust?.update(dt);
     // Only highlight the capture radius while it affects an order or fight.
     for (const vl of this._vlRecords.values()) {
       vl.gem.visible = false;
       vl.beaconMat.visible = false;
       vl.fillMat.visible = false;
-      vl.ringMat.opacity = vl.contested ? 0.52 + 0.25 * Math.sin(t * 6.5) : this.targetingMode ? 0.32 : 0.09;
+      vl.ringMat.opacity = isAxle ? 0 : vl.contested ? 0.52 + 0.25 * Math.sin(t * 6.5) : this.targetingMode ? 0.32 : 0.09;
     }
 
     for (const sm of this._smokeRecords.values()) {
@@ -5984,7 +6010,7 @@ export class BattleRenderer {
       this.muzzleLight.intensity = 0;
     }
 
-    if (this._latestState?.phase === 'preview' && this.isWebGL) {
+    if (!isAxle && this._latestState?.phase === 'preview' && this.isWebGL) {
       this._smokeTimer = (this._smokeTimer || 0) - dt;
       if (this._smokeTimer <= 0) {
         this._smokeTimer = .24;
@@ -6305,6 +6331,7 @@ export class BattleRenderer {
     }
     this._syncUnits({units:[]});
     this._wheelDust?.dispose();
+    this._parish?.dispose();
     for (const cache of [this._specialistKits,this._vehicleStores]) {
       if (cache) for (const kit of cache.values()) if (kit) this._disposeTree(kit,false);
       cache?.clear();

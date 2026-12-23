@@ -1,6 +1,7 @@
 import { isOnFord } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { isOrchard } from './scenario.js';
+import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Zero Math.random(), zero state mutation. Produces standard command batches for stepGameState().
 
@@ -88,6 +89,7 @@ export function computeAiCommands(state, faction) {
     return [];
   }
 
+  if (state.convoy) return ambushOrders(state,faction);
   const allies = state.units.filter((u) => u.alive && !u.carrierId && u.faction === faction);
   const mission = planCrewMission(state, faction, allies);
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');

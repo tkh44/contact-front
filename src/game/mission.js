@@ -1,4 +1,4 @@
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 
 function firstLight(faction) {
   const south = faction === 'orelia';
@@ -64,12 +64,36 @@ const orders = {
   }
 };
 
+export const axleSites = [
+  ['The Fork',800,463,'Use the church and roadside houses to watch both approaches. Drivers can change roads until they reach this junction.'],
+  ['West Depot',262,124,'The west road passes the mill ruins. Check the bends with scouts before sending a truck.'],
+  ['East Silos',1350,124,'The east road is more direct. Clear the stables and check the exposed stretch into the silo yard.']
+];
+
+const escort = {
+  operation:'Broken Axle', side:'Republic of Orelia', callsign:'Kestrel',
+  sector:'Saint Anne · Orelia', time:'05:58',
+  heading:'Get the fuel through',
+  situation:'Three tankers made it past the windmill. A barrage caught them at Saint Anne’s. Both roads are still open, but the drivers saw movement in the ruins. The brigade at Siversk needs two loads before 06:06.',
+  tasks:[
+    {vl:0,label:'Scout the fork',detail:'Your patrol is forward. Check the church and the houses above the road.'},
+    {vl:1,label:'West Depot',detail:'The winding road runs past the mill. Clear the bends before dispatch.'},
+    {vl:2,label:'East Silos',detail:'The open road is faster. Use smoke to screen the last stretch.'}
+  ],
+  intent:'Deliver two of three trucks to either depot in eight minutes. Both can take the same road.',
+  intel:'Start paused. Choose West or East beside each truck to send it. Hold stops a driver. You can switch roads until the fork.'
+};
+
 export function missionFor(faction) {
+  if (isAxle) return escort;
   return isOrchard ? firstLight(faction) : orders[faction];
 }
 
-// Dispatches are narrative consequences of the result. The convoy is off-map.
+// Dispatches describe the consequence of each mission.
 export function dispatchFor(winner) {
+  if (isAxle) return winner === 'orelia'
+    ? 'Fuel is flowing again. The crews at Siversk can start their engines and move up to the bridge.'
+    : 'The brigade is down to its reserve tanks. The next convoy will have to wait for darkness.';
   if (isOrchard) {
     if (winner === 'orelia') return 'The checkpoint has answered. Fuel trucks are passing the windmill on their way to the Siversk crossing.';
     if (winner === 'severia') return 'The mill road is closed. Orelian drivers have pulled their trucks under the fruit trees to wait for nightfall.';

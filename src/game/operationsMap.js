@@ -1,3 +1,4 @@
+import { isAxle } from './scenario.js';
 import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
@@ -103,7 +104,7 @@ export function drawOperations(ctx, state, controls, project) {
   }
   for (const [index,vl] of state.vls.entries()) {
     const [x,y] = project(vl.x,vl.z);
-    const color = vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
+    const color = isAxle ? (index ? '#94f4d1' : '#ffe3a1') : vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
     const radius = vl.radius*m;
     ctx.strokeStyle = color;
     ctx.fillStyle = color+'1a';
@@ -115,10 +116,10 @@ export function drawOperations(ctx, state, controls, project) {
     // Put labels beside the approaches, leaving the crossing free for orders.
     // On small fields Ford and Span need opposite sides of the western crossing.
     const sign = index === 0 || index === 2 || (index === 5 && scale > 1.15) ? -1 : 1;
-    const task = 1 + tasks.findIndex(t => t.vl === index);
+    const task = isAxle ? 0 : 1 + tasks.findIndex(t => t.vl === index);
     // A label is itself a move target. Keep it off the crate markers
     // and leave room for a right-click, including on narrow maps.
-    const caption=objectiveNames[index]+'  '+vl.points+(vl.contested?' !':'');
+    const caption=isAxle ? (index ? 'Exit · ' : '')+vl.name : objectiveNames[index]+'  '+vl.points+(vl.contested?' !':'');
     const hw=(ctx.measureText(caption).width+12+(task?26*scale:0))/2;
     const tx=Math.max(hw+2,Math.min(width-hw-2,x+sign*(radius+hw+6*scale)));
     const ty=[0,-32,32,-64,64].map(d=>y+d*scale).find(cy=>!labels.some(l=>
@@ -186,8 +187,9 @@ export function drawOperations(ctx, state, controls, project) {
       yi = Math.max(hh+1,Math.min(ctx.canvas.height-hh-1, y + Math.round(ring*Math.sin(phase))*(2*hh+4)));
       if (![...contacts,...labels].some(c=>Math.abs(c.x-xi)<hw+c.hw+2 && Math.abs(c.y-yi)<hh+c.hh+2)) break;
     }
-    contacts.push({x:xi, y:yi, unitId:u.id, hw, hh});
-    const color = side === 'orelia' ? '#ffda6c' : '#ff9989';
+    if (u.isConvoy) labels.push({x:xi,y:yi,hw,hh});
+    else contacts.push({x:xi, y:yi, unitId:u.id, hw, hh});
+    const color = u.isConvoy ? '#94f4d1' : side === 'orelia' ? '#ffda6c' : '#ff9989';
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -201,7 +203,7 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.strokeStyle = proposed ? '#89e2ff' : active ? '#fffcec' : color;
     ctx.strokeRect(xi-hw,yi-hh,2*hw,2*hh);
     ctx.fillStyle = active ? '#101819' : color;
-    const id = u.id.split('_').pop().padStart(2,'0');
+    const id = u.isConvoy ? 'T'+u.truckNumber : u.id.split('_').pop().padStart(2,'0');
     ctx.fillText(id,xi-ctx.measureText(id).width/2,yi);
   }
   const strike = (x,z,kind,caption) => {

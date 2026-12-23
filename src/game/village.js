@@ -46,7 +46,7 @@ export function dressHouse(group, library) {
 }
 
 export function villageHouse(b) {
-  const id=b.id.replace(/^bldg_/,''), type=types[id] || 'croft';
+  const id=b.id.replace(/^bldg_/,''), type=b.style || types[id] || 'croft';
   const [roof,hip,paint,lime,dormers]=styles[type];
   const tiled=roof===tile || roof===sienna || roof===honey;
   const timber=['mill','lodge','croft','garden','dovecote'].includes(type);

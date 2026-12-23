@@ -1,7 +1,11 @@
-import { isOrchard } from './scenario.js';
+import { isAxle, isOrchard } from './scenario.js';
 // Opening orders are ordinary player commands. Once accepted there is no AI
 // controlling the platoon, and the usual pause, undo and replay rules apply.
-export const openings = isOrchard ? [
+export const openings = isAxle ? [
+  {id:'west',name:'Escort west',detail:'Send the advance guard along the west road. Infantry secure the Fork. Dispatch trucks separately.'},
+  {id:'east',name:'Escort east',detail:'Screen the east road with light vehicles. Infantry secure the Fork. Dispatch trucks separately.'},
+  {id:'fork',name:'Secure fork',detail:'Bring your escort to the fork before choosing a road. All trucks wait for your orders.'}
+] : isOrchard ? [
   { id: 'secure', name: 'Secure two', detail: 'Scouts take the near flag. Infantry take cover overlooking the Junction. Armor supports them. Mortars stay back.' },
   { id: 'flank', name: 'Wide flank', detail: 'Take both farms with scouts, rifles and armor. Cover the Junction with the gun team.' },
   { id: 'guard', name: 'Hold close', detail: 'Gather at the near flag. Leave scouts there, then send the rest to the Junction.' }
@@ -28,12 +32,15 @@ export function openingOrders(state, faction, kind, pending, committed) {
   for (const u of state.units) {
     // A gun position is deliberate. A general advance must not pack up
     // the tube or drag a stationary gun out of its firing lane.
-    if (u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') continue;
+    if (u.isConvoy || u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') continue;
     if (u.faction !== faction || !u.alive || u.carrierId || assigned.has(u.id) || u.waypoints.length ||
         u.garrisonBuildingId || u.repairingId || u.holdFire || u.firingRevealTicks > 0 ||
         u.suppression > 25 || u.moraleState !== 'Stable' || u.order !== 'IDLE') continue;
     let goal;
-    if (isOrchard) {
+    if (isAxle) {
+      const screen = u.isVehicle || u.variant === 'scout';
+      goal = !screen || kind === 'fork' ? span : kind === 'west' ? north : flats;
+    } else if (isOrchard) {
       if (kind === 'guard' || u.variant === 'scout') goal = near;
       else if (kind === 'flank' && (u.isVehicle || (u.modelKey === 'infantry' && !u.variant))) goal = far;
       else goal = span;
@@ -55,6 +62,11 @@ export function openingOrders(state, faction, kind, pending, committed) {
       cmd: 'ORDER_UNITS', faction, orderType: 'ATTACK_MOVE', unitIds,
       x: goal.x, z: goal.z, ...(goal.id ? {objectiveId:goal.id} : {}), facingYaw: sign > 0 ? Math.PI : 0
     };
+    if (isAxle && goal !== span) {
+      const westbound = goal === north;
+      const via = westbound ? {x:-122,z:-48} : {x:140,z:-66};
+      return [{...move,...via,objectiveId:undefined}, {...move,queue:true}];
+    }
     if (!isOrchard || goal !== far) return [move];
     // The direct diagonal exposes armor to the center road. Pass behind
     // the trees before turning toward the far flag.

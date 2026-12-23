@@ -114,6 +114,7 @@ function openRegion(index) {
           ${op.plans.map((p,j)=>`<button data-choice="${j}"><span>${j?'B':'A'}</span>${p.name}</button>`).join('')}
         </div>
         <p id="distance" class="size"></p>
+        ${index===0 ? '<a class="play-axle" href="../../?map=axle">Play the Saint Anne sector ↗<small>960 × 640 m · Single player</small></a>' : ''}
       </div>
     </div>
     <div class="theater">

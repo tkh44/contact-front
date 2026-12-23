@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { parcels, orchardRows } from './farmland.js';
 import { nearEarthwork } from './earthworks.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 import { INITIAL_BUILDINGS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt } from './mapData.js';
 
@@ -462,7 +462,10 @@ export function buildWorldDressing(kit, group) {
       trees.push(tree);
     }
   };
-  if (isOrchard) {
+  if (isAxle) {
+    for (const [x,z] of [[-35,230],[37,249],[-78,175],[41,128],[-109,46],[-29,-23],[42,52],
+      [93,98],[113,-25],[-212,-62],[-348,-220],[309,-183],[92,-136]]) cluster(x,z,6);
+  } else if (isOrchard) {
     // Short windbreaks around farmyards frame the avenues of approach.
     // Leave the mill's face and all three objective circles clear.
     for (const sign of [-1, 1]) {
@@ -533,7 +536,8 @@ export function buildWorldDressing(kit, group) {
 
   // Damaged waist-high timber fences delineate paddocks on the open approaches.
   for (const sign of [-1, 1]) {
-    const paddocks = isOrchard
+    const paddocks = isAxle
+      ? [[-32,114,14],[38,178,10],[133,74,8],[-159,111,15],[215,66,11]] : isOrchard
       ? [[-49,11,14],[58,12,15],[-99,119,19],[131,32,10],[-197,58,23],[162,175,8]]
       : [[-34,179,15],[33,249,14],[-57,251,9],[53,174,13],[-122,190,15]];
     for (const [x, start, bays] of paddocks) {
@@ -561,7 +565,7 @@ export function buildWorldDressing(kit, group) {
       const a = rand() * TAU, r = (wreck ? 1.3 : .65) + rand() ** 1.5 * (wreck ? 4.95 : 2.5);
       const x = p.x + cos(a) * r, z = p.z + sin(a) * r;
       if (Math.abs(x) < 2.6) continue;
-      const y = !isOrchard && Math.abs(x) < 9.4 && Math.abs(z) <= 46 ? 4.5 : ground(x, z);
+      const y = !isAxle && !isOrchard && Math.abs(x) < 9.4 && Math.abs(z) <= 46 ? 4.5 : ground(x, z);
       if (y < 0) continue;
       const size = .06 + rand() ** 2 * .31;
       const scrap = wreck && i % 8 === 0;
@@ -574,7 +578,7 @@ export function buildWorldDressing(kit, group) {
   // tarpaulin on ridge poles, open ends, guy stakes, stacked dunnage and drums.
   const barrels = [];
   for (const sign of [-1, 1]) {
-    const depots = isOrchard ? [[145*sign, 118], [-147*sign, 179]] : [[-22, 252], [29, 218]];
+    const depots = isAxle ? (sign===1 ? [[-26,259],[36,226]] : [[-323,251],[331,219]]) : isOrchard ? [[145*sign, 118], [-147*sign, 179]] : [[-22, 252], [29, 218]];
     for (const [x, z0] of depots) {
       const z = z0 * sign, y = ground(x, z);
       for (const side of [-1, 1]) {

@@ -1,4 +1,4 @@
-import { isOrchard, mapName } from './game/scenario.js';
+import { isAxle, isOrchard, mapName } from './game/scenario.js';
 import { UNIT_CATALOG, PRESET_LOADOUTS, FORCE_BUDGET as BUDGET_CAP } from './game/simCore.js';
 import { GAME_CONCEPT, FACTIONS } from './data.js';
 import { STUDIO_ASSETS, INFANTRY_POSES, CAMERA_PRESETS, Studio3D } from './studio3d.js';
@@ -6,13 +6,20 @@ import { TERRAIN_MATERIALS, renderMaterialCanvas } from './textures.js';
 import { initMapPlanner } from './mapPlanner.js';
 import { runHeadlessBatch } from './headlessSim.js';
 
-if (isOrchard) {
+if (isAxle) {
+  document.title = 'CONTACT FRONT: BROKEN AXLE';
+  document.querySelector('.dashboard-footer span').textContent = 'Contact Front · Broken Axle';
+  document.querySelector('.dashboard-footer span:last-child').textContent = 'Saint Anne';
+} else if (isOrchard) {
   document.title = 'CONTACT FRONT: FIRST LIGHT';
   document.querySelector('.dashboard-footer span').textContent = 'Contact Front · First Light';
   document.querySelector('.dashboard-footer span:last-child').textContent = mapName;
 }
 
-const FIELD_VIEWS = isOrchard ? [
+const FIELD_VIEWS = isAxle ? [{
+  id:'axle', src:'./assets/previews/broken-axle.webp', tag:'Mission art', title:'Saint Anne',
+  notes:'Use P to send an escort ahead. Dispatch trucks with West or East. Hold and resume at any time, or change roads before the fork. Deliver two in eight minutes.'
+}] : isOrchard ? [
   {
     id: 'valley', src: './assets/previews/orchard-vale.jpg',
     tag: 'Map study', title: 'Orchard Vale',
@@ -279,11 +286,11 @@ function initOverviewTab() {
   root.innerHTML = `
     <section class="field-spread" aria-labelledby="guide-title">
       <div class="field-copy">
-        <p class="eyebrow">Field manual &nbsp; / &nbsp; ${isOrchard ? mapName : 'Siversk'}</p>
-        <h1 id="guide-title">${isOrchard ? 'Take the<br>Junction' : 'Your first<br>crossing'}</h1>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; ${isOrchard || isAxle ? mapName : 'Siversk'}</p>
+        <h1 id="guide-title">${isAxle ? 'Escort the<br>convoy' : isOrchard ? 'Take the<br>Junction' : 'Your first<br>crossing'}</h1>
         <p id="field-note" aria-live="polite">${FIELD_VIEWS[0].notes}</p>
         <div class="hero-actions">
-          <button type="button" class="btn btn-primary" id="field-build">Build a platoon</button>
+          <button type="button" class="btn btn-primary" id="field-build">${isAxle ? 'Back to escort' : 'Build a platoon'}</button>
           <button type="button" class="btn" data-jump-tab="maps">Tactical map</button>
         </div>
       </div>
@@ -322,6 +329,7 @@ function initOverviewTab() {
   const views = root.querySelectorAll('[data-field-view]');
   let activeView = FIELD_VIEWS[0];
   root.querySelector('#field-build').onclick = () => {
+    if (isAxle) return switchTab('play');
     factionSection.focus({ preventScroll: true });
     factionSection.scrollIntoView({ block: 'start' });
   };
@@ -692,7 +700,8 @@ function initOverviewTab() {
     updateMoraleReadout();
   }
 
-  renderFactionSection();
+  if (isAxle) factionSection.hidden = true;
+  else renderFactionSection();
   mountMoraleWidget();
 }
 

@@ -1,5 +1,6 @@
 // Unit cards use the same designators as the roster. Resolve their screen-space
 // footprints before drawing leaders so a dense formation stays selectable.
+import { projectedDriver } from './convoyPanel.js';
 import { assaultSeconds } from './armor.js';
 import { SIM_TICK_RATE } from './simCore.js';
 const ink = '#101718';
@@ -21,6 +22,7 @@ const codes = {
 };
 
 export function unitLabel(u) {
+  if (u.isConvoy) return 'Fuel truck';
   return roleNames[u.variant || u.modelKey] || u.shortName;
 }
 
@@ -96,8 +98,8 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
   ctx.textBaseline = 'middle';
   for (const {rec, u, point, radius} of entries) {
     const own = u.faction === view.playerFaction;
-    const color = u.faction === 'orelia' ? '#ffce4a' : '#ff7769';
-    const callsign = own ? u.id.split('_').pop().padStart(2,'0') : 'EN';
+    const color = u.isConvoy ? '#94f4d1' : u.faction === 'orelia' ? '#ffce4a' : '#ff7769';
+    const callsign = u.isConvoy ? 'T'+u.truckNumber : own ? u.id.split('_').pop().padStart(2,'0') : 'EN';
     let compact = view.camHeight >= 175 && !rec.selected;
     if (!compact && !rec.selected && entries.length >= 9) {
       let nearby = 0;
@@ -116,7 +118,13 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.passengerId ? 'Aboard '+u.passengerId.split('_').pop() : u.holdFire ? 'Ambush' : '');
     const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
     const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
-    const label = name + (alert && (!compact || pressure || action) ? ' · ' + alert : '');
+    let label = name + (alert && (!compact || pressure || action) ? ' · ' + alert : '');
+    if (u.isConvoy) {
+      const {status,route,planned} = projectedDriver(u,view.plannedOrders || []);
+      const driver = u.immobilized ? 'Disabled' : status==='held' ? 'Held' :
+        route==='west' ? 'West' : route==='east' ? 'East' : 'Ready';
+      label = (planned ? 'Plan · ' : 'Fuel · ')+driver;
+    }
     if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
     const box = placePlate(point, widths.get(label) + 42, 26, radius + 7, screen, blocked, centers);
     if (!box) continue;

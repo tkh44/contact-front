@@ -56,6 +56,20 @@ Try **Hold close** for a slower approach. Leave the scouts on the first flag and
 
 See the [27 playtest changes](./docs/PLAYTEST_27.md) for the battle report, model close-ups and a 16-second stereo sound sample.
 
+## Convoy escort · Broken Axle
+
+[Play Broken Axle](https://contact-front-solo.tkh.workers.dev/?map=axle) · Orelia, single player. Get two of three fuel trucks through to the West Depot or East Silos in eight minutes. The playable sector is a low-lying 960 × 640 m slice of the [regional concept](docs/MAP_ROOM.md). The stronger ambush can switch roads between battles.
+
+![Three fuel trucks turning east beside Saint Anne’s church during a WebGL battle in Chrome](docs/images/broken-axle.jpg)
+
+Start paused. Press **P** to pick an escort plan, confirm the order and press **Space**. Your six combat units can also move independently. Use the **Fuel convoy** panel to dispatch each driver when the road looks clear. Both deliveries can use the same route.
+
+- **West** or **East** sends a truck. Switch roads before the fork.
+- **Hold** stops the truck. **Go** resumes its route. Click a truck’s name to follow it.
+- **O** opens the tactical map. Mint diamonds mark the trucks. The church, trenches and craters offer infantry cover.
+
+The [briefing illustration](assets/previews/broken-axle.webp) is a concept view. The screenshot above shows the playable map. [Art notes and prompt](docs/BROKEN_AXLE.md).
+
 ## Standard battle · The Last Span
 
 Choose **The Last Span · Standard** or open `?map=siversk` to start at 06:20. Orelia’s fuel convoy has stalled on the south road. Defend its supply line as Orelia or try to cut it as Severia. The convoy is off the map. Hold more objective points to drain the enemy’s tickets and lead on points when the 15-minute clock expires.

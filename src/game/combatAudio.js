@@ -1,7 +1,7 @@
 // Combat audio uses the same generated PCM on the web, in the disk build and
 // in scripts/render_audio.cjs. No fetched samples or continuously running loops.
 import { getTerrainTypeAt, getRiverZCenter, INITIAL_BUILDINGS } from './mapData.js';
-import { isOrchard } from './scenario.js';
+import { isAxle, isOrchard } from './scenario.js';
 
 export const SOUND_RATE = 32000;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -572,7 +572,7 @@ export class CombatAudio {
       const rate = .91 + Math.random() * .14;
       const side = this._windSide * .39;
       this._play('breeze', .029, side, 0, rate);
-      if (isOrchard) this._play('orchard', .027, -side, .05, rate * .93);
+      if (isOrchard || isAxle) this._play('orchard', .027, -side, .05, rate * .93);
       else if (bank > 0) this._play('river', bank * .055, -side, .04, rate * .96);
       this._windAt = now + 1.81/rate;
     }

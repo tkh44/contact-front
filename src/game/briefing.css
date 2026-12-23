@@ -653,3 +653,16 @@
 @media (hover: hover) and (pointer: fine) {
   .swing button:hover { background: color-mix(in oklch, var(--paper) 10%, transparent); }
 }
+
+.brief-board[data-map="axle"] .recon-print {
+  background-image:url('../../assets/previews/broken-axle.webp');
+  filter:saturate(.9) contrast(1.05) brightness(.88);
+}
+.brief-board[data-map="axle"] .map-site span { transform:none }
+.brief-board[data-map="axle"] .brief-story { margin-block-start:var(--v) }
+.brief-head .missions a:focus-visible { outline:2px solid var(--amber); outline-offset:-2px }
+.brief-head .missions a:active { background:color-mix(in oklch,var(--amber) 15%, transparent) }
+@container (inline-size < 36rem) {
+  .brief-head .missions { order:3; inline-size:100%; justify-content:space-evenly; border-inline:0 }
+  .brief-head .missions a { padding-inline:.32rem; font-size:clamp(.71rem,3.5cqi,.85rem) }
+}

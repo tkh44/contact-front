@@ -6,7 +6,7 @@
 
 ## What changed
 
-Each region has several places where a fight could develop. Forward deployments give the player a decision before the main force arrives. The map sizes and mission rules are design targets. The illustrated responses are scripted examples. All four concepts still need pathfinding, pacing and balance tests.
+Each region has several places where a fight could develop. Forward deployments give the player a decision before the main force arrives. The map sizes and mission rules are design targets. The illustrated responses are scripted examples. The [playable Broken Axle sector](https://contact-front-solo.tkh.workers.dev/?map=axle) covers the flatter 960 × 640 m around Saint Anne. The larger regions on this board remain proposals.
 
 | Region | Proposed area | Decision to test |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Each region has several places where a fight could develop. Forward deployments 
 | Greyhaven | 3.3 × 2.2 km | Decide when to abandon the rail line before the ferry leaves. |
 | Home Straight | 2.7 × 1.8 km | Choose two rescue sites. The speedway is one possible pickup. |
 
-**Prototype Broken Axle first.** Test with a rough road network, a scout team already at the church and three trucks waiting at the farm. Each route is about 2.2 km. At an assumed 10 m/s that is roughly 3 minutes 40 seconds of travel. Allow overlapping departures. Verify that losing a truck on one road leaves time and information to save the next two. If every fight converges on the church, open a farm lane around the junction.
+**Full-region prototype.** Test with a rough road network, a scout team already at the church and three trucks waiting at the farm. Each route is about 2.2 km. At an assumed 10 m/s that is roughly 3 minutes 40 seconds of travel. Allow overlapping departures. Verify that losing a truck on one road leaves time and information to save the next two. If every fight converges on the church, open a farm lane around the junction.
 
 **Check the longer journeys early.** The west rescue route in Home Straight combines a 2.1 km approach with a possible 3.4 km diversion and return. At 10 m/s that consumes about nine of the proposed twelve minutes before stops. Greyhaven’s forest detour measures about 3.8 km, so the patrol starts mounted near the station and needs an early warning to withdraw. Lengths are estimates from the drawn paths. An actual playtest must account for surface speeds, turning, deployment and combat.
 

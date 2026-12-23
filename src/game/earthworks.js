@@ -1,6 +1,6 @@
 // Authored, permanently cut into the terrain. The same profile locates the
 // squad, sculpts the ground mesh and positions every plank and bag on its lip.
-import { isOrchard } from './scenario.js';
+import { isOrchard, isAxle } from './scenario.js';
 
 const trench=(x,z,rx,yaw)=>({kind:'trench',x,z,rx,rz:1.65,yaw,cover:.78});
 const crater=(x,z,rx,yaw)=>({kind:'crater',x,z,rx,rz:rx*.86,yaw,cover:.60});
@@ -37,9 +37,41 @@ const span = [
   crater(-168,118,5,.42), crater(-139,94,3.8,-.71)
 ];
 
+// Broken Axle. Broken defensive lines cover the road shoulders and the
+// outer approaches. The central lane stays open for three freight vehicles.
+const axle = [
+  trench(-22,90,10.8,-.1), trench(42,98,10.3,0.17),
+  trench(-97,45,11,-0.25), trench(86,45,11,0.16),
+  trench(-129,-86,12,-0.08), trench(-243,-195,10.4,-0.55),
+  trench(149,-108,11,0.24), trench(276,-150,11,0.48),
+  trench(-278,-226,10,0.75), trench(319,-194,10,-0.65),
+  crater(-35,111,4.5,0.7), crater(-16,136,5.3,-0.1),
+  crater(29,141,3.4,0.4), crater(50,134,4.4,0.8),
+  crater(-42,155,3,-0.8), crater(-25,31,3.6,0.21),
+  crater(40,50,3.6,-0.72), crater(-55,79,4.5,0.31),
+  crater(59,74,3.7,0.63), crater(-31,1,3.3,-0.81),
+  crater(-122,77,5.5,-0.64), crater(-87,83,3.1,0.56),
+  crater(110,59,4.9,-0.89), crater(-74,-10,3.9,0.33),
+  crater(-107,7,4.3,0.9), crater(-151,-19,5.4,-0.2),
+  crater(-146,-103,4.3,0.12), crater(-196,-119,3.2,-0.7),
+  crater(-241,-104,4.5,-0.89), crater(-199,-167,4.2,0.55),
+  crater(-261,-200,3.6,0.43), crater(-280,-174,5.3,0.76),
+  crater(-326,-191,4.5,-0.37), crater(-346,-225,3.7,0.63),
+  crater(-368,-259,4.3,0.67), crater(-266,-240,3.8,-0.7),
+  crater(76,26,4,0.36), crater(121,5,5.3,-0.32),
+  crater(117,-62,3.3,0.53), crater(163,-31,4.2,-0.75),
+  crater(203,-58,3.8,0.51), crater(124,-115,5.3,0.56),
+  crater(174,-129,4.6,0.32), crater(244,-94,4.1,-0.45),
+  crater(258,-185,3.7,-0.63), crater(326,-175,5.1,0.7),
+  crater(277,-208,4.2,-0.64), crater(299,-256,4.1,0.7),
+  crater(336,-189,3.1,0.7), crater(206,14,3.7,0.2),
+  crater(-24,-117,4.4,0.3), crater(29,-63,5.1,-0.4),
+  crater(-115,-183,4.2,-0.64),
+];
+
 const bins=new Map();
 const key=(x,z)=>Math.floor(x/24)+64*Math.floor(z/24);
-const workList=isOrchard ? vale.flatMap(w=>[w,{...w,x:-w.x,z:-w.z,yaw:w.yaw+Math.PI}]) : span;
+const workList=isAxle ? axle : isOrchard ? vale.flatMap(w=>[w,{...w,x:-w.x,z:-w.z,yaw:w.yaw+Math.PI}]) : span;
 export const EARTHWORKS=Object.freeze(workList.map((w,i)=>{
   const c=Math.cos(w.yaw),s=Math.sin(w.yaw);
   // Index the whole slope plus one terrain cell so local subdivision can

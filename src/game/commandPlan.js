@@ -1,5 +1,5 @@
 import { controlsObjective } from './objectiveDefense.js';
-import { isOrchard } from './scenario.js';
+import { isAxle, isOrchard } from './scenario.js';
 // One click can produce multiple sim commands (infantry garrison, armor cover).
 // Keep the click boundaries out of the replay and multiplayer wire format.
 export class CommandPlan {
@@ -43,7 +43,7 @@ export class CommandPlan {
   }
 }
 
-export const objectiveNames = isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
+export const objectiveNames = isAxle ? ['Fork','West Depot','East Silos'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
   HALT_FIRST: 'Halt both units before boarding.',
   NO_SEATS: 'Choose one foot squad that fits in the vehicle.',
@@ -90,7 +90,7 @@ export function situation(state, side) {
 // with a pending order belongs to the current plan and is not idle.
 export function idleUnits(state, side, pending) {
   const busy = new Set(pending.flatMap(c=>c.unitIds || []));
-  return state.units.filter(u=>u.alive && !u.carrierId && u.faction === side && !busy.has(u.id) &&
+  return state.units.filter(u=>u.alive && !u.isConvoy && !u.carrierId && u.faction === side && !busy.has(u.id) &&
     u.order === 'IDLE' && !u.waypoints.length && !u.fireOrder && !u.autoTargetId &&
     !u.holdFire && !u.garrisonBuildingId && !u.repairingId && u.speed < .25 &&
     u.moraleState === 'Stable' && !state.vls.some(v=>controlsObjective(state,v,u)));

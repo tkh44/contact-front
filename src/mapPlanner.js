@@ -1,15 +1,15 @@
-import { isOrchard, mapName } from './game/scenario.js';
-import { orchardSites } from './game/mission.js';
+import { isAxle, isOrchard, mapName } from './game/scenario.js';
+import { axleSites, orchardSites } from './game/mission.js';
 import { INITIAL_VLS, getElevationAt } from './game/mapData.js';
 import { MAPS } from './data.js';
 
 export function initMapPlanner(rootEl) {
-  const theater = isOrchard ? {
-    name: mapName, code: 'INTRO', size: '960 × 640 m',
-    vls: orchardSites.map(([name,x,y,notes], i) => {
+  const theater = isOrchard || isAxle ? {
+    name: mapName, code: isAxle ? 'ESCORT' : 'INTRO', size: '960 × 640 m',
+    vls: (isAxle ? axleSites : orchardSites).map(([name,x,y,notes], i) => {
       const flag = INITIAL_VLS[i];
-      return { id:flag.id, name, x:x/16, y:y/9, value:flag.points, notes,
-        cover:['Mill House and post office','Orchard Cottage','Dispatch Office'][i],
+      return { id:flag.id, name, x:x/16, y:y/9, value:isAxle ? (i ? 'Exit' : 'Turn') : flag.points, notes,
+        cover:isAxle ? ['Church and parish houses','Depot quarters','Grain elevator'][i] : ['Mill House and post office','Orchard Cottage','Dispatch Office'][i],
         elevation:Math.round(getElevationAt(flag.x,flag.z)) + ' m' };
     })
   } : MAPS[0];
@@ -18,7 +18,7 @@ export function initMapPlanner(rootEl) {
     vls: true,
     deploy: true,
     sightlines: false,
-    flanks: false,
+    flanks: isAxle,
     contours: false
   };
 
@@ -41,7 +41,7 @@ export function initMapPlanner(rootEl) {
               <span class="muted">${theater.size}</span>
             </div>
             <div class="layer-toggles" role="group" aria-label="Tactical map overlays">
-              ${(isOrchard ? [['vls','Objectives'],['deploy','Deployment'],['flanks','Routes']] : [
+              ${(isOrchard || isAxle ? [['vls','Objectives'],['deploy','Deployment'],['flanks','Routes']] : [
                 ['vls', 'Objectives'],
                 ['deploy', 'Deployment'],
                 ['sightlines', 'Sightlines'],
@@ -60,13 +60,13 @@ export function initMapPlanner(rootEl) {
 
           <div class="map-canvas-wrap">
             <img
-              src="./assets/previews/${isOrchard ? 'orchard-vale' : 'map01-tactical-overview'}.jpg"
+              src="./assets/previews/${isAxle ? 'broken-axle.webp' : isOrchard ? 'orchard-vale.jpg' : 'map01-tactical-overview.jpg'}"
               alt="Top-down tactical overview map of ${theater.name}"
               class="map-bg-img"
             />
             <svg class="map-svg-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               ${
-                layers.deploy && isOrchard ? `
+                layers.deploy && (isOrchard || isAxle) ? `
                 <path d="M0 0H100V12H0Z" fill="#cf4b4655"/>
                 <path d="M0 88H100V100H0Z" fill="#edbb5055"/>
                 <g fill="white" font-size="2.1" font-family="monospace">
@@ -107,7 +107,8 @@ export function initMapPlanner(rootEl) {
               }
 
               ${
-                layers.flanks && isOrchard ? `
+                layers.flanks && isAxle ? `
+                <path stroke="#aaffde" stroke-width=".6" fill="none" stroke-dasharray="1.4 .85" d="M50 91V50L25 28 21 13 M50 50L65 39 73 29 82 21 84 14"/>` : layers.flanks && isOrchard ? `
                 <g fill="none" stroke-dasharray="1.5 1" stroke-width=".5">
                   <path stroke="#ffc459" d="M35.44 93V67L50 50V93L71.63 82.33L64.56 33"/>
                   <path stroke="#ff8372" d="M64.56 7V33L50 50V7L28.37 17.67L35.44 67"/>
