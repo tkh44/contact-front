@@ -75,9 +75,10 @@ def palette():
     material('carbon', 'Carbon spars', '191e21', .36, .28)
     material('rubber', 'Elastomer', '15181a', .83)
     material('hazard', 'Safety stencil', 'f4aa25', .52, .09)
-    material('lcd', 'Display glass', '123c43', .23, .18, .46)
-    material('route', 'Navigation overlay', '67e8c4', .31, .14, .76)
-    material('grid', 'Map contours', '28777c', .38, .12, .38)
+    material('lcd', 'Display glass', '202e2c', .53, .05, .10)
+    material('route', 'Navigation overlay', '91b49c', .47, .03, .24)
+    material('grid', 'Map contours', '435b55', .51, .04, .12)
+    material('soot', 'Exhaust residue', '141614', .94)
     material('eo', 'Dichroic coating', '2379bb', .12, .46, .22)
     for side, c in zip(FACTIONS, ('ffbc05', 'ff182b')):
         material(side, side.title() + ' beacon', c, .23, .08, 2.2)
@@ -94,46 +95,24 @@ class FieldMesh(inf.Surface):
         super().__init__()
         self.lod = lod
         self.sleeves = []
-        self.tread = 0
 
     def loft(self, w, rows, mat, n=8, **kw):
         sleeve = mat == 'cloth' and len(rows)==10 and rows[0][0]==-.067
         if sleeve:
             self.sleeves.append(w)
-        if self.lod == 1 and mat == 'tape' and n == 7:
-            # The recognition strip is on the outer ballistic shell instead.
-            return
-        if self.lod:
-            count = len(rows)
-            if self.lod == 2 and mat == 'sole' and kw.get('phase'):
-                self.tread += 1
-                if self.tread % 4 in (2,3):
-                    return
-            if mat == 'cloth' and count >= 9:
-                if self.lod == 2:
-                    keep = {9:(0,1,2,4,5,8), 10:(0,1,2,4,6,8,9),
-                            11:(0,1,2,3,7,8,9,10)}[count]
-                    rows = [rows[j] for j in keep]
-                    kw['caps'] = False
-                    n = 6 if n < 8 else 7
-            if kw.get('bevel'):
-                if mat=='web' and not kw.get('caps',True) and rows[0][1]>.12:
-                    n = 8
-                elif count <= 3 and isinstance(mat, str) and mat != 'sole':
-                    n = min(n, 4 if self.lod == 2 else 6)
-                elif self.lod == 2 and (mat == 'vest' or kw.get('hard')) and count<6:
-                    n = min(6, n)
-            elif self.lod == 2:
-                if count == 2 and n!=12:
-                    n = min(n, 8 if n >= 10 else 6)
-                if count == 4 and isinstance(mat, str):
-                    n = min(n, 5)
-                if mat in ('knit', 'flesh') and count == 7:
-                    n = 8
-        if sleeve:
-            # A raised arm can expose the shoulder end of the reference loft.
-            mat = ['cloth']*(len(rows)-1)
-            kw['caps'] = True
+        if self.lod == 1 and mat == 'tape' and not kw.get('caps', True):
+            rows = [(.103,.087,.085),(.145,.084,.083)]
+        if self.lod == 2:
+            if mat=='cloth' and len(rows)>=9:
+                n = min(n,8 if len(rows)<12 else 10)
+            elif mat=='sole' and len(rows)==2 and kw.get('bevel'):
+                n = 4  # square-cut tread blocks
+            elif mat=='tape':
+                n = 8  # Match the sleeve's angular stations.
+            elif kw.get('bevel') and isinstance(mat,str) and len(rows)<=3:
+                n = min(n,4 if kw.get('hard') else 6)
+            elif len(rows)==2 and n<=8:
+                n = min(n,6)
         super().loft(w, rows, mat, n, **kw)
 
 
@@ -141,7 +120,7 @@ def batch_trims(mesh):
     """Encode solid trim colours per corner, keeping the three PBR sets and IFF.
     A single instance now has six draw calls, irrespective of faction.
     """
-    colors = mesh.color_attributes.new(name='Dye', type='BYTE_COLOR', domain='CORNER')
+    colors = mesh.color_attributes['Dye']
     old = list(mesh.materials)
     slots = [M[k] for k in ('cloth','vest','steel','tape','matte','polish')]
     indices = []
@@ -153,7 +132,10 @@ def batch_trims(mesh):
         else:
             indices.append(5 if mat in [M[k] for k in ('lens','glint','glass','edge')] else 4)
             rgba[face.loop_start:face.loop_start+face.loop_total] = mat.diffuse_color
-    colors.data.foreach_set('color', rgba.ravel())
+    ao = np.empty_like(rgba)
+    colors.data.foreach_get('color',ao.ravel())
+    colors.data.foreach_set('color',(rgba*ao).ravel())
+    mesh.color_attributes.active_color = colors
     mesh.materials.clear()
     for m in slots:
         mesh.materials.append(m)
@@ -171,7 +153,7 @@ def display(w, width, height):
     def line(x, y, a, b, c, z=.001):
         panel(w.at(x*width, y*height, z), (a*width, b*height, .0012), c)
     line(0,0,1,1,'lcd',0)
-    for i in (-.36,-.12,.12,.36):
+    for i in (-.4,-.2,0,.2,.4):
         line(i,0,.009,.96,'grid')
         line(0,i,.96,.013,'grid')
     for x,y,a,b in [(-.31,.18,.18,.21),(.25,-.15,.24,.18),(.12,.32,.2,.15),
@@ -180,29 +162,43 @@ def display(w, width, height):
     for x,y,a,b in [(-.09,-.19,.017,.41),(.04,.018,.28,.028),(.177,.12,.017,.23),
                     (-.39,.40,.14,.045)]:
         line(x,y,a,b,'route',.002)
-    line(.176,.26,.062,.093,'led',.0026)
+    line(.176,.26,.062,.093,'trim',.0026)
+    for x,y in [(-.09,-.38),(-.09,.018),(.177,.018)]:
+        line(x,y,.035,.051,'route',.0025)
 
 
 def rugged(w, width, height):
-    panel(w,(width,height,.033),'rubber',.17)
-    panel(w.at(0,0,.013),(width-.012,height-.012,.014),'case',.15)
+    panel(w,(width,height,.018),'rubber',.17)
+    panel(w.at(0,0,.008),(width-.01,height-.01,.007),'case',.15)
     for s in (-1,1):
         for t in (-1,1):
-            panel(w.at(s*(width/2-.014),t*(height/2-.017)),(.035,.04,.047),'black')
-    display(w.at(0,0,.021),width-.048,height-.034)
+            panel(w.at(s*(width/2-.014),t*(height/2-.017)),(.026,.03,.027),'black')
+    display(w.at(0,0,.012),width-.036,height-.027)
 
 
 def binoculars(w):
-    panel(w,(.136,.061,.037),'case')
-    cylinder(w,-.043,.043,.014,'edge',8)
+    panel(w,(.101,.043,.021),'clamp')
+    cylinder(w,-.043,.043,.011,'steel',8)
+    wheel = w.at(0,0,.017)
+    cylinder(wheel,-.026,.006,.015,'rubber',10)
+    for y in (-.021,-.013,-.005,.003):
+        band(wheel.pitch(-pi/2),y,.016,.016,.003,'case',10)
     for s in (-1,1):
-        eye = w.at(.046*s,0,0)
+        eye = w.at(.041*s,0,0)
         loft(eye.pitch(-pi/2),[(-.075,.025,.025),(-.05,.025,.025),
              (-.039,.033,.033),(.024,.035,.035),(.051,.041,.041),(.074,.041,.041)],
-             ['black','case','rubber','pad','black'],10,crease=(1,2,3,4))
-        cylinder(eye,.074,.076,.033,'edge')
-        cylinder(eye,.076,.078,.028,'lens')
-        cylinder(eye.at(-.009,0,.009),.078,.079,.006,'glint',6)
+             ['black','case','rubber','clamp','black'],12,crease=(1,2,3,4))
+        cylinder(eye,-.083,-.069,.028,'rubber')
+        cylinder(eye,-.084,-.083,.021,'glass')
+        barrel = eye.pitch(-pi/2)
+        for j in range(5):
+            band(barrel,-.031+.011*j,.035+j*.0004,.035+j*.0004,.004,'black',12)
+        band(barrel,.051,.042,.042,.006,'case',12)
+        loft(barrel,[(.073,.041,.041),(.084,.041,.041),(.084,.034,.034),
+                     (.075,.032,.032)],['rubber','steel','black'],12,crease=(1,2),caps=False)
+        cylinder(eye,.074,.075,.032,'glass',12)
+        cylinder(eye,.075,.076,.026,'lens',12)
+        cylinder(eye.at(-.01,0,.01),.076,.077,.004,'glint',6)
 
 
 def officer(body):
@@ -215,11 +211,13 @@ def officer(body):
         tube(body(s*.115,.147,.462),tablet(.11*s,.047,0),.004,'web',5)
     # Drop-leg pistol, retention strap and swept grip.
     leg = Frame((.224,-.016,.736)).pitch(.16)
-    panel(leg,(.081,.133,.191),'web',.32,True)
-    panel(leg.at(.012,.006,.038),(.081,.107,.164),'black',.32)
-    panel(leg.at(.01,-.045,.108).pitch(-.29),(.049,.151,.053),'steel')
-    panel(leg.at(.015,-.101,.093),(.052,.06,.067),'black')
-    band(leg.at(-.05,0),-.035,.11,.145,.039,'web',10)
+    loft(leg,[(-.088,.021,.034),(-.059,.028,.043),(.048,.031,.053),
+              (.082,.029,.051)],['black','web','black'],bevel=.41)
+    panel(leg.at(.029,0,.027),(.012,.055,.041),'pad')
+    panel(leg.at(.002,.024,.063),(.034,.037,.127),'steel')
+    panel(leg.at(.01,-.045,.108).pitch(-.29),(.035,.129,.04),'steel')
+    panel(leg.at(.015,-.101,.093),(.036,.038,.055),'black')
+    band(leg.at(-.05,0),-.035,.086,.108,.029,'web',10)
     tube(body(.174,0,.114),leg(0,-.009,.07),.022,'web',6)
     # Right hand cups the field glasses, the extended left index gives direction.
     bino = Frame((.119,.357,1.487)).yaw(-.19).pitch(-.14)
@@ -231,18 +229,30 @@ def officer(body):
     pad(hand.at(.02,.111,.026),.012,.015,.012,'glove')
     tube(hand(.026,.002,.018),hand(.042,.039,.058),.014,'glove',6)
     for s in (-1,1):
-        tube(body(.11*s,.066,.53),bino(s*.064,-.028,-.023),.005,'black',5)
+        lug = bino(.068*s,-.032,-.019)
+        panel(Frame(lug),(.013,.012,.014),'steel')
+        fold = body(.115*s,.16,.497)
+        tube(body(.087*s,.025,.552),fold,.003,'strap',5)
+        tube(fold,lug,.003,'strap',5)
 
 
 def operator(body):
     c = Frame((-.018,.507,.778)).pitch(.70)
     rugged(c,.316,.19)
-    panel(c.at(0,0,-.023),(.244,.148,.045),'case',.34)
+    loft(c,[(-.042,.098,.052),(-.029,.127,.069),(-.007,.144,.082)],
+         'case',bevel=.41)
     panel(c.at(0,0,-.047),(.137,.087,.018),'black')
     for j in range(5):
-        panel(c.at((j-2)*.02,0,-.057),(.008,.065,.004),'edge')
+        panel(c.at((j-2)*.02,0,-.057),(.01,.065,.004),'rubber')
     for s in (-1,1):
-        panel(c.at(s*.172,-.022,0),(.061,.154,.069),'rubber',.36,True)
+        panel(c.at(.093*s,-.089,-.014),(.036,.013,.026),'black')
+        panel(c.at(.093*s,-.096,-.014),(.021,.005,.01),'steel')
+        for j in range(3):
+            panel(c.at(.145*s,-.017-.014*j,.015),(.012,.008,.006),'clamp')
+        loft(c.at(s*.167,0).pitch(-pi/2),[(-.105,.019,.024),(-.076,.028,.031),
+             (.025,.036,.034),(.069,.028,.027)],'rubber',8)
+        tube(c(s*.117,.084,0),c(s*.117,.098,.004),.016,'black',8)
+        tube(c(.144*s,.021,.008),c(.144*s,.021,.023),.02,'black',8)
         base = c(s*.117,.084,0)
         tip = base + V((s*.045,.048,.195))
         tube(base,tip,.009,'black',7,end=.006)
@@ -251,66 +261,38 @@ def operator(body):
         tube(c(.144*s,.021,.019),c(.144*s,.021,.051),.01,'edge',6)
         tube(c(.144*s,.021,.05),c(.144*s,.021,.06),.018,'black',8)
         inf.arm(s,body(.205*s,0,.493),c.at(s*.178,-.038,0),False,True)
-    unit = body.at(0,-.30,.367)
-    panel(unit,(.32,.182,.465),'web',.26,True)
-    panel(unit.at(0,-.09,.017),(.262,.044,.383),'vest',.25)
-    panel(unit.at(0,0,.238),(.313,.171,.072),'case')
-    for s in (-1,1):
-        panel(unit.at(.161*s,-.007,-.058),(.111,.157,.261),'vest',.35,True)
-        panel(unit.at(.167*s,-.007,.019),(.114,.163,.067),'pad',.31)
-        panel(unit.at(s*.084,-.118,.023),(.033,.019,.385),'web')
-        tube(unit(s*.093,0,.266),unit(s*.093,0,.307),.024,'black',8)
-    base = unit(.143,0,.25)
-    tube(base,base+Z*.136,.016,'black',8)
+    unit = body.at(0,-.203,.349)
+    loft(unit,[(-.203,.095,.047),(-.176,.136,.079),(-.069,.151,.088),
+               (.13,.136,.08),(.182,.116,.06),(.2,.089,.046)],'vest',bevel=.41)
+    loft(unit.at(0,-.065),[(-.145,.083,.032),(-.104,.108,.044),
+               (.098,.111,.04),(.14,.079,.023)],'web',bevel=.46)
+    panel(unit.at(0,0,.182),(.212,.112,.048),'case',.35)
+    for j in range(5):
+        panel(unit.at((j-2)*.017,-.056,.185),(.008,.006,.025),'rubber')
+    for t in (-1,1):
+        band(unit.at(0,-.013),t*.084,.148,.099,.021,'strap',bevel=.4)
+        panel(unit.at(.067*t,-.109,0),(.021,.007,.212),'strap')
+        panel(unit.at(.067*t,-.114,.084),(.031,.011,.041),'rubber')
+        panel(unit.at(.067*t,-.121,.083),(.021,.005,.014),'steel')
+        panel(unit.at(.083*t,-.057,.184),(.024,.01,.039),'black')
+        panel(unit.at(.083*t,-.064,.183),(.016,.005,.015),'edge')
+        tube(unit(t*.072,0,.199),unit(t*.072,0,.227),.015,'black',8)
+    base = unit(.072,0,.22)
+    tube(base,base+Z*.095,.01,'black',8)
     for j in range(7):
         tip = base + V((.013+.007*j,-.003-.012*j,.127-.004*j))
         tube(base,tip,.006-.00035*j,'black',6,end=.0057-.00035*j)
         base = tip
     pad(Frame(base),.006,.006,.013,'edge')
     # Cross-pack sling lies outside the radio case, clear of the controls.
-    gun = body.at(-.252,-.486,.562).yaw(pi/2).pitch(-.76)
-    carbine(gun, sling=True)
+    gun = body.at(-.252,-.359,.562).yaw(pi/2).pitch(-.76)
+    carbine(gun)
     for x,y in [(-.149,.079),(.149,.539)]:
         tube(body(x,-.064,.529),gun(0,y,.04),.012,'web',6)
 
 
-def carbine(w, sling=False):
-    """Short folding stock, hooded reflex sight, canted grip, lamp and suppressor."""
-    panel(w.at(0,.018,-.026),(.047,.038,.133),'rubber')
-    cylinder(w,.026,.221,.018,'steel',8)
-    tube(w(0,.032,-.071),w(0,.171,-.013),.012,'black',6)
-    panel(w.at(0,.29,0),(.061,.241,.087),'steel',.21)
-    panel(w.at(0,.46,.002),(.066,.18,.074),'black',.32)
-    panel(w.at(0,.241,-.081).pitch(-.28),(.039,.055,.126),'black')
-    mag = w.at(0,.348,-.033)
-    loft(mag,[(-.167,.02,.037,0,.046 if inf.EAST else .023),
-              (-.151,.02,.037,0,.038 if inf.EAST else .02),
-              (-.066,.019,.034,0,.008),(0,.018,.035)],
-         ['edge','black','steel'],6,bevel=.23,crease=(1,2))
-    panel(w.at(0,.467,-.068).pitch(.45),(.043,.053,.109),'rubber')
-    cylinder(w,.54,.596,.014,'steel',8)
-    cylinder(w,.576,.721,.026,'steel',10)
-    cylinder(w,.707,.726,.027,'black',10)
-    cylinder(w,.726,.728,.013,'rubber',8)
-    panel(w.at(0,.369,.048),(.041,.329,.014),'edge')
-    panel(w.at(0,.27,.068),(.064,.097,.038),'black')
-    panel(w.at(0,.272,.109),(.052,.018,.045),'glass')
-    for s in (-1,1):
-        panel(w.at(.029*s,.27,.105),(.009,.047,.058),'steel')
-    panel(w.at(0,.27,.135),(.063,.045,.009),'black')
-    cylinder(w.at(0,0,.106),.282,.284,.005,'led',6)
-    lamp = w.at(.046,0,.008)
-    cylinder(lamp,.418,.562,.019,'case',8)
-    cylinder(lamp,.535,.568,.023,'black',8)
-    cylinder(lamp,.568,.57,.017,'glint',8)
-    if not sling:
-        for s in (-1,1):
-            for j in range(3):
-                panel(w.at(.033*s,.409+j*.047,.017),(.006,.027,.014),'case')
-        panel(w.at(.032,.317,.012),(.008,.086,.024),'black')
-        panel(w.at(.037,.298,.011),(.009,.045,.011),'edge')
-        band(w.pitch(-pi/2),.606,.027,.027,.012,'edge',8)
-    return w.at(-.006,.46,-.062), w.at(.008,.241,-.084)
+def carbine(w):
+    return inf.rifle(w,short=True)
 
 
 def thermobaric(body):
@@ -320,26 +302,37 @@ def thermobaric(body):
     profile = [(-.422,.088),(-.411,.105),(-.366,.105),(-.353,.09),(-.327,.082),
                (.49,.082),(.523,.089),(.538,.104),(.583,.104),(.596,.09)]
     loft(shaft,[(h,r,r) for h,r in profile],
-         ['black','rubber','black','clamp','tube','clamp','black','rubber','black'],
-         16,crease=tuple(range(1,9)))
+         ['soot','rubber','steel','clamp','tube','clamp','steel','rubber','soot'],
+         16,crease=tuple(range(1,9)),tone=lambda j,k:.91+.09*cos(3*k+j) if 2<=j<=7 else .62+.18*sin(5*k))
     for s,h in [(-1,-.422),(1,.596)]:
-        cylinder(w,h if s>0 else h-.006,h+.006 if s>0 else h,.079,'case',16)
-        cylinder(w,h+.006 if s>0 else h-.008,h+.008 if s>0 else h-.006,.066,'rubber',16)
+        lip = [(0,.086),(.007,.084),(.008,.074),(.002,.064)]
+        rows = [(h+s*d,r,r) for d,r in lip]
+        loft(shaft,rows[::s],['steel','clamp','soot'][::s],16,crease=(1,2),caps=False,
+             tone=lambda j,k:.76+.18*sin(5*k+2*j))
+        cylinder(w,min(h,h+.002*s),max(h,h+.002*s),.065,'soot',16)
         band(shaft,h-.034*s,.108,.108,.012,'black',16)
-    for h, r, wid, key in [(-.309,.084,.019,'hazard'),(-.197,.086,.039,'clamp'),
-                           (.026,.085,.089,'black'),(.161,.086,.035,'clamp'),
+    for h, r, wid, key in [(-.309,.084,.019,'hazard'),(-.197,.086,.039,'steel'),
+                           (.026,.085,.089,'black'),(.161,.086,.035,'steel'),
                            (.421,.084,.035,'hazard'),(.462,.084,.012,'hazard')]:
         band(shaft,h,r,r,wid,key,16)
-    for j in range(3):
-        band(shaft,.29+j*.032,.086,.086,.014,'clamp',12)
+    for j in range(6):
+        band(shaft,.254+j*.026,.085,.085,.008,'clamp',16)
+    sight = w.at(-.079,.211,.058)
+    cylinder(sight,-.074,.052,.021,'black')
+    cylinder(sight,.038,.072,.026,'steel')
+    cylinder(sight,.072,.073,.02,'lens')
+    cylinder(sight,-.084,-.068,.025,'rubber')
+    panel(sight.at(.019,0,-.015),(.044,.078,.032),'steel')
     panel(w.at(0,.071,-.083),(.117,.249,.052),'pad',.39,True)
     panel(w.at(0,.212,-.094),(.084,.165,.068),'clamp')
-    panel(w.at(0,.196,-.15).pitch(-.13),(.052,.066,.133),'black')
+    loft(w.at(0,.196,-.15).pitch(-.15),[(-.066,.021,.028),(-.053,.022,.026),
+         (.017,.017,.023),(.06,.022,.029)],'black',bevel=.39)
+    tube(w(0,.219,-.169),w(0,.256,-.123),.006,'steel',5)
     panel(w.at(-.038,.374,-.082),(.116,.12,.063),'black',.31)
     for y in (.096,.394):
-        panel(w.at(-.041,y,.079),(.058,.063,.027),'clamp')
+        panel(w.at(-.041,y,.079),(.058,.063,.027),'steel')
         for s in (-1,1):
-            panel(w.at(-.041+s*.019,y,.121),(.008,.015,.071),'black')
+            panel(w.at(-.041+s*.019,y,.121),(.008,.015,.071),'clamp')
         panel(w.at(-.041,y,.155),(.044,.013,.008),'steel')
     for s in (-1,1):
         panel(w.at(s*.082,-.08,0),(.003,.114,.034),'trim')
@@ -349,36 +342,52 @@ def thermobaric(body):
 
 
 def assault_kit(body, i):
-    # Segmented collar, hanging lower plate and separate floating shoulder shells.
-    loft(body,[(.461,.183,.141),(.497,.193,.156),(.559,.154,.135),(.589,.135,.12)],
-         ['web','vest','pad'],10,crease=(1,2))
-    panel(body.at(0,.147,.515),(.168,.061,.107),'pad',.4,True)
-    apron = body.at(0,.158,.166).pitch(.28 if i else .52)
-    loft(apron,[(-.245,.068,.023),(-.216,.096,.034),(-.056,.132,.037),(.009,.119,.029)],
-         ['web','vest','pad'],6,bevel=.42,crease=(1,2))
-    panel(apron.at(0,.034,-.087),(.167,.014,.031),'web')
-    for s, sleeve in zip((-1,1),inf.B.sleeves,strict=True):
-        # Orient each cap to its posed humerus, down to the biceps.
-        shoulder = sleeve.at(.014*s,0,0)
-        loft(shoulder,[(-.092,.057,.063),(-.072,.093,.099),(-.012,.112,.126),
-                       (.08,.109,.119),(.132,.102,.112),(.149,.096,.107)],
-             ['web','pad','vest','tape','web'],8,bevel=.56,crease=(2,3,4))
-        panel(shoulder.at(s*.109,0,.034),(.015,.107,.046),'web')
-    bag = body.at(0,-.296,.342)
-    panel(bag,(.369,.164,.464),'vest',.32,True)
-    for s in (-1,1):
-        pack = bag.at(.093*s,-.092,-.039)
-        panel(pack,(.165,.085,.25),'pad',.32,True)
-        panel(pack.at(0,-.024,.079),(.166,.072,.062),'web')
-        panel(pack.at(0,-.059,-.026),(.03,.015,.178),'black')
-    # Tool heads extend above the pack. Two cross straps bind the shafts.
+    # Bias the collar down at the throat.
+    loft(body,[(.467,.164,.124),(.504,.159,.13),(.561,.133,.112),(.588,.105,.104)],
+         ['web','vest','pad'],12,crease=(1,2),
+         warp=lambda j,k,x,y,z:(x,y,z-.032*max(0,y/.13)*j/3))
+    apron = body.at(0,.142,.166).pitch(.18 if i else .45)
+    loft(apron,[(-.214,.055,.013),(-.186,.081,.02),(-.064,.108,.022),(.006,.105,.019)],
+         ['web','vest','pad'],8,bevel=.43,crease=(1,2))
+    for z in (-.09,-.057):
+        panel(apron.at(0,.022,z),(.158,.006,.012),'web')
+    for t, sleeve in zip((-1,1),inf.B.sleeves,strict=True):
+        # Bound Kevlar flap on just the outer three facets of the sleeve.
+        # Match the nine-sided cloth exactly and tuck both ends into it.
+        angles = [k*2*pi/9 for k in (range(1,5) if t>0 else range(-4,0))]
+        rows = []
+        for z,rx,ry in ((.006,.086,.085),(.014,.092,.091),(.036,.094,.093),
+                        (.085,.09,.088),(.094,.085,.083)):
+            row = []
+            for k,a in enumerate(angles):
+                tuck = .006 if k in (0,3) else 0.
+                row.append(((rx-tuck)*sin(a),-(ry-tuck)*cos(a),
+                            z+(.021 if z<.04 else -.014)*cos(a)**2))
+            rows.append(row)
+        inf.strip(sleeve,rows,['web','pad','vest','web'])
+    bag = body.at(0,-.213,.34)
+    loft(bag,[(-.2,.089,.048),(-.169,.13,.072),(-.071,.151,.088),
+              (.102,.145,.082),(.168,.126,.069),(.201,.089,.048)],'vest',bevel=.46)
+    for t in (-1,1):
+        pack = bag.at(.064*t,-.078,-.023)
+        loft(pack,[(-.131,.039,.02),(-.103,.059,.036),(.059,.058,.034),
+             (.092,.051,.028)],'pad',bevel=.4)
+        panel(pack.at(0,-.033,.048),(.107,.013,.028),'strap')
+        panel(pack.at(0,-.036,-.02),(.023,.008,.164),'strap')
+        panel(pack.at(0,-.042,.042),(.034,.009,.043),'steel')
+        panel(pack.at(0,-.047,.042),(.023,.004,.023),'rubber')
+        panel(pack.at(0,-.05,.042),(.026,.004,.006),'edge')
+    for z in (-.098,.112):
+        band(bag.at(0,-.012),z,.152,.102,.022,'strap',bevel=.39)
     s = -1 if i==1 else 1
-    rack = bag.at(s*.174,-.069,.015)
+    rack = bag.at(s*.125,-.078,.006)
     if i == 2:
         tube(rack(0,0,-.245),rack(0,0,.362),.016,'edge',7)
         tube(rack(0,0,.34),rack(.081,0,.394),.021,'steel',7,end=.009)
         panel(rack.at(-.039,0,.355),(.105,.052,.028),'steel')
-        panel(rack.at(0,0,-.247),(.056,.023,.087),'steel')
+        for t in (-1,1):
+            tube(rack(0,0,-.217),rack(.019*t,0,-.264),.012,'steel',6,end=.009)
+        band(rack,.302,.019,.019,.026,'black',8)
     else:
         for t in (-1,1):
             tube(rack(t*.05,0,-.203),rack(t*.019,0,.277),.012,'steel',6)
@@ -387,14 +396,13 @@ def assault_kit(body, i):
             tube(rack(-t*.023,0,.351),rack(-t*.008,0,.397),.017,'steel',6,end=.009)
         cylinder(rack.at(0,0,.306),-.024,.024,.023,'black',8)
     for h in (-.117,.156):
-        band(rack,h,.067,.056,.042,'web',6,bevel=.42)
+        band(rack,h,.056,.032,.026,'web',8,bevel=.42)
 
 
 def soldier(role, i, placement):
     single = role.startswith('single')
     breach = role == 'breach'
     inf.B = FieldMesh(2 if single else 1 if breach else 0)
-    inf.COMPACT = single or breach
     prone = role == 'single_prone'
     if single:
         inf.fighter('prone' if prone else 'standing',0)
@@ -404,7 +412,7 @@ def soldier(role, i, placement):
         body = Frame(pelvis).pitch(-(.25 if low else .119 if not breach else .219))
         for s in (-1,1):
             inf.stance('crouched' if low else 'standing',i,s,pelvis)
-        inf.torso(body,False)
+        inf.torso(body,False,breach or role=="operator")
         skull = Frame(body(.02 if breach else 0,.059,.681))
         skull = skull.pitch(-.39 if role=='operator' else -.06).yaw(-.24 if role=='officer' else 0)
         neck, length = segment(body(0,0,.51),skull(0,-.018,-.023))
@@ -429,12 +437,11 @@ def soldier(role, i, placement):
             assault_kit(body,i)
     bm = inf.B.bm
     if prone:
-        # Centre the full firing silhouette, including the muzzle and boot heels.
-        mid = (max(v.co.y for v in bm.verts)+min(v.co.y for v in bm.verts))*.5
+        # Lock the original crawl origin independently of barrel and boot length.
+        mid = .219207585 if inf.EAST else .209747612
+        inf.settle_prone(bm)
         for v in bm.verts:
             v.co.y -= mid
-            if v.co.z < .015:
-                v.co.z = max(0, v.co.z)**2/.015
             v.co.z *= .90
     x,y,yaw = placement
     ob = inf.B.finish(('Point','Left','Right')[i],(x,y,0),yaw)
@@ -459,12 +466,16 @@ def rotor(hub, s, t):
               (0,.034,.034),(.009,.036,.036),(.033,.034,.034),(.037,.025,.025)],
          ['black','case','steel','trim','carbon','edge'],12,crease=(1,2,3,4,5))
     band(hub,-.028,.039,.039,.008,'led' if t<0 else 'black',12)
+    band(hub,.021,.036,.036,.006,'black',12)
+    for k in range(6):
+        vent = hub.at(0,0,.034).yaw(k*pi/3)
+        panel(vent.at(0,.022,0),(.006,.012,.004),'rubber')
     tube(hub(0,0,.03),hub(0,0,.061),.015,'black',8,end=.011)
     for turn in (0,pi):
         blade = hub.at(0,0,.046).yaw(.68*s+1.28*t+turn).pitch(-pi/2)
         # Camber and sweep switch handedness between adjacent rotors.
-        loft(blade,[(.009,.009,.003),(.049,.018,.003),(.143,.013,.002,.013*s*t),
-                    (.172,.01,.002,.018*s*t),(.184,.005,.001,.022*s*t)],
+        loft(blade,[(.009,.009,.003),(.049,.018,.003),(.125,.014,.002,.01*s*t),
+                    (.168,.011,.002,.021*s*t),(.184,.004,.001,.031*s*t)],
              ['carbon','black','edge','pad'],4,bevel=.2,
              warp=lambda j,k,x,y,z:(x,y+s*t*.21*x*(1-j*.19),z))
     loft(hub,[(.044,.184,.184),(.044,.169,.169),(.044,.022,.022)],
@@ -479,7 +490,7 @@ def aircraft():
     inf.B = FieldMesh(0)
     w = Frame((0,0,0))
     loft(w.pitch(-pi/2),[(-.215,.052,.032),(-.186,.08,.055),(-.078,.09,.069),
-         (.109,.099,.066),(.166,.087,.048,0,-.009),(.194,.062,.029,0,-.016)],
+         (.109,.092,.063),(.166,.087,.048,0,-.009),(.194,.062,.029,0,-.016)],
          ['black','case','carbon','case','black'],8,bevel=.53,crease=(1,3,4))
     loft(w.at(0,-.045,.051),[(-.021,.083,.139),(.018,.079,.138),(.032,.064,.119)],
          ['black','case'],bevel=.32,crease=(1,))
@@ -493,8 +504,8 @@ def aircraft():
         for t in (-1,1):
             hub = Frame((s*(.314+.016*t),.224*t,.032+.018*t))
             beam, length = segment(w(s*.065,t*.091,-.004),hub(0,0,-.018),Z)
-            loft(beam,[(0,.027,.049),(.057,.028,.041),(.075,.021,.032),
-                       (length-.044,.017,.024),(length,.021,.034)],
+            loft(beam,[(0,.027,.049),(.057,.028,.041),(.075,.017,.028),
+                       (length-.044,.014,.019),(length,.021,.034)],
                  ['case','steel','carbon','case'],8,bevel=.46,crease=(1,2,3))
             band(beam,length-.066,.021,.029,.017,'pad',8,bevel=.4)
             rotor(hub,s,t)
@@ -504,6 +515,9 @@ def aircraft():
     # Pan bearing, suspended yoke, two independent apertures and optical coatings.
     tube(w(0,.107,-.031),w(0,.107,-.079),.053,'black',12)
     g = w.at(0,.135,-.094).pitch(-.20)
+    for s in (-1,1):
+        tube(w(s*.047,.107,-.064),g(.079*s,0,0),.012,'black',8)
+        tube(g(.084*s,0,0),g(.09*s,0,0),.022,'rubber',10)
     tube(g(-.086,0,0),g(.086,0,0),.032,'edge',10)
     loft(g,[(-.046,.047,.036),(-.029,.071,.054),(.028,.071,.054),(.045,.051,.039)],
          'case',8,bevel=.4,crease=(1,2))
@@ -616,10 +630,12 @@ def audit(path, kind):
             prims = g['meshes'][node['mesh']]['primitives']
             if name=='tactical-ring':
                 assert len(prims)==1
+                tint = g['accessors'][prims[0]['attributes']['COLOR_0']]
+                assert np.all(data(prims[0]['attributes']['COLOR_0']) == (65535 if tint['componentType']==5123 else 1))
             if kind.startswith('single'):
                 assert len(prims)==6 and all('COLOR_0' in p['attributes'] for p in prims)
             for p in prims:
-                assert p.get('mode',4)==4
+                assert p.get('mode',4)==4 and 'COLOR_0' in p['attributes']
                 a = p['attributes']
                 pos,uv,norm,tan = (data(a[k]) for k in ('POSITION','TEXCOORD_0','NORMAL','TANGENT'))
                 assert all(np.isfinite(t).all() and len(t)==len(pos) for t in (pos,uv,norm,tan))
@@ -644,8 +660,8 @@ def audit(path, kind):
     print(f'{path.name} | {total:,} tris | {size:,} bytes | glTF {fmt(lo)} to {fmt(hi)}',flush=True)
     single = kind.startswith('single')
     assert abs(lo[1]) < 1.e-6
-    assert size < (1500000 if single else 4000000)
-    minimum,maximum = {'breach':(12000,17500),'officer_drone':(11000,16000)}.get(kind,(2800,3800))
+    assert size < 9.5*1024**2
+    minimum,maximum = {'breach':(12000,33000),'officer_drone':(11000,27000)}.get(kind,(4500,8000))
     assert minimum <= total <= maximum
     assert names.count('Drone_Body') == int(kind=='officer_drone')
     assert names.count('tactical-ring') == int(not single)

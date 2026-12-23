@@ -11,6 +11,7 @@ from math import pi, sin, cos, atan2, radians, sqrt
 import bpy
 import bmesh
 from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -24,10 +25,10 @@ TAU = 2*pi
 A, M, S, T, G, O = 'armor', 'mud', 'steel', 'track', 'grille', 'glass'
 # Pixel bounds measured from bottom left. Narrow strips in the service tiles
 # provide material samples for unpainted trim, lenses, timber and tyre walls.
-tiles = {A:(21,277,747,1003), M:(21,21,747,256),
+tiles = {'wear':(21,1005,747,1024), 'canvas':(21,258,747,276), A:(21,277,747,1003), M:(21,21,747,256),
          'iff':(779,770,1003,1002), 'stripe':(779,533,1003,765),
          S:(779,266,891,491), T:(892,266,1003,491),
-         G:(779,21,891,261), O:(892,21,1003,261),
+         G:(779,21,891,261), O:(892,21,1003,261), 'soot':(779,495,1003,529),
          'rim':(782,269,888,293), 'log':(782,298,888,330),
          'tyre':(895,269,1000,313), 'red':(895,24,1000,58),
          'light':(895,62,1000,98), 'gold':(895,102,1000,126)}
@@ -39,13 +40,13 @@ def rgb(h):
 def atlas(faction):
     rng = np.random.default_rng(7204 if faction=='orelia' else 8842)
     olive = faction == 'orelia'
-    pal = [rgb(c) for c in (['4e5638','7c7045','373426','3f482e'] if olive else
-                            ['253829','19261c','3c513a','1f2523'])]
-    def field(pitch, pixel=False):
+    pal = [rgb(c) for c in (['565e42','6a684a','454334','4c553d'] if olive else
+                            ['364639','262f2c','435342','2c3935'])]
+    def field(pitch):
         n = math.ceil(1024/pitch)
         grid = rng.standard_normal((n,n), dtype=np.float32)
         return np.asarray(Image.fromarray(grid).resize((1024,1024),
-            Image.Resampling.NEAREST if pixel else Image.Resampling.BICUBIC))
+            Image.Resampling.BICUBIC))
     def mask_lines(lines):
         im = Image.new('L', (1024,1024))
         pen = ImageDraw.Draw(im)
@@ -54,15 +55,14 @@ def atlas(faction):
         return np.asarray(im,dtype=np.float32)/255
     v,u = np.mgrid[:1024,:1024].astype(np.float32)
     grain, fine, mottling, cloud = (field(k) for k in (1,3,12,43))
-    # Nested macro patches, pixel steps and broken clusters of single pixels.
+    # At 91 px/m the dominant paint islands span about a metre.
     def pattern():
-        return (field(41 if olive else 24) + .52*field(13 if olive else 9, True)
-                + .36*field(5 if olive else 3,True) + .16*field(2,True))
+        return field(107)+.27*field(46)+.085*field(17)+.026*field(6)
     p,q = pattern(),pattern()
     color = np.array(pal)[np.where(p>.64,1,np.where(p<-.72,2,np.where(q>.35,3,0)))]
-    rough = .71+.024*grain+.04*mottling
-    metal = np.full_like(u,.18)
-    height = .017*grain+.022*fine+.011*mottling
+    rough = .76+.009*grain+.025*mottling
+    metal = np.full_like(u,.095)
+    height = .008*grain+.014*fine+.009*mottling
     def paint(alpha, tone, r=None, m=None, relief=0):
         f=np.clip(alpha,0,1).astype(np.float32)
         color[:] += (tone-color)*f[...,None]
@@ -76,26 +76,34 @@ def atlas(faction):
                        (320,718,318),(128,873,138),(482,562,245)]]+
                        [(x,y,0,h,2) for x,y,h in [(237,446,102),(482,562,156),(128,785,88)]])
     edge = np.roll(seams,2,axis=0)+np.roll(seams,2,axis=1)
-    paint(seams*.69, rgb('120f0c'),.85,.11,-.32)
+    paint(seams*.86, rgb('120f0c'),.85,.11,-.32)
     paint(edge*(.26+.14*np.sin((u+v)*1.8)),rgb('777469'),.46,.53,.41)
     bolts=((np.mod(u,89)-6)**2+(np.mod(v,116)-9)**2)<6
     paint(bolts*.7,rgb('807e70'),.49,.56,.42)
     streaks = mask_lines([(int(x),int(y),int(rng.integers(-3,4)), -int(rng.integers(7,89)),
-                   int(rng.integers(1,5))) for x,y in rng.integers(10,1014,(480,2))])
-    paint(streaks*(.12+.07*fine+.09*cloud),rgb('18150f'),.53)
+                   int(rng.integers(1,5))) for x,y in rng.integers(10,1014,(620,2))])
+    paint(streaks*(.17+.035*fine+.065*cloud),rgb('18150f'),.53)
+    # Broken paint along the raised seam lips, with a thin oil wash below.
+    chips=np.clip(.26+.48*fine+.35*grain+.21*mottling,0,1)
+    paint(rect(A)*edge*chips,rgb('918978'),.46,.62,-.09)
+    runs=sum(np.roll(streaks,i,axis=1) for i in range(-3,4))/7
+    paint(rect(A)*runs*np.clip(.19+.09*mottling+.09*cloud,0,.4),rgb('211e17'),.43)
     # Soft deposits accumulate at the foot of a streak and along panel lines.
     deposits=np.roll(streaks,-2,axis=0)+np.roll(seams,-3,axis=0)
-    paint(deposits*(.15+.07*mottling),rgb('302b1c'),.8,.1,.032)
+    paint(deposits*(.11+.04*mottling),rgb('302b1c'),.8,.1,.032)
     # Broken wet mud layer, its drier crust and ballistic splashes.
     rise = (v-21)/235
     mud = .46-rise+.18*cloud+.095*mottling+.09*fine+.037*grain
     dry = np.clip(8*mud+.45,0,1)
     clods = np.clip((fine+.51*grain+cloud*.4-1.55)*2.8,0,1)
     lower = rect(M)
-    paint(lower*np.maximum(dry,clods*(1.5-rise)),
-          rgb('5b4c39')+(cloud*6+fine*4)[...,None],.92,.035,.15)
-    paint(lower*clods,rgb('705f49'),.92,.03,.31)
-    paint(lower*np.clip((mud-.21)*6,0,1),rgb('2d241b'),.38,.05,.11)
+    dust=np.clip(.94-rise+.09*mottling+.08*cloud+.035*grain,0,1)
+    paint(lower*dust*.64,rgb('988367'),.91,.03,.026)
+    paint(lower*np.maximum(dry*.83,clods*(1.5-rise)),
+          rgb('716049')+(cloud*7+fine*5)[...,None],.92,.035,.15)
+    paint(lower*clods,rgb('887457'),.92,.03,.31)
+    damp=np.clip((mud-.22+.04*grain)*4.6,0,1)
+    paint(lower*damp,rgb('382e22')+(mottling*5+fine*3)[...,None],.51+.08*fine,.04,.11)
     height[:] += lower*dry*(.065*grain+.13*fine)
     for k in ('iff','stripe'):
         x,y,a,b = tiles[k]
@@ -118,17 +126,19 @@ def atlas(faction):
         paint(inside*(stud<.00036),rgb('85816b'),.4,.71,.53)
         paint(inside*clods*np.clip(.64-ty,0,1),rgb('50402d'),.9,.04,.17)
     scuffs=mask_lines([(int(x),int(y),int(rng.integers(-12,13)),int(rng.integers(-6,7)),1)
-                  for x,y in rng.integers(0,1024,(2000,2))])
-    paint((scuffs+.27*edge)*np.clip(.46+grain*.41,0,1),rgb('979589'),.33,.84,-.11)
+                  for x,y in rng.integers(0,1024,(900,2))])
+    paint((scuffs+.68*edge)*np.clip(.46+grain*.41,0,1),rgb('979589'),.33,.84,-.11)
     def tile(k, tone, r, m, h=0):
         idx=rect(k)
         color[idx]=rgb(tone)
         rough[idx]=r
         metal[idx]=m
         height[idx]=(.012*grain+.01*fine+h)[idx]
-    tile(S,'2a2e31',.36,.82)
+    tile(S,'373b3d',.41,.78)
     tile('rim','797970',.38,.79)
-    tile('log','705238',.86,.03,np.sin(v*2+.5*mottling)*.12)
+    grain_lines=np.sin(v*1.07+.45*mottling+.19*fine)
+    tile('log','684d33',.86,.03,grain_lines*.18)
+    paint(rect('log')*np.clip(.43+.49*grain_lines+.12*grain,0,1),rgb('392e23'),.9,.02)
     tile(T,'22211f',.86,.55)
     ribs = np.clip((np.cos(v*.49+.08*fine)-.1)*2.5,0,1)
     paint(rect(T)*ribs,rgb('4e4132'),.81,.15,-.35)
@@ -136,18 +146,33 @@ def atlas(faction):
     tile(G,'1c1e1c',.72,.45)
     paint(rect(G)*(v%10<4),rgb('090c0c'),.8,.41,-.75)
     paint(rect(G)*(v%10==5),rgb('54534c'),.5,.56,.32)
-    tile(O,'12362e',.08,.25)
-    paint(rect(O)*np.clip((u-921+.43*(v-177))*.025,0,1),rgb('203c48'))
-    paint(rect(O)*np.exp(-((u+v*.65-1078)/12)**2)*.7,rgb('629c97'))
+    tile('soot','34352f',.62,.52)
+    for k in (G,'soot'):
+        x,_,a,_=tiles[k]
+        plume=np.exp(-((u-(x+a)/2)/(.37*(a-x)))**2)
+        paint(rect(k)*(.16+.63*plume+.09*mottling+.06*fine),rgb('0c0d0c'),.92,.06,.028)
+    # Anti-reflective glass. Keep the sheen in the roughness map and suppress
+    # the granular paint normals and albedo noise on the polished surface.
+    tile(O,'152324',.235,.12)
+    glass=rect(O)&(v>=128)
+    sheen=np.exp(-((u+.65*v-1078)/19)**2)
+    paint(glass*sheen,rgb('1b292b'),.175)
+    height[glass]=0
     tile('red','b22215',.16,.19)
     tile('light','e7dbba',.13,.22)
     tile('gold','ab7742',.31,.65)
-    color += (grain*4.6+fine*2.4+cloud*3+mottling*2.2)[...,None]
+    tile('canvas','505239' if olive else '354036',.89,.02)
+    tile('wear','69694e' if olive else '475447',.68,.25)
+    paint(rect('wear')*np.clip((fine+.52*grain+.34*cloud-.69)*1.8,0,1),rgb('a19c88'),.36,.77,-.08)
+    color += ((grain*2.1+fine*1.5+cloud*2.8+mottling*1.5)*(~glass))[...,None]
     rough += grain*.013
     dy,dx=np.gradient(height)
     normal=np.stack((-dx,-dy,np.ones_like(dx)),axis=-1)
     normal /= np.linalg.norm(normal,axis=2,keepdims=True)
     mr = np.stack((np.ones_like(u),rough,metal),axis=-1)
+    return material(faction,color,normal,mr)
+
+def material(faction,color,normal,mr):
     images=[]
     for name,pixels in [('BaseColor',color),('Normal',127.5+127.5*normal),('MetallicRoughness',255*mr)]:
         buf=io.BytesIO()
@@ -159,7 +184,7 @@ def atlas(faction):
         img.pack(data=buf.getvalue(),data_len=buf.tell())
         assert img.size[:]==(1024,1024)
         images.append(img)
-    mat=bpy.data.materials.new(faction.title()+' | Weathered armour')
+    mat=bpy.data.materials.new(faction.replace('_',' ').title()+' | Field PBR')
     mat.use_nodes=True
     nodes=mat.node_tree.nodes
     link=mat.node_tree.links.new
@@ -170,7 +195,15 @@ def atlas(faction):
         node.image=img
         node.location=(-760,340-310*i)
         tex.append(node.outputs[0])
-    link(tex[0],bs.inputs['Base Color'])
+    # glTF reads this multiply as baseColorTexture * COLOR_0 in linear space.
+    ao=nodes.new('ShaderNodeVertexColor')
+    ao.layer_name='AO'
+    mix=nodes.new('ShaderNodeMixRGB')
+    mix.blend_type='MULTIPLY'
+    mix.inputs[0].default_value=1
+    link(tex[0],mix.inputs[1])
+    link(ao.outputs['Color'],mix.inputs[2])
+    link(mix.outputs[0],bs.inputs['Base Color'])
     n=nodes.new('ShaderNodeNormalMap')
     n.location=(-380,0)
     link(tex[1],n.inputs['Color'])
@@ -181,6 +214,66 @@ def atlas(faction):
     link(sep.outputs[1],bs.inputs['Roughness'])
     link(sep.outputs[2],bs.inputs['Metallic'])
     return mat
+
+def bake_ao(objects):
+    """Trace a cosine-weighted hemisphere against the complete assembled model."""
+    bpy.context.view_layer.update()
+    meshes=[obj for obj in objects if obj.type=='MESH']
+    points,triangles=[],[]
+    for obj in meshes:
+        mesh=obj.data
+        first=len(points)
+        points.extend(obj.matrix_world@v.co for v in mesh.vertices)
+        triangles.extend(tuple(first+i for i in t.vertices) for t in mesh.loop_triangles)
+    tree=BVHTree.FromPolygons(points,triangles,all_triangles=True)
+    samples=32
+    rays=[]
+    for i in range(samples):
+        t=(i+.5)/samples
+        a=i*2.39996323
+        rays.append(V((sqrt(t)*cos(a),sqrt(t)*sin(a),sqrt(1-t))))
+    first=0
+    for obj in meshes:
+        mesh=obj.data
+        values=np.empty(len(mesh.vertices),dtype='f')
+        cache=obj.name in ('Sandbag_Parapet','Pallets_Crates','Munitions_Cases_Cans','Camo_Netting')
+        radius=.32 if cache else .65
+        for i,vert in enumerate(mesh.vertices):
+            p=points[first+i]
+            normal=vert.normal
+            rotation=Z.rotation_difference(normal)
+            origin=p+normal*.003
+            occlusion=0
+            for ray in rays:
+                dist=tree.ray_cast(origin,rotation@ray,radius)[3]
+                if dist is not None:
+                    occlusion+=(1-dist/radius)**2
+            ground=max(0,1-p.z/(.17 if cache else .55))
+            values[i]=(1-(.76 if cache else .66)*occlusion/samples)*(1-.23*ground)
+        # Filter locally over the mesh, without bridging gaps or long panel edges.
+        edges=np.empty(len(mesh.edges)*2,dtype=np.int32)
+        mesh.edges.foreach_get('vertices',edges)
+        a,b=edges.reshape(-1,2).T
+        xyz=np.asarray(points[first:first+len(values)])
+        weights=np.exp(-np.linalg.norm(xyz[a]-xyz[b],axis=1)/.1)
+        def neighbors(data):
+            return (np.bincount(a,weights*data[b],len(values))+
+                    np.bincount(b,weights*data[a],len(values)))
+        values=(values*3+neighbors(values))/(3+neighbors(np.ones_like(values)))
+        colors=mesh.color_attributes.new(name='AO',type='FLOAT_COLOR',domain='POINT')
+        rgba=np.ones((len(values),4),dtype='f')
+        rgba[:,:3]=values[:,None]
+        colors.data.foreach_set('color',rgba.ravel())
+        first+=len(values)
+        print('  AO',obj.name,values.min().round(3),values.mean().round(3),values.max().round(3),flush=True)
+
+def check_ao(attrs,read):
+    colors=read(attrs['COLOR_0'])
+    assert len(colors)==len(read(attrs['POSITION']))
+    assert np.array_equal(colors[:,0],colors[:,1]) and np.array_equal(colors[:,0],colors[:,2])
+    peak=np.iinfo(colors.dtype).max if colors.dtype.kind=='u' else 1
+    assert .17*peak<colors[:,0].min()<colors[:,0].max()<=peak
+    if colors.shape[1]==4: assert (colors[:,3]==peak).all()
 
 # Each assembly has one BMesh. Closed lofts share their station vertices.
 # A face holds either a material region or explicitly oriented decal coordinates.
@@ -253,11 +346,11 @@ def group(name):
     part=Assembly(name)
     groups.append(part)
 
-def loft(rings,k=A,smooth=False,cap=True,loop=False):
+def loft(rings,k=A,smooth=False,cap=True,loop=False,cap_key=None):
     rows=[part.ring(row) for row in rings]
     if cap and not loop:
         part.face(rows[0][::-1],k if isinstance(k,str) else k[0])
-        part.face(rows[-1],k if isinstance(k,str) else k[-1])
+        part.face(rows[-1],cap_key or (k if isinstance(k,str) else k[-1]))
     for i,(a,b) in enumerate(zip(rows,rows[1:]+(rows[:1] if loop else []))):
         for j in range(len(a)):
             part.face([a[j-1],a[j],b[j],b[j-1]], k if isinstance(k,str) else k[i],smooth)
@@ -301,10 +394,12 @@ def plate(c,size,k=A,cut=0,bevel=0,axes=(X,Y,Z)):
     if bevel:
         t=min(bevel,h*.46,a*.24,b*.24)
         steps=[(-h/2,t),(-h/2+t,0),(h/2-t,0),(h/2,t)]
-        if part.name=='Hull_ERA_Skirts':
+        if part.name in ('Hull_ERA_Skirts','Turret_ERA'):
             # Flush mounting faces are hidden against the backing plate.
             steps=[(-h/2,0),(h/2-t,0),(h/2,t)]
-    loft([[V(c)+u*x+v*y+w*z for x,y in outline(a-2*t,b-2*t,cut)] for z,t in steps],k)
+    bands=[k]*(len(steps)-1)
+    if bevel and k==A: bands[-1]='wear'
+    loft([[V(c)+u*x+v*y+w*z for x,y in outline(a-2*t,b-2*t,cut)] for z,t in steps],bands,cap_key=k)
 
 def badge(c,u,v,w,h,key='iff',flip=False):
     # Explicit UV corners so a graphic can never cross an atlas seam.
@@ -492,10 +587,11 @@ def grill(c,w,h,count,angle=0):
     u,v,n=slope(angle)
     c=V(c)
     plate(c,(w,h,.046),A,.038,.008,(u,v,n))
-    plate(c+n*.023,(w-.072,h-.07,.009),G,.016,axes=(u,v,n))
+    plate(c+n*.022,(w-.045,h-.048,.008),'tyre',.016,axes=(u,v,n))
+    plate(c+n*.026,(w-.072,h-.07,.007),G,.016,axes=(u,v,n))
     for j in range(count):
         t=(h-.1)*((j+.5)/count-.5)
-        plate(c+v*t+n*.036,(w-.079,(h-.1)/count*.43,.024),S,axes=slope(angle+.31))
+        plate(c+v*t+n*.038,(w-.079,(h-.1)/count*.46,.024),'soot',axes=slope(angle+.31))
     for s in (-1,1):
         for t in (-1,1): stud(c+u*s*(w/2-.036)+v*t*(h/2-.035)+n*.023,n,.013)
 
@@ -510,12 +606,12 @@ def shackle(c,sf):
 def lamp(c):
     c=V(c)
     lathe(c,-Y,[(-.112,.089),(.028,.092),(.044,.078),(.046,.061)],[A,S,'rim'],12)
-    lathe(c,-Y,[(.047,.061),(.061,.052),(.07,.026)],'light',12)
+    lathe(c,-Y,[(.044,.061),(.061,.052),(.07,.026)],'light',12)
     for side_x in [-.1,.1]:
         q=c+X*side_x
-        pipe([q-Z*.105,q-Y*.081+Z*.096,q-Y*.02+Z*.135,q+Y*.102+Z*.108],.011,A,5)
-    for dz in (.047,.121):
-        rod(c-X*.106-Y*.08+Z*dz,c+X*.106-Y*.08+Z*dz,.01,A,5)
+        pipe([q-Z*.105,q-Y*.081+Z*.096,q-Y*.02+Z*.135,q+Y*.102+Z*.108],.013,S,6)
+    for dy,dz in ((-.03,-.031),(-.062,.047),(-.046,.121)):
+        rod(c-X*.106+Y*dy+Z*dz,c+X*.106+Y*dy+Z*dz,.011,S,6)
 
 def tail(c):
     c=V(c)
@@ -578,10 +674,16 @@ def tank_body():
         grill((s*.632,1.815,1.463),1.091,1.011,12)
         plate((s*.607,2.846,1.46),(1.103,.762,.054),A,.075,.01)
         for i in range(5):
-            for a in (-1,1): stud((s*.607+.226*(i-2),2.846+a*.31,1.489),Z,.018)
+            for a in (-1,1): stud((s*.607+.226*(i-2),2.846+a*.31,1.486),Z,.018)
         rod((s*.607-.355,2.848,1.502),(s*.607+.355,2.848,1.502),.022,A,6)
         tail((s*1.481,3.266,1.21))
         lamp((s*1.369,-2.964,1.347))
+        # Rolled fender edge and short welds across the pressed ribs.
+        pipe([(s*1.727,y,z) for y,z in [(-3.39,.931),(-3.237,1.094),
+              (-2.819,1.321),(-2.557,1.36)]],.014,'wear',6)
+        for dy in (-2.64,-2.35,-2.06,-1.77):
+            plate((s*1.432,dy,1.365),(.483,.043,.038),A,.008,.006)
+            for x in (1.246,1.617): stud((s*x,dy,1.383),Z,.016,S)
         for dx in (-.19,0,.19):
             pipe([(s*1.401+dx,y,z) for y,z in [(-3.33,1.017),(-3.218,1.123),(-2.81,1.337)]],.018,M,5)
         shackle((s*.854,-3.26,.772),-1)
@@ -592,12 +694,21 @@ def tank_body():
             t=i/18
             # Climb over the bow lip, then drape down onto the ERA rack.
             y=-3.439+1.43*t
-            z=.86+(y+3.38)*.52/1.88 + .159-.18*math.exp(-18*t)-.014*sin(pi*t)
+            z=.868+(y+3.38)*.52/1.88 + .23-.275*math.exp(-26*t)-.015*sin(pi*t)
             path.append(V((s*(.848-.534*t+.068*sin(pi*t)),y,z)))
         pipe(path,.024,S,6)
         pipe([p+V((.019*cos(i*2.5),0,.019*sin(i*2.5))) for i,p in enumerate(path)],.008,'rim',4)
         for a,b in [(0,2),(16,18)]: rod(path[a],path[b],.033,'rim')
-        plate(path[-1]-Z*.042,(.126,.089,.088),A,.014,axes=(u,v,n))
+        plate(path[-1]-Z*.061,(.126,.089,.129),A,.014,axes=(u,v,n))
+        # Spare cable loop on both rear fenders with keeper straps.
+        for i in range(2):
+            pts=[V((s*(1.424+(.132-.044*i)*cos(t)),2.199+(.855-.05*i)*sin(t),1.391))
+                 for t in np.linspace(0,TAU,25)]
+            pipe(pts,.018,S,6)
+        for y in (1.734,2.609):
+            plate((s*1.424,y,1.412),(.365,.063,.031),A,.012,.006)
+            for x in (1.25,1.598):
+                plate((s*x,y,1.38),(.031,.063,.058),S)
         # Drums with rolled seams, pressed steel ends and hold-down bands.
         c=V((s*.743,3.553,1.12))
         lathe(c,X,[(-.501,.229),(-.48,.265),(.48,.265),(.501,.229)],A,20)
@@ -611,7 +722,13 @@ def tank_body():
         pipe([c+V((-s*.24,0,.254)),c+V((-s*.24,0,.325)),c+V((-s*.446,-.18,.32)),
               c+V((-s*.474,-.32,.308))],.023,S)
         rod((s*1.14,3.546,.659),(s*1.22,3.546,.659),.113,S,12)
-    rod((-1.539,3.546,.659),(1.539,3.546,.659),.106,'log',12,.092)
+    # A tapered, slightly crooked timber caught in the two steel retainers.
+    loft([[(x,3.546+r*cos(t),z+r*sin(t)) for t in np.arange(14)*TAU/14]
+          for x,z,r in [(-1.539,.65,.105),(-1.18,.659,.105),(-.49,.671,.098),
+                        (.26,.654,.101),(1.18,.659,.098),(1.539,.663,.094)]],'log',True)
+    for s in (-1,1):
+        rod((s*1.18,3.546,.669),(s*1.18,3.316,.811),.04,S)
+        rod((s*1.535,3.546,.657),(s*1.548,3.546,.657),.078,'log',12)
     plate((-1.709,2.459,1.222),(.89,.239,.097),S,.039,.012,side(-1))
     for j in range(7):
         plate((-1.765,2.11+j*.115,1.221),(.038,.041,.183),M)
@@ -620,7 +737,10 @@ def tank_body():
     plate((0,-1.712,1.373),(.471,.42,.113),A,.071,.023,(u,v,n))
     scope((0,-1.799,1.429),0,.262)
     for s in (-1,1):
-        beam((0,-3.218,.925),(s*1.113,-2.849,1.031),.04,.056,A)
+        beam((0,-3.329,.968),(s*1.113,-3.098,1.04),.056,.093,A)
+        for j in range(4):
+            beam((s*(.116+.265*j),-3.306+.055*j,.968+.017*j),
+                 (s*(.116+.265*j),-3.194+.055*j,.924+.017*j),.047,.047,S)
     group('Hull_ERA_Skirts')
     for s in (-1,1):
         for j in range(6):
@@ -630,34 +750,39 @@ def tank_body():
             silhouette=[(-.50,1.303),(.498,1.303),(.486,1.304-h),
                         (.086,1.29-h),(-.065,1.312-h),(-.47,1.32-h)]
             loft([[(s*x,y+dy,z) for dy,z in silhouette] for x in (1.662,1.713)],M)
-            plate((s*1.722,y,1.056),(.991,.491,.058),M,.032,.012,side(s))
+            plate((s*1.722,y,1.056),(.991,.491,.058),S if j<4 else M,.032,.012,side(s))
             rod((s*1.732,y-.427,1.326),(s*1.732,y+.427,1.326),.031,S,6)
+            rod((s*1.749,y-.416,.816),(s*1.749,y+.416,.816),.012,M,5)
             for a in (-.378,.378):
-                stud((s*1.754,y+a,1.236),s*X,.027)
+                stud((s*1.75,y+a,1.236),s*X,.027)
                 plate((s*1.738,y+a,1.319),(.151,.092,.08),A,.012,axes=side(s))
             if j<4:
-                for a in [-.244,.244]:
-                    plate((s*1.756,y+a,1.057),(.471,.439,.073),M,.037,.015,side(s))
-                    for b in [-.177,.177]:
-                        stud((s*1.792,y+a+b,1.217),s*X,.015,S)
-                    if j==2:
-                        badge((s*1.795,y+a,1.054),s*Y,Z,.398,.383,'iff' if a<0 else 'stripe',s>0)
-            if j==4: badge((s*1.753,y,1.05),s*Y,Z,.384,.425,'stripe')
+                for col in (-1,0,1):
+                    center=V((s*1.788,y+col*.322,1.055))
+                    for row in (-1,1):
+                        q=center+Z*row*.113
+                        plate(q,(.302,.208,.096),A if row>0 else M,.009,.012,side(s))
+                        stud(q+Z*.059+s*X*.047-Y*.093,s*X,.019,S)
+            if j==4: badge((s*1.753,y,1.05),s*Y,Z,.446,.409,'iff')
+        # Three stepped glacis courses on a dark continuous mounting rail.
         for i in range(3):
-            for j in range(3):
-                t=.389+i*.487+.084*j
-                center=V((s*(.387+j*.336),-3.38,.86))+v*t+n*.065
-                a=-s*.19
-                axes=(u*cos(a)+v*sin(a),v*cos(a)-u*sin(a),n)
-                plate(center,(.317,.443,.103),A,.021,.011,axes)
-                for side_x in (-1,1): stud(center+axes[0]*.109*side_x+axes[1]*.145+n*.052,n,.014,S)
+            center=V((s*.632,-3.38,.868))+v*(.499+i*.451)+n*(.043+i*.009)
+            plate(center,(1.036,.449,.041),S,.009,axes=(u,v,n))
+            seam=center-v*.219+n*.023
+            rod(seam-u*.497,seam+u*.497,.011,'wear',5)
+            for j in range(4):
+                q=center+X*s*(j-1.5)*.258+n*.061
+                plate(q,(.241,.428,.094),A,.009,.012,(u,v,n))
+                for a in (-1,1):
+                    stud(q+(u*s*.073+v*.154)*a+n*.046,n,.018,S)
 
 def port(c,d,r):
     c=V(c)
     lathe(c,d,[(-.017,r),(.022,r),(.031,.84*r),(.031,.68*r),
                (.052,.51*r),(.056,.33*r),(.043,.29*r)],[M,A,S,A,S,'tyre'],12)
     hinge=d.cross(Z).normalized()*.061
-    rod(c+Z*r*.73+d*.033-hinge,c+Z*r*.73+d*.033+hinge,.019,S,6)
+    q=c+(Z-d*d.z).normalized()*r*.73+d*.028
+    rod(q-hinge,q+hinge,.019,S,6)
 
 def ifv_body():
     group('Hull_Details')
@@ -700,9 +825,23 @@ def ifv_body():
             port((s*1.386,y,1.201),d,.131)
             scope((s*1.182,y,1.506),s*pi/2,.208)
             plate((s*1.139,y,1.47),(.274,.346,.057),A,.032,.01)
-        plate((s*.606,2.219,1.469),(.874,1.672,.054),A,.08,.013)
+        # Recessed hatch seal, welded coaming and split hinge straps.
+        plate((s*.606,2.219,1.461),(.906,1.703,.021),S,.087)
+        plate((s*.606,2.219,1.478),(.874,1.672,.054),A,.08,.013)
+        for x in (.192,1.017):
+            rod((s*x,1.493,1.504),(s*x,2.944,1.504),.009,'wear',5)
         for y in (1.676,2.745):
-            rod((s*.982,y-.109,1.506),(s*.982,y+.109,1.506),.031,S)
+            rod((s*.982,y-.109,1.515),(s*.982,y+.109,1.515),.031,S)
+            for a in (-1,1):
+                q=V((s*.922,y+a*.066,1.519))
+                plate(q,(.155,.063,.033),A,.009,.005)
+                stud(q-X*s*.041+Z*.016,Z,.015,S)
+        for y in (.702,1.489,2.293):
+            # Welded loops between the vision blocks on the roof shoulder.
+            q=V((s*1.171,y,1.46))
+            pipe([q+Y*dy+Z*dz for dy,dz in [(-.085,-.007),(-.071,.062),
+                  (.071,.062),(.085,-.007)]],.012,S)
+        rod((s*1.239,-.801,1.459),(s*1.239,2.895,1.459),.011,'wear',6)
         pipe([(s*.48+dx,2.949,1.49+dz) for dx,dz in [(-.081,0),(-.081,.069),(.081,.069),(.081,0)]],.014,S)
         # Formed full-length mudguard and flexible terminal flaps.
         plate((s*1.303,.014,.983),(.491,6.44,.113),M,.072,.019)
@@ -719,10 +858,14 @@ def ifv_body():
             if j in (2,3,5):
                 badge((s*1.552,y,.839),s*Y,Z,.346,.309,'iff' if j==2 else 'stripe',s>0)
         plate((s*1.387,.21,1.193),(.276,1.078,.287),M,.053,.017)
+        plate((s*1.387,.21,1.337),(.286,1.087,.029),A,.042,.007)
         for y in (-.13,.56):
-            plate((s*1.399,y,1.341),(.26,.048,.021),S)
-            plate((s*1.527,y,1.268),(.026,.057,.137),S)
+            plate((s*1.399,y,1.358),(.26,.048,.021),S)
+            plate((s*1.527,y,1.276),(.026,.057,.157),S)
             stud((s*1.539,y,1.246),s*X,.017)
+            q=V((s*1.463,y,1.36))
+            pipe([q+Y*dy+Z*dz for dy,dz in [(-.073,-.014),(-.066,.039),
+                  (.066,.039),(.073,-.014)]],.01,S)
         # Fuel-cell troop doors: rounded superelliptic pressings and recessed gasket.
         center=V((s*.501,3.31,.966))
         for depth,rx,rz,k in [(0,.497,.454,S),(.023,.468,.432,M)]:
@@ -748,7 +891,10 @@ def ifv_body():
     rod((-.083,1.459,1.524),(-.083,2.546,1.524),.026,'log')
     plate((-.083,2.661,1.532),(.198,.341,.038),S,.062,.008)
     rod((.092,1.493,1.517),(.092,2.948,1.517),.019,S)
-    for y in (1.651,2.44): plate((0,y,1.553),(.302,.058,.038),A)
+    for y in (1.651,2.44):
+        plate((0,y,1.553),(.302,.058,.038),A)
+        for x in (-.139,.139):
+            plate((x,y,1.499),(.024,.058,.086),S)
 
 def antenna(c,height):
     c=V(c)
@@ -756,18 +902,31 @@ def antenna(c,height):
     rod(c+Z*.168,c+Z*height+Y*.076,.009,S,6,.0035)
     for z in (.083,.112): rod(c+Z*z,c+Z*(z+.012),.032,'rim',6)
 
-def smoke(s,origin,count):
+def smoke(s,origin,count,plate=plate,lathe=lathe):
+    # The four-tube rack wraps the tank flank. The shorter rack is bolted
+    # across the cone's forward facet. Keep the tubes clear of the armour.
     c=V(origin)
-    d=V((s*.72,-.694,0))
-    u=V((.694,s*.72,0))
-    plate(c,(.435,.115,.188),A,.027,axes=(u,d,Z))
+    yaw=radians(68 if count==4 else 54)
+    d=X*(s*sin(yaw))-Y*cos(yaw)
+    u=X*(s*cos(yaw))+Y*sin(yaw)
+    pitch=.16 if count==4 else .148
+    width=count*pitch
+    plate(c-d*.045,(width,.102,.119),S,.014,.009,(u,d,Z))
+    for sign in (-1,1):
+        q=c+u*sign*(width/2-.068)
+        plate(q-d*.111,(.083,.161,.164),A,.014,axes=(u,d,Z))
+        lathe(q-Z*.054,d,[(-.01,.019),(.012,.019)],'rim',6)
     for j in range(count):
-        a=j%3-1
-        row=j//3
-        start=c+u*(a*.136+.039*row)+Z*(row*.127-.048)
-        axis=(d+u*(a*.18)+Z*(.632+.195*row)).normalized()
-        rod(start,start+axis*.236,.053,S,9)
-        rod(start+axis*.215,start+axis*.249,.057,'tyre',9)
+        i=j-(count-1)/2
+        start=c+u*(i*pitch)+Z*.031
+        az=radians((14 if count==4 else 10)+i*7)
+        el=radians(32.5+i*1.6)
+        axis=(X*(s*sin(az))-Y*cos(az))*cos(el)+Z*sin(el)
+        # Capped breech, clamp, exposed tube and rolled lip surrounding
+        # an 81 mm aperture. The last station closes deep inside the cup.
+        lathe(start,axis,[(-.056,.045),(-.047,.056),(.007,.056),(.016,.049),
+              (.204,.049),(.212,.054),(.254,.054),(.263,.05),(.263,.0405),(.179,.0405)],
+              [S,A,S,S,'rim',A,S,'rim','tyre'],12)
 
 def sights(thermal,citv):
     c=V(thermal)
@@ -786,21 +945,57 @@ def sights(thermal,citv):
 
 def kord(c):
     c=V(c)
-    lathe(c,Z,[(0,.081),(.058,.079),(.072,.044),(.214,.033)],S,8)
-    p=c+Z*.235
-    plate(p,(.113,.505,.116),S,.018,.009)
-    plate(p+Z*.064,(.094,.359,.029),S,.009)
+    # Swivel race and fork. The axle passes through both cheeks and the gun.
+    lathe(c,Z,[(-.025,.107),(.036,.107),(.057,.075),(.14,.053),(.164,.079)],
+          [A,S,S,A],12)
+    p=c+Z*.287
+    plate(p-Z*.131,(.211,.208,.046),A,.025,.008)
+    rod(p-X*.125,p+X*.125,.032,S,10)
     for s in (-1,1):
-        pipe([p+V((s*.074,y,z)) for y,z in [(-.185,0),(-.087,-.121),(.044,-.143),(.128,-.092),(.142,0)]],.019,A,5)
-        rod(p+V((s*.079,.254,-.086)),p+V((s*.079,.254,.036)),.018,'tyre',6)
-    rod(p+V((-.094,.253,0)),p+V((.094,.253,0)),.017,S,6)
-    lathe(p,-Y,[(.235,.041),(.528,.038),(.543,.024),(.975,.019),(.989,.032),(1.067,.038)],S,10)
-    for i in range(6):
-        rod(p-Y*(.273+i*.042),p-Y*(.288+i*.042),.043,'tyre',6)
-    plate(p+V((-.165,-.033,-.065)),(.201,.261,.224),A,.019,.01)
-    plate(p+V((-.165,-.033,.053)),(.216,.279,.027),S,.014)
+        q=p+X*s*.088
+        plate(q-Z*.048,(.036,.152,.177),A,.012,.011)
+        stud(q+X*s*.035,s*X,.025)
+        beam(q-Z*.107-Y*.054,q-Y*.238-Z*.027,.029,.043,A)
+    # Pressed receiver with reinforced cover, charging rail and spade grips.
+    plate(p,(.144,.585,.148),S,.014,.011)
+    plate(p+Z*.083-Y*.031,(.151,.446,.038),S,.012,.007)
+    for s in (-1,1):
+        plate(p+V((s*.071,.158,.019)),(.015,.199,.026),'rim')
+        q=p+V((s*.113,.346,0))
+        rod(p+V((s*.043,.277,0)),q,.022,S,6)
+        lathe(q,Z,[(-.109,.026),(-.09,.022),(.029,.022),(.043,.027)],'tyre',8)
+    pipe([p+V((0,y,z)) for y,z in [(-.387,.031),(-.356,.153),(-.173,.153),(-.152,.091)]],.015,S)
+    rod(p+V((0,-.338,.153)),p+V((0,-.192,.153)),.023,'tyre')
+    # Jacket ribs, tapered heavy barrel, gas tube and front sight block.
+    lathe(p,-Y,[(.279,.059),(.339,.059),(.371,.049),(.639,.044),(.67,.034),
+                (1.245,.027),(1.26,.034),(1.335,.034)],S,12)
+    for j in range(8):
+        a=j*pi/4
+        q=p+(X*cos(a)+Z*sin(a))*.046
+        rod(q-Y*.366,q-Y*.635,.008,S,5)
+    rod(p-Y*.266-Z*.051,p-Y*.828-Z*.051,.024,S,8)
+    plate(p-Y*.807-Z*.019,(.078,.076,.114),S,.008)
+    plate(p-Y*1.246+Z*.053,(.026,.048,.078),S,.006)
+    # Open brake cage. Four narrow longitudinal webs link the baffles,
+    # leaving three rows of real vent slots around the recessed bore.
+    for t in (1.313,1.378,1.443,1.508):
+        lathe(p,-Y,[(t,.018),(t,.049),(t+.024,.049),(t+.024,.018)],
+              [S,S,'rim','tyre'],10,loop=True)
+    for i in range(4):
+        a=pi/4+i*pi/2
+        n=X*cos(a)+Z*sin(a)
+        plate(p-Y*1.422+n*.036,(.032,.201,.018),S,axes=(Y.cross(n),Y,n))
+    # Side saddle and belt box with hinged lid. A feed tray bridges the gap.
+    box=p+V((-.244,-.078,-.069))
+    plate(box,(.226,.313,.248),A,.018,.012)
+    plate(box+Z*.128,(.248,.331,.036),S,.013,.006)
+    plate(box-X*.115,(.014,.209,.132),'canvas',.006)
+    plate(box+X*.083-Z*.115,(.257,.249,.037),S,.011)
+    beam(box+X*.167-Z*.116,p-Z*.119,.045,.046,S)
+    plate(p+V((-.131,-.137,.04)),(.147,.168,.048),S,.009)
     for i in range(5):
-        rod(p+V((-.079,-.111+.026*i,.01)),p+V((-.155,-.111+.026*i,.01)),.011,'gold',5)
+        q=p+V((-.074,-.198+.03*i,.073))
+        rod(q,q-X*.117,.012,'gold',6)
 
 def hose(c,profile,k,n=16):
     # Forward barrel turning with individual materials on the sleeve sections.
@@ -815,126 +1010,176 @@ def cannon():
                               (1.654,.222),(1.747,.141),(1.803,.149),(1.869,.115)]):
         rows.append([c-Y*y+V((1.153*cos(t),0,sin(t)))*r*(1+.044*sin(5*t+j))-
                      Z*.031*sin(j*pi/8) for t in [i*TAU/16 for i in range(16)]])
-    loft(rows,A,True)
-    hose(c,[(1.8,.122),(2.463,.107),(2.55,.094),(3.23,.091),(4.33,.089),(5.308,.076),
-            (5.433,.081),(5.584,.076),(5.65,.071),(5.65,.058),(5.48,.056)],
-            [A,S,A,A,A,S,A,S,'rim','tyre'],20)
-    hose(c+Z*.042,[(2.523,.109),(2.581,.153),(3.128,.153),(3.206,.105)],A,18)
-    for y,r in [(1.87,.129),(2.418,.119),(2.64,.159),(3.079,.159),(3.284,.104),
-                (4.297,.101),(4.383,.099),(5.326,.089),(5.538,.087)]:
-        rod(c-Y*y,c-Y*(y+.041),r,S,12)
-        plate(c-Y*(y+.021)+Z*r,(.052,.037,.022),'rim')
-    plate((0,-5.519,1.973),(.069,.137,.102),S,.017)
-    rod((0,-5.594,2.02),(0,-5.437,2.02),.043,A,8)
-    rod((0,-5.433,2.02),(0,-5.429,2.02),.03,O,8)
+    loft(rows,'canvas',True)
+    # Recessed steel core, individual sleeve panels and eccentric evacuator.
+    hose(c,[(1.784,.101),(3.24,.082),(5.455,.071),(5.512,.086),
+            (5.635,.086),(5.65,.074),(5.65,.059),(5.45,.059)],
+         [S,S,S,S,S,'rim','tyre'],20)
+    for start,end,r in [(1.873,2.519,.124),(3.263,3.932,.108),(3.971,4.662,.101),(4.7,5.373,.094)]:
+        hose(c,[(start,r-.011),(start+.024,r),(end-.024,r-.004),(end,r-.015)],A,16)
+        for t in (start+.049,end-.095):
+            hose(c,[(t,r+.006),(t+.043,r+.006)],S,16)
+            plate(c-Y*(t+.02)+Z*r,(.052,.039,.022),'rim')
+        rod(c-Y*(start+.072)+X*(r-.004),c-Y*(end-.073)+X*(r-.009),.009,S,5)
+    f=c+Z*.033
+    hose(f,[(2.478,.102),(2.573,.176),(3.135,.176),(3.245,.092)],[S,A,S],20)
+    for t in (2.589,3.082): hose(f,[(t,.182),(t+.041,.182)],S,20)
+    plate((0,-5.519,1.973),(.084,.149,.136),S,.017)
+    rod((0,-5.594,2.048),(0,-5.437,2.048),.043,A,8)
+    rod((0,-5.438,2.048),(0,-5.429,2.048),.03,O,8)
     rod((.339,-1.082,1.879),(.339,-1.609,1.879),.053,S)
-    rod((.339,-1.611,1.879),(.339,-1.642,1.879),.032,'tyre')
+    rod((.339,-1.607,1.879),(.339,-1.642,1.879),.032,'tyre')
+
+def cheek_era(s):
+    # Paired points on the knife edge and upper heel. The leading stations
+    # sweep back 28–33 degrees, then turn progressively into the flank.
+    plan=[(.412,-1.635,.405,-1.126),(.665,-1.501,.612,-1.019),
+          (.911,-1.359,.795,-.918),(1.141,-1.209,.957,-.811),
+          (1.331,-1.022,1.079,-.687),(1.469,-.797,1.158,-.537),
+          (1.539,-.547,1.204,-.362),(1.553,-.294,1.218,-.178)]
+    stations=[(V((s*x,y,0)),V((s*a,b,0))) for x,y,a,b in plan]
+    def section(pair,profile):
+        tip,heel=pair
+        return [tip.lerp(heel,t)+Z*z for t,z in profile]
+    # A recessed continuous saddle shows through the transverse breaks
+    # and the shadow slot dividing the upper and lower wedges.
+    saddle=[(.13,1.796),(.14,1.84),(.95,2.092),(1.31,2.08),
+            (1.33,1.641),(.72,1.591)]
+    loft([section(pair,saddle) for pair in stations],S)
+    upper=[(.014,1.839),(.014,1.872),(.052,1.893),(.965,2.151),
+           (1.015,2.145),(1.092,2.066),(.149,1.836)]
+    lower=[(.025,1.811),(.025,1.771),(.062,1.751),(.709,1.564),
+           (.851,1.599),(.185,1.813)]
+    for a,b in zip(stations,stations[1:]):
+        ends=[tuple(v.lerp(w,t) for v,w in zip(a,b)) for t in (.038,.962)]
+        for profile in (upper,lower):
+            left,right=[part.ring(section(pair,profile)) for pair in ends]
+            part.face(left[::-1],A)
+            part.face(right,A)
+            for j in range(len(left)):
+                k='wear' if j==2 else S if j==0 else A
+                part.face([left[j-1],left[j],right[j],right[j-1]],k)
+        # Bolts follow the local facet rather than a fixed world slope.
+        left,right=[section(pair,upper) for pair in ends]
+        normal=(right[2]-left[2]).cross(left[3]-left[2]).normalized()*s
+        for t in (.21,.79):
+            q=left[2].lerp(right[2],t).lerp(left[3].lerp(right[3],t),.73)
+            stud(q-normal*.003,normal,.017,S)
+    # Shallow roof cassettes overlap the heel just behind the brow.
+    for i in range(3):
+        for j in range(2):
+            if s>0 and i==1: continue
+            c=(s*(.235+i*.247),-.85+j*.272+i*.119,2.169+j*.012)
+            plate(c,(.231,.254,.069),A,.012,.011,slope(.065))
 
 def tank_turret():
-    group('Turret_Dome')
+    group('Turret_Casting')
+    # Roll the shoulders in below the brow, keeping the neck and trunnion
+    # fixed. The casting rises 667 mm above its base (previously 767 mm).
+    lathe((0,-.15,1.415),Z,[(0,1.087),(.079,1.124),(.131,1.12)],S,32)
+    profile=[(.406,-1.32),(.74,-1.18),(1.04,-.959),(1.231,-.72),
+             (1.34,-.427),(1.372,-.08),(1.335,.498),(1.215,.874),
+             (1.041,1.176),(.804,1.325),(.48,1.376)]
     rows=[]
-    for z,rx,ry,cy,shape in [(1.42,1.018,1.059,-.15,.94),(1.492,1.181,1.314,-.061,.84),
-           (1.671,1.294,1.359,-.014,.82),(1.865,1.266,1.342,.002,.79),
-           (2.065,1.122,1.228,.029,.78),(2.193,.939,1.035,.053,.83),(2.221,.819,.927,.056,.87)]:
-        rows.append(ellipse((0,cy,z),rx,ry,32,shape))
+    for z,w,d in [(1.486,.82,.854),(1.576,.968,.977),(1.702,1,1),
+                  (1.896,.971,.955),(2.038,.899,.857),(2.115,.835,.801),
+                  (2.153,.757,.734)]:
+        half=[(x*w,y*d,z) for x,y in profile]
+        rows.append(half+[(-x,y,z) for x,y,z in reversed(half)])
     loft(rows,A,True)
-    plate((0,1.252,1.856),(2.095,.934,.528),A,.157,.057)
-    plate((0,1.285,2.125),(2.117,.881,.049),A,.116)
-    badge((0,1.32,2.153),X,Y,.693,.692,'iff')
-    # Welded standoff basket and vertical return braces.
-    for z in (1.62,1.79,1.971):
-        pipe([(x,y,z) for x,y in [(-1.1,1.015),(-1.202,1.685),(-1.035,1.939),
-                (1.035,1.939),(1.202,1.685),(1.1,1.015)]],.018,A,5)
-    for x in (-.984,-.518,0,.518,.984):
-        pipe([(x,1.601,1.596),(x,1.944,1.607),(x,1.944,2.012)],.017,S,5)
+    plate((0,-1.293,1.846),(.878,.366,.555),S,.082,.053)
     for s in (-1,1):
-        plate((s*1.167,.697,1.829),(.723,.429,.252),A,.046,.022,side(s))
-        badge((s*1.296,.697,1.829),s*Y,Z,.389,.384,'stripe',s>0)
-        badge((s*.515,1.722,1.879),-X,Z,.368,.369,'stripe')
+        plate((s*.357,-1.393,1.846),(.174,.394,.517),A,.044,.033,slope(.21))
+        for z in (1.694,2.001):
+            stud((s*.364,-1.589-(z-1.846)*.213,z),-Y,.025)
+    plate((0,-1.368,2.086),(.831,.424,.103),A,.037,.019,slope(.16))
+    plate((0,1.235,1.852),(2.136,.918,.464),A,.129,.043)
+    plate((0,1.253,2.091),(2.125,.861,.057),A,.098,.012)
+    badge((0,1.31,2.121),X,Y,.597,.579,'iff')
+    # Open, wraparound bustle basket with elevated lip and slatted floor.
+    for z in (1.616,1.779,1.948,2.115):
+        pipe([(x,y,z) for x,y in [(-1.287,.852),(-1.353,1.7),(-1.146,2.093),
+             (1.146,2.093),(1.353,1.7),(1.287,.852)]],.023 if z==2.115 else .016,S,6)
+    # Shelf at the mounting height of the game-supplied roll and tool case.
+    for y in (1.755,1.892,2.026):
+        plate((0,y,2.003),(2.114,.089,.033),S,.012)
+    for x in (-.931,.931):
+        beam((x,1.642,1.983),(x,2.094,1.983),.042,.044,S)
+    for x in np.linspace(-1.096,1.096,9):
+        pipe([(x,1.449,1.656),(x,2.094,1.616),(x,2.094,2.133)],.018,A,6)
+    for s in (-1,1):
+        for y in (1.113,1.637):
+            pipe([(s*.983,y,1.628),(s*1.34,y,1.615),(s*1.34,y,2.129)],.021,S)
+        plate((s*1.265,.683,1.88),(.685,.466,.238),A,.037,.022,side(s))
+        badge((s*1.386,.683,1.88),s*Y,Z,.391,.378,'iff',s>0)
+        badge((s*.515,1.698,1.879),-X,Z,.368,.369,'stripe')
     group('Turret_ERA')
-    for s in (-1,1):
-        # Six wedge modules follow the tangent of each swept-back cheek.
-        for j in range(6):
-            a=.255+.231*j
-            direction=V((s*sin(a),-cos(a),0))
-            tangent=V((s*cos(a),sin(a),0))
-            c=V((0,-.058,1.828))+direction*1.258
-            section=[(-.116,-.236),(.253,-.148),(.367,-.04),(.178,.155),(-.122,.31),(-.213,.249)]
-            loft([[c+tangent*t*(1+depth/1.258)+direction*depth+Z*z for depth,z in section]
-                  for t in (-.138,.138)],A)
-            if j==3:
-                edge=(Z*.195-direction*.189).normalized()
-                badge(c+direction*.276+Z*.059,tangent,edge,.284,.251,'iff',True)
-            beam(c-Z*.221,c+direction*.226-Z*.193,.071,.057,S)
-            for t in [-.093,.093]:
-                stud(c+tangent*t+direction*.059+Z*.215,(direction*.48+Z*.88),.019,S)
-        for j in range(3):
-            for i in range(2):
-                plate((s*(.292+j*.233),-.839+i*.292+.063*j,2.209+.024*i-.009*j),
-                      (.217,.271,.085),A,.023,axes=slope(.12))
+    for s in (-1,1): cheek_era(s)
     cannon()
     group('Turret_Weapons_Optics')
     for s in (-1,1):
-        smoke(s,(s*1.273,-.074,1.936),6)
-        antenna((s*.914,1.507,2.137),1.486+.143*s)
-    hatch((-.476,.239,2.214),.359,7)
-    hatch((.417,.289,2.212),.321,3)
-    sights((.551,-.553,2.381),(-.794,.664,2.143))
-    kord((-.59,-.123,2.283))
+        # Armoured plinth joins the rack to the curved flank.
+        plate((s*1.326,.042,1.882),(.214,.577,.198),A,.039,.014)
+        smoke(s,(s*1.493,.041,1.95),4)
+        antenna((s*.914,1.507,2.104),1.301+.143*s)
+    lathe((-.476,.239,2.132),Z,[(0,.412),(.06,.41),(.079,.383),(.151,.36)],[S,A,A],18)
+    hatch((-.476,.239,2.277),.358,7)
+    hatch((.417,.289,2.146),.321,3)
+    sights((.528,-.535,2.316),(-.793,.71,2.09))
+    # A bolted shoe straddles the forward lip of the commander's ring.
+    plate((-.589,-.082,2.328),(.276,.212,.083),A,.031,.011)
+    lathe((-.589,-.082,2.363),Z,[(0,.114),(.036,.114),(.051,.086)],[S,A],12)
+    kord((-.589,-.082,2.412))
 
-def autocannon():
-    group('Autocannon_30mm')
-    c=V((0,0,1.837))
+def autocannon(height,lathe=lathe):
+    """Shared trunnion, stepped jacket and open conical brake for both mounts."""
+    c=V((0,0,height))
     lathe(c-Y*.822,X,[(-.263,.207),(-.231,.251),(.231,.251),(.263,.207)],A,20)
-    for s in (-1,1):
-        rod(c-Y*.819+X*s*.244,c-Y*.819+X*s*.281,.131,S,14)
-        rod(c-Y*.819+X*s*.28,c-Y*.819+X*s*.295,.089,A,12)
-    hose(c,[(.922,.119),(1.115,.113),(1.198,.071),(1.737,.068),(1.806,.051),
-            (2.822,.043),(3.17,.041),(3.228,.058)],S)
-    for j in range(10):
-        y=1.212+j*.047
-        rod(c-Y*y,c-Y*(y+.019),.081,S,12)
-    # Triangulated support cage with tapered top chords and an underslung gas return.
-    for s in (-1,1):
-        def chord(t,top):
-            return c+V((s*(.092-.048*t),-1.079-1.685*t,(.116 if top else -.105)*(1-.6*t)))
-        for top in (True,False):
-            beam(chord(0,top),chord(1,top),.032,.03,A)
-        for j in range(7):
-            beam(chord(j/7,j%2),chord((j+1)/7,1-j%2),.021,.027,A)
-    rod(c-Y*1.066-Z*.107,c-Y*2.807-Z*.069,.025,S)
-    plate(c-Y*2.79-Z*.024,(.143,.145,.181),A,.013,.012)
-    # Open slots between both baffles, with two longitudinal connecting webs.
-    for y in (3.177,3.299,3.412):
-        lathe(c,-Y,[(y,.068),(y+.012,.077),(y+.038,.069),(y+.038,.028),(y,.028)],
-              [S,S,'rim','tyre',S],14,loop=True)
-    for s in (-1,1):
-        plate(c-Y*3.311+Z*s*.053,(.071,.263,.027),S,.012)
-    rod(c-Y*3.17,c-Y*3.187,.028,'tyre',10)
+    for sign in (-1,1):
+        lathe(c-Y*.819,X*sign,[(.244,.131),(.281,.131),(.281,.089),(.295,.089)],[S,S,A],12)
+    lathe(c,-Y,[(.923,.158),(1.114,.158),(1.14,.139),(1.29,.135),
+                (1.326,.106),(1.36,.106),(1.4,.084),(1.87,.078),(1.926,.059),
+                (2.72,.049),(2.781,.043),(3.184,.041)],
+          [A,A,A,S,S,S,S,S,S,S,S],16)
+    for j in range(9):
+        y=1.408+j*.052
+        lathe(c,-Y,[(y,.078),(y+.006,.094),(y+.024,.094),(y+.03,.078)],S,12)
+    for y,r in [(1.14,.146),(1.288,.137),(1.89,.083),(2.701,.057),(3.126,.054)]:
+        lathe(c,-Y,[(y,r),(y+.036,r)],S,14)
+    lathe(c,-Y,[(3.16,.044),(3.223,.056),(3.337,.078),(3.38,.078),
+                (3.403,.066),(3.403,.025),(3.316,.021)],
+          [S,S,S,S,'rim','tyre'],16)
 
 def missile():
     group('ATGM_Launcher')
-    center=V((-.738,-.09,2.287))
-    line=V((0,-cos(.092),sin(.092)))
-    lathe(center,line,[(-.827,.098),(-.787,.135),(-.753,.106),(-.653,.117),
-         (.675,.117),(.699,.132),(.75,.132),(.789,.121),(.813,.093),(.834,.046)],
-         [S,S,A,A,S,A,A,A,A],20)
-    rod(center-line*.831,center-line*.835,.077,'tyre',16)
-    for j in range(12):
-        a=j*pi/6
-        off=(X*cos(a)+line.cross(X)*sin(a))*.116
-        rod(center+off-line*.627,center+off+line*.646,.008,A,5)
-    for t in (-.666,-.416,.09,.485,.661):
-        rod(center+line*t,center+line*(t+.037),.128,S,16)
-    plate(center+V((0,-.009,-.139)),(.215,1.467,.074),A,.021,.014,slope(-.092))
-    rod((-.946,-.123,2.097),(-.55,-.123,2.097),.075,S,12)
+    center=V((-.738,-.09,2.193))
+    axes=slope(-.068)
+    line=-axes[1]
+    up=axes[2]
+    # Slim transport canister with rolled end flanges and inset dust caps.
+    lathe(center,line,[(-.797,.076),(-.797,.104),(-.78,.111),(-.741,.111),
+          (-.733,.093),(.717,.093),(.728,.108),(.767,.108),(.782,.098),
+          (.782,.083),(.773,.078)],[S,A,S,S,A,S,A,'wear',S,'canvas'],20)
+    rod(center-line*.796,center-line*.803,.065,'tyre',16)
+    for t in (-.542,.394):
+        lathe(center,line,[(t-.025,.092),(t-.021,.101),(t+.021,.101),(t+.025,.092)],
+              [S,S,'rim'],16)
+    lathe(center,line,[(.018,.094),(.026,.108),(.096,.108),(.103,.094)],[S,A,S],16)
+    plate(center+line*.061+up*.107,(.074,.084,.022),S,.008,axes=axes)
+    # Short trunnion on a shoe keyed into the cone, with two cradle arms.
+    plate((-.675,-.068,1.995),(.273,.561,.087),A,.043,.012)
+    rod((-.871,-.105,2.057),(-.605,-.105,2.057),.046,S,12)
+    plate(center-up*.108,(.136,1.141,.044),A,.011,.006,axes)
     for s in (-1,1):
-        x=-.738+.123*s
-        beam((x,.287,1.973),(x,-.123,2.112),.081,.061,A)
-        beam((x,-.313,1.969),(x,-.123,2.112),.087,.058,A)
-    rod((-.738,-.207,2.056),(-.738,-.631,2.184),.034,'rim')
-    rod((-.738,-.207,2.056),(-.738,-.444,2.121),.053,S)
-    plate((-.759,-.036,2.03),(.334,.697,.096),A,.043,.014)
+        q=center+X*s*.066-up*.119
+        beam((-.738+s*.066,-.095,2.016),q+line*.342,.042,.05,S)
+        beam((-.738+s*.066,-.095,2.016),q-line*.26,.042,.05,S)
+    # Outboard sight aperture, hood and mounting lug.
+    q=V((-.911,-.196,2.114))
+    plate(q,(.168,.271,.146),A,.018,.012)
+    plate(q-Y*.137,(.136,.021,.114),S,.011)
+    plate(q-Y*.149,(.108,.011,.081),O,.008)
+    plate(q+Z*.076-Y*.027,(.186,.322,.023),A,.012)
 
 def ifv_turret():
     group('Turret_Cone')
@@ -954,16 +1199,22 @@ def ifv_turret():
             c=V((0,-.05,1.754))+d*.847
             plate(c,(.321,.396,.119),A,.028,.014,(u,v,n))
             for sign in (-1,1):
-                stud(c+u*.113*sign+v*.143+n*.06,n,.017,S)
+                stud(c+u*.113*sign+v*.143+n*.058,n,.017,S)
             if j in (3,4): badge(c+n*.061,u,v,.295,.332,'iff' if j==3 else 'stripe',s>0)
         pipe([(s*.573,.748,1.72),(s*.741,.927,1.72),(s*.721,1.149,1.72),
               (s*.422,1.149,1.72),(s*.422,1.066,1.72)],.019,A)
-    autocannon()
+    # Fixed coaxial machine gun sits in its own recessed mantlet port.
+    c=V((.32,-.839,1.819))
+    lathe(c,-Y,[(-.13,.098),(.11,.1),(.138,.078),(.138,.056),(.119,.044),
+                (.396,.032),(.429,.043),(.48,.042),(.48,.016),(.425,.015)],
+          [A,A,S,'tyre',S,S,S,S,'tyre'],12)
+    group('Autocannon_30mm')
+    autocannon(1.837)
     missile()
     group('Turret_Optics_Smoke')
     for s in (-1,1):
         hatch((s*.301,.083,2.012),.261,5)
-        smoke(s,(s*.761,-.503,1.793),3)
+        smoke(s,(s*.773,-.612,1.787),3)
         antenna((s*.467,.951,2.009),1.222+.115*s)
     sights((.347,-.516,2.104),(.485,.53,1.989))
 
@@ -983,6 +1234,7 @@ def build(vehicle,mat):
     else: ifv_turret()
     objects=[g.finish(turret if i>=split else None,mat) for i,g in enumerate(groups)]
     bpy.context.view_layer.update()
+    bake_ao(objects)
     return [turret]+objects
 
 def inspect_glb(path):
@@ -1017,13 +1269,18 @@ def inspect_glb(path):
             png.load()
             if suffix=='MetallicRoughness':
                 # Sample gunmetal to verify green roughness and blue metalness.
-                assert np.allclose(png.getpixel((810,605))[1:3],(.36*255,.82*255),atol=12)
+                assert np.allclose(png.getpixel((810,605))[1:3],(.41*255,.78*255),atol=12)
             if suffix=='Normal':
                 normals=np.asarray(png,dtype='f')[:,:,:3]/127.5-1
                 assert np.allclose(np.linalg.norm(normals,axis=2),1,atol=.008)
     nodes=doc['nodes']
     pivot,=[node for node in nodes if node['name']=='Turret']
-    target=(0,1.42,.15) if path.stem.startswith('tank') else (0,1.46,.05)
+    kind=path.stem.split('_')[0]
+    target={'tank':(0,1.42,.15),'ifv':(0,1.46,.05),'cavalry':(0,2.07,-.451)}[kind]
+    gun={'tank':'Cannon_125mm','ifv':'Autocannon_30mm','cavalry':'Heavy_MG'}[kind]
+    expected={gun,'Running_Gear'} if kind!='cavalry' else {
+        gun,'Wheels_4x4','Passenger_0','Passenger_1','Passenger_2'}
+    assert expected.issubset({node['name'] for node in nodes})
     assert np.allclose(pivot['translation'],target) and 'mesh' not in pivot
     assert nodes.index(pivot) in doc['scenes'][doc.get('scene',0)]['nodes']
     lo,hi=np.full(3,np.inf),np.full(3,-np.inf)
@@ -1033,11 +1290,13 @@ def inspect_glb(path):
         assert np.allclose(node.get('scale',[1]*3),1)
         if node is pivot: continue
         rotating=i in pivot['children']
-        assert rotating==node['name'].startswith(('Turret_','Cannon_','Autocannon_','ATGM_'))
+        assert rotating==node['name'].startswith(('Turret_','Cannon_','Autocannon_','ATGM_','Heavy_MG'))
         for prim in doc['meshes'][node['mesh']]['primitives']:
             attrs=prim['attributes']
+            check_ao(attrs,accessor)
             points=accessor(attrs['POSITION'])+np.array(node.get('translation',[0]*3))
             if rotating: points+=pivot['translation']
+            if node['name']==gun: assert points[:,2].max()>(1 if kind=='cavalry' else 3)
             uv=accessor(attrs['TEXCOORD_0'])
             assert np.isfinite(uv).all() and uv.min()>=0 and uv.max()<=1
             assert np.isfinite(accessor(attrs['TANGENT'])).all()
@@ -1066,7 +1325,7 @@ def inspect_glb(path):
           f'  glTF bounds {lo.round(6)} to {hi.round(6)}  Turret {target}\n'
           f'  Blender bounds {np.array([lo[0],-hi[2],lo[1]]).round(6)} to '
           f'{np.array([hi[0],-lo[2],hi[1]]).round(6)}',flush=True)
-    assert 18000<=tris<=35000 and length>500000 and -.005<=lo[1]<=.005
+    assert 18000<=tris<=48000 and 500000<length<9.5*1024**2 and -.005<=lo[1]<=.005
 
 def studio():
     scene=bpy.context.scene
@@ -1147,7 +1406,7 @@ def main():
                 if obj.type=='MESH': obj.data.materials[0]=material
             path=OUT/f'{vehicle}_{faction}.glb'
             bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB',export_yup=True,
-                export_apply=True,export_tangents=True,export_image_format='AUTO',export_cameras=False,
+                export_apply=True,export_tangents=True,export_vertex_color='NAME',export_vertex_color_name='AO',export_image_format='AUTO',export_cameras=False,
                 export_animations=False,export_lights=False)
         # Unlink the batch so it cannot enter the subsequent export. Keep its geometry for studio shots.
         for obj in objects:

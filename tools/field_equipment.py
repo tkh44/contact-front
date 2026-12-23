@@ -62,7 +62,12 @@ class Hardware:
         self.indices.append(np.asarray(faces).ravel() + self.count)
         self.count += len(points)
         self.colours.append(np.tile(srgb(color), (len(points), 1)))
-        self.texcoords.append(np.tile(FINISH[finish], (len(points), 1)))
+        # Map successive loops to nested polygons in the constant swatch.
+        # This also gives caps and tapered walls a finite tangent basis.
+        chart = np.concatenate([shape*r for r in np.linspace(.012,.041,len(rows))])
+        if caps:
+            chart = np.concatenate([chart,shape*.012,shape*.041])
+        self.texcoords.append(chart+FINISH[finish])
 
     def frame(self, origin, rotation):
         self.origin = np.array(origin)
@@ -77,6 +82,8 @@ class Hardware:
         self.place(pos, turn(yaw) @ lean(pitch))
         r = 1 - bevel
         shape = np.array([(-r,-1), (r,-1), (1,-r), (1,r), (r,1), (-r,1), (-1,r), (-1,-r)])
+        if max(size)<.055:
+            shape = np.array([(-1,-1),(1,-1),(1,1),(-1,1)])
         self.add(shape, [(-c,a,b,0,0), (c,a,b,0,0)], color, finish)
 
     def pipe(self, start, end, radius, color, finish='matte', taper=1., n=8):
@@ -99,7 +106,7 @@ def frames(pose, east):
     # Formation X, forward offset, yaw, pelvis, forward lean, skull offset.
     x, z, yaw, h, pitch, dx, dz = {
         'standing': (0,0,0,.944,.126,-.045,.054),
-        'prone': (0,-.231 if east else -.222,0,.132,1.31,-.047,.054),
+        'prone': (0,-.219207585 if east else -.209747612,0,.132,1.31,-.047,.054),
         'crouched': (0,.214,0,.411,.237,-.045,.054),
         'crew': (0,.214,0,.411,.237,-.045,.054),
         'atgm': (0,.014,0,.411,.237,-.01,.054),
@@ -118,33 +125,29 @@ def frames(pose, east):
     return (root,body), (head,turn(yaw) @ lean(tilt) @ turn(.24 if pose=='officer' else 0.))
 
 
-def lower_goggles(pos, indices, pose):
-    """Refit the raised visor on the original eastern helmets to eye level.
-
-    Find entire disconnected goggle parts in head coordinates so the adjacent
-    optic, mount, helmet shell and webbing remain in their original positions.
+def hardware_shading(p, n, c, indices, body, body_indices):
+    """Approximate diffuse occlusion with area-weighted triangle discs.
+    Evaluate the forward hemisphere against nearby folds and fittings.
     """
-    _, (anchor,basis) = frames(pose, True)
-    scale = np.array([1., .90 if pose=='prone' else 1., 1.])
-    p = (pos/scale-anchor) @ basis
-    candidate = np.all((p > [-.11,.022,.071]) & (p < [.11,.11,.18]), axis=1)
-    triangles = indices.reshape(-1,3)
-    moved = np.zeros(len(p), bool)
-    while candidate.any():
-        mask = np.zeros(len(p),bool)
-        mask[np.argmax(candidate)] = True
-        while True:
-            group = triangles[mask[triangles].any(1)].ravel()
-            if mask[group].all():
-                break
-            mask[group] = True
-        if candidate[mask].all() and np.abs(p[mask,0]).max() > .028:
-            moved |= mask
-        candidate[mask] = False
-    if moved.any():
-        pos = pos.copy()
-        pos[moved] += (basis @ [0.,-.079,-.024])*scale
-    return pos
+    tri = np.concatenate((body[body_indices.reshape(-1,3)],p[indices.reshape(-1,3)]))
+    centers = tri.mean(1)
+    cross = np.cross(tri[:,1]-tri[:,0], tri[:,2]-tri[:,0])
+    area = np.linalg.norm(cross,axis=1)*(.5/pi)
+    directions = unit(cross)
+    # Cull by local cells first so even complex crew equipment stays cheap.
+    cells, ids = np.unique(np.floor(p/.09),axis=0,return_inverse=True)
+    for k,cell in enumerate(cells):
+        group = np.flatnonzero(ids==k)
+        nearby = np.flatnonzero(np.sum((centers-(cell+.5)*.09)**2,axis=1)<.21**2)
+        for j in range(0,len(group),48):
+            i = group[j:j+48]
+            delta = centers[nearby]-p[i,None,:]
+            distance2 = np.einsum('ijk,ijk->ij',delta,delta)+.000006
+            facing = np.maximum(0,np.einsum('ijk,ik->ij',delta,n[i])-.001)
+            back = np.maximum(0,-np.einsum('ijk,jk->ij',delta,directions[nearby]))
+            weight = area[nearby]/(distance2+area[nearby])
+            occ = (weight*facing*back/distance2*np.maximum(0,1-distance2/.14**2)).sum(1)
+            c[i] *= (1-.51*(1-np.exp(-occ)))[:,None]
 
 
 def equipment(pose, kit, east):
@@ -156,104 +159,98 @@ def equipment(pose, kit, east):
     shell = ('4c5341' if east else '94825e') if not heavy else ('384339' if east else '645e48')
     pad = '282e2b' if east else '393830'
     buckle = '818275' if east else '978a71'
-    tape = 'f34835' if east else 'ffc148'
+    tape = '853d36' if east else 'ad8641'
     polymer = '22292c'
     steel = '41494b'
     lens = '356979' if east else '426f72'
 
-    # A layered helmet rail, battery counterweight, top strobe and
-    # a distinctive rear-facing team strip visible from the RTS camera.
-    m.panel((0,.052,-.139),(.145,.077,.052),pad,bevel=.34)
-    m.panel((0,.055,-.163),(.109,.047,.013),shell)
-    m.panel((0,.056,-.171),(.067,.022,.005),tape)
-    m.panel((0,.153,-.042),(.075,.03,.104),pad,pitch=.32)
-    m.panel((0,.173,-.048),(.048,.016,.058),tape,pitch=.32)
+    # Fit over the source headset and shroud. The lenses are already at
+    # eye level on both factions and never need a post-export translation.
+    # Tuck the counterweight around the rear curve. Follow the fall of the
+    # crown towards the nape with a shallow IR housing and inset dark window.
+    m.panel((0,.043,-.139),(.09,.043,.019),pad,pitch=.09,bevel=.34)
+    m.panel((0,.043,-.148),(.071,.031,.006),shell,pitch=.09)
+    m.panel((0,.043,-.152),(.041,.005,.002),tape,pitch=.09)
+    m.place((0,.154,-.043),lean(-pi/2-.17))
+    rim = np.array([(-.7,-1),(.7,-1),(1,-.7),(1,.7),(.7,1),(-.7,1),(-1,.7),(-1,-.7)])
+    m.add(rim,[(-.006,.018,.023,0,0),(.003,.017,.022,0,0),
+               (.005,.014,.019,0,0),(.005,.009,.011,0,0),
+               (.003,.009,.011,0,0)],'272e23',caps=False)
+    m.panel((0,.157,-.043),(.019,.001,.023),'111914',pitch=-.17)
     for s in (-1,1):
-        m.panel((s*.119,.039,-.007),(.023,.039,.146),pad,pitch=-.095)
-        m.panel((s*.132,.041,-.016),(.011,.015,.093),buckle,'metal',pitch=-.095)
-        m.pipe((s*.126,.054,-.066),(s*.136,-.014,-.023),.008,steel,'metal',n=6)
-        m.pipe((s*.126,.029,.037),(s*.136,-.016,.017),.007,steel,'metal',n=6)
-        # Sealed ear cup with raised pressure pad and hinge boss.
-        m.panel((s*.124,-.034,-.012),(.043,.119,.096),polymer,bevel=.44)
-        m.panel((s*.145,-.031,-.015),(.024,.091,.081),shell,bevel=.51)
-        m.pipe((s*.153,-.032,-.016),(s*.164,-.032,-.016),.017,pad,taper=.85)
-    if pose == 'crew':
-        # Ear defender boom wraps around the face guard to the throat mic.
-        m.pipe((-.151,-.056,.012),(-.139,-.102,.102),.009,polymer,n=6)
-        m.pipe((-.139,-.102,.102),(-.053,-.102,.151),.008,steel,'metal',n=6)
-        m.panel((-.038,-.101,.152),(.061,.032,.033),polymer,bevel=.51)
-    if east or heavy:
-        # Flexible throat guard and low face veil, clear of the optic.
-        m.place((0,0,0),lean(-pi/2))
-        angle = np.arange(12)*pi/6
-        m.add(np.stack((np.cos(angle),np.sin(angle)), axis=1),
-              [(-.143,.065,.072,0,-.023),(-.109,.084,.093,0,-.026),
-               (-.073,.093,.108,0,-.019),(-.043,.093,.108,0,-.015)], '333936' if east else '414237')
-        m.panel((0,-.083,.126),(.091,.049,.012),'242a29',bevel=.52)
-        for y in (-.077,-.091):
-            m.panel((0,y,.133),(.052,.005,.004),'565a50')
-    # Retain the H-shaped baseplate on the regular helmet. Patrol optics
-    # sit folded high on the brow. Breachers get a wide armored visor rim.
+        x = s*(.122 if east else .116)
+        m.pipe((x,.038,-.04),(x*.92,.044,.049),.007,pad,n=6)
+        m.pipe((x,.038,-.04),(x*.88,.003,-.079),.007,pad,n=6)
+        m.pipe((x,.041,-.029),(x*.95,.045,.031),.004,buckle,'metal',n=6)
+        if east:
+            m.pipe((s*.094,-.038,-.013),(s*.117,-.038,-.013),.045,polymer,taper=.91)
+            m.pipe((s*.116,-.038,-.013),(s*.124,-.038,-.013),.038,shell,taper=.82)
+        m.pipe((x,.033,-.024),(s*.124,-.03,-.013),.004,steel,'metal',n=6)
+        m.pipe((s*.12,-.03,-.013),(s*.128,-.03,-.013),.011,pad,taper=.85)
+    if pose=='crew' and east:
+        m.pipe((-.116,-.051,.004),(-.091,-.084,.095),.004,polymer,n=6)
+        m.pipe((-.091,-.084,.095),(-.034,-.084,.115),.005,steel,'metal',n=6)
+        m.pipe((-.053,-.084,.111),(-.031,-.084,.115),.008,polymer,n=6)
     if recon and pose not in ('officer','operator'):
-        y = .136 if east else .112
-        m.panel((0,y,.131),(.056,.099,.065),steel,'metal',pitch=.18)
+        y = .095
+        m.panel((0,y,.131),(.041,.067,.032),steel,'metal',pitch=.18)
         m.pipe((-.081,y+.029,.164),(.081,y+.029,.164),.017,buckle,'metal')
-        m.panel((0,y+.05,.153),(.148,.038,.051),polymer)
+        m.panel((0,y+.05,.153),(.139,.021,.031),polymer)
         for s in (-1,1):
             # Paired inner and splayed outer objectives with stepped bezels.
             for outside in ([False] if east else [False,True]):
-                x = (.089 if outside else .034)*s
+                x = (.078 if outside else .026)*s
                 p = np.array([x,y+.06,.147 if outside else .155])
                 d = unit(np.array([s*(.34 if outside else .08),.51,1.]))
-                m.pipe(p-d*.044,p+d*.034,.029,shell,taper=1.09,n=9)
-                m.pipe(p+d*.033,p+d*.062,.033,polymer,n=9)
-                m.pipe(p+d*.062,p+d*.066,.023,lens,'glass',n=9)
-                m.pipe(p+d*.066+[-.007,.007,0],p+d*.067+[-.007,.007,0],.007,'9ac8c6','glass',n=6)
+                m.pipe(p-d*.044,p+d*.034,.022,shell,taper=1.09,n=9)
+                m.pipe(p+d*.033,p+d*.062,.025,polymer,n=9)
+                m.pipe(p+d*.062,p+d*.066,.018,lens,'glass',n=9)
+                m.pipe(p+d*.066+[-.007,.007,0],p+d*.067+[-.007,.007,0],.005,'9ac8c6','glass',n=6)
     elif heavy:
         for s in (-1,1):
-            m.panel((s*.063,.03,.118),(.14,.029,.056),pad,'metal',yaw=s*.39)
-            m.panel((s*.06,.049,.101),(.13,.035,.053),shell,yaw=s*.40)
-        m.panel((0,.088,.135),(.056,.07,.036),steel,'metal')
-        m.panel((0,.09,.151),(.036,.042,.011),'939079','metal')
-
-    # Collared carrier. Web straps wrap behind the plate and over both
-    # shoulders. Metal fasteners and pull loops sit proud of the cloth.
+            m.pipe((0,.018,.134),(s*.059,.016,.117),.008,pad,'metal',n=6)
+            m.pipe((s*.059,.016,.117),(s*.101,.019,.067),.008,pad,'metal',n=6)
+            m.pipe((s*.101,.019,.067),(s*.107,.034,.041),.007,shell,n=6)
     m.frame(*body)
     for s in (-1,1):
-        x = s*.135
-        m.panel((x,.543,-.006),(.062,.044,.219),pad,bevel=.33)
-        m.panel((x,.563,.018),(.039,.012,.144),shell)
-        m.panel((x,.479,.128),(.062,.069,.025),pad)
-        m.panel((x,.487,.143),(.05,.032,.012),buckle,'metal')
-        m.panel((x,.487,.151),(.025,.013,.006),pad)
-        m.panel((s*.222,.219,-.015),(.034,.165,.116),pad,bevel=.35)
-        m.panel((s*.242,.219,-.015),(.012,.083,.101),shell)
+        x = s*.124
         if heavy:
-            m.panel((s*.155,.496,-.004),(.118,.163,.275),pad,bevel=.44)
-            m.panel((s*.16,.51,-.009),(.117,.145,.265),shell,bevel=.44)
-            m.panel((s*.165,.582,-.004),(.053,.008,.185),tape)
+            # Sweep a thin guard down the existing plate-carrier webbing.
+            # Keep the outside edge medial to the sleeve seam in every pose.
+            m.place((x,0,0),np.eye(3))
+            shape = np.array([(-1,0),(-.8,-1),(.8,-1),(1,0),(.8,1),(-.8,1)])
+            m.add(shape,[(-.123,.022,.005,0,.476),(-.074,.034,.007,s*.006,.536),
+                         (.007,.038,.008,s*.009,.551),(.082,.032,.007,s*.004,.527),
+                         (.122,.022,.005,0,.472)],shell)
+        else:
+            m.panel((x,.537,-.002),(.046,.016,.117),pad,bevel=.34)
+        m.panel((x,.466,.138),(.045,.024,.008),buckle,'metal')
+        m.panel((x,.466,.143),(.024,.011,.005),pad)
+        m.panel((s*.209,.246,-.013),(.014,.085,.061),pad,bevel=.36)
     for i in (-1,0,1):
-        x = i*.092
-        m.panel((x,.278,.202-.017*abs(i)),(.028,.112,.014),pad,yaw=i*.26)
-        m.panel((x,.3,.211-.017*abs(i)),(.036,.033,.009),buckle,'metal',yaw=i*.26)
-    # Asymmetrical rescue handle, lashing loops and top-of-pack rain flap.
-    m.panel((0,.509,-.194),(.245,.042,.161),shell,bevel=.39)
+        m.panel((i*.085,.275,.193-.01*abs(i)),(.017,.067,.007),pad,yaw=i*.17)
+    depth = -.214 if pose in ('assault','breach','operator') else -.169
     for s in (-1,1):
-        m.panel((s*.08,.527,-.198),(.028,.019,.148),pad)
-        m.pipe((s*.051,.522,-.196),(s*.051,.564,-.198),.012,pad,n=6)
-    m.pipe((-.059,.563,-.198),(.059,.563,-.198),.013,pad,n=6)
+        m.pipe((s*.047,.494,depth),(s*.047,.543,depth),.007,pad,n=6)
+    m.pipe((-.052,.543,depth),(.052,.543,depth),.008,pad,n=6)
     if heavy:
-        m.pipe((-.156,.494,-.249),(.156,.494,-.249),.068,shell,n=10)
-        for x in (-.1,.1):
-            m.pipe((x-.016,.494,-.249),(x+.016,.494,-.249),.071,pad)
-    elif recon:
-        m.panel((.193,.379,-.165),(.107,.183,.105),pad)
-        m.panel((.193,.379,-.198),(.095,.155,.067),shell)
-        m.pipe((.196,.458,-.193),(.202,.511,-.187),.013,polymer,n=6)
-        m.pipe((.202,.511,-.187),(.225,.673,-.244),.006,steel,n=5)
+        z = depth-.072
+        m.pipe((-.134,.472,z),(.134,.472,z),.049,shell,n=12)
+        for x in (-.087,.087):
+            m.pipe((x-.011,.472,z),(x+.011,.472,z),.052,pad,n=12)
+            m.panel((x,.475,z-.05),(.026,.024,.009),buckle,'metal')
+        for s in (-1,1):
+            m.pipe((s*.134,.472,z),(s*.14,.472,z),.037,pad,taper=.86)
+    elif recon and pose!='operator':
+        # Clip a control face and antenna spring to the existing radio.
+        m.panel((.149,.371,-.165),(.053,.096,.013),pad)
+        m.panel((.149,.39,-.173),(.034,.024,.004),steel)
+        m.pipe((.147,.469,-.126),(.148,.497,-.129),.011,polymer,taper=.65,n=6)
+        for j in range(3):
+            m.panel((.149,.361-j*.011,-.173),(.03,.004,.005),buckle)
     p,n,c,uv,idx = m.arrays()
     if pose == 'prone':
-        p[:,1] = np.maximum(0.,p[:,1]*.90)
+        p[:,1] *= .90
         n[:,1] /= .90
         n = unit(n)
     return p,n,c,uv,idx

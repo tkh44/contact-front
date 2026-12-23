@@ -1,9 +1,10 @@
-"""Standalone Blender 4.5 build for the Korsar, cargo wreck and field supply cache.
+"""Blender 4.5 build for the Korsar, cargo wreck and field supply cache.
 Run with tools/blender/blender --background --python tools/gen_vehicles_extra.py.
 Metres, +Z up, nose -Y. Atlas, mesh utilities and studio adapted from gen_armor.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from PIL import ImageFont
+import sys
 import io
 import json
 import math
@@ -25,168 +26,11 @@ V = Vector
 X, Y, Z = V((1, 0, 0)), V((0, 1, 0)), V((0, 0, 1))
 TAU = 2*pi
 A, M, S, T, G, O = 'armor', 'mud', 'steel', 'track', 'grille', 'glass'
-# Pixel bounds measured from bottom left. Narrow strips in the service tiles
-# provide material samples for unpainted trim, lenses, timber and tyre walls.
-tiles = {A:(21,277,747,1003), M:(21,21,747,256),
-         'iff':(779,770,1003,1002), 'stripe':(779,533,1003,765),
-         S:(779,266,891,491), T:(892,266,1003,491),
-         G:(779,21,891,261), O:(892,21,1003,261),
-         'rim':(782,269,888,293), 'log':(782,298,888,330),
-         'tyre':(895,269,1000,313), 'red':(895,24,1000,58),
-         'light':(895,62,1000,98), 'gold':(895,102,1000,126)}
-sample = dict(tiles)
-sample.update({S:(781,334,889,489), T:(894,317,1001,489), O:(894,131,1001,259)})
-def rgb(h):
-    return np.array(list(bytes.fromhex(h)), dtype=np.float32)
-
-def atlas(faction):
-    rng = np.random.default_rng(7204 if faction=='orelia' else 8842)
-    olive = faction == 'orelia'
-    pal = [rgb(c) for c in (['4e5638','7c7045','373426','3f482e'] if olive else
-                            ['253829','19261c','3c513a','1f2523'])]
-    def field(pitch, pixel=False):
-        n = math.ceil(1024/pitch)
-        grid = rng.standard_normal((n,n), dtype=np.float32)
-        return np.asarray(Image.fromarray(grid).resize((1024,1024),
-            Image.Resampling.NEAREST if pixel else Image.Resampling.BICUBIC))
-    def mask_lines(lines):
-        im = Image.new('L', (1024,1024))
-        pen = ImageDraw.Draw(im)
-        for x,y,dx,dy,w in lines:
-            pen.line((x,y,x+dx,y+dy),fill=255,width=w)
-        return np.asarray(im,dtype=np.float32)/255
-    v,u = np.mgrid[:1024,:1024].astype(np.float32)
-    grain, fine, mottling, cloud = (field(k) for k in (1,3,12,43))
-    # Nested macro patches, pixel steps and broken clusters of single pixels.
-    def pattern():
-        return (field(41 if olive else 24) + .52*field(13 if olive else 9, True)
-                + .36*field(5 if olive else 3,True) + .16*field(2,True))
-    p,q = pattern(),pattern()
-    color = np.array(pal)[np.where(p>.64,1,np.where(p<-.72,2,np.where(q>.35,3,0)))]
-    rough = .71+.024*grain+.04*mottling
-    metal = np.full_like(u,.18)
-    height = .017*grain+.022*fine+.011*mottling
-    def paint(alpha, tone, r=None, m=None, relief=0):
-        f=np.clip(alpha,0,1).astype(np.float32)
-        color[:] += (tone-color)*f[...,None]
-        if r is not None: rough[:] += (r-rough)*f
-        if m is not None: metal[:] += (m-metal)*f
-        height[:] += relief*f
-    def rect(k):
-        x,y,a,b=tiles[k]
-        return (u>=x)&(u<a)&(v>=y)&(v<b)
-    seams = mask_lines([(x,y,w,0,2) for x,y,w in [(35,446,202),(237,446,209),
-                       (320,718,318),(128,873,138),(482,562,245)]]+
-                       [(x,y,0,h,2) for x,y,h in [(237,446,102),(482,562,156),(128,785,88)]])
-    edge = np.roll(seams,2,axis=0)+np.roll(seams,2,axis=1)
-    paint(seams*.69, rgb('120f0c'),.85,.11,-.32)
-    paint(edge*(.26+.14*np.sin((u+v)*1.8)),rgb('777469'),.46,.53,.41)
-    bolts=((np.mod(u,89)-6)**2+(np.mod(v,116)-9)**2)<6
-    paint(bolts*.7,rgb('807e70'),.49,.56,.42)
-    streaks = mask_lines([(int(x),int(y),int(rng.integers(-3,4)), -int(rng.integers(7,89)),
-                   int(rng.integers(1,5))) for x,y in rng.integers(10,1014,(480,2))])
-    paint(streaks*(.12+.07*fine+.09*cloud),rgb('18150f'),.53)
-    # Soft deposits accumulate at the foot of a streak and along panel lines.
-    deposits=np.roll(streaks,-2,axis=0)+np.roll(seams,-3,axis=0)
-    paint(deposits*(.15+.07*mottling),rgb('302b1c'),.8,.1,.032)
-    # Broken wet mud layer, its drier crust and ballistic splashes.
-    rise = (v-21)/235
-    mud = .46-rise+.18*cloud+.095*mottling+.09*fine+.037*grain
-    dry = np.clip(8*mud+.45,0,1)
-    clods = np.clip((fine+.51*grain+cloud*.4-1.55)*2.8,0,1)
-    lower = rect(M)
-    paint(lower*np.maximum(dry,clods*(1.5-rise)),
-          rgb('5b4c39')+(cloud*6+fine*4)[...,None],.92,.035,.15)
-    paint(lower*clods,rgb('705f49'),.92,.03,.31)
-    paint(lower*np.clip((mud-.21)*6,0,1),rgb('2d241b'),.38,.05,.11)
-    height[:] += lower*dry*(.065*grain+.13*fine)
-    for k in ('iff','stripe'):
-        x,y,a,b = tiles[k]
-        inside = rect(k)
-        tx,ty = (u-x)/(a-x),(v-y)/(b-y)
-        paint(inside*.78,pal[0],.67,.16)
-        if olive:
-            if k=='iff':
-                d=tx+.98*abs(ty-.5)
-                insignia = (d>.575)&(d<.855)&(abs(ty-.5)<.383)
-            else:
-                insignia = (abs(tx-.5)<.18)|((abs(tx-.5)>.24)&(abs(tx-.5)<.28))
-            paint(inside*insignia,rgb('f2b822'),.59,.09,.046)
-        else:
-            t=tx-.19*(ty-.5)
-            paint(inside*(abs(t-.5)<.345),rgb('ebe8df'),.61,.1,.04)
-            paint(inside*(abs(t-.5)<.215),rgb('cc282a'),.58,.1,.019)
-        stud=(abs(abs(tx-.5)-.44)**2+abs(abs(ty-.5)-.44)**2)
-        paint(inside*(stud<.00065),rgb('24251e'),.57,.6,-.14)
-        paint(inside*(stud<.00036),rgb('85816b'),.4,.71,.53)
-        paint(inside*clods*np.clip(.64-ty,0,1),rgb('50402d'),.9,.04,.17)
-    scuffs=mask_lines([(int(x),int(y),int(rng.integers(-12,13)),int(rng.integers(-6,7)),1)
-                  for x,y in rng.integers(0,1024,(2000,2))])
-    paint((scuffs+.27*edge)*np.clip(.46+grain*.41,0,1),rgb('979589'),.33,.84,-.11)
-    def tile(k, tone, r, m, h=0):
-        idx=rect(k)
-        color[idx]=rgb(tone)
-        rough[idx]=r
-        metal[idx]=m
-        height[idx]=(.012*grain+.01*fine+h)[idx]
-    tile(S,'2a2e31',.36,.82)
-    tile('rim','797970',.38,.79)
-    tile('log','705238',.86,.03,np.sin(v*2+.5*mottling)*.12)
-    tile(T,'22211f',.86,.55)
-    ribs = np.clip((np.cos(v*.49+.08*fine)-.1)*2.5,0,1)
-    paint(rect(T)*ribs,rgb('4e4132'),.81,.15,-.35)
-    tile('tyre','242320',.88,.015)
-    tile(G,'1c1e1c',.72,.45)
-    paint(rect(G)*(v%10<4),rgb('090c0c'),.8,.41,-.75)
-    paint(rect(G)*(v%10==5),rgb('54534c'),.5,.56,.32)
-    tile(O,'12362e',.08,.25)
-    paint(rect(O)*np.clip((u-921+.43*(v-177))*.025,0,1),rgb('203c48'))
-    paint(rect(O)*np.exp(-((u+v*.65-1078)/12)**2)*.7,rgb('629c97'))
-    tile('red','b22215',.16,.19)
-    tile('light','e7dbba',.13,.22)
-    tile('gold','ab7742',.31,.65)
-    color += (grain*4.6+fine*2.4+cloud*3+mottling*2.2)[...,None]
-    rough += grain*.013
-    dy,dx=np.gradient(height)
-    normal=np.stack((-dx,-dy,np.ones_like(dx)),axis=-1)
-    normal /= np.linalg.norm(normal,axis=2,keepdims=True)
-    mr = np.stack((np.ones_like(u),rough,metal),axis=-1)
-    return material(faction,color,normal,mr)
-
-def material(faction,color,normal,mr):
-    images=[]
-    for name,pixels in [('BaseColor',color),('Normal',127.5+127.5*normal),('MetallicRoughness',255*mr)]:
-        buf=io.BytesIO()
-        Image.fromarray(np.clip(pixels[::-1]+.5,0,255).astype('uint8')).save(buf,'PNG')
-        img=bpy.data.images.new(faction+'_'+name,1024,1024,alpha=False)
-        img.source='FILE'
-        img.filepath_raw='//'+img.name+'.png'
-        img.colorspace_settings.name='sRGB' if name=='BaseColor' else 'Non-Color'
-        img.pack(data=buf.getvalue(),data_len=buf.tell())
-        assert img.size[:]==(1024,1024)
-        images.append(img)
-    mat=bpy.data.materials.new(faction.replace('_',' ').title()+' | Field PBR')
-    mat.use_nodes=True
-    nodes=mat.node_tree.nodes
-    link=mat.node_tree.links.new
-    bs=nodes.get('Principled BSDF')
-    tex=[]
-    for i,img in enumerate(images):
-        node=nodes.new('ShaderNodeTexImage')
-        node.image=img
-        node.location=(-760,340-310*i)
-        tex.append(node.outputs[0])
-    link(tex[0],bs.inputs['Base Color'])
-    n=nodes.new('ShaderNodeNormalMap')
-    n.location=(-380,0)
-    link(tex[1],n.inputs['Color'])
-    link(n.outputs[0],bs.inputs['Normal'])
-    sep=nodes.new('ShaderNodeSeparateColor')
-    sep.location=(-380,-270)
-    link(tex[2],sep.inputs[0])
-    link(sep.outputs[1],bs.inputs['Roughness'])
-    link(sep.outputs[2],bs.inputs['Metallic'])
-    return mat
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import gen_armor as armor
+from gen_armor import atlas, material, rgb, tiles, bake_ao, check_ao
+sample=armor.sample.copy()
 
 # Each assembly has one BMesh. Closed lofts share their station vertices.
 # A face holds either a material region or explicitly oriented decal coordinates.
@@ -243,9 +87,12 @@ class Assembly:
                     vals=[offset+q/scale for q in coords]
                     shift=max(0,-min(vals))+min(0,1-max(vals))
                     vals=[q+shift for q in vals]
+                elif k=='arch' and axis==2:
+                    # The rolled lip catches splash higher than the flat skirt.
+                    vals=[min(.98,max(.02,(p-.39)/1.55)) for p in coords]
                 elif k==M and axis==2:
                     vals=[min(.995,max(.005,(p+.015)/1.6)) for p in coords]
-                elif k in (A,M):
+                elif k in (A,M,'arch'):
                     scale=7.95 if k==A or j==0 else 3.95
                     offset=.5 if axis!=2 else .26
                     if parent and k==A:
@@ -281,11 +128,11 @@ def group(name):
     part=Assembly(name)
     groups.append(part)
 
-def loft(rings,k=A,smooth=False,cap=True,loop=False):
+def loft(rings,k=A,smooth=False,cap=True,loop=False,cap_key=None):
     rows=[part.ring(row) for row in rings]
     if cap and not loop:
         part.face(rows[0][::-1],k if isinstance(k,str) else k[0])
-        part.face(rows[-1],k if isinstance(k,str) else k[-1])
+        part.face(rows[-1],cap_key or (k if isinstance(k,str) else k[-1]))
     for i,(a,b) in enumerate(zip(rows,rows[1:]+(rows[:1] if loop else []))):
         for j in range(len(a)):
             part.face([a[j-1],a[j],b[j],b[j-1]], k if isinstance(k,str) else k[i],smooth)
@@ -329,7 +176,9 @@ def plate(c,size,k=A,cut=0,bevel=0,axes=(X,Y,Z)):
     if bevel:
         t=min(bevel,h*.46,a*.24,b*.24)
         steps=[(-h/2,t),(-h/2+t,0),(h/2-t,0),(h/2,t)]
-    loft([[V(c)+u*x+v*y+w*z for x,y in outline(a-2*t,b-2*t,cut)] for z,t in steps],k)
+    bands=[k]*(len(steps)-1)
+    if bevel and k==A: bands[-1]='wear'
+    loft([[V(c)+u*x+v*y+w*z for x,y in outline(a-2*t,b-2*t,cut)] for z,t in steps],bands,cap_key=k)
 
 def badge(c,u,v,w,h,key='iff',flip=False):
     # Explicit UV corners so a graphic can never cross an atlas seam.
@@ -364,13 +213,16 @@ def rect_section(y,coords):
 def grill(c,w,h,count,angle=0):
     u,v,n=slope(angle)
     c=V(c)
-    plate(c,(w,h,.046),A,.038,.008,(u,v,n))
-    plate(c+n*.023,(w-.072,h-.07,.009),G,.016,axes=(u,v,n))
+    # Continuous return to a dark floor just above the deck. The louvres
+    # stand clear of the floor, leaving real shadow gaps between blades.
+    loft([[c+u*x+v*y+n*z for x,y in outline(w-2*t,h-2*t,cut)]
+          for z,t,cut in [(-.016,0,.038),(.036,0,.038),(.044,.01,.032),
+                          (.044,.035,.019),(.006,.042,.015)]],[A,'wear',A,S],cap_key=G)
     for j in range(count):
         t=(h-.1)*((j+.5)/count-.5)
-        plate(c+v*t+n*.036,(w-.079,(h-.1)/count*.43,.024),S,axes=slope(angle+.31))
+        plate(c+v*t+n*.032,(w-.079,(h-.1)/count*.48,.016),S,axes=slope(angle+.42))
     for s in (-1,1):
-        for t in (-1,1): stud(c+u*s*(w/2-.036)+v*t*(h/2-.035)+n*.023,n,.013)
+        for t in (-1,1): stud(c+u*s*(w/2-.031)+v*t*(h/2-.031)+n*.044,n,.013)
 
 def shackle(c,sf):
     c=V(c)
@@ -415,95 +267,6 @@ def antenna(c,height):
     lathe(c,Z,[(0,.052),(.058,.048),(.063,.028),(.144,.028),(.186,.016)],S,8)
     rod(c+Z*.168,c+Z*height+Y*.076,.009,S,6,.0035)
     for z in (.083,.112): rod(c+Z*z,c+Z*(z+.012),.032,'rim',6)
-
-def smoke(s,origin,count):
-    c=V(origin)
-    d=V((s*.72,-.694,0))
-    u=V((.694,s*.72,0))
-    plate(c,(.435,.115,.188),A,.027,axes=(u,d,Z))
-    for j in range(count):
-        a=j%3-1
-        row=j//3
-        start=c+u*(a*.136+.039*row)+Z*(row*.127-.048)
-        axis=(d+u*(a*.18)+Z*(.632+.195*row)).normalized()
-        rod(start,start+axis*.236,.053,S,9)
-        rod(start+axis*.215,start+axis*.249,.057,'tyre',9)
-
-def hose(c,profile,k,n=16):
-    # Forward barrel turning with individual materials on the sleeve sections.
-    lathe(c,-Y,profile,k,n)
-
-def autocannon():
-    group('Autocannon_30mm')
-    c=V((0,0,2.386))
-    lathe(c-Y*.822,X,[(-.263,.207),(-.231,.251),(.231,.251),(.263,.207)],A,20)
-    for s in (-1,1):
-        rod(c-Y*.819+X*s*.244,c-Y*.819+X*s*.281,.131,S,14)
-        rod(c-Y*.819+X*s*.28,c-Y*.819+X*s*.295,.089,A,12)
-    hose(c,[(.922,.119),(1.115,.113),(1.198,.071),(1.737,.068),(1.806,.051),
-            (2.822,.043),(3.17,.041),(3.228,.058)],S)
-    for j in range(10):
-        y=1.212+j*.047
-        rod(c-Y*y,c-Y*(y+.019),.081,S,12)
-    # Triangulated support cage with tapered top chords and an underslung gas return.
-    for s in (-1,1):
-        def chord(t,top):
-            return c+V((s*(.092-.048*t),-1.079-1.685*t,(.116 if top else -.105)*(1-.6*t)))
-        for top in (True,False):
-            beam(chord(0,top),chord(1,top),.032,.03,A)
-        for j in range(7):
-            beam(chord(j/7,j%2),chord((j+1)/7,1-j%2),.021,.027,A)
-    rod(c-Y*1.066-Z*.107,c-Y*2.807-Z*.069,.025,S)
-    plate(c-Y*2.79-Z*.024,(.143,.145,.181),A,.013,.012)
-    # Open slots between both baffles, with two longitudinal connecting webs.
-    for y in (3.177,3.299,3.412):
-        lathe(c,-Y,[(y,.068),(y+.012,.077),(y+.038,.069),(y+.038,.028),(y,.028)],
-              [S,S,'rim','tyre',S],14,loop=True)
-    for s in (-1,1):
-        plate(c-Y*3.311+Z*s*.053,(.071,.263,.027),S,.012)
-    rod(c-Y*3.17,c-Y*3.187,.028,'tyre',10)
-
-def studio():
-    scene=bpy.context.scene
-    scene.render.engine='CYCLES'
-    scene.cycles.device='CPU'
-    scene.cycles.samples=16
-    scene.cycles.use_adaptive_sampling=False
-    scene.cycles.use_denoising=True
-    scene.render.resolution_x=800
-    scene.render.resolution_y=600
-    scene.render.resolution_percentage=100
-    scene.render.image_settings.file_format='PNG'
-    scene.render.image_settings.color_mode='RGB'
-    scene.render.film_transparent=False
-    scene.view_settings.exposure=-.32
-    scene.view_settings.view_transform='AgX'
-    scene.view_settings.look='AgX - Medium High Contrast'
-    world=bpy.data.worlds.new('Softbox')
-    scene.world=world
-    world.use_nodes=True
-    world.node_tree.nodes['Background'].inputs['Color'].default_value=(.62,.71,.86,1)
-    world.node_tree.nodes['Background'].inputs['Strength'].default_value=.66
-    bpy.ops.mesh.primitive_plane_add(size=200,location=(0,0,-.001))
-    floor=bpy.context.object
-    mat=bpy.data.materials.new('Slate')
-    mat.diffuse_color=(.185,.207,.23,1)
-    mat.roughness=.88
-    floor.data.materials.append(mat)
-    for loc,energy,size,col in [((-5.7,-4,5.9),1280,5.6,(1,.896,.762)),
-              ((5,-2,5),820,4.5,(.76,.855,1)),((1,6,6),1450,4.1,(1,.959,.871))]:
-        bpy.ops.object.light_add(type='AREA', location=loc)
-        light=bpy.context.object
-        light.rotation_euler=(-light.location).to_track_quat('-Z','Y').to_euler()
-        light.data.energy=energy
-        light.data.shape='DISK'
-        light.data.size=size
-        light.data.color=col
-    bpy.ops.object.camera_add()
-    cam=bpy.context.object
-    cam.data.type='ORTHO'
-    scene.camera=cam
-    return cam
 
 def render(name,objects,cam):
 
@@ -557,18 +320,40 @@ def section(c,u,v,points,depth,k):
     w=u.cross(v)
     loft([[V(c)+x*u+y*v+z*w for x,y in points] for z in (-depth/2,depth/2)],k)
 
+@contextmanager
+def panel_uv(key,axes,origin,span):
+    """Project the broad faces before the assembly is bent or rotated."""
+    first=len(part.bm.faces)
+    yield
+    x,y,a,b=sample[key]
+    for face in list(part.bm.faces)[first:]:
+        face.normal_update()
+        if abs(face.normal[3-sum(axes)])<.45: continue
+        uv={}
+        for vert in face.verts:
+            s,t=[(vert.co[i]-lo)/d for i,lo,d in zip(axes,origin,span)]
+            uv[vert]=((x+2+s*(a-x-4))/1024,(y+2+t*(b-y-4))/1024)
+        part.zones[face]=uv
+
 def jerry(k=A,trim=S):
     # Local origin is the bottom centre. Narrow end faces the pour spout.
-    loft([[(x+dx,y,z) for x,y in outline(w,.166,cut)] for z,w,dx,cut in
-          [(0,.304,0,.023),(.016,.332,0,.028),(.364,.332,0,.028),
-           (.407,.287,.012,.024),(.425,.187,.048,.021)]],k)
+    can=k=='can'
+    with panel_uv(k,(0,2),(-.166,0),(.332,.425)) if can else nullcontext():
+        loft([[(x+dx,y,z) for x,y in outline(w,.166,cut)] for z,w,dx,cut in
+              [(0,.304,0,.023),(.016,.332,0,.028),(.364,.332,0,.028),
+               (.407,.287,.012,.024),(.425,.187,.048,.021)]],k)
     for sign in SIGNS:
         for slope_sign in SIGNS:
-            beam((-.121,.083*sign,.187-slope_sign*.132),
-                 (.121,.083*sign,.187+slope_sign*.132),.018,.013,k)
-        plate((0,.085*sign,.187),(.072,.061,.009),k,.012,axes=FRONT)
+            beam((-.121,.085*sign,.187-slope_sign*.132),
+                 (.121,.085*sign,.187+slope_sign*.132),.022,.019,k)
+        plate((0,.092*sign,.187),(.072,.061,.014),k,.012,axes=FRONT)
+    if can:
+        # Crimped steel bottom rim and a recessed filler with a flip latch.
+        plate((0,0,.02),(.342,.175,.021),'can_edge',.031)
+        rod((-.117,0,.404),(-.14,0,.445),.047,'black',10)
+        beam((-.148,-.037,.444),(-.148,.037,.444),.012,.013,'clip')
     for y in (-.045,0,.045):
-        pipe([(-.048,y,.415),(-.016,y,.469),(.124,y,.469),(.143,y,.398)],.013,k,5)
+        pipe([(-.048,y,.415),(-.016,y,.469),(.124,y,.469),(.143,y,.398)],.013,'black' if can else k,5)
     rod((-.103,0,.381),(-.133,0,.437),.042,trim,8)
     beam((-.159,0,.426),(-.098,0,.462),.021,.022,k)
 
@@ -618,6 +403,7 @@ def bogies():
 
 def hull():
     group('Hull_Armor')
+    sample['arch']=sample[M]
     # Keel, submerged chines, shoulder rail and roof edge at each bulkhead.
     stations=[(-3.62,.96,1.025,1.18,1.025,1.11,1.05,1.17),
               (-3.31,.73,.917,1.226,1.10,1.207,1.244,1.304),
@@ -629,24 +415,29 @@ def hull():
               (3.62,.86,1.16,1.142,1.056,1.31,1.082,1.677)]
     rings=[]
     for y,z,chine,w,h,outer,roof,top in stations:
-        rings.append(part.ring(rect_section(y,[(.38,z),(chine,1.05),(w,h),(outer,h+.076),(roof,top)])))
+        rings.append(part.ring(rect_section(y,[(.38,z),(chine,1.05),(w,h),(outer,h+.076),
+            (outer-.008,h+.095),(roof+.011,top-.022),(roof-.014,top)])))
     for a,b in zip(rings,rings[1:]):
-        for j in range(10):
-            part.face([a[j-1],a[j],b[j],b[j-1]],M if j in (0,1,2,3,7,8,9) else A)
+        for j,k in enumerate((M,M,M,M,'wear',A,'wear',A,'wear',A,'wear',M,M,M)):
+            part.face([a[j-1],a[j],b[j],b[j-1]],k)
     for ring in (rings[0],rings[-1]): part.face(ring,A)
     # Recess the hull behind each tyre. The outer skirt follows each arch.
     for s in SIGNS:
         path=[(-3.49,.919,1.25),(-3.06,.745,1.41)]
         for i,y in enumerate(AXLES):
             path.extend([(y+dy,z,1.464) for dy,z in
-                         [(-.615,.79),(-.373,1.109),(.358,1.109),(.602,.79)]])
+                         [(-.615,.716),(-.49,.952),(-.302,1.133),(.302,1.133),(.49,.952),(.606,.716)]])
             if i==1: path.extend([(-.472,.578,1.415),(-.056,.578,1.415)])
         path.extend([(2.62,.689,1.46),(3.34,.741,1.396),(3.546,.93,1.332)])
         def top(y): return min(1.28,1.191+(y+3.49)*.18,1.29-(y-3.28)*.24)
         loft([[(s*x,y,z) for x,z in [(.965,h),(w-.036,h),(w,h+.055),(w,top(y)),(.97,top(y))]]
               for y,h,w in path],M)
         loft([[(s*x,y,z) for x,z in [(w-.043,h),(w+.006,h),(w+.006,h+.047),(w-.043,h+.047)]]
-              for y,h,w in path],M)
+              for y,h,w in path],'arch')
+        for y in AXLES:
+            # Dark return flange inside the wheel opening.
+            loft([[(s*x,y+dy,z+dz) for x,dz in [(1.025,0),(1.47,0),(1.47,.028),(1.025,.028)]]
+                  for dy,z in [(-.598,.7),(-.475,.94),(-.3,1.115),(.3,1.115),(.475,.94),(.598,.7)]],'tyre')
         for y in (-1.818,2.49):
             plate((1.242*s,y+.045,.562),(.41,.04,.467),'tyre',.012,axes=slope(.16))
     group('Hull_Details')
@@ -657,10 +448,19 @@ def hull():
         u,v,n=slope(ang)
         c=V((.531*s,-2.425,1.723))
         plate(c,(.933,.558,.062),S,.062,.011,(u,v,n))
-        plate(c+.036*n,(.848,.462,.019),O,.048,axes=(u,v,n))
+        plate(c+.034*n,(.83,.444,.012),O,.046,axes=(u,v,n))
+        for sign in SIGNS:
+            plate(c+v*.229*sign+n*.046,(.843,.034,.042),'tyre',.009,axes=(u,v,n))
+            plate(c+u*.417*sign+n*.046,(.032,.438,.042),'tyre',.009,axes=(u,v,n))
+        pivot=c-u*.216*s-v*.228+n*.064
+        rod(pivot,pivot+n*.023,.029,S)
+        rod(pivot+n*.017,c+u*.053*s-v*.066+n*.064,.012,S)
+        rod(c-u*.215*s-v*.13+n*.054,c+u*.317*s+n*.054,.013,'tyre',6)
         hinge=c+v*.251+n*.076
         rod(hinge-X*.471,hinge+X*.471,.034,S)
-        u2,v2,n2=slope(.064)
+        for dx in (-.379,0,.379):
+            rod(hinge+X*(dx-.077),hinge+X*(dx+.077),.049,A,10)
+        u2,v2,n2=slope(.181)
         plate(hinge-v2*.214,(.929,.449,.041),A,.055,.01,(u2,v2,n2))
         for dx in (-.332,.332):
             beam(hinge+X*dx-v*.269,hinge+X*dx-v2*.313,.022,.024,S)
@@ -681,7 +481,8 @@ def hull():
         plate(c,(.684,.652,.066),S,.076,axes=(s*Y,v,n))
         plate(c+n*.038,(.64,.611,.032),A,.069,axes=(s*Y,v,n))
         port_front=c+n*.072+v*.074
-        lathe(port_front,n,[(0,.112),(.019,.104),(.023,.08),(.032,.068)], [S,A,S],10)
+        lathe(port_front,n,[(-.025,.112),(.019,.104),(.023,.08),(.012,.068),(-.006,.061)],
+              [S,A,G,O],10)
         for y in (-.476,-.086):
             rod((s*1.484,y-.053,1.26),(s*1.484,y+.053,1.26),.026,S,6)
         handle((s*1.483,-.27,1.124),Y,d,.229,.031)
@@ -689,10 +490,18 @@ def hull():
         handle(c+n*.058-v*.148,Y,n,.226,.057)
         for y in (.475,1.216,1.955):
             c=V((s*1.319,y,1.604))
-            lathe(c,n,[(-.035,.116),(.026,.118),(.054,.085),(.058,.065),(.044,.043)],
-                  [A,A,S,'tyre'],12)
+            lathe(c,n,[(-.035,.116),(.026,.118),(.068,.097),(.074,.072),(.032,.056),(.029,.039)],
+                  [A,A,S,G,O],14)
+            # A sloped steel hood surrounds the narrow recessed episcopes.
+            q=c+v*.174
+            loft([[q+s*Y*x+v*z+n*t for x,z in outline(w,h,0)]
+                  for w,h,t in [(.274,.089,-.021),(.274,.089,.044),
+                                (.23,.051,.044),(.211,.039,.012)]],[A,S,G],cap_key=O)
             rod(c-Y*.084+v*.078+n*.052,c+Y*.084+v*.078+n*.052,.021,S,6)
-            handle(c+v*.246,Y,n,.24,.056)
+            handle(c+v*.246,Y,n,.3,.073,.015)
+            for sign in SIGNS:
+                stud(c+Y*sign*.098+n*.042,n,.014)
+        handle((s*1.468,1.177,1.206),Y,d,.582,.055,.017)
         for y,key,w in ((-1.457,'iff',.727),(2.536,'stripe',.479)):
             c=V((s*1.329,y,1.588))
             plate(c,(w,.489,.019),A,.023,axes=(s*Y,v,n))
@@ -700,6 +509,9 @@ def hull():
         # Waterjet nozzles let into the transom with steerable vanes.
         c=V((s*.762,3.534,.962))
         lathe(c,Y,[(-.168,.271),(.083,.24),(.112,.222),(.111,.186),(.038,.175)],[M,M,S,'tyre'],16)
+        lathe(c,Y,[(.022,.268),(.141,.265),(.164,.241),(.164,.208),(.107,.205)], [M,A,S,S,A],20,loop=True)
+        for j in range(8):
+            stud(c+Y*.163+.231*(X*cos(j*pi/4)+Z*sin(j*pi/4)),Y,.014)
         for z in (-.125,-.045,.035,.115):
             plate(c+Z*z+Y*.089,(2*sqrt(.181**2-z*z),.093,.019),S,axes=slope(.37))
         tail((s*1.024,3.631,1.322))
@@ -708,7 +520,10 @@ def hull():
         handle((s*.846,3.422,1.995),X,Y,.202,.064)
         with local((s*.41,3.271,1.818),s*.092): jerry()
         badge((s*.656,3.623,1.469),-X,Z,.397,.336,'stripe')
-        hatch((s*.544,1.764,1.917),.368,2)
+        lathe((s*.544,1.764,1.917),Z,[(-.014,.402),(.024,.4),(.038,.385)],S,20)
+        hatch((s*.544,1.764,1.95),.368,2)
+        for dx in (-.154,.154):
+            plate((s*.544+dx,2.095,1.992),(.078,.185,.067),A,.009,.009)
         for y in (.932,2.408): handle((s*1.096,y,1.922),Y,Z,.323,.063,.016)
     plate((0,3.617,1.318),(.677,.61,.047),A,.07,axes=(-X,Z,Y))
     badge((0,3.644,1.337),-X,Z,.536,.461)
@@ -756,9 +571,10 @@ def korsar():
     plate((.327,-1.021,2.334),(.168,.27,.168),A,.031)
     rod((.327,-1.121,2.334),(.327,-1.697,2.334),.041,S,10)
     rod((.327,-1.686,2.334),(.327,-1.756,2.334),.054,'tyre',10)
-    plate((-.442,-.949,2.229),(.288,.348,.139),S,.019,axes=slope(.39))
-    plate((-.442,-1.112,2.169),(.232,.018,.091),'tyre',axes=slope(.39))
-    autocannon()
+    plate((-.35,-.949,2.229),(.224,.348,.139),S,.019,axes=slope(.39))
+    plate((-.35,-1.112,2.169),(.192,.018,.091),G,axes=slope(.39))
+    group('Autocannon_30mm')
+    armor.autocannon(2.386,lathe)
     group('ATGM_Pods')
     line=V((0,-cos(.082),sin(.082)))
     for s in SIGNS:
@@ -784,7 +600,10 @@ def korsar():
     badge((.024,-.228,2.632),X,Y,.327,.343,'iff')
     group('Turret_Optics_Smoke')
     for s in SIGNS:
-        smoke(s,(s*.696,-.785,2.191),3)
+        # Set the rack forward of the cheek break. Both feet land on the
+        # armour, with the outer cup inboard of the missile tray.
+        plate((s*.532,-.944,2.187),(.112,.184,.153),A,.016,.008)
+        armor.smoke(s,(s*.733,-.998,2.171),3,plate,lathe)
         antenna((s*.504,.281,2.536),.942+s*.103)
     c=V((-.468,-.569,2.608))
     plate(c,(.368,.397,.294),A,.033,.024)
@@ -848,6 +667,7 @@ def verify(path):
     names=expected.get(path.stem,TURRET_PARTS|{'Turret','Hull_Details','Hull_Armor','Wheels_8x8'})
     assert len(nodes)==len(names) and {node['name'] for node in nodes}==names
     if btr:
+        assert 'emissiveTexture' not in mat and not any(mat.get('emissiveFactor',[]))
         pivot,=[a for a in nodes if a['name']=='Turret']
         assert 'mesh' not in pivot and nodes.index(pivot) in roots
         assert np.allclose(pivot['translation'],[0,1.92,.25])
@@ -866,8 +686,10 @@ def verify(path):
         for prim in mesh['primitives']:
             assert prim.get('mode',4)==4 and prim['material']==0
             attrs=prim['attributes']
+            check_ao(attrs,read)
             p=read(attrs['POSITION'])
             points.append(p+np.array(pivot['translation']) if rotating else p)
+            if node['name']=='Autocannon_30mm': assert p[:,2].max()>3
             uv=read(attrs['TEXCOORD_0'])
             assert uv.min()>=0 and uv.max()<=1 and np.isfinite(read(attrs['TANGENT'])).all()
             idx=read(prim['indices']).reshape(-1,3)
@@ -887,10 +709,8 @@ def verify(path):
             tris+=len(idx)
     p=np.concatenate(points)
     print(path.name, tris,'triangles,',length,'bytes. glTF bounds:',p.min(0).round(4),p.max(0).round(4),flush=True)
-    assert 500000<length<8500000 and np.isfinite(p).all() and abs(p[:,1].min())<=.006
-    assert (20000<=tris<=30000 if btr else 10000<=tris<=22000),tris
-    if path.stem=='crates_ammo': assert tris<=18000
-    assert length<7500000
+    assert 500000<length<9.5*1024**2 and np.isfinite(p).all() and p[:,1].min()==0
+    assert (20000<=tris<=35000 if btr else 10000<=tris<=26000),tris
     assert np.max(np.abs((p.max(0)+p.min(0))[[0,2]]/2))<.03
 
 def build(name):
@@ -909,20 +729,33 @@ def build(name):
         (wreck if name=='wreck_truck' else cache)()
     objects=[g.finish(turret if g.name in TURRET_PARTS else None,mat) for g in groups]
     bpy.context.view_layer.update()
+    bake_ao(objects)
+    if name=='crates_ammo':
+        # Deepen contact shadows on the overlapping timber and hardware
+        # without tinting the brass, cloth or lettering in open light.
+        ao=bpy.data.objects['Pallets_Crates'].data.color_attributes['AO'].data
+        values=np.empty((len(ao),4),dtype='f')
+        ao.foreach_get('color',values.ravel())
+        values[:,:3]=np.maximum(.18,values[:,:3]**1.24)
+        ao.foreach_set('color',values.ravel())
     path=OUT/(name+'.glb')
     result=bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB',export_yup=True,export_apply=True,
-                              export_tangents=True,export_animations=False,export_image_format='AUTO')
+                              export_tangents=True,export_vertex_color='NAME',export_vertex_color_name='AO',export_animations=False,export_image_format='AUTO')
     assert result=={'FINISHED'}
     verify(path)
-    render(name,objects,studio())
+    render(name,objects,armor.studio())
 
 # Rectangles are in pixels from the lower left. Keep a padded gutter between
 # the UV sampling window and the boundary of every atlas swatch.
-WRECK_UV={'burn':(0,408,706,1024),'char':(0,0,706,273),'rubber':(708,678,1024,1024),
+WRECK_UV={'roof':(0,694,532,1024),'burn':(532,694,708,1024),
+          'hood':(0,408,308,694),'door':(308,408,708,694),
+          'char':(0,0,708,273),'rubber':(708,678,870,1024),
+          'wing':(870,678,1024,1024),
           'rust':(708,405,1024,678),'iron':(708,176,1024,405),'ash':(708,0,1024,176),
           'copper':(0,273,218,408),'soot':(218,273,476,408),'wire':(476,273,706,408)}
 CACHE_UV={'olive':(0,799,538,1024),'green':(0,574,538,799),'pine':(0,346,538,574),
-          'cloth':(538,539,1024,1024),'net':(538,0,1024,539),'steel':(0,97,325,346),
+          'cloth':(538,539,1024,1024),'tarp':(538,0,1024,539),'steel':(0,97,158,346),
+          'can':(158,97,325,310),'can_edge':(158,310,325,346),
           'brass':(325,97,439,346),'clip':(439,97,538,346),
           'label':(0,0,264,97),'amber':(264,0,326,97),'ivory':(326,0,394,97),
           'twine':(394,0,464,97),'black':(464,0,538,97)}
@@ -932,7 +765,7 @@ def prop_atlas(name):
     layout=WRECK_UV if burned else CACHE_UV
     prop_zones.update(layout)
     rng=np.random.default_rng(438 if burned else 803)
-    color=np.empty((1024,1024,3),np.float32)
+    color=np.zeros((1024,1024,3),np.float32)
     height=np.zeros((1024,1024),np.float32)
     rough=np.zeros_like(height)
     metal=np.zeros_like(height)
@@ -946,7 +779,7 @@ def prop_atlas(name):
             return np.asarray(Image.fromarray(data).resize((w,h),Image.Resampling.BICUBIC))
         def sat(f): return np.clip(f,0,1)
         def smooth(f): return sat(f)*sat(f)*(3-2*sat(f))
-        grain,fine,spots,cloud,large=[field(t) for t in (1,3,11,39,111)]
+        grain,fine,spots,cloud=[field(t) for t in (1,3,11,39)]
         albedo=color[y:b,x:a]
         r=rough[y:b,x:a]
         m=metal[y:b,x:a]
@@ -964,36 +797,82 @@ def prop_atlas(name):
         pits=smooth((.62*grain+fine+.44*spots-1.37)*2)
         wear=fine*.43+spots*.73+cloud+.2*grain
         relief[:]=.019*grain+.039*fine
-        if key in ('burn','rust','iron','wire','copper','ash','soot','rubber'):
-            base(*{'burn':('525338',.69,.25),'rust':('572d1c',.91,.16),
+        if burned and key!='char':
+            base(*{'burn':('51503d',.72,.24),'rust':('513a2b',.88,.21),
                    'iron':('342f2a',.65,.64),'copper':('74432b',.59,.74),
                    'wire':('776c5e',.48,.79),'rubber':('1c1b1a',.91,.01),
-                   'ash':('49423b',.96,.02),'soot':('191818',.95,.04)}[key])
-            if key in ('burn','rust'):
-                oxide=wear+.74*large
-                chipped=smooth(4*(oxide+.77)) if key=='burn' else np.ones_like(v)
-                layer(chipped,'4a2517',.92,.09,-.18)
-                layer(chipped*sat(.59+spots*.47+.27*fine),'6e3820',.89,.14,.081)
-                layer(chipped*sat((fine+.23*grain+.4*spots-1.08)*.81),'a04e24',.88,.11,.23)
-                layer(smooth(.5-abs(oxide+.82)*3),'807569',.48,.81,-.13)
-                layer(pits,'2e201d',.94,.08,-.39)
-                layer(smooth((field(72)+.62*cloud+.25*spots+.114*fine+.09*grain+.29)*2),
-                      '191818',.95,.022,.018)
-                layer(sat(field(3,67)-1.32)*.24,'131311',.94,.04)
-                relief[:]+=.076*fine+.042*grain
+                   'ash':('675f51',.96,.02),'soot':('121213',.97,.015)}.get(key,('626044',.74,.19)))
+            if key in ('roof','door','hood','wing','burn','rust'):
+                # Panel-space distances refer to the undistorted sheet, before
+                # banking the cab. Flow starts at the hot edge of each opening.
+                U,V=(u-6)/(w-12),(v-6)/(h-12)
+                edge=np.minimum(np.minimum(U,1-U)*w,np.minimum(V,1-V)*h)
+                runs=field(2,39)
+                def plume(across,rise,sources):
+                    out=np.zeros_like(u)
+                    for origin,width,reach,lean in sources:
+                        t=sat(rise/reach)
+                        drift=lean*t+.037*np.sin(t*8+origin*32)*t
+                        lateral=across-origin-drift+(.015*spots+.026*cloud+.006*fine+.009*runs)*(.4+t)
+                        core=np.exp(-(lateral/(width*(1.2-t*.84)))**2)
+                        out+=core*smooth((1-t)*2.3)
+                    return sat(out)
+                heat=0
+                seam=np.exp(-np.maximum(edge,0)*.19)
+                if key=='roof':
+                    heat=plume(U,V,[(.16,.113,.48,-.08),(.325,.098,.8,.09),
+                                     (.59,.139,.69,.136),(.81,.071,.54,-.053),
+                                     (.515,.036,.92,-.047),(.71,.041,.83,.14)])
+                    for side in (U,1-U):
+                        heat+=plume(V,side,[(.255,.108,.28,.075),(.62,.18,.35,-.19)])
+                    dent=np.hypot((U-.623)*1.63,V-.58)
+                    seam+=.72*np.exp(-abs(dent-.35)*93)
+                elif key=='hood':
+                    heat=plume(U,V,[(.21,.091,.71,-.123),(.41,.219,1.21,-.12),
+                                     (.67,.174,1.04,.165),(.81,.087,.68,.06)])
+                    for crease in (.14,.2,.498,.89):
+                        seam+=.88*np.exp(-abs(U-crease)*110)
+                    seam+=.76*np.exp(-abs(V-.665)*85)
+                elif key=='door':
+                    # Recessed stamping, hinge lines and the burnt belt rail.
+                    stamp=np.maximum(abs(U-.526)-.368,abs(V-.521)-.294)
+                    seam+=np.exp(-abs(stamp)*118)+np.exp(-abs(U-.057)*96)
+                    heat=plume(U,1-V,[(.103,.1,.74,.057),(.43,.245,.37,-.12),(.92,.14,.57,-.13)])
+                elif key=='wing':
+                    # Exhaust-side heat travels out across the arch. Break
+                    # through to scale along the rolled lip and both bends.
+                    heat=plume(V,U,[(.24,.21,.87,-.14),(.49,.18,.48,.056),(.68,.13,.71,.11)])
+                    seam+=np.exp(-abs(U-.923)*74)+.76*np.exp(-abs(V-.213)*97)
+                    seam+=.61*np.exp(-abs(V-.722)*109)
+                else:
+                    seam=0
+                scale=.46*spots+.38*fine+.26*grain+.13*runs
+                flake=scale+.26*cloud+1.52*seam+1.26*heat-(.68 if key=='burn' else .99)
+                if key=='rust': flake+=1.56
+                layer(sat(1.2-abs(flake+.09)*7),'968768',.69,.24,.15)
+                layer(smooth(flake*8+.5),'38322e',.78,.39,-.18)
+                oxide=sat((flake+.18)*3)*sat(.24+.64*seam+.34*fine+.31*runs+.19*grain)
+                layer(oxide,'7b482e' if key=='rust' else '965631',.92,.09,.113)
+                layer(oxide*pits,'c48248',.92,.06,.073)
+                layer(pits*.73,'211e1b',.92,.08,-.31)
+                layer(sat(.59-abs(heat-.42)*2)*sat(.73+.28*scale),'443e39',.82,.28,-.05)
+                carbon=smooth((heat+.061*runs+.052*fine-.084)*1.51)
+                layer(carbon,'111214',.976,.018,.036)
+                layer(sat(runs-1.38)*sat(.24+heat)*.42,'827969',.96,.03,.04)
+                relief[:]+=.046*fine+.03*grain
             elif key=='rubber':
                 layer(sat(wear-.56),'3b3026',.92,.025,.09)
                 relief[:]-=sat(.12-abs(np.sin(.28*v+.08*cloud)))*1.48
             elif key in ('iron','wire','copper'):
-                layer(sat(wear-.46)*.78,'683922',.88,.28,.135)
+                layer(sat(wear-.46)*.78,'514036',.88,.28,.135)
                 layer(sat(.96-wear)*.49,'1c1b1a',.84,.37)
                 layer(pits*.54,'938271',.48,.76,-.28)
             else:
                 relief[:]+=.108*fine+.106*grain
                 layer(pits,'131313',.98,.02,-.34)
         elif key in grain_zones:
-            base(*{'char':('24201d',.95,.015),'green':('37402a',.76,.08),
-                   'olive':('4b5338',.74,.09),'pine':('8f7350',.81,.023)}[key])
+            base(*{'char':('534235',.95,.015),'green':('37402a',.76,.08),
+                   'olive':('4b5338',.74,.09),'pine':('99734b',.81,.023)}[key])
             # Distort growth rings around knots. Intermittent split fibres
             # stay aligned to the long axis of each individual board.
             fibres=field(59,1.54)
@@ -1005,40 +884,64 @@ def prop_atlas(name):
                 warp+=dy*2.05*np.exp(-dist*.078)
                 layer(np.exp(-dist*.24),'271c12',d=-.39)
             ring=np.sin(warp*.78+field(41,7))*.6+.6*fibres
-            layer(sat(.4+ring*.51)*.71,{'char':'3d3228','pine':'6e563a',
+            layer(sat(.4+ring*.51)*.79,{'char':'211b18','pine':'67482c',
                   'green':'292f1f','olive':'31391f'}[key],d=-.123)
             layer(sat((field(81,1.6)+.19*fine-1.33)*2.74),
                   '110f0e' if key=='char' else '372e1c',d=-.59)
-            if key!='char':
-                layer(pits*sat(.48+cloud)*.75,'ad9169',.85,.02,-.087)
+            if key=='char':
+                # Four independent grain strips. Bleached ash on long edges,
+                # fissures breaking across the fibres in the carbonised skin.
+                margin=np.minimum(v%68,68-v%68)
+                layer(sat(.49+.27*field(134,12)+.16*fibres),'191717',d=-.11)
+                layer(sat((5-margin+2*spots+fine)*.33)*.83,'96836c',d=.09)
+                layer(sat((field(1.6,11)-1.6)*2)*sat(.4+spots),'110f0c',d=-.34)
+            else:
+                layer(sat(field(37,1.2)-1.23)*.57,'bb9b6c',.83,.03,-.12)
+                layer(pits*sat(.19+.48*cloud)*.62,'ad9169',.85,.02,-.087)
             relief[:]+=.061*fibres
-        elif key=='cloth':
-            base('8b7c60',.94,.013)
-            warp=np.cos(u*1.52+spots*.184)
-            weft=np.cos(v*1.51+fine*.09)
-            over=np.sin(.76*u)*np.sin(.755*v)
-            weave=.41*(warp+weft)+.46*over
-            layer(sat(.48+weave*.71+.19*cloud),'72644b',d=-.25)
-            layer(sat((.24-v/h+.086*cloud+.052*fine)*5.8),'53412e',.96,.017,.074)
-            relief[:]+=.167*weave+.038*grain
-        elif key=='net':
-            base('424d31',.89,.04)
-            layer(smooth(5*(cloud+.5*spots-.39)),'5e573a')
-            layer(smooth(4*(-cloud+.42*fine-.47)),'293221')
-            # Interlocking die-cut lobes and black, recessed backing mesh.
-            cell=(u+3.2*spots+13*(v//17))%27-13.5
-            cut=(v+1.9*spots)%17-8.5
-            d=np.hypot(cell*.81,cut)-6
-            layer(sat(1.26-abs(d))*sat(3-cut),'12180d',d=-.71)
-            layer(sat(1-abs(d+1.65))*sat(3-cut)*.51,'7d784d',d=.39)
-            relief[:]+=.14*np.sin(u*1.61)*np.cos(v*1.58)
+        elif key in ('cloth','tarp'):
+            tarp=key=='tarp'
+            base('666544' if tarp else '988767',.955,.005)
+            # Alternating warp and weft, with a finer yarn for the duck.
+            a=u*(2.11 if tarp else 1.51)+spots*.18
+            b=v*(2.06 if tarp else 1.77)+fine*.11
+            weave=.38*(np.cos(a)+np.cos(b))+.52*np.sin(a*.5)*np.sin(b*.5)
+            relief[:]+=weave*(.095 if tarp else .215)
+            if tarp:
+                layer(sat(.46+.31*weave+.23*cloud),'515333',d=-.054)
+                # Worn folded seam with two parallel rows of lock stitches.
+                dx,dy=np.minimum(u-12,w-12-u),np.minimum(v-12,h-12-v)
+                hem=np.minimum(dx,dy)
+                layer(sat((10-hem)*.9),'4c5034',d=.23)
+                thread=sat(1.6-np.minimum(abs(hem-3),abs(hem-8)))
+                layer(thread*(np.where(dx<dy,v,u)%6<4),'a29469',d=.25)
+                crease=np.sin(u*.067+.7*np.sin(v*.032)+cloud*.53)
+                layer(sat((crease-.52)*2)*.36,'363a27',d=-.16)
+            else:
+                layer(sat(.43+weave*.66+.115*cloud),'726044',d=-.11)
+                # Each course gets its own half of the tile. The wrapping
+                # starts at the flank, so the underside is at 3/4 of a turn.
+                turn=((v%242)-9)/224
+                low=sat((-np.sin(TAU*turn)+.14+.13*spots+.09*fine)*1.14)
+                layer(low*np.where(v<242,.89,.19),'493822',.97,.01,.08)
+                gathers=np.sin(55*turn+u*.073+cloud*.53)
+                layer(sat(gathers)*sat((abs(u-w*.5)-134)*.01)*.51,'594a35',d=-.28)
+        elif key in ('can','can_edge'):
+            base('414c33',.54,.37)
+            edge=np.minimum(np.minimum(u,w-u),np.minimum(v,h-v))
+            scuff=1 if key=='can_edge' else sat((19-edge)/11)
+            layer(scuff*sat((fine+.48*grain-.44)*1.8),'898978',.4,.75,-.08)
+            layer(sat(field(17,1.2)-2.18)*.52,'a3a28a',.4,.76,-.06)
+            relief[:]*=.41
         elif key=='label':
             base('343b25',.71,.14)
             im=Image.new('L',(w,h))
             draw=ImageDraw.Draw(im)
             draw.text((15,6),'120  HE   //   06',font=ImageFont.load_default(size=32),fill=255)
             draw.text((16,54),'LOT  74-32   •   46 KG',font=ImageFont.load_default(size=21),fill=255)
-            layer(np.asarray(im,dtype='f')[::-1]/255*sat(1.19+.23*grain),'e0d7ae',d=.09)
+            ink=np.asarray(im,dtype='f')[::-1]/255
+            scuffs=sat(field(13,1)-1.35)+sat(.55*grain+.35*fine-.76)
+            layer(ink*sat(1.09-.68*scuffs-.12*spots),'eee1b7',d=.09)
         else:
             base(*{'steel':('3d4633',.48,.55),'brass':('b8923a',.28,.88),
                    'clip':('6b6c5b',.37,.76),'black':('22261e',.57,.48),
@@ -1049,7 +952,8 @@ def prop_atlas(name):
                 layer(sat(field(27,1.3)-1.69),'acaa94',.42,.67,-.09)
             if key=='brass': relief[:]*=.27
             if key=='twine': relief[:]+=.16*np.cos(u*.69+v*.89)
-        albedo[:]+=(grain*4.39+fine*2.41+cloud*3.75+spots*2.25)[...,None]
+        noise=.32 if key in ('can','can_edge','tarp') else 1
+        albedo[:]+=noise*(grain*4.39+fine*2.41+cloud*3.75+spots*2.25)[...,None]
         r[:]+=grain*.009
     dy,dx=np.gradient(height)
     normal=np.stack((-dx,-dy,np.ones_like(dx)),axis=-1)
@@ -1060,10 +964,10 @@ def sandbag(length,phase,base):
     # Superelliptical profiles blend the flat bearing surface into soft
     # folded ends. UVs follow the circumference to keep the weave continuous.
     rings=[]
-    n=12
+    n=16
     def power(t): return math.copysign(abs(t)**.69,t)
-    stations=[(-.5,.36),(-.456,.802),(-.321,.977),(-.061,1.036),
-              (.231,1.021),(.413,.889),(.485,.483),(.505,.21)]
+    stations=[(-.5,.25),(-.472,.61),(-.421,.864),(-.315,.974),(-.061,1.036),
+              (.207,1.022),(.361,.947),(.426,.81),(.47,.55),(.498,.16)]
     for i,(x,r) in enumerate(stations):
         row=[]
         for j in range(n):
@@ -1071,21 +975,43 @@ def sandbag(length,phase,base):
             bulge=r*(1+.045*sin(3*a+phase+x*4)+.036*cos(5*a-13*x+phase))
             y=.208*power(cos(a))*bulge+.019*cos(phase+6*x)
             z=.121+.149*power(sin(a))*bulge+.009*sin(7*x+phase)
-            if j in (0,6): y*=1.065
-            if j in (1,5): y*=.949
+            # Gather radially towards the bound ends and tuck both sides
+            # under the raised seam. Stagger the folds between adjacent bags.
+            fold=(abs(x)*2)**3*cos(7*a+phase+17*abs(x))
+            y*=1+.11*fold
+            z+=.016*fold
+            if j in (0,n//2): y*=1.085
+            if j in (1,n//2-1,n//2+1,n-1): y*=.93
+            # Flatten the bearing face and pinch the cloth just above the
+            # welt where the load from the staggered course is greatest.
+            pinch=math.exp(-((x-.19*sin(phase))/.27)**2)
+            if base:
+                if j in (1,7):
+                    y*=1-.14*pinch
+                    z-=.018*pinch
+                if z>.211: z=.211+(z-.211)*.47
+            elif j in (9,15):
+                y*=1-.09*pinch
+                z+=.018*pinch
             row.append((length*x+.021*cos(a*2+phase)*abs(x),y,max(0,z)))
         rings.append(part.ring(row))
     for i,(a,b) in enumerate(zip(rings,rings[1:])):
         for j in range(n):
             coords=[a[j-1],a[j],b[j],b[j-1]]
-            uv=[((559+407*(stations[l][0]+.5))/1024,
-                 (552+447*((f+1)/n))/1024)
+            uv=[((553+456*(stations[l][0]+.5))/1024,
+                 (548+242*(not base)+224*((f+1)/n))/1024)
                 for l,f in ((i,j-1),(i,j),(i+1,j),(i+1,j-1))]
             part.face(coords,dict(zip(coords,uv)),True)
     for ring in (rings[0],rings[-1]): part.face(ring,'cloth')
-    for j in (0,6):
-        pipe([rings[i][j].co.copy() for i in (0,2,3,5,7)],.006,'twine',4)
-    lathe((length*.498,0,.128),X,[(-.012,.039),(.015,.03),(.057,.067)],['twine','cloth'],6)
+    welt=[ring[0].co.copy() for ring in rings]+[ring[n//2].co.copy() for ring in reversed(rings)]
+    pipe(welt+[welt[0]],.007,'twine',4)
+    # Splayed pleated mouth held by a tight cord, twisted off the axis.
+    neck=sum((v.co for v in rings[-1]),V())/n
+    axis=V((1,.37*cos(phase),.36*sin(phase)))
+    lathe(neck,axis,[(-.018,.04),(.009,.026),(.026,.024),(.057,.052)],
+          ['cloth','twine','cloth'],7)
+    q=neck+axis*.014-Y*.022
+    pipe([q+Z*.017,q-Y*.013,q+X*.013-Y*.026-Z*.042],.006,'twine',4)
     # Eased compression against the next course, with a level footprint.
     if base:
         for ring in rings:
@@ -1148,6 +1074,8 @@ def crate(w,d,h,k,opened=False):
         plate((0,d*.5,.024),(w+.024,d+.022,.048),k,.012,.006)
         for s in SIGNS:
             plate((s*(w*.5-.092),d/2,.058),(.114,d+.012,.031),k)
+            for z in (.048,-.0005):
+                plate((s*w*.255,d/2,z),(.053,d+.016,.003),'black')
             plate((s*w*.255,d/2,.05),(.045,d+.018,.006),'amber')
             plate((s*w*.255,d/2,-.002),(.041,d+.012,.006),'amber')
         if not opened: badge((0,d/2,.0495),X,Y,w*.402,.12,'label')
@@ -1192,38 +1120,50 @@ def netting():
     path=[(.158,1.109),(.23,1.267),(.407,1.287),(.654,1.288),(.814,1.237),
           (.884,1.136),(.915,.952),(.976,.719),(1.037,.571),(1.192,.541),(1.302,.447)]
     rows=[]
+    segments=32
     for i,(y,z) in enumerate(path):
         row=[]
-        for j in range(17):
-            t=j/16
+        for j in range(segments+1):
+            t=j/segments
             u=i/(len(path)-1)
-            x=-1.283+1.563*t+.066*sin(6*u+t*4)+.027*sin(i*4+j*2)
-            folds=.033*sin(21*t-3*u)+.019*sin(t*42+4*u)+.021*cos(51*t+4*u)
-            drop=max(0,(-.932-x)*1.71,(x+.064)*1.54)
-            h=z+folds-min(.619,drop)*(1-u**3)+.016*sin(2*i+j)
+            x=-1.283+1.563*t+.066*sin(6*u+t*4)+.014*sin(i*1.28+t*13)
+            folds=.038*sin(21*t-3*u)+.019*sin(t*36+4*u)+.009*cos(46*t+4*u)
+            drop=max(0,(-.956-x)*1.71,(x+.002)*1.54)
+            h=z+folds-min(.619,drop)*(1-u**3)+.011*sin(1.6*i+t*16)
             py=y+.039*sin(11*t+i*.29)+folds*.46
             # Keep the folded edge above the upper course, then let the
             # free hem hang past the back of the parapet.
             support=.509-.72*max(0,py-1.187)
-            if i in (1,2,3,4) and -.979<x<.012:
-                support=max(support,1.235+.012*cos(t*23))
+            if i in (1,2,3,4) and -1.003<x<.054:
+                support=max(support,1.25+.012*cos(t*23))
             if -.044<x<.322 and py<.452:
                 support=max(support,1.117)
             row.append((x,py,max(support+.011*sin(t*34),h)))
         rows.append(part.ring(row))
     for i in range(len(rows)-1):
-        for j in range(16):
-            if i in (0,9) and (i+3*j)%11==0: continue
+        for j in range(segments):
             coords=[rows[a][b] for a,b in ((i,j),(i,j+1),(i+1,j+1),(i+1,j))]
-            part.face(coords,{p:((550+462*c/16)/1024,(12+515*r/10)/1024)
+            part.face(coords,{p:((550+462*c/segments)/1024,(12+515*r/10)/1024)
                 for p,(r,c) in zip(coords,((i,j),(i,j+1),(i+1,j+1),(i+1,j)))},True)
     for i in (0,len(rows)-1):
-        pipe([p.co.copy() for p in rows[i]],.007,'green',4)
-    for j,s in ((0,-1),(16,1)):
-        pipe([row[j].co.copy() for row in rows],.008,'green',5)
+        pipe([p.co.copy() for p in rows[i]],.007,'tarp',4)
+    # A taut guy bridges the valleys between successive canvas folds.
+    line=[]
+    for vert in rows[2]:
+        p=vert.co+Z*.012
+        while len(line)>1:
+            a,b=line[-2:]
+            if (b.z-a.z)*(p.x-b.x)>(p.z-b.z)*(b.x-a.x): break
+            line.pop()
+        line.append(p)
+    pipe(line,.009,'twine',5)
+    for j,s in ((0,-1),(segments,1)):
+        pipe([row[j].co.copy() for row in rows],.008,'tarp',5)
         p=V((-1.467 if s<0 else .654,.733,.005))
         rod(p,p+Z*.574,.017,'clip',6)
-        pipe([rows[4][j].co.copy(),p+Z*.549,p+Z*.467],.008,'twine',5)
+        eye=rows[2][j].co.copy()
+        lathe(eye,Z,[(-.008,.024),(.008,.024),(.008,.012),(-.008,.012)],'clip',8,loop=True)
+        pipe([eye+Z*.014,eye+X*s*.041,p+Z*.549,p+Z*.467],.009,'twine',5)
 
 def cache():
     parapet()
@@ -1242,8 +1182,8 @@ def cache():
     with local((-.478,-.479,.455),-.032): rounds()
     for y,z in ((.126,.72),(.393,.72),(.254,.923)):
         with local((.483,y,z),-.025): tube()
-    for i,(x,y,a) in enumerate(((.251,-.724,-.039),(.648,-.695,.071),(.281,-.451,.088),(.673,-.421,-.062))):
-        with local((x,y,.139),a): jerry('steel' if i!=2 else 'green','clip')
+    for x,y,a in ((.251,-.724,-.039),(.648,-.695,.071),(.281,-.451,.088),(.673,-.421,-.062)):
+        with local((x,y,.139),a): jerry('can','black')
     netting()
 
 # Wreck. A continuous bank and pitch shift the sprung mass. Wheel centres and
@@ -1349,13 +1289,17 @@ def blown_wheels():
                         if broken and i in (0,2,5,6,7,9): continue
                         loft([[p+X*dx+out*dz for dx,dz in outline(w,.045,0)]
                               for p,w in ((root,.252),(q,.211),(tip,.086))],'rubber')
+                        if i%3==1:
+                            pipe([root+d*.083,q+d*.094,tip+d*.039,
+                                  tip+tangent*.062+d*.049-out*.052],.008,'wire',4)
                 lathe((0,0,0),d,[(-.166,.256),(.154,.27),(.19,.283),(.199,.253),
                       (.171,.221),(.056,.198),(.061,.156),(.157,.135),(.183,.107)],
-                      ['iron','rust','wire','rust','iron','soot','rust','iron'],16)
-                rod(d*.178,d*.216,.083,'rust',10,.069)
+                      ['iron','rust','wire','rust','ash','soot','rust','wire'],20)
+                lathe((0,0,0),d,[(.178,.083),(.21,.085),(.219,.069),(.213,.052)],
+                      ['rust','wire','soot'],10)
                 for i in range(8):
                     t=TAU*i/8
-                    stud(d*.17+(Z*cos(t)+Y*sin(t))*.116,d,.017,'wire')
+                    stud(d*.177+(Z*cos(t)+Y*sin(t))*.116,d,.019,'iron')
             for v in part.created[first:]:
                 if v.co.z<.097:
                     v.co.x+=(v.co.x-x)*min(.6,(.097-v.co.z)*1.77)
@@ -1409,10 +1353,15 @@ def diesel():
     pipe([(-.541,-2.828,1.599),(-.203,-2.809,1.57),(.112,-2.873,1.453),
           (.52,-2.827,1.492)],.044,'rust',6)
     # The peeled back bonnet remains on a single hinge along the firewall.
-    loft([[(x,y+dy,z+dz) for x,dy,dz in [(-.597,.021,-.152),(-.551,0,0),(-.377,-.017,.044),
+    with panel_uv('hood',(0,1),(-.6,-1.418),(1.17,-1.064)):
+        loft([[(x,y+dy,z+dz) for x,dy,dz in [(-.597,.021,-.152),(-.551,0,0),(-.377,-.017,.044),
             (.101,.047,.027),(.491,.024,-.084),(.563,.001,-.143),(.549,0,-.174),
             (.449,.012,-.101),(.092,.052,-.005),(-.37,-.012,.017),(-.531,0,-.011),(-.574,.031,-.158)]]
-           for y,z in [(-1.478,1.594),(-1.881,1.791),(-2.13,1.836),(-2.452,2.051)]],'burn')
+               for y,z in [(-1.478,1.594),(-1.881,1.791),(-2.13,1.836),(-2.452,2.051)]],'rust')
+    # Folded front lip and a snapped stay, above the black radiator cavity.
+    pipe([(-.586,-2.431,1.909),(-.55,-2.453,2.052),(-.377,-2.469,2.095),
+          (.101,-2.405,2.078),(.491,-2.428,1.967),(.556,-2.451,1.901)],.012,'wire',5)
+    pipe([(.51,-1.831,1.677),(.476,-1.995,1.515),(.554,-2.087,1.422)],.014,'rust',5)
     for x in (-.332,.031):
         pipe([(x,-1.522,1.622),(x,-1.873,1.837),(x,-2.13,1.882),(x,-2.452,2.095)],.017,'rust',5)
 
@@ -1440,9 +1389,10 @@ def cab():
         plate((x,-.85,1.253),(.532,.481,.107),'soot',.066,.032)
         # Open wheel arches, torn wing and lamp buckets.
         path=[(-2.861,.834),(-2.781,1.146),(-2.536,1.281),(-1.76,1.267),(-1.401,.982),(-1.337,.745)]
-        loft([[(s*x,y,z+dz+(.062*sin(i*4) if s>0 else 0)) for x,dz in
-               [(.486,0),(1.133,.012),(1.186,-.043),(1.182,-.115),(1.145,-.121),(1.126,-.027),(.486,-.044)]]
-              for i,(y,z) in enumerate(path)],'burn')
+        with panel_uv('wing',(0,1),(s*.486,-2.861),(s*.7,1.524)):
+            loft([[(s*x,y,z+dz+(.062*sin(i*4) if s>0 else 0)) for x,dz in
+                   [(.486,0),(1.133,.012),(1.186,-.043),(1.182,-.115),(1.145,-.121),(1.126,-.027),(.486,-.044)]]
+                  for i,(y,z) in enumerate(path)],'rust')
         p=V((s*.879,-2.815,1.084))
         lathe(p,-Y,[(-.157,.144),(.039,.132),(.06,.111),(.039,.092),(-.021,.074)],
               ['rust','iron','wire','soot'],14)
@@ -1454,6 +1404,15 @@ def cab():
     plate((0,-.239,2.336),(1.783,.126,.152),'rust',.029)
     beam((0,-1.477,1.623),(-.083,-1.365,2.367),.041,.04,'iron')
     plate((0,-1.305,1.514),(1.74,.267,.215),'soot',.037,.019)
+    # Exposed instrument bezels and melted wiring below the burnt dash.
+    for x,r in ((.304,.064),(.465,.087),(.623,.052)):
+        lathe((x,-1.178,1.53),Y,[(0,r),(.025,r),(.032,r*.81),(.013,r*.69)],
+              ['iron','wire','soot'],10)
+    for j in range(5):
+        x=-.23+.051*j
+        pipe([(x,-1.189,1.49),(x+.038,-1.11,1.38),
+              (x-.018,-1.08,1.195+.065*cos(j)),(x-.068,-1.128,1.136+.063*cos(j))],
+             .009,'copper' if j==2 else 'rubber',5)
     # Several irregular triangular fragments still trapped under the seal.
     for x in (-.852,-.783,-.718,-.17,.136,.721,.808):
         part.face(part.ring([(x,-1.476,1.597),(x+.071,-1.472,1.599),
@@ -1468,13 +1427,21 @@ def cab():
     for s in SIGNS:
         with local((s*.983,-1.447,1.586),rotation=Matrix.Rotation(-.401 if s>0 else .04,3,'Z')@
                    Matrix.Rotation(-.119 if s>0 else 0,3,'X')):
-            section((0,0,0),Y,Z,[(0,-.627),(.96,-.627),(1.023,-.472),(1.011,.014),
-                                 (.031,.041)],.079,'burn')
-            plate((s*.041,.538,-.279),(.754,.393,.021),'burn',.051,axes=side(s))
+            with panel_uv('door',(1,2),(0,-.627),(1.023,.668)):
+                section((0,0,0),Y,Z,[(0,-.627),(.96,-.627),(1.023,-.472),(1.011,.014),
+                                     (.031,.041)],.079,'rust')
+                plate((s*.041,.538,-.279),(.754,.393,.021),'rust',.051,axes=side(s))
+            beam((0,.024,.028),(0,1.009,.009),.063,.084,'soot')
             for a,b in [((.025,0),(.12,.716)),((.12,.716),(.573,.771)),
                         ((.573,.771),(1.018,.707)),((1.018,.707),(1.005,-.013)),
                         ((.244,.007),(.273,.728))]:
-                beam((0,*a),(0,*b),.041,.049,'rust')
+                # Carbon climbs the window channel to the buckled drip rail.
+                p,q=V((0,*a)),V((0,*b))
+                beam(p,q,.047,.057,'soot' if min(a[1],b[1])>.6 else 'rust')
+                if abs(p.z-q.z)>.5:
+                    if p.z>q.z: p,q=q,p
+                    beam(p.lerp(q,.34+.15*cos(a[0]*17)),q,.051,.061,'soot')
+            pipe([(s*.029,.121,.726),(s*.029,.573,.782),(s*.029,1.02,.717)],.011,'rust',5)
             handle((s*.046,.807,-.098),Y,X*s,.158,.048,.015,'wire')
             for z in (-.482,-.074): rod((s*.051,0,z),(s*.051,0,z+.096),.027,'iron')
             pipe([(s*.058,.147,.059),(s*.253,.122,.244),(s*.268,.063,.427)],.014,'iron',5)
@@ -1490,7 +1457,10 @@ def cab():
             z=2.48-.102*x*x-.069*(y+.76)**2-dent+.037*sin(i*3+j*5)
             row.append((x,y,z))
         rows.append(row)
-    loft([[*row,*[(x,y,z-.048) for x,y,z in reversed(row)]] for row in rows],'burn')
+    with panel_uv('roof',(0,1),(-1.02,-1.412),(2.04,1.246)):
+        loft([[*row,*[(x,y,z-.048) for x,y,z in reversed(row)]] for row in rows],'rust')
+    pipe([V(q)-Z*.026 for q in rows[0]],.021,'soot',5)
+    pipe([V(q)+Z*.002 for q in rows[0]],.011,'rust',5)
     for s in SIGNS:
         pipe([(s*1.026,row[0][1],row[-1 if s>0 else 0][2]-.031) for row in rows],.024,'rust',5)
     loft([[(x,y+dy,z+dz) for dy,dz in [(-.064,-.117),(-.073,.082),(.057,.11),(.077,-.088)]]
@@ -1499,6 +1469,23 @@ def cab():
     for s in SIGNS:
         handle((s*.519,-2.926,.626),X,-Y,.184,.126,.027,'iron')
     bank()
+
+def plank(rows,index):
+    # Run continuous grain along the board, even on the warped splinters.
+    rings=[part.ring(row) for row in rows]
+    part.face(rings[0],'ash')
+    part.face(rings[-1],'ash')
+    length=[0]
+    for a,b in zip(rings,rings[1:]):
+        length.append(length[-1]+(a[0].co-b[0].co).length)
+    start=7+(index*79)%92
+    scale=min(316,(701-start)/length[-1])
+    low=(index%4)*68+2
+    for i,(a,b) in enumerate(zip(rings,rings[1:])):
+        for j in range(4):
+            verts=[a[j-1],a[j],b[j],b[j-1]]
+            part.face(verts,{v:((start+length[t]*scale)/1024,(low+dv)/1024)
+                            for v,t,dv in zip(verts,(i,i,i+1,i+1),(0,64,64,0))})
 
 def cargo():
     group('Flatbed_Cargo')
@@ -1523,14 +1510,15 @@ def cargo():
                                  y+(rng.uniform(-.177,.171) if split else 0),
                                  z+dz+(.084*sin(17*y+j) if split else .016*cos(3*y+j)))
                                 for dx,dz in outline(.059,.146,0)])
-                loft(rows,'char')
+                plank(rows,j+int(a>0)+s)
         # Bent rear mudguards and torn flaps.
         plate((s*.991,2.697,.704),(.442,.037,.647),'rubber',axes=slope(.146))
     # Longitudinal boards splinter radially away from the shell perforation.
     for j in range(13):
         x=(j-6)*.167
         if abs(x)>.599:
-            plate((x,1.426,1.036),(.157,2.931,.075),'char')
+            plank([[(x+dx,y,1.036+dz) for dx,dz in outline(.157,.075,0)]
+                   for y in (-.0395,2.8915)],j)
             continue
         for s in SIGNS:
             y0=1.42+s*1.47
@@ -1541,15 +1529,15 @@ def cargo():
                 f=max(0,(t-.679)/.321)
                 rows.append([(x+dx+f*.054*sin(47*x),y0+t*(y1-y0)+(rng.uniform(-.124,.119) if t==1 else 0),
                              1.036+z+dz*f**1.65) for dx,z in outline(.157,.073,0)])
-            loft(rows,'char')
+            plank(rows,j+s)
             for q in rows[-1][:2]:
                 beam(q,V(q)+V((.017,-s*.156,.124)),.027,.012,'char')
     for s in SIGNS:
         for j in range(4):
             y=.011 if s<0 else 2.881
             z=1.121+.166*j
-            loft([[(x,y+dy+.047*cos(x*5+j)+(.037*j if s>0 else 0),z+dz+.045*sin(x*3+j*.26))
-                   for dy,dz in outline(.058,.151,0)] for x in (-1.11,-.473,.298,1.097)],'char')
+            plank([[(x,y+dy+.047*cos(x*5+j)+(.037*j if s>0 else 0),z+dz+.045*sin(x*3+j*.26))
+                   for dy,dz in outline(.058,.151,0)] for x in (-1.11,-.473,.298,1.097)],j-s)
         for x in (-.914,0,.914):
             beam((x,y,.962),(x+.031,y+(.129 if s>0 else 0),1.773),.052,.055,'rust')
     # Three differently buckled hoops still attached to the steel sockets.

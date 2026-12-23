@@ -16,6 +16,7 @@ import time
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -77,36 +78,36 @@ def tile(folder, key, kind, east=False):
     col = np.empty((n, n, 3), np.float32)
     if kind == 'uniform':
         if east:
-            col[:] = rgb('374936')
-            for i, c in enumerate(('23352b','566039','172b25','798053','3e573d','212e21')):
+            col[:] = rgb('394932')
+            for i, c in enumerate(('243827','53603b','1c3025','88825a','405338','283423')):
                 a = noise(9+i*5) + .62*noise(36) + .47*noise(92) + .23*noise(180)
-                a = a[::6, ::6].repeat(6, 0).repeat(6, 1)[:n, :n]
+                a = a[::4, ::4].repeat(4, 0).repeat(4, 1)[:n, :n]
                 paint(c, a > (.32, .58, .87, 1.38, .77, 1.16)[i])
         else:
-            col[:] = rgb('877e54')
-            for i, c in enumerate(('686a40','aba378','535839','836646','42432d','c0b58b')):
+            col[:] = rgb('84795b')
+            for i, c in enumerate(('696747','a69877','50563d','806249','443d30','c4b693')):
                 k = (6, 8, 9, 12, 18, 26)[i]
                 a = noise(k, k*2) + .45*noise(3*k, 5*k) + .18*noise(9*k, 10*k)
-                paint(c, a > (.15,.48,.32,.67,1.08,1.31)[i])
-            dye += 5*noise(7)
+                paint(c, a > (.15,.48,.32,.67,1.19,1.48)[i])
+            dye += 7*noise(7,14)
         rip = thread(x, 32, 1.7)+thread(y, 32, 1.7)
-        dye += rip*3 + weave*3.5
-        relief += rip*.13 + .14*noise(53)
+        dye += rip*5 + weave*2.8
+        relief += rip*.21 + .11*noise(53)
         # Diagonal puckering where the cloth bunches near the knee and hem.
         wrinkle = np.sin(TAU*(15*y/n+4*x/n)+1.6*noise(12))
-        relief += .44*wrinkle*(1+np.cos(TAU*3*y/n))
+        relief += .61*wrinkle*(1+np.cos(TAU*3*y/n))
         dye += 4*wrinkle
-        mud = np.clip(1.0 - (1-y/n)*6 + .16*noise(27) + .09*noise(120), 0, .86)
-        col += (rgb('645036')-col)*mud[...,None]
+        mud = np.clip(0.69 - (1-y/n)*4.7 + .16*noise(27) + .09*noise(120), 0, .86)
+        col += (rgb('796447')-col)*mud[...,None]
         relief += mud*(.23 + grain*.056)
     elif kind == 'vest':
-        col[:] = rgb('465137' if east else '756d47')
+        col[:] = rgb('414933' if east else '796b4e')
         # Woven 25 mm rows with rolled edges and interrupted bar tacks.
-        edge = thread(y, 64, 6)
+        edge = thread(y, 64, 8)
         tack = thread(x, 128, 3)*(np.abs((y+32)%64-32)<25)
         seam = thread(y-9, 64, 1.7)*(x%8<5) + thread(y+9, 64, 1.7)*(x%8<5)
-        dye += 3*weave - 22*edge - tack*14 + 13*seam + noise(8)*4
-        relief += -1.26*edge - .81*tack + .32*seam + .51*np.cos(TAU*y/64)
+        dye += 3*weave - 34*edge - tack*21 + 19*seam + noise(8)*4
+        relief += -1.63*edge - 1.05*tack + .47*seam - .43*np.cos(TAU*y/64)
     elif kind == 'burlap':
         col[:] = rgb('907a53')
         warp = np.sin(TAU*x/8 + .25*noise(32))
@@ -116,9 +117,9 @@ def tile(folder, key, kind, east=False):
         dye += basket*11 + noise(9)*8 + noise(70)*5
         rough = 223
     else:
-        col[:] = rgb('30363a')
-        scratches = np.maximum(0, noise(12, 512)+noise(45)-2.3)
-        dye = 2*grain + noise(22)*3 + scratches*25
+        col[:] = rgb('373c3e')
+        scratches = np.maximum(0, noise(7, 512)+noise(41)-2.06)
+        dye = 2*grain + noise(22)*3 + scratches*31
         relief = grain*.018 - scratches*.135
         # Wear polishes the phosphated finish along tool marks.
         rough = 132 - 32*scratches
@@ -139,7 +140,16 @@ def tile(folder, key, kind, east=False):
     bs = graph.nodes.get('Principled BSDF')
     def texture(label, array, ypos):
         path = folder / (key+'_'+label+'.png')
-        Image.fromarray(array).save(path, compress_level=3)
+        # Index the fine grain before lossless PNG packing. Preserve a full
+        # 1024px weave and share the same maps with the smaller JPEG builds.
+        img = Image.fromarray(array)
+        if isinstance(path, Path):
+            if label=='ORM':
+                # Quantize roughness/metal variations below a perceptible step.
+                img = Image.fromarray((np.rint(array/8)*8).clip(0,255).astype('uint8'))
+            levels = 256 if label=='Normal' or kind=='uniform' else 64
+            img = img.quantize(levels, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        img.save(path, compress_level=6)
         img = bpy.data.images.load(str(path))
         if label != 'BaseColor':
             img.colorspace_settings.name = 'Non-Color'
@@ -169,18 +179,20 @@ def palette(folder):
     tile(folder, 'Sackcloth', 'burlap')
     tile(folder, 'Parkerized steel', 'steel')
     for args in [
-        ('sole','Vibram','1b1b19'), ('boot','Waxed leather','40352b'),
+        ('sole','Vibram','1b1b19'), ('boot','Waxed leather','514334'),
         ('black','Polymer','1e2324',.55), ('edge','Burnished edges','535b5b',.39,.62),
-        ('lens','Coated optics','24647b',.16,.54), ('glass','Smoked ballistic glass','152c36',.19,.52),
-        ('glint','Lens reflection','77b7bd',.19,.6), ('flesh','Skin','ac7352'),
-        ('lip','Shadow','55382b'), ('knit','Balaclava','292e2b'), ('glove','Glove suede','4a4435'),
-        ('stitch','Burlap seam','796342'), ('tube','Launcher enamel','626643',.55,.33),
-        ('clamp','Launcher hardware','343b31',.52,.45), ('trim','Oxide brass','b29a56',.51,.53)
+        ('lens','Coated optics','265063',.16,.54), ('glass','Smoked ballistic glass','1c292b',.19,.52),
+        ('glint','Lens reflection','739296',.19,.6), ('flesh','Skin','a16a4d',.83),
+        ('helmet','6B47 olive enamel','434f38',.72), ('strap','Charcoal webbing','242920',.85),
+        ('lip','Shadow','55382b'), ('knit','Balaclava','30362b'), ('glove','Glove suede','4a4435'),
+        ('stitch','Burlap seam','796342'), ('tube','Launcher enamel','505637',.72,.15),
+        ('clamp','Launcher hardware','303635',.54,.48), ('trim','Oxide brass','b29a56',.51,.53)
     ]:
         material(*args)
+    M['flesh'].node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0.
     for e, tag in enumerate(('West','East')):
-        c = ('ffbc05','ff182b')[e]
-        material(tag+'Tape',tag+' recognition tape', c,.48,.05,.18)
+        c = ('efae19','c52830')[e]
+        material(tag+'Tape',tag+' recognition tape', c,.62,.02,.065)
         material(tag+'Ring',tag+' perimeter',('d99614','d12232')[e],.45,.64,.055)
         material(tag+'Web',tag+' webbing',('514e32','313e2a')[e])
         material(tag+'Pad',tag+' armour',('736946','445037')[e],.58)
@@ -217,6 +229,38 @@ def segment(a, b, ref=X):
     return axis(a, b-a, ref), (b-a).length
 
 
+def contact_shading(mesh, ring, patina):
+    """Cosine-weighted Fibonacci rays, once per split normal at each vertex."""
+    shade = mesh.color_attributes.new(name='Dye', type='BYTE_COLOR', domain='CORNER')
+    rgba = np.ones((len(mesh.loops),4),np.float32)
+    if not ring:
+        tree = BVHTree.FromPolygons([v.co for v in mesh.vertices],
+                                    [p.vertices[:] for p in mesh.polygons], all_triangles=True)
+        rays = []
+        for i in range(14):
+            a = i*2.39996323
+            t = (i+.5)/14
+            rays.append((sqrt(1-t)*cos(a),sqrt(1-t)*sin(a),sqrt(t)))
+        cache = {}
+        normals = mesh.corner_normals
+        for i, loop in enumerate(mesh.loops):
+            n = normals[i].vector
+            key = (loop.vertex_index,*n)
+            if key not in cache:
+                p = mesh.vertices[key[0]].co + n*.00085
+                u = n.orthogonal().normalized()
+                v = n.cross(u)
+                occ = 0.
+                for x,y,z in rays:
+                    d = tree.ray_cast(p,u*x+v*y+n*z,.24)[3]
+                    if d is not None:
+                        occ += 1-d/.24
+                cache[key] = 1-.53*occ/len(rays)
+            rgba[i,:3] = cache[key] * patina.get(loop.vertex_index, 1.)
+    shade.data.foreach_set('color',rgba.ravel())
+    mesh.color_attributes.active_color = shade
+
+
 class Surface:
     """Each section is (axial station, radii x/y [, centre x/y])."""
     def __init__(self):
@@ -224,6 +268,8 @@ class Surface:
         self.uv = self.bm.loops.layers.uv.new('UVMap')
         self.slots = []
         self.tris = 0
+        self.weapon = None
+        self.patina = {}
 
     def face(self, vertices, uv, mat, hard=False):
         face = self.bm.faces.new(vertices)
@@ -238,7 +284,7 @@ class Surface:
         self.tris += len(vertices)-2
 
     def loft(self, w, rows, mat, n=8, *, bevel=0., caps=True, hard=False,
-             scale=None, v0=.26, warp=None, phase=0., crease=(), dirty_hem=False):
+             scale=None, v0=.26, warp=None, phase=0., crease=(), dirty_hem=False, tone=None):
         if bevel:
             # Clipped, convex corners. The cross-section stays curved under taper.
             a = 1-bevel
@@ -261,6 +307,9 @@ class Surface:
                 xy = [warp(j,i,*pt) for i,pt in enumerate(xy)]
             coords.append(xy)
             rings.append([self.bm.verts.new(w(*pt)) for pt in xy])
+            if tone:
+                for i, vert in enumerate(rings[-1]):
+                    self.patina[vert] = tone(j,i)
         # Arc-length UVs with a single seam along the rear generator.
         u = [0.]
         for i in range(n):
@@ -283,8 +332,6 @@ class Surface:
                 if j in crease:
                     self.bm.edges.get((lo[i],lo[k])).smooth = False
             v = vn
-        if mat == 'cloth' and len(rows)>6:
-            caps = False
         if caps:
             for j, step in ((0,-1),(-1,1)):
                 self.face(rings[j][::step], [(a*scale+.5,b*scale+.5) for a,b,_ in coords[j][::step]],
@@ -305,12 +352,21 @@ class Surface:
             bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
         bmesh.ops.triangulate(bm, faces=list(bm.faces))
         bm.normal_update()
+        bm.verts.index_update()
+        patina = {v.index: value for v, value in self.patina.items()}
         mesh = bpy.data.meshes.new(name)
         bm.to_mesh(mesh)
         bm.free()
         for key in self.slots:
             mesh.materials.append(M[key])
         mesh.update()
+        if self.weapon:
+            # Tag the exact point range before glTF splits hard edges and UVs.
+            mask = mesh.attributes.new('_RIFLE','FLOAT','POINT')
+            values = np.zeros(len(mesh.vertices),np.float32)
+            values[slice(*self.weapon)] = 1.
+            mask.data.foreach_set('value',values)
+        contact_shading(mesh, name=='tactical-ring', patina)
         obj = bpy.data.objects.new(name, mesh)
         bpy.context.collection.objects.link(obj)
         return obj
@@ -336,11 +392,25 @@ def panel(w, size, mat, corner=.23, soft=False, **kw):
 
 
 def pad(w, a,b,c, mat,n=8):
-    loft(w,[(-c,a*.63,b*.58),(-c*.22,a,b),(c*.49,a*.95,b*.92),(c,.62*a,.6*b)],mat,min(n,6))
+    loft(w,[(-c,a*.63,b*.58),(-c*.22,a,b),(c*.49,a*.95,b*.92),(c,.62*a,.6*b)],mat,n)
 
 
 def band(w, h, a, b, width, mat='web', n=8, **kw):
     loft(w,[(h-width/2,a,b),(h+width/2,a,b)],mat,n,caps=False,**kw)
+
+
+def strip(w, rows, materials):
+    """Open fabric patch following the angular stations of its supporting surface."""
+    previous = None
+    for j, row in enumerate(rows):
+        current = [B.bm.verts.new(w(*p)) for p in row]
+        if previous:
+            v = .26+.04*j
+            for i in range(len(current)-1):
+                B.face([previous[i],previous[i+1],current[i+1],current[i]],
+                       [(.06*i,v-.04),(.06*(i+1),v-.04),
+                        (.06*(i+1),v),(.06*i,v)],materials[j-1])
+        previous = current
 
 
 def boot(px, py, pitch, yaw, lift, roll=0):
@@ -350,27 +420,46 @@ def boot(px, py, pitch, yaw, lift, roll=0):
     if roll:
         # Ankle rotation lets the toes splay laterally and the calf lie flat.
         w = Frame(w.p,w.x*cos(roll)-w.y*sin(roll),w.y*cos(roll)+w.x*sin(roll),w.z)
-    sole = [(-.084,.060,.147,0,.054),(-.061,.066,.153,0,.054),(-.049,.065,.152,0,.053)]
-    loft(w,sole,'sole',bevel=.32,crease=(1,))
-    for y in (-.066,.013,.100,.178):
-        loft(w.at(0,y),[(-.093,.052,.021),(-.083,.056,.021)],'sole',4,phase=pi/4,
-             warp=lambda j,i,x,y,z:(x*1.414,y*1.414,z), hard=True)
-    loft(w,[(-.052,.064,.149,0,.054),(-.016,.064,.143,0,.051),
-            (.008,.061,.112,0,.025),(.045,.057,.078,0,-.001),(.103,.062,.073,0,-.004)],
-         'boot',bevel=.36)
-    loft(w.at(0,.135),[(-.048,.066,.073),(-.021,.065,.071),(.001,.058,.047,0,-.01)],
-         'glove',6,caps=False,bevel=.36)
-    band(w,.086,.067,.080,.031,'sole')
-    for j in range(2 if COMPACT else 4):
-        d = .128-.018*j
-        z = .015+.012*j
-        tube(w(-.038,d+.006,z-.005),w(.038,d-.006,z+.005),.004,'sole',4,caps=False)
+    # Round last with a narrow arch and a broad toe box. The upper pulls
+    # rearward over the instep, then flares into the padded collar.
+    def last(j,i,x,y,z):
+        t = y-.05
+        arch = max(0.,1-abs(t+.033)/.066)
+        toe = max(0.,(t-.062)/.089)
+        return x*(1.14-.24*arch+.07*toe),y,z+.011*arch+.009*toe**2
+    loft(w,[(-.081,.059,.151,0,.05),(-.06,.061,.151,0,.05),
+            (-.052,.059,.149,0,.05)],['sole','boot'],16,warp=last,crease=(1,))
+    for j,(y,r,d) in enumerate([(-.068,.041,.021),(-.024,.052,.022),
+                                (.065,.063,.015),(.1,.063,.015),(.135,.056,.015),(.168,.043,.014)]):
+        z = -.093+max(0,y-.132)*.19
+        loft(w.at(0,y),[(z,r*.93,d*.9),(-.075,r,d)],'sole',6,bevel=.27,hard=True)
+    loft(w,[(-.057,.067,.148,0,.05),(-.03,.066,.14,0,.047),
+            (-.011,.064,.119,0,.032),(.009,.06,.092,0,.012),
+            (.036,.055,.075,0,-.002),(.064,.052,.066,0,-.004),
+            (.103,.058,.067,0,-.007)],'boot',12,
+         warp=lambda j,i,x,y,z:(x*(1-.12*max(0,1-abs(y-.018)/.06)),y,z+.008*max(0,y-.13)/.07))
+    loft(w.at(0,.122),[(-.053,.065,.077),(-.033,.064,.074),
+            (-.015,.056,.057,0,-.01),(-.007,.045,.034,0,-.017)],'glove',10,caps=False)
+    loft(w,[(-.049,.053,.052,0,-.048),(.016,.052,.047,0,-.046),
+            (.063,.048,.038,0,-.038)],'boot',8,caps=False)
+    loft(w,[(.064,.056,.065,0,-.005),(.078,.063,.072,0,-.006),
+            (.105,.06,.07,0,-.006)],['sole','boot'],10)
+    loft(w, [(-.009,.034,.014,0,.132),(.028,.035,.013,0,.084),
+             (.084,.032,.011,0,.061)],'glove',6,bevel=.36)
+    for j in range(5):
+        d,z = [(.137,-.004),(.114,.013),(.093,.029),(.083,.046),(.074,.063)][j]
+        for side in (-1,1):
+            tube(w(-side*.035,d+.006,z-.005),w(side*.035,d-.006,z+.006),.0026,'sole',4)
     B.bm.verts.ensure_lookup_table()
     verts = B.bm.verts[start:]
     dz = lift-min(v.co.z for v in verts)
     for v in verts:
         v.co.z += dz
-    return w.p + Z*dz
+    # Keep the ankle pivots of the original stance rig even when a new toe
+    # or heel lug changes the lowest point on a planted, pitched boot.
+    ankle = {0:.093,-1.31:.2162478,-1.47:.099433,-.28:.1443721,
+             -.46:.1716771,-1.15:.2196265,-1.52:.2101689,-.96:.2163539}
+    return w.p + Z*(lift+ankle[pitch])
 
 
 def stance(pose, i, s, pelvis):
@@ -400,228 +489,327 @@ def stance(pose, i, s, pelvis):
     thigh,l = segment(hip,knee)
     shin,m = segment(knee,ankle)
     # Offset rings pull the fabric over the quadriceps and pinch it at the knee.
-    loft(thigh,[(-.062,.073,.079),(.01,.105,.112),(.20*l,.109,.118,0,-.008),
-                (.43*l,.101,.111,0,-.011),(.64*l,.091,.098),(.71*l,.096,.10,.005,-.005),
-                (.78*l,.084,.087),(.86*l,.09,.089,-.004),(.98*l,.081,.078),(l+.035,.062,.062)],
-         'cloth',8,scale=1.02,v0=.051,dirty_hem=True,
-         warp=lambda j,k,x,y,z:(x,y,z+.012*sin(2*k+j) if 4<=j<=7 else z))
-    pocket = thigh.at(s*.091,.003,.447*l)
-    panel(pocket,(.078,.173,.187),'cloth',.27,True)
-    panel(pocket.at(s*.014,0,-.046),(.057,.172,.058),'web',.31)
-    if not COMPACT:
-        panel(pocket.at(s*.041,0,-.028),(.012,.031,.054),'pad')
-    loft(shin,[(-.048,.068,.07),(.04*m,.081,.08),(.22*m,.081,.085),
-               (.42*m,.088,.092,0,.013),(.57*m,.079,.083,0,.01),
-               (.66*m,.083,.086,.004),(.72*m,.072,.069),(.78*m,.081,.083,-.003),
-               (.86*m,.066,.074),(.90*m,.053,.058)],'cloth',7,
-         v0=.015,scale=1.02,dirty_hem=True,warp=lambda j,k,x,y,z:(x,y,z+.009*sin(3*k+j) if 4<=j<=8 else z))
-    band(thigh,l*.83,.095,.098,.031)
-    band(shin,m*.226,.086,.089,.032,n=7)
+    loft(thigh,[(-.064,.076,.085),(.01,.098,.111),(.20*l,.102,.115,0,-.008),
+                (.43*l,.096,.109,0,-.009),(.61*l,.087,.094),(.69*l,.089,.098,.003,-.003),
+                (.76*l,.079,.084),(.84*l,.082,.086,-.003),(.98*l,.073,.075),(l+.039,.059,.061)],
+         'cloth',10,scale=1.02,v0=.09,dirty_hem=True,
+         warp=lambda j,k,x,y,z:(x,y,z+.011*sin(2*k+j) if 4<=j<=7 else z))
+    pocket = thigh.at(s*.088,.004,.454*l)
+    panel(pocket,(.052,.146,.158),'cloth',.35,True)
+    panel(pocket.at(s*.014,0,-.047),(.035,.148,.046),'cloth',.31)
+    panel(pocket.at(s*.032,0,-.036),(.006,.03,.034),'web')
+    loft(shin,[(-.047,.057,.062),(.03*m,.074,.075),(.20*m,.073,.079),
+               (.39*m,.079,.088,0,.009),(.55*m,.072,.08,0,.009),
+               (.64*m,.076,.082,.004),(.71*m,.065,.068),(.77*m,.074,.08,-.003),
+               (.83*m,.069,.073),(.88*m,.056,.062)],'cloth',9,
+         v0=.012,scale=1.02,dirty_hem=True,warp=lambda j,k,x,y,z:(x,y,z+.01*sin(3*k+j) if 4<=j<=8 else z))
+    band(thigh,l*.837,.084,.088,.021,n=10)
+    band(shin,m*.19,.076,.082,.021,n=9)
     guard = axis(knee,thigh.z+shin.z)
-    # The outer convex shell is also the ground contact for a kneeling leg.
     grounded = pose=='prone' or (pose=='crouched' and s==1)
     shell = guard.at(0,-.069,0).pitch(pi/2)
-    rows = [(-.021,.068,.091),(.004,.079,.099),(.026,.068,.085),(.037,.051,.064)]
+    rows = [(-.026,.062,.083),(.003,.067,.091),(.015,.058,.077),(.023,.044,.058)]
+    # Wings wrap the knee, with separate upper/lower articulation seams.
+    def contour(j,i,x,y,z):
+        return x*(1-.11*y/.09),y,z-4.9*x*x-1.5*y*y
     if grounded:
-        low = min(shell(a*sin(k*TAU/8),-b*cos(k*TAU/8),h).z for h,a,b in rows for k in range(8))
+        low = min(shell(*contour(j,k,a*sin(k*TAU/10),-b*cos(k*TAU/10),h)).z
+                  for j,(h,a,b) in enumerate(rows) for k in range(10))
         shell.p.z -= low
-    loft(shell, rows,['web','pad','pad'],8,crease=(1,))
-    if not grounded:
-        band(shell,.037,.042,.053,.005,'web',6)
+    loft(shell,rows,['web','web','pad'],10,warp=contour,crease=(1,2))
+    for t in (-1,1):
+        for q in (-1,1):
+            tube(shell(0,t*.04,.022),shell(q*.041,t*.033,.014),.0022,'web',4)
 
 
-def torso(body, prone):
-    loft(body,[(-.076,.126,.104),(-.032,.172,.122),(.035,.176,.127),(.109,.155,.108),
-               (.145,.166,.121),(.173,.154,.113),(.274,.169,.123),(.409,.203,.139),
-               (.492,.217,.125),(.54,.179,.093),(.568,.096,.078)],'cloth',8 if COMPACT else 10,scale=1.05)
-    band(body,.105,.174,.127,.065,'web',12)
-    panel(body.at(0,.129,.104),(.093,.023,.055),'black')
-    # Carrier tapers toward the collarbones. The magazines follow its front arc.
-    loft(body,[(.165,.161,.127),(.187,.183,.141),(.304,.191,.151),
-               (.421,.192,.15),(.493,.153,.13),(.513,.122,.117)],'vest',10 if COMPACT else 12,scale=1.9)
-    for s in (-1,1):
-        panel(body.at(s*.140,0,.506),(.085,.245,.075),'web',.39,True)
-        if not COMPACT:
-            panel(body.at(s*.136,.118,.46),(.069,.044,.084),'pad')
-        panel(body.at(s*.183,-.005,.205),(.086,.154,.157),'vest',.32,True)
-        band(body.at(s*.184,-.005),.221,.05,.085,.028,'web',bevel=.32)
-    for k in (-1,0,1):
-        pouch = body.at(k*.092,.159-.017*abs(k),.279).yaw(.26*k)
-        panel(pouch.at(0,0,.059),(.077,.058,.09),'black')
-        loft(pouch,[(-.091,.039,.029),(-.072,.045,.044),(.036,.045,.041),
-                    (.066,.043,.035)],'vest',bevel=.36)
-        band(pouch,.044,.046,.044,.024,'web',bevel=.36)
-        if not COMPACT:
-            panel(pouch.at(0,.041,.03),(.021,.01,.049),'cord',.19)
-    panel(body.at(0,.149,.420),(.179,.054,.091),'vest',.31,True)
-    panel(body.at(0,.177,.427),(.118,.01,.041),'web')
-    # Kidney-shaped day pack with a floating lid and two compression belts.
-    bag = body.at(0,-.194,.334)
-    loft(bag,[(-.204,.105,.063),(-.169,.15,.087),(-.085,.161,.096),
-              (.072,.162,.102),(.158,.145,.092),(.189,.117,.068)],
-         'vest',bevel=.43)
-    panel(bag.at(0,-.086,-.025),(.233,.091,.229),'vest',.32,True)
-    panel(bag.at(0,-.082,.117),(.262,.077,.089),'cloth',.4,True)
-    for h in (-.10,.058):
-        band(bag.at(0,-.017),h,.166,.123,.029,'web',bevel=.39)
-        if not COMPACT:
-            panel(bag.at(.086,-.139,h),(.044,.014,.039),'black')
-    if not COMPACT:
-        for s in (-1,1):
-            for h in (-.10,.058):
-                panel(bag.at(.155*s,-.043,h),(.026,.045,.038),'black')
-        # First-aid identification on the outside of the side pouch.
-        for size in ((.008,.076,.022),(.008,.022,.076)):
-            panel(body.at(.228,-.005,.203),size,'cord')
+def torso(body, prone, specialist=False):
+    loft(body,[(-.076,.125,.098),(-.028,.167,.119),(.035,.169,.122),(.105,.147,.107),
+               (.145,.153,.108),(.178,.143,.102),(.268,.155,.11),(.386,.187,.126),
+               (.469,.211,.118),(.507,.214,.102),(.537,.154,.086),(.568,.089,.071)],
+         'cloth',12,scale=.94)
+    loft(body,[(.076,.163,.119),(.125,.157,.115)],'web',12)
+    for t in (-1,1):
+        panel(body.at(.101*t,-.103,.101).yaw(-.61*t),(.106,.058,.078),'vest',.34,True)
+        panel(body.at(.063*t,.111,.102).yaw(.32*t),(.025,.011,.057),'pad')
+    panel(body.at(0,.122,.102),(.069,.017,.045),'black')
+    # Back and side armour, then the cut-away corners of the front plate.
+    loft(body,[(.163,.154,.117),(.19,.173,.13),(.31,.18,.137),
+               (.411,.183,.134),(.474,.15,.116),(.501,.105,.096)],'vest',12,scale=1.74)
+    loft(body.at(0,.115),[(.177,.137,.019),(.206,.15,.028),(.395,.148,.032),
+         (.484,.102,.022,0,-.008),(.502,.088,.016,0,-.015)],'vest',bevel=.28,crease=(2,))
     if EAST:
-        panel(bag.at(0,-.124,.119),(.156,.014,.029),'tape')
-    radio = body.at(-.184,-.125,.358)
-    panel(radio,(.085,.101,.196),'web',.28,True)
-    panel(radio.at(0,0,.102),(.067,.077,.088),'black')
-    tube(radio(0,0,.135),radio(0,0,.182),.012,'edge',6)
-    tip = radio(0,0,.176)
-    # A swept flexible antenna lies along the pack in the prone pose.
-    direction = (-body.z if prone else body.z)
+        loft(body,[(.477,.152,.119),(.518,.133,.108),(.565,.106,.099),
+                   (.571,.093,.088)],['vest','pad','web'],12,crease=(2,))
+        if not specialist:
+            loft(body.at(0,.112 if prone else .135,.173).pitch(-.19 if prone else .24),[(-.166,.057,.012),(-.143,.077,.016),
+                 (-.015,.105,.02),(.01,.099,.016)],['web','vest','web'],bevel=.39)
+    for side in (-1,1):
+        strap = body.at(side*.126,0,.499)
+        loft(strap.pitch(-pi/2),[(-.127,.034,.018,0,.031),(-.072,.036,.018,0,-.024),
+             (.008,.035,.018,0,-.035),(.085,.033,.016,0,-.013),
+             (.128,.031,.014,0,.045)],'web',6,bevel=.35)
+        panel(body.at(side*.122,.124,.459),(.055,.024,.045),'pad')
+        pouch = body.at(side*.171,-.012,.242)
+        panel(pouch,(.072,.143,.141),'vest',.38,True)
+        band(pouch,.022,.039,.075,.021,'web',bevel=.39)
+        panel(pouch.at(side*.037,0,.013),(.009,.032,.048),'pad')
+    for k in (-1,0,1):
+        pouch = body.at(k*.085,.159-.01*abs(k),.273).yaw(.17*k)
+        panel(pouch.at(0,0,.044),(.072,.043,.106),'black')
+        loft(pouch,[(-.083,.034,.024),(-.071,.041,.033),(.036,.041,.032),
+                    (.054,.039,.028)],'vest',bevel=.29)
+        band(pouch,.035,.042,.033,.016,'web',bevel=.28)
+        tube(pouch(0,-.022,.098),pouch(0,.024,.099),.005,'web',5)
+        tube(pouch(0,.024,.099),pouch(0,.034,.042),.004,'web',5)
+        panel(pouch.at(0,.034,.057),(.019,.007,.034),'cord')
+    panel(body.at(0,.147,.418),(.169,.031,.073),'vest',.32,True)
+    panel(body.at(0,.163,.426),(.106,.006,.032),'web')
+    for y in (.388,.448):
+        panel(body.at(0,.163,y),(.149,.006,.007),'pad')
+    if specialist:
+        return
+    bag = body.at(0,-.169,.335)
+    loft(bag,[(-.182,.092,.042),(-.149,.127,.065),(-.056,.142,.073),
+              (.07,.138,.072),(.143,.117,.061),(.176,.084,.043)],
+         'vest',bevel=.49)
+    loft(bag.at(0,-.063),[(-.135,.081,.018),(-.105,.107,.033),(.044,.107,.035),
+         (.088,.086,.022)],'vest',bevel=.45)
+    for h in (-.093,.046):
+        band(bag.at(0,-.014),h,.143,.086,.021,'web',bevel=.47)
+        panel(bag.at(.071,-.096,h),(.032,.012,.027),'black')
+    panel(bag.at(0,-.065,.109),(.119,.011,.024),'tape' if EAST else 'web')
+    radio = body.at(-.147,-.126,.355)
+    panel(radio,(.067,.082,.166),'web',.32,True)
+    panel(radio.at(0,0,.089),(.061,.063,.054),'black')
+    tube(radio(0,0,.103),radio(0,0,.143),.009,'edge',6)
+    tip = radio(0,0,.137)
     for j in range(3):
-        nxt = tip+direction*.094-X*(.007+j*.009)-body.y*(.012+j*.005)
-        tube(tip,nxt,.0047,'black',5,caps=False)
+        nxt = tip+body.z*(-.09 if prone else .09)-X*(.005+j*.007)-body.y*(.009+j*.004)
+        tube(tip,nxt,.0033,'black',5,caps=False)
         tip = nxt
 
 
 def head(h):
-    # Jaw angle, cheek planes, temples, brow and occipital curve.
     skin = 'knit' if EAST else 'flesh'
-    loft(h,[(-.127,.041,.044,0,.041),(-.108,.066,.073,0,.025),
-            (-.075,.079,.09,0,.011),(-.034,.087,.102,0,.005),
-            (.012,.09,.104),(.058,.086,.098,0,-.004),(.102,.066,.079)],
-         skin,10)
-    for s in (-1,1):
-        pad(h.at(.088*s,-.009,-.026),.014,.021,.034,skin,6)
-    loft(h.at(0,.099),[(-.064,.015,.012),(-.055,.021,.024),(-.039,.015,.024),
-                         (-.006,.01,.009)],skin,6)
+    def contours(j,i,x,y,z):
+        # Square the mandibular angles, lift the zygoma and recess the orbit.
+        if j <= 2:
+            x *= 1+.14*max(0,1-abs(x)/.068)
+        if y > .05:
+            y += (.001,.001,.001,.001,-.002,.006,-.004,.004,0,0)[j]*min(1,abs(x)/.032)
+        return x,y,z
+    def complexion(j,i):
+        shade = (.52,.74,.78,.87,.96,1.,.64,.72,.66,.8)[j]
+        return shade*(.94+.05*sin(3*i+1.8*j))
+    jaw = [(-.126,.035,.042,0,.05),(-.116,.053,.062,0,.039),(-.096,.068,.075,0,.023)]
     if not EAST:
-        tube(h(-.023,.099,-.079),h(.023,.099,-.079),.003,'lip',5)
-        for s in (-1,1):
-            tube(h(s*.07,.054,-.088),h(s*.092,-.003,.011),.009,'web',5)
+        jaw.append((-.084,.072,.08,0,.022))
+    loft(h,jaw+[(-.068,.076,.087,0,.014),(-.042,.08,.096,0,.009),
+                (-.021,.084,.093,0,.006),(.007,.085,.103,0,.002),
+                (.049,.085,.102),(.094,.071,.084)],skin,14 if EAST else 20,
+         warp=None if EAST else contours, tone=None if EAST else complexion)
+    loft(h.at(0,.098),[(-.065,.013,.008),(-.057,.019,.021),
+         (-.048,.014,.024),(-.022,.01,.014),(.002,.009,.007)],skin,8,
+         tone=lambda j,i:(.48,.76,1.,.84,.69)[j])
+    if EAST:
+        # Knitted cheek panels close beneath a narrow recessed eye opening.
+        loft(h,[(-.122,.045,.053,0,.045),(-.089,.074,.091,0,.018),
+                (-.057,.081,.105,0,.012),(-.041,.08,.106,0,.007)],'knit',14,
+             warp=lambda j,i,x,y,z:(x,y,z+.014*max(0,1-abs(x)/.032) if j==3 else z))
     else:
-        # Narrow opening in the knitted hood below the raised goggles.
-        for s in (-1,1):
-            orbital = h.at(.03*s,.096,-.012).yaw(.35*s).pitch(-pi/2)
-            loft(orbital,[(-.008,.038,.021),(.008,.034,.016)],'flesh',7,phase=pi/2)
-            loft(orbital,[(.007,.024,.007),(.010,.021,.005)],'lip',5,phase=pi/2)
-    crown = h.at(0,-.008,0)
-    rim = -.038 if EAST else .014
+        for t in (-1,1):
+            tube(h(0,.103,-.079),h(.021*t,.098,-.081),.0018,'lip',5)
+            tube(h(.026*t,.084,-.123),h(.073*t,.042,-.085),.006,'web',5)
+            tube(h(.073*t,.042,-.085),h(.092*t,.017,.016),.006,'web',5)
+        tube(h(-.029,.084,-.123),h(.029,.084,-.123),.007,'web',6)
+    crown = h.at(0,-.007)
     def cover(j,i,x,y,z):
-        lift = max(y,0)*(.45 if EAST else .12) if j<2 else 0
-        return x, y, z+lift+(.003*cos(i*5+j) if EAST else 0.)
-    loft(crown,[(rim,.116,.133),(rim+.017,.122,.142),(.068,.122,.14),
-                (.112,.106,.122),(.149,.076,.091),(.165,.039,.046)],
-         ['web','cloth','cloth','cloth','cloth'],12,warp=cover,crease=(1,))
-    if not EAST:
-        loft(crown,[(.059,.125,.143),(.094,.116,.134)],'tape',12,caps=False)
-        panel(h.at(0,-.145,.036),(.093,.015,.035),'web')
-    else:
-        panel(h.at(0,-.148,.018),(.087,.011,.021),'tape')
-    for s in (-1,1):
+        # Ear flare below the rear rim on the 6B47. FAST scallops up
+        # over the headset and drops low at the nape.
+        front = max(0,y/.134)
+        side = max(0,1-abs(y+.014)/.095)
+        if j < 3:
+            z += (1.,1.,.32)[j]*(.062*front-.015*side if EAST else .030*front+.041*side)
+            if EAST:
+                x *= 1+.057*side
+        return x,y,z
+    rim = -.036 if EAST else -.013
+    def paint(j,i):
+        # Rubbed rim and crown, with quieter colour on the broad side panels.
+        return (.76,1.,.87,.91,.94,1.,.98)[j] - .055*(1+sin(5*i+3*j))
+    loft(crown,[(rim,.111,.133),(rim+.011,.115,.137),(.052,.117,.133),
+                (.088,.109,.123),(.121,.091,.104),(.145,.061,.074),(.155,.029,.035)],
+         ['web']+['helmet' if EAST else 'cloth']*5,16,warp=cover,crease=(1,),
+         tone=paint if EAST else None)
+    if EAST:
+        # Follow the flare at the ears, leaving the front clear of the shroud.
+        angles = [i*TAU/16 for i in range(-5,6)]
+        strip(crown, [[((.119+.004*abs(sin(a)))*sin(a),-.139*cos(a),z-.017*abs(sin(a)))
+                       for a in angles] for z in (.019,.038)], ['strap'])
+    panel(h.at(0,-.143,.027),(.06,.006,.012),'web')
+    for t in (-1,1):
         if not EAST:
-            side = h.at(s*.111,-.01,-.032)
-            pad(side,.026,.052,.065,'web')
-            pad(side.at(s*.018,0,0),.016,.038,.045,'pad',6)
-            tube(h(s*.116,-.092,.001),h(s*.122,-.036,.036),.012,'black',5)
-            tube(h(s*.122,-.036,.036),h(s*.107,.069,.043),.013,'web',5)
+            ear = h.at(.096*t,-.012,-.028)
+            pad(ear,.019,.042,.055,'black',8)
+            pad(ear.at(.012*t,0,0),.015,.035,.045,'pad',8)
+            tube(h(.104*t,-.079,.002),h(.118*t,-.034,.041),.008,'web',6)
+            tube(h(.118*t,-.034,.041),h(.107*t,.05,.047),.008,'web',6)
+            tube(h(.119*t,-.022,.04),h(.122*t,-.012,-.021),.004,'edge',5)
         else:
-            pad(h.at(s*.101,-.021,-.028),.022,.06,.055,'cloth',7)
-        g = h.at(.048*s,.131 if EAST else .094,.066 if EAST else -.012).yaw(.32*s)
-        # One swept frame, gasket and convex tinted lens per eye.
-        visor = g.pitch(-pi/2)
-        loft(visor,[(-.022,.049,.031),(.013,.056,.034),(.020,.053,.032),
-                    (.020,.046,.025),(.028,.038,.022)],
-             ['black','web','black','glass'],bevel=.39,crease=(2,3),
-             warp=lambda j,i,x,y,z:(x,y-.08*s*x,z-.21*abs(x)))
-        tube(g(-.027,.023,.014),g(.011,.027,.017),.0017,'glint',4,caps=False)
+            pad(h.at(t*.092,-.019,-.043),.019,.051,.043,'knit')
+            pad(h.at(t*.034,.094,-.017).yaw(t*.38),.034,.009,.019,'flesh')
+            tube(h(.11*t,.046,.012),h(.085*t,.051,-.008),.008,'strap',5)
+            tube(h(.097*t,.013,-.036),h(.067*t,.068,-.099),.007,'strap',5)
+            tube(h(.067*t,.068,-.099),h(.019*t,.082,-.122),.007,'strap',5)
+        tube(h(t*.013,.103,.004),h(t*.067,.07,.005),.006,skin,6)
+        # A thin doubly curved lens hugs the orbital arc. Only the upper
+        # edge carries a brow bar on the western shooting glasses.
+        def lens_point(i, upper):
+            x,y,w = [(.007,.115,.011),(.019,.115,.017),(.044,.106,.019),
+                     (.068,.088,.016),(.081,.064,.01),(.086,.048,.006)][i]
+            return h(t*x,y+(.004 if EAST else 0),-.015+upper*(w+(.004 if EAST else 0))+.001*i)
+        rows = [[B.bm.verts.new(lens_point(i,u)) for i in range(6)] for u in (-1,1)]
+        for i in range(5):
+            quad = [rows[0][i],rows[1][i],rows[1][i+1],rows[0][i+1]]
+            B.face(quad[::t],[(0,0),(0,.1),(.1,.1),(.1,0)],'glass')
+            for u in ((-1,1) if EAST else (1,)):
+                tube(lens_point(i,u),lens_point(i+1,u),.0035 if EAST else .0026,'black',5)
+        tube(lens_point(5,1),h(t*.092,-.029,.003),.004,'black',5)
+        tube(lens_point(0,1),h(0,.116,-.009),.0035,'black',5)
+        if EAST:
+            tube(lens_point(0,-1),lens_point(0,1),.003,'black',5)
+            tube(lens_point(5,-1),lens_point(5,1),.003,'black',5)
+    if not EAST:
+        tube(h(-.119,-.006,-.042),h(-.091,.089,-.079),.0029,'black',5)
+        tube(h(-.091,.089,-.079),h(-.044,.111,-.082),.004,'black',5)
+        tube(h(-.056,.107,-.081),h(-.031,.113,-.082),.007,'black',6)
+    mount = h.at(0,.119,.067).pitch(-.31)
+    loft(mount,[(-.026,.028,.008),(-.018,.03,.009),(.026,.018,.009)],'clamp' if EAST else 'pad',6,bevel=.29)
+    panel(mount.at(0,.01,.001),(.029,.007,.03),'black')
+    panel(mount.at(0,.015,.006),(.023,.005,.007),'edge')
+
+
+def rifle(w, short=False):
+    """Carbine family in bore coordinates. Short receivers share the same
+    furniture and controls, with a shorter stock, barrel and reflex optic."""
+    offset = .033 if short else 0.
+    def part(y,z,size,mat='steel',x=0.):
+        panel(w.at(x,y,z),size,mat,.29)
+    def rod(a,b,r,mat='steel',z=0.,x=0.,n=8):
+        loft(w.at(x,0,z).pitch(-pi/2),[(a,r,r),(b,r,r)],mat,n)
+    bore = w.pitch(-pi/2)
+    rear = .218-offset
+    part(.012,-.028,(.036,.023,.116),'black')
+    rod(.018,rear+.01,.014,'steel',.004)
     if EAST:
-        band(crown,.063,.126,.145,.032,'web',12)
+        tube(w(0,.019,-.072),w(0,rear-.03,-.008),.011,'black',7)
+        part(rear,-.007,(.037,.023,.052),'edge')
+        rod(.03,rear-.051,.016,'black',.004)
     else:
-        tube(h(-.126,.006,-.04),h(-.093,.107,-.084),.004,'black',5)
-        tube(h(-.093,.107,-.084),h(-.042,.119,-.083),.008,'black',5)
-    mount = h.at(0,.127,.114 if EAST else .057).pitch(-.28)
-    panel(mount,(.054,.032,.055),'pad',.35)
-    panel(mount.at(0,.018,.004),(.031,.012,.027),'black',.21)
-
-
-def rifle(w):
-    """Weapon basis starts at the butt plate. +Y is the bore axis."""
-    def rod(start, end, r, mat='steel', z=0., n=8, x=0.):
-        tube(w(x,start,z),w(x,end,z),r,mat,n)
-    def part(y,z,size,mat='steel',x=0.,corner=.24):
-        panel(w.at(x,y,z),size,mat,corner)
-    part(.009,-.025,(.046,.032,.137),'black',corner=.45)
+        loft(bore,[(.021,.019,.047,0,.025),(.055,.021,.038,0,.015),
+                   (.139-offset,.018,.022,0,.002)],'black',bevel=.37,hard=True)
+        part(.105-offset,-.029,(.025,.055,.011),'edge')
+    grip = .274-offset
+    mag_y = .405-1.52*offset
+    front = mag_y+.052
+    part((rear+front)/2,-.014,(.036,front-rear,.045))
+    loft(bore,[(rear,.018,.016,0,-.012),(rear+.026,.02,.018,0,-.012),
+               (front,.017,.015,0,-.012)],'steel',10,crease=(1,))
+    part(grip+.069,.006,(.004,.084,.015),'black',.019)
+    part(grip+.05,.004,(.005,.036,.006),'edge',.022)
     if EAST:
-        rod(.015,.245,.017,z=.006)
-        tube(w(0,.02,-.075),w(0,.19,-.006),.013,'black',6)
-        part(.215,-.009,(.049,.049,.069),'edge')
+        for j in range(4):
+            band(bore.at(0,-.011),rear+.054+j*.037,.021,.019,.006,'edge',10)
     else:
-        rod(.015,.244,.018,z=.001)
-        loft(w.at(0,.028,-.036).pitch(-pi/2),
-             [(0,.023,.05),(.051,.026,.045,0,-.009),(.148,.02,.027,0,-.023)],
-             'black',bevel=.26,hard=True)
-        part(.14,-.029,(.043,.061,.021),'edge')
-    part(.353,-.008,(.057,.278,.087),corner=.13)
-    rod(.228,.489,.029,z=.023)
-    part(.391,.014,(.009,.096,.022),'black',x=.029)
-    part(.367,.004,(.011,.049,.009),'edge',x=.035)
-    # A swept grip, trigger bow and segmented magazine with reinforced floor plate.
-    grip = w.at(0,.286,-.091).pitch(-.29)
-    panel(grip,(.039,.052,.127),'black',.41)
-    part(.336,-.074,(.016,.075,.01),'black')
-    part(.367,-.057,(.016,.012,.037))
-    mag = w.at(0,.42,-.039)
-    bend = .069 if EAST else .026
-    rows = [(-.19,.019,.046,0,bend),(-.174,.019,.046,0,bend*.82),
-            (-.103,.018,.042,0,bend*.27),(-.047,.018,.04,0,.004),(0,.019,.04)]
-    loft(mag,rows,['edge','black','black','black'],bevel=.23,crease=(1,))
+        tube(w(.018,grip+.025,.009),w(.032,grip-.003,.009),.008,'edge',6)
+        part(grip+.016,.004,(.014,.016,.026),'steel',.021)
+        loft(w.at(0,mag_y,-.032),[(-.034,.024,.043),(-.026,.023,.041),
+             (.011,.02,.038)],'steel',bevel=.25,crease=(1,))
+    loft(w.at(0,grip,-.035),[(-.109,.016,.022,0,-.029),(-.098,.018,.022,0,-.027),
+         (-.062,.016,.021,0,-.018),(0,.015,.021)],'black',bevel=.39)
+    part(grip+.039,-.062,(.013,.059,.007),'black')
+    part(grip+.067,-.046,(.013,.007,.037))
+    tube(w(0,grip+.041,-.031),w(0,grip+.036,-.052),.003,'black',4)
+    mag = w.at(0,mag_y,-.032)
+    curve = .073 if EAST else .023
+    def sweep(j,i,x,y,z):
+        # Turn the magazine floor normal along the tangent of the bend.
+        return x,y+curve*(z/.18)**2,z-(2*curve*z/.18**2)*y
+    loft(mag,[(z,.016 if j<2 else .015,.036 if j<2 else .034)
+              for j,z in enumerate((-.179,-.168,-.132,-.091,-.05,.005))],
+         ['edge','black','black','black','black'],bevel=.23,warp=sweep,crease=(1,))
+    for t in (-1,1):
+        if EAST:
+            for y in (-.017,.009):
+                line = [mag(*sweep(0,0,t*.015,y,z)) for z in (-.164,-.12,-.073,-.03)]
+                for a,b in zip(line,line[1:]):
+                    tube(a,b,.002,'edge',4)
+        else:
+            for z in (-.086,-.125,-.158):
+                tube(mag(*sweep(0,0,t*.015,-.031,z)),mag(*sweep(0,0,t*.015,.031,z)),.002,'edge',4)
+    stop = (.548 if short else .663) if EAST else (.562 if short else .706)
+    muzzle = .593 if short else .813
+    loft(bore,[(front-.007,.022,.025,0,.004),(front+.018,.024,.027,0,.004),
+         (stop,.022,.024,0,.004)],'black' if EAST else 'steel',8,phase=pi/8,hard=True)
+    for t in (-1,1):
+        for j in range(4 if short else 6):
+            part(front+.021+j*(stop-front-.031)/(3 if short else 5),-.005,
+                 (.003,.017 if short else .024,.007),'steel' if EAST else 'black',.022*t)
+    rod(stop-.005,muzzle+.012,.009)
+    rail_end = front if EAST else stop
+    part((rear+rail_end)/2,.031,(.022,rail_end-rear,.008),'black')
+    teeth = 10 if EAST else 19
+    for j in range(teeth):
+        part(rear+.01+j*(rail_end-rear-.02)/(teeth-1),.037,(.024,.011,.005),'edge')
     if EAST:
-        for s in (-1,1):
-            for j in (-1,1):
-                tube(mag(.019*s,.021*j,-.028),mag(.019*s,.021*j+.017,-.103),.0038,'edge',4,caps=False)
-                tube(mag(.019*s,.021*j+.017,-.103),mag(.019*s,.021*j+.059,-.176),.0038,'edge',4,caps=False)
+        rod(front-.01,stop+.016,.01,'steel',.025)
+        tube(w(0,stop+.005,.026),w(0,stop+.032,0),.011,'steel',7)
+        post = muzzle-.02
+        part(post,.021,(.012,.016,.048))
+        loft(bore.at(0,-.046),[(post-.005,.012,.012),(post+.005,.012,.012),
+             (post+.005,.009,.009),(post-.005,.009,.009),(post-.005,.012,.012)],
+             'black',10,caps=False,crease=(1,2,3))
     else:
-        for h in (-.097,-.143):
-            band(mag.at(0,.009 if h>-.12 else .018),h,.020,.044,.009,'web',bevel=.22)
-    stop = .68 if EAST else .721
-    loft(w.at(0,.474,-.004).pitch(-pi/2),[(0,.031,.043),(.037,.034,.046),
-         (stop-.474,.028,.039)],'steel',bevel=.44,hard=True)
-    for s in (-1,1):
-        for j in range(2 if COMPACT else 3):
-            part(.591+.037*j,.004,(.006,.026,.013),'black',.032*s,.4)
-    rod(stop,.825,.012)
-    part(stop+.011,.013,(.043,.037,.059),'black')
-    if EAST:
-        rod(.48,.713,.015,z=.04)
-        tube(w(0,.713,.04),w(0,.741,.003),.014,'steel',6)
-        part(.782,.031,(.018,.026,.071))
-    rod(.813,.884 if EAST else .865,.021,'edge')
-    rod(.845,.862,.022,'black')
-    rod(.865 if not EAST else .884,.867 if not EAST else .886,.014,'black')
-    if not COMPACT:
-        for s in (-1,1):
-            part(.843,.001,(.004,.019,.012),'black',.021*s)
-        # Front sight post and protective ears.
-        part(stop,.056,(.012,.015,.05),'steel')
-        for s in (-1,1):
-            part(stop,.053,(.006,.023,.047),'black',.017*s)
-    part(.435,.051,(.04,.417,.012),'black')
-    for j in range(5 if COMPACT else 8):
-        part(.25+.047*j,.059,(.044,.022,.009),'edge')
-    part(.331,.069,(.043,.084,.023))
-    rod(.277,.384,.032,'black',.101,10)
-    rod(.29,.367,.034,'steel',.101,10)
-    for a,b in ((.275,.278),(.383,.386)):
-        rod(a,b,.024,'lens',.101,10)
-    tube(w(.025,.332,.104),w(.043,.332,.104),.014,'edge',6)
+        part(stop+.006,.004,(.026,.028,.03),'black')
+        tube(w(0,stop-.077,-.023),w(0,stop-.122,-.061),.014,'black',7)
+    if short:
+        rod(.581,.721,.019)
+        for y in (.591,.605,.709):
+            band(bore,y,.02,.02,.007,'black')
+        rod(.721,.723,.009,'black')
+        rod(.434,.556,.013,'black',.004,.034)
+        rod(.53,.567,.016,'steel',.004,.034)
+        rod(.567,.568,.012,'glint',.004,.034)
+        part(.265,.045,(.045,.069,.016),'black')
+        sight = w.at(0,.267,.071).pitch(-pi/2)
+        loft(sight,[(-.012,.022,.023),(.012,.022,.023),(.012,.018,.019),(.006,.018,.019)],
+             ['steel','black','black'],bevel=.41,caps=False,crease=(1,2))
+        part(.271,.071,(.036,.003,.036),'glass')
+        rod(.273,.274,.003,'led',.071,0.,6)
+    else:
+        tip = .886 if EAST else .867
+        rod(muzzle,tip,.014 if EAST else .012)
+        rod(muzzle+.006,muzzle+.016,.015,'edge')
+        rod(tip,tip+.001,.008,'black')
+        for t in (-1,1):
+            for j in range(2 if EAST else 3):
+                part(muzzle+.026+j*(.021 if EAST else .009),0,
+                     (.003,.014 if EAST else .005,.014),'black',(.014 if EAST else .012)*t)
+        part(.321,.048,(.034,.072,.019),'steel')
+        optic = w.at(0,0,.072).pitch(-pi/2)
+        loft(optic,[(.265,.019,.019),(.28,.022,.022),(.324,.018,.018),
+             (.355,.025,.025),(.382,.025,.025)],['black','steel','steel','black'],10,crease=(1,2,3))
+        rod(.382,.383,.019,'lens',.072)
+        rod(.264,.265,.015,'glass',.072)
+        tube(w(.015,.321,.074),w(.028,.321,.074),.009,'edge',7)
+    return w.at(-.006,.46,-.048),w.at(.008,grip,-.084)
 
 
-def arm(s, shoulder, hand, prone, support=False):
+def control(s):
+    return Frame((-.12 if s<0 else .218,.464,.85))
+
+
+def arm(s, shoulder, hand, prone, support=False, duty=None):
     goal = hand.p
     reach = (goal-shoulder).normalized()
     length = (goal-shoulder).length
@@ -635,23 +823,42 @@ def arm(s, shoulder, hand, prone, support=False):
     wrist = goal+(elbow-goal).normalized()*.07
     sleeve,l = segment(shoulder,elbow)
     cuff,m = segment(elbow,wrist)
-    loft(sleeve,[(-.067,.052,.061),(-.03,.084,.089),(.03,.096,.093),
-                 (.25*l,.091,.088),(.53*l,.084,.083),(.67*l,.081,.084),
+    loft(sleeve,[(-.067,.058,.064),(-.03,.083,.085),(.03,.089,.088),
+                 (.25*l,.086,.084),(.53*l,.079,.078),(.67*l,.081,.084),
                  (.753*l,.072,.075),(.823*l,.077,.081),(.951*l,.072,.072),
-                 (l+.03,.058,.055)],'cloth',7)
-    loft(sleeve,[(.295*l,.092,.0895),(.505*l,.087,.086)],'tape',7,caps=False)
+                 (l+.03,.058,.055)],'cloth',9)
+    loft(sleeve,[(.31*l,.088,.086),(.486*l,.083,.082)],'tape',9,caps=False)
     loft(cuff,[(-.036,.06,.056),(.012,.072,.073),(.18*m,.076,.077),
                (.32*m,.072,.072),(.49*m,.063,.064),(.61*m,.069,.066),
-               (.72*m,.058,.059),(.87*m,.061,.054),(m,.044,.046)],'cloth',7)
+               (.72*m,.058,.059),(.87*m,.061,.054),(m,.044,.046)],'cloth',9)
     band(cuff,m-.005,.05,.047,.04,'web')
+    if duty == 'gunner':
+        # Palm to the outside, fingers hooked across the front of the grip.
+        grip = control(s)
+        tube(wrist,goal,.031,'glove',7,end=.023)
+        pad(hand,.026,.037,.049,'glove')
+        for z in (-.03,-.01,.01,.03):
+            tube(grip(.044*s,.02,z),grip(.014*s,.034,z),.011,'glove',5)
+            tube(grip(.014*s,.034,z),grip(-.016*s,.028,z),.01,'web',5)
+        tube(grip(.042*s,-.021,.014),grip(.006*s,-.034,.033),.013,'glove',6)
+        return
+    if duty == 'loader':
+        # Palm cradles the underside, fingertips curl up the far wall.
+        tube(wrist,goal,.035,'glove',7,end=.027)
+        pad(hand,.042,.045,.027,'glove')
+        for y in (-.03,-.01,.01,.03):
+            tube(hand(-.022,y,.009),hand(-.064,y,.029),.011,'glove',5)
+            tube(hand(-.064,y,.029),hand(-.086,y,.059),.011,'web',5)
+        tube(hand(.027,-s*.026,0),hand(.064,-s*.036,.045),.014,'glove',6)
+        return
     tube(wrist,goal,.038,'glove',7,end=.044)
-    pad(hand,.047,.055,.049,'glove',7)
+    pad(hand,.042,.045,.043,'glove',8)
     for k in range(3):
         a=(k-1)*.022
         if support:
-            tube(hand(-.024,a,-.023),hand(.039,a,-.019),.013,'web',4)
+            tube(hand(-.029,a,-.032),hand(.034,a,-.03),.012,'web',6)
         else:
-            tube(hand(-.026,.031,a),hand(.032,.034,a),.012,'web',5)
+            tube(hand(-.027,.036,a),hand(.03,.038,a),.012,'web',6)
     tube(hand(-s*.034,-.03,.012),hand(-s*.04,.016,.032),.014,'glove',5)
 
 
@@ -683,11 +890,11 @@ def fighter(pose,i):
                (.72*l,.067,.069),(l,.067,.067)],'knit' if EAST else 'web')
     head(skull)
     if operator:
-        targets = (Frame((-.12,.479,.858)),Frame((.258,.495,.864)))
+        targets = [control(s).at(s*.044,0,0) for s in (-1,1)]
     elif loader:
-        spare = Frame((-.075,.388,.729)).yaw(.87).pitch(.39)
+        spare = Frame((-.045,.439,.795)).yaw(1.45).pitch(.21)
         canister(spare,True)
-        targets = (spare.at(0,-.302,-.092), spare.at(0,.26,-.09))
+        targets = [spare.at(.009,y,-.106) for y in (-.28,.285)]
         sling = Frame((.248,-.159,1.005)).yaw(.32).pitch(-1.275)
         rifle(sling)
         tube(body(.14,.035,.506),sling(0,.49,.04),.014,'web',5)
@@ -701,68 +908,108 @@ def fighter(pose,i):
             gun = Frame(shoulder+V((.137,.008,.036))).yaw(-.225).pitch(-.276)
         else:
             gun = Frame(shoulder+V((.126,.014,.048))).yaw(-.113).pitch(.012 if i!=2 else .032)
+        start = len(B.bm.verts)
         rifle(gun)
+        if pose=='crouched' and i==0:
+            B.weapon = start,len(B.bm.verts)
         targets = (gun.at(-.008,.549 if prone else .506,-.038),gun.at(.008,.274,-.087))
     for s, hand in zip((-1,1),targets):
-        arm(s,body(s*.205,0,.493),hand,prone,s==-1 or loader)
+        arm(s,body(s*.205,0,.493),hand,prone,s==-1,
+            'gunner' if operator else 'loader' if loader else None)
 
 
 def canister(w,spare=False):
     # Longitudinal rings on a common axis keep the metal bands fully concentric.
     length = .57 if spare else .625
     shaft = w.pitch(-pi/2)
-    loft(shaft,[(-length,.096,.096),(-length+.026,.105,.105),(-length+.073,.091,.091),
-                (length-.073,.091,.091),(length-.026,.105,.105),(length,.096,.096)],
-         ['black','clamp','tube','clamp','black'],12,crease=(1,2,3,4))
+    profile = [(0,.082),(.009,.092),(.032,.092),(.041,.087),(.067,.078),
+               (.155,.078),(length-.163,.078)]
+    loft(shaft,[(-length+a,r,r) for a,r in profile]+[(length-a,r,r) for a,r in reversed(profile)],
+         ['black','black','steel','clamp']+['tube']*5+['clamp','steel','black','black'],12,
+         crease=(1,2,3,4,9,10,11,12),
+         tone=lambda j,i:(.72 if j in (4,6,7,9) else .93)+.07*sin(i*4+j*3))
     for s in (-1,1):
         t = s*length
-        tube(w(0,t,0),w(0,t+.008*s,0),.081,'clamp',12,end=.076)
+        tube(w(0,t,0),w(0,t+.008*s,0),.072,'clamp',12,end=.068)
+        for offset in (.012,.021,.03):
+            band(shaft,t-s*offset,.095,.095,.004,'sole',12)
         for h in (.142,length-.139):
-            band(shaft,s*h,.096,.096,.031,'clamp',12)
-        band(shaft,s*(length-.093),.094,.094,.012,'trim',12)
+            band(shaft,s*h,.082,.082,.023,'steel',12)
+            band(shaft,s*(h+.009),.083,.083,.003,'edge',12)
+        band(shaft,s*(length-.093),.08,.08,.009,'trim',12)
+        for j in range(2):
+            band(shaft,s*(length-.184-.023*j),.081,.081,.008,'clamp',12)
+        panel(w.at(.08,s*.142,0),(.014,.059,.035),'black')
+        panel(w.at(.089,s*.142,0),(.008,.04,.014),'edge')
+        for j,width in enumerate((.027,.012,.006,.019)):
+            panel(w.at(s*.078,s*(.237+j*.034),0),(.002,width,.019),'trim' if j!=1 else 'black')
+    for t in (-1,1):
+        tube(w(0,.14*t,.074),w(0,.101*t,.109),.009,'clamp',6)
+    tube(w(0,-.103,.109),w(0,.103,.109),.011,'black',7)
     if not spare:
-        for i in range(7):
-            band(shaft,(i-3)*.031,.095,.095,.013,'pad',12)
-        tube(w(0,length+.006,0),w(0,length+.011,0),.066,'black',12)
-        tube(w(0,length+.011,0),w(0,length+.015,0),.055,'clamp',12)
+        for i in range(5):
+            band(shaft,(i-2)*.035,.082,.082,.009,'clamp',12)
+        loft(shaft,[(length+.006,.066,.066),(length+.011,.066,.066),
+             (length+.015,.055,.055)],['black','clamp'],12,crease=(1,))
 
 
 def launcher():
     base = Frame((.28,.675,.71))
     for dx,dy in ((-.52,.328),(.51,.291),(.119,-.607)):
         foot = base.at(dx,dy,-.69).yaw(math.atan2(dx,dy))
-        panel(foot,(.12,.16,.04),'clamp',.37)
+        loft(foot,[(-.02,.053,.077),(-.009,.051,.074),(.014,.031,.044,0,-.011)],
+             ['black','clamp'],bevel=.4,crease=(1,))
+        panel(foot.at(0,.063,.002).pitch(.34),(.092,.018,.026),'edge')
         a,b = base(dx*.11,dy*.11,-.016),foot(0,0,.019)
         stock,l = segment(a,b)
-        loft(stock,[(0,.041,.041),(.43*l,.041,.041),(.46*l,.029,.029),(l,.027,.027)],
-             ['tube','black','edge'],8,crease=(1,2))
-        band(stock,l*.42,.046,.046,.054,'clamp')
+        loft(stock,[(0,.033,.033),(.43*l,.031,.031),(.46*l,.022,.022),(l,.018,.018)],
+             ['clamp','black','steel'],8,crease=(1,2))
+        band(stock,l*.42,.036,.036,.046,'steel')
+        band(stock,l*.399,.037,.037,.005,'edge')
+        band(stock,l*.47,.025,.025,.015,'black')
+        panel(stock.at(.034,0,l*.42),(.018,.026,.048),'edge')
+        band(stock,l*.948,.023,.023,.021,'clamp')
         tube(base(0,0,-.204),stock(0,0,l*.44),.012,'clamp',6)
     tube(base(0,0,-.237),base(0,0,.136),.056,'clamp',10)
-    for z,r,h,m in ((0,.123,.09,'tube'),(.078,.108,.046,'black'),(.128,.09,.052,'tube')):
+    for z,r,h,m in ((0,.123,.09,'steel'),(.078,.108,.046,'black'),(.128,.09,.052,'clamp')):
         tube(base(0,0,z-h*.5),base(0,0,z+h*.5),r,m,12)
-    panel(base.at(0,0,.192),(.259,.304,.147),'clamp',.27,True)
+    panel(base.at(0,0,.192),(.259,.304,.147),'steel',.27,True,scale=2.4)
     tube(base(-.156,0,.194),base(.157,0,.194),.064,'edge',10)
-    w=base.at(0,.065,.336).pitch(.081)
+    for t in (-1,1):
+        tube(base(t*.151,0,.194),base(t*.17,0,.194),.049,'clamp',12)
+        tube(base(t*.169,0,.194),base(t*.177,0,.194),.027,'black',8)
+    for j in range(10):
+        a = j*TAU/10
+        panel(base.at(.105*sin(a),.105*cos(a),.078).yaw(a),(.022,.014,.036),'edge')
+    w=base.at(0,.065,.426).pitch(.081)
     canister(w)
     for d in (-.147,.147):
-        band(w.pitch(-pi/2),d,.106,.106,.042,'black',12)
-        panel(w.at(0,d,-.099),(.174,.05,.095),'tube',.22)
+        band(w.pitch(-pi/2),d,.086,.086,.028,'steel',12)
+        panel(w.at(0,d,-.134),(.174,.05,.148),'clamp',.22)
+        tube(w(-.095,d,-.113),w(.095,d,-.113),.021,'steel',8)
     # The sight projects back to the gunner's right eye.
     sight=base.at(-.219,-.072,.322).pitch(.052)
-    panel(sight,(.248,.362,.196),'tube',.26,True)
-    panel(sight.at(0,.173,0),(.231,.062,.174),'clamp')
-    for x,r in ((-.048,.055),(.057,.036)):
-        tube(sight(x,.193,.01),sight(x,.242,.01),r,'black',12)
-        tube(sight(x,.236,.01),sight(x,.246,.01),r*.78,'edge',12)
-        tube(sight(x,.246,.01),sight(x,.247,.01),r*.64,'lens',12)
-    tube(sight(0,-.158,0),sight(0,-.251,0),.041,'black',10,end=.056)
-    panel(sight.at(-.123,-.028,0),(.022,.169,.126),'clamp')
+    loft(sight.pitch(-pi/2),[(-.18,.077,.062),(-.132,.102,.085),(.091,.111,.083),
+         (.16,.103,.08),(.183,.094,.07)],['steel','tube','clamp','black'],bevel=.45,crease=(1,3),
+         tone=lambda j,i:.88+.1*cos(3*i+j))
+    panel(sight.at(0,.173,0),(.202,.046,.147),'clamp')
+    for x,r in ((-.042,.05),(.052,.031)):
+        loft(sight.at(x,0,.01).pitch(-pi/2),[(.193,r,r),(.257,r,r),(.257,r*.83,r*.83),
+             (.23,r*.83,r*.83)],['black','clamp','black'],12,crease=(1,2),caps=False)
+        loft(sight.at(x,0,.01).pitch(-pi/2),[(.227,r*.85,r*.85),(.231,r*.78,r*.78),
+             (.233,r*.68,r*.68),(.235,r*.43,r*.43)],['black','lens','glass'],12,crease=(1,))
+        glint = sight.at(x-r*.32,0,.01+r*.31).pitch(-pi/2)
+        loft(glint,[(.233,r*.08,r*.08),(.236,r*.065,r*.065)],'glint',5)
+    tube(sight(0,-.158,0),sight(0,-.237,0),.041,'black',10,end=.056)
+    tube(sight(0,-.237,0),sight(0,-.255,0),.056,'black',12,end=.047)
+    panel(sight.at(-.108,-.028,0),(.022,.169,.126),'clamp')
     for j in range(4):
-        panel(sight.at(-.139,-.036+j*.031,0),(.015,.014,.098),'edge')
-    for x in (-.12,.258):
-        tube(base(-.04,0,.16),V((x,.495,.918)),.022,'clamp',7)
-        tube(V((x,.495,.918)),V((x,.478,.794)),.023,'black',7)
+        panel(sight.at(-.123,-.036+j*.031,0),(.015,.014,.098),'edge')
+    for s in (-1,1):
+        grip = control(s)
+        tube(base(-.04,0,.16),grip(0,0,.074),.02,'steel',7)
+        tube(grip(0,0,-.06),grip(0,0,.074),.018,'black',8)
+        band(grip,.062,.022,.022,.012,'edge')
 
 
 def parapet():
@@ -814,11 +1061,17 @@ def clear_scene():
             bpy.data.meshes.remove(mesh)
 
 
+def settle_prone(bm):
+    # Compress fabric against the ground without collapsing triangles.
+    for v in bm.verts:
+        if v.co.z < .015 and abs(v.co.z)>1.e-6:
+            v.co.z = .015*math.exp((v.co.z-.015)/.015)
+
+
 def assemble(pose, faction):
-    global B,EAST,COMPACT
+    global B,EAST
     clear_scene()
     EAST = faction=='severia'
-    COMPACT = pose in ('prone','atgm')
     M.update(cloth=M[faction.title()+' ripstop'],vest=M[faction.title()+' PALS'],
              steel=M['Parkerized steel'])
     for label in ('Tape','Ring','Web','Pad','Cord'):
@@ -827,10 +1080,7 @@ def assemble(pose, faction):
         B = Surface()
         fighter(pose,i)
         if pose=='prone':
-            # Compress soft cloth against the ground without moving the skeleton.
-            for v in B.bm.verts:
-                if v.co.z<.015:
-                    v.co.z = max(0, v.co.z)**2/.015
+            settle_prone(B.bm)
         if i==0 and pose=='atgm':
             launcher()
         B.finish(('Point','Left','Right')[i],(x,y,0),a)
@@ -855,6 +1105,8 @@ def audit(path):
         assert magic==b'glTF' and version==2 and size==path.stat().st_size and kind==b'JSON'
         g = json.loads(f.read(length))
         bin_offset = f.tell()+8
+        f.seek(bin_offset)
+        binary = f.read()
         for img in g['images']:
             view = g['bufferViews'][img['bufferView']]
             f.seek(bin_offset+view.get('byteOffset',0))
@@ -863,19 +1115,39 @@ def audit(path):
     assert len(g['images'])==(12 if 'prone' in path.name else 9)
     nodes = [n for n in g['nodes'] if n['name']=='tactical-ring']
     assert len(nodes)==1 and len(g['meshes'][nodes[0]['mesh']]['primitives'])==1
+    def data(index):
+        entry = g['accessors'][index]
+        view = g['bufferViews'][entry['bufferView']]
+        dtype = {5121:'u1',5123:'<u2',5125:'<u4',5126:'<f4'}[entry['componentType']]
+        offset = view.get('byteOffset',0)+entry.get('byteOffset',0)
+        assert 'byteStride' not in view
+        return np.frombuffer(binary,dtype,view['byteLength']//np.dtype(dtype).itemsize,
+                             offset).reshape(entry['count'],-1)
+
     count, bounds = 0,[]
     for mesh in g['meshes']:
         for p in mesh['primitives']:
             assert p.get('mode',4)==4
             a = p['attributes']
-            assert {'NORMAL','TANGENT','TEXCOORD_0','POSITION'} <= a.keys()
-            count += g['accessors'][p['indices']]['count']//3
+            assert {'NORMAL','TANGENT','TEXCOORD_0','POSITION','COLOR_0'} <= a.keys()
+            tri = data(p['indices']).reshape(-1,3)
+            count += len(tri)
+            xyz,uv,norm,tan,color = (data(a[k]) for k in ('POSITION','TEXCOORD_0','NORMAL','TANGENT','COLOR_0'))
+            assert all(len(t)==len(xyz) and np.isfinite(t).all() for t in (xyz,uv,norm,tan,color))
+            assert np.allclose(np.linalg.norm(norm,axis=1),1,atol=.001)
+            if mesh['name']=='tactical-ring':
+                assert np.all(color == (np.iinfo(color.dtype).max if color.dtype.kind=='u' else 1))
+            x,y,z = xyz[tri].transpose(1,0,2)
+            assert np.all(np.linalg.norm(np.cross(y-x,z-x),axis=1)>1e-11)
+            x,y,z = uv[tri].transpose(1,0,2)
+            u,v = y-x,z-x
+            assert np.all(np.abs(u[:,0]*v[:,1]-u[:,1]*v[:,0])>1e-11)
             pos = g['accessors'][a['POSITION']]
             bounds.extend([pos['min'],pos['max']])
     lo,hi = np.min(bounds,axis=0),np.max(bounds,axis=0)
     fmt = lambda vec: '('+', '.join(f'{x:.5f}' for x in vec)+')'
     print(f'{path.name} | {count:,} triangles | Y-up {fmt(lo)} to {fmt(hi)} | {size:,} bytes',flush=True)
-    assert 10000<=count<=17500 and abs(lo[1])<.0001, (path,count,lo)
+    assert 10000<=count<=36000 and size<9.5*1024**2 and abs(lo[1])<.0001, (path,count,lo)
 
 
 def export_team(path):
@@ -895,7 +1167,8 @@ def export_team(path):
             socket.default_value = 1.
         result = bpy.ops.export_scene.gltf(filepath=str(path),export_format='GLB',export_yup=True,
             export_texcoords=True,export_normals=True,export_tangents=True,export_materials='EXPORT',
-            export_animations=False,export_image_format='AUTO')
+            export_animations=False,export_image_format='AUTO',
+            export_vertex_color='ACTIVE',export_attributes=True)
         assert result=={'FINISHED'}
     finally:
         for tree,source,target in links:
@@ -1005,7 +1278,7 @@ def preview(folder):
         x,y = width*(i%2),800*(i//2)
         with Image.open(scene.render.filepath) as tile_image:
             sheet.paste(tile_image,(x,y))
-        stripe = '#ffbc05' if faction=='orelia' else '#ff3446'
+        stripe = '#efae19' if faction=='orelia' else '#ff3446'
         draw.rectangle((x+28,y+height+22,x+71,y+height+41),fill=stripe)
         draw.text((x+90,y+height+31),faction.upper()+'    /    '+pose.upper(),
                   font=font,fill='#eff1ee',anchor='lm')
