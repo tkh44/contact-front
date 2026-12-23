@@ -32,7 +32,8 @@ const paths = {
   view:'M2 9V3h6M16 3h6v6M22 15v6h-6M8 21H2v-6M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
   intel:'M4 18h16M6 18v-8a6 6 0 0 1 12 0v8M12 1v3M12 8v4m0 2v1M2 21h20',
   clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 6v6l4 2',
-  load:'M4 12h4l3 4h2l3-4h4M3 13l3-9h12l3 9v7H3Z'
+  load:'M4 12h4l3 4h2l3-4h4M3 13l3-9h12l3 9v7H3Z',
+  place:'M12 2v4m0 12v4M2 12h4m12 0h4M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8'
 };
 function icon(key) {
   return `<svg class="brief-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
@@ -119,8 +120,11 @@ export function boardMarkup(side, saveLabel, locations = null) {
         </div>
         <p class="brief-intent">${brief.intent}</p>
         <div class="launch-orders">
-          ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : isAxle ? `<button class="launch" id="quick-battle">Start escort ${icon('arrow')}</button>` : `
+          ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : isAxle ? `
+            <button class="launch" id="quick-battle">Start escort ${icon('arrow')}</button>
+            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Place units <small>Close Combat</small></span></button>` : `
             <button class="launch" id="${isOrchard ? 'guided-battle' : 'quick-battle'}">${isOrchard ? 'Guided battle' : 'Deploy platoon'} ${icon('arrow')}</button>
+            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Place units <small>Close Combat</small></span></button>
             <button id="custom-battle">${icon('sliders')}Plan deployment</button>
             ${isOrchard ? `<button id="quick-battle">${icon('arrow')}Deploy platoon</button>`
               : `<button id="guided-battle">${icon('guide')}Guided battle</button>`}`}

@@ -174,3 +174,170 @@ test('the AI pairs compatible teams at deployment without sending a second order
     if (variant) advance(s,14*hz+30-s.tick);
   }
 });
+
+const { inspectTransport, BOARD_RANGE } = require('./simCore.js');
+const { isInSetupZone } = require('./mapData.js');
+
+test('transport inspection reports the manifest, eligibility and best candidate without issuing orders', () => {
+  const {s, rifles, scouts, ifv, truck} = mobile();
+  const before = structuredClone(s);
+  const empty = inspectTransport(s, null, truck.id);
+  assert.equal(empty.reason, 'NO_TEAM');
+  assert.equal(empty.reasonText, 'Empty · 0/3 seats');
+  assert.deepEqual([empty.seats, empty.freeSeats, empty.passengerId, empty.passengerCount], [3,3,null,0]);
+  const large = inspectTransport(s, rifles.id, truck);
+  assert.equal(large.reason, 'TOO_LARGE');
+  assert.equal(large.reasonText, 'Too full: 7 soldiers > 3 seats');
+  assert.equal(large.canBoard, false);
+  assert.equal(inspectTransport(s, scouts, s.units.find(u=>u.faction==='severia' && u.seats)).reason, 'ENEMY_VEHICLE');
+  assert.equal(inspectTransport(s, scouts, s.units.find(u=>u.modelKey==='tank')).reason, 'NOT_TRANSPORT');
+  assert.equal(inspectTransport(s, scouts, {...truck, alive:false}).reason, 'VEHICLE_DEAD');
+  assert.equal(inspectTransport(s, s.units.find(u=>u.crewWeapon==='mortar'), truck).reason, 'INELIGIBLE_UNIT');
+  assert.equal(inspectTransport(s, [truck, ifv, rifles, scouts], truck).teamId, scouts.id);
+  const best = inspectTransport(s, [truck.id, scouts.id, rifles.id, ifv.id], ifv);
+  assert.deepEqual([best.teamId,best.teamSize,best.immediate,best.needsApproach], [rifles.id,7,true,false]);
+  const far = inspectTransport(s, scouts, ifv);
+  assert.ok(far.distance > 60 && far.canBoard && !far.immediate && far.needsApproach);
+  assert.equal(inspectTransport(s, {...scouts, moraleState:'Pinned'}, ifv).reason, 'BOARD_UNDER_FIRE');
+  assert.equal(inspectTransport(s, {...scouts, assaultTicks:1}, ifv).reason, 'BOARD_UNDER_FIRE');
+  assert.deepEqual(s, before);
+
+  stepGameState(s, [ride(rifles,truck)]);
+  assert.ok(s.events.some(e=>e.type==='ORDER_REJECTED' && e.reason==='NO_SEATS' &&
+    e.reasonCode==='TOO_LARGE' && e.reasonText===large.reasonText));
+  stepGameState(s, [ride(rifles,ifv)]);
+  const loaded = inspectTransport(s, scouts, ifv);
+  assert.equal(loaded.reason, 'OCCUPIED');
+  assert.equal(loaded.reasonText, 'Already carrying Rifles (7/8)');
+  assert.deepEqual([loaded.passengerId,loaded.passengerLabel,loaded.passengerCount,loaded.freeSeats], [rifles.id,'Rifles',7,1]);
+  assert.equal(inspectTransport(s, null, ifv).reasonText, 'Carrying Rifles (7/8)');
+  assert.equal(inspectTransport(s, rifles, truck).reasonText, 'Already aboard a transport');
+});
+
+function pickupRange() {
+  const opts = {oreliaLoadout:['otf_rifle','otf_ifv','otf_scout'], severiaLoadout:['sga_command']};
+  const s = createGameState(opts);
+  const [team,car,other] = s.units;
+  const setup = [team,car,other].map((u,i) => ({
+    cmd:'DEPLOY_PLACE', faction:'orelia', unitId:u.id, x:[90,170,146][i], z:245, facingYaw:Math.PI/2
+  }));
+  stepGameState(s, setup);
+  return {s,opts,team,car,other,setup};
+}
+
+function moveUnit(u, orderType, x, z) {
+  return {cmd:'ORDER_UNITS', faction:u.faction, unitIds:[u.id], orderType, x, z};
+}
+
+for (const kind of ['BOARD', 'ORDER_UNITS']) {
+  test(kind+' approaches from 80m away, stops at the ramp and replays mid-route and aboard', () => {
+    const {s,opts,setup,team,car} = pickupRange();
+    const log = createReplayRecorder(opts);
+    log.record(1, setup);
+    const pickup = kind === 'BOARD' ? ride(team,car) :
+      {...moveUnit(team,'BOARD'), unitIds:[car.id,team.id], boardVehicleId:car.id};
+    const orders = [{cmd:'START_BATTLE'}, pickup];
+    log.record(1, orders);
+    stepGameState(s, orders);
+    assert.equal(team.boardTargetId, car.id);
+    assert.equal(team.order, 'FAST_MOVE');
+    assert.ok(s.events.some(e=>e.type==='BOARD_APPROACH' && e.vehicleId===car.id && e.unitId===team.id));
+    assert.equal(team.carrierId, null);
+    const hash = computeStateHash(s);
+    assert.equal(hash, computeStateHash(stepReplayPlayback(JSON.parse(JSON.stringify(log.toJSON())), 1)));
+    team.boardTargetId = null;
+    assert.notEqual(computeStateHash(s), hash);
+    team.boardTargetId = car.id;
+    let distance;
+    while (team.boardTargetId && s.tick < hz*30) {
+      distance = Math.hypot(team.x-car.x, team.z-car.z);
+      stepGameState(s);
+    }
+    assert.ok(distance > BOARD_RANGE && distance < BOARD_RANGE + .5);
+    assert.equal(team.carrierId, car.id);
+    assert.equal(car.passengerId, team.id);
+    assert.equal(team.boardTargetId, null);
+    assert.ok(s.events.some(e=>e.type==='BOARDED'));
+    assert.deepEqual([team.x,team.y,team.z,team.speed], [car.x,car.y,car.z,0]);
+    assert.ok(team.soldiers.every(p=>p.worldX===car.x && p.worldZ===car.z));
+    const replay = JSON.parse(JSON.stringify(log.finalize(s)));
+    const playback = stepReplayPlayback(replay, replay.finalTick);
+    assert.equal(computeStateHash(playback), replay.finalHash);
+    assert.equal(playback.units[0].carrierId, car.id);
+  });
+}
+
+test('riders track a moving ramp, wait for a halt and board at its new position', () => {
+  const {s,team,car} = pickupRange();
+  const initial = car.x;
+  stepGameState(s, [{cmd:'START_BATTLE'}, ride(team,car), moveUnit(car,'MOVE',222,245)]);
+  let replanned = false;
+  while (team.boardTargetId && s.tick < 60*hz) {
+    if (team.waypoints.at(-1)?.x > initial + 5) replanned = true;
+    if (car.waypoints.length || car.speed > .3) assert.equal(car.passengerId, null);
+    stepGameState(s);
+  }
+  assert.ok(replanned && car.x > 215);
+  assert.equal(car.waypoints.length, 0);
+  assert.ok(car.speed <= .3);
+  assert.equal(car.passengerId, team.id);
+});
+
+test('a replacement order or failed pickup cancels the approach and its old destination', () => {
+  for (const cause of ['STOP','MOVE','filled','destroyed','rout','suppressed','panic','immobilized']) {
+    const {s,team,car,other} = pickupRange();
+    stepGameState(s, [{cmd:'DEPLOY_PLACE',unitId:other.id,x:180,z:245},{cmd:'START_BATTLE'},ride(team,car)]);
+    assert.equal(team.boardTargetId, car.id);
+    const orders = [];
+    if (cause === 'STOP' || cause === 'MOVE') orders.push(moveUnit(team,cause,60,245));
+    if (cause === 'filled') orders.push(ride(other,car));
+    if (cause === 'destroyed') car.alive = false;
+    if (cause === 'rout') team.morale = 5;
+    if (cause === 'suppressed') team.suppression = 70;
+    if (cause === 'panic') team.suppression = 95;
+    if (cause === 'immobilized') team.immobilized = true;
+    stepGameState(s, orders);
+    assert.equal(team.boardTargetId, null, cause);
+    assert.equal(team.carrierId, null, cause);
+    if (cause === 'MOVE') assert.equal(team.waypoints.at(-1).x, 60);
+    else assert.deepEqual([team.order,team.waypoints.length], ['IDLE',0], cause);
+    if (cause === 'STOP' || cause === 'MOVE') continue;
+    const reason = cause === 'filled' ? 'NO_SEATS' : cause === 'destroyed' ? 'VEHICLE_DEAD' : 'BOARD_UNDER_FIRE';
+    assert.ok(s.events.some(e=>e.type==='ORDER_REJECTED' && e.unitId===team.id && e.reason===reason), cause);
+  }
+});
+
+test('setup boarding requires both units in zone, vacates a house and unloads inside the boundary', () => {
+  const {s,team,car} = pickupRange();
+  const b = {...s.buildings[0], id:'setup_house', x:90, z:245, garrisonIds:[]};
+  s.buildings.push(b);
+  stepGameState(s, [{cmd:'DEPLOY_PLACE',unitId:team.id,buildingId:b.id}]);
+  assert.equal(team.garrisonBuildingId,b.id);
+  const info = inspectTransport(s, team, car);
+  assert.ok(info.canBoard && info.immediate && !info.needsApproach && info.distance > BOARD_RANGE);
+  for (const u of [team,car]) {
+    u.z = 190;
+    assert.equal(inspectTransport(s,team,car).reason, 'OUTSIDE_SETUP_ZONE');
+    stepGameState(s, [ride(team,car)]);
+    assert.equal(car.passengerId, null);
+    u.z = 245;
+  }
+  for (const cmd of ['DISMOUNT','DISEMBARK']) {
+    const pickup = cmd === 'DISMOUNT' ? ride(team,car) : {...moveUnit(team,'BOARD'),targetUnitId:car.id};
+    stepGameState(s, [pickup]);
+    assert.equal(team.carrierId,car.id);
+    assert.equal(team.garrisonBuildingId,null);
+    assert.equal(team.garrisonedBuildingId,null);
+    assert.deepEqual(b.garrisonIds,[]);
+    stepGameState(s, [{cmd:'DEPLOY_PLACE',unitId:car.id,x:180,z:310,facingYaw:Math.PI}]);
+    assert.deepEqual([team.x,team.y,team.z], [car.x,car.y,car.z]);
+    assert.ok(team.soldiers.every(p=>p.worldX===car.x && p.worldZ===car.z));
+    stepGameState(s, [ride(team,car,cmd)]);
+    assert.equal(team.carrierId,null);
+    assert.equal(team.boardTargetId,null);
+    assert.equal(car.passengerId,null);
+    assert.ok(isInSetupZone(team.faction,team.x,team.z));
+    assert.ok(s.events.some(e=>e.type==='DISEMBARKED'));
+    assert.equal(s.tick,0);
+  }
+});

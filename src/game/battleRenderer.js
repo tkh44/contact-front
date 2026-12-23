@@ -2,7 +2,7 @@ import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, dressHouse, dressFlats } from './village.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
-import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
+import { tacticalPreview, plannedPoint, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
 // Owns 960m × 640m Siversk Steel Bridge 3D terrain, animated river water, async 1K PBR .glb pool,
@@ -448,7 +448,9 @@ export class BattleRenderer {
     this._leftDrag = null; // { startX, startY, curX, curY, active, shiftKey }
     this._panDrag = null; // { lastX, lastY }
     this._rightDrag = null; // { anchorX, anchorY, anchorZ, curX, curZ, facingYaw, targetUnitId, buildingId, coverSpots, dragged, shiftKey }
-    this._hoverWorld = { x: 0, y: 0, z: 0, hoverUnitId: null, buildingId: null };
+    this._hoverWorld = { x: 0, y: 0, z: 0, hoverUnitId: null, friendlyUnitId: null, buildingId: null };
+    this._deployPreview = null;
+    this._transportHover = null;
 
     // Scratch vectors (zero per-frame GC churn)
     this._tmpA = new THREE.Vector3();
@@ -1419,16 +1421,30 @@ export class BattleRenderer {
             pbrRoughness = mix(pbrRoughness,.52+.36*rim,soil);
           }
 
-          // Subtle setup-zone boundary stripe during 'deploy' phase
+          // Signed distances to the four setup boundaries, in world metres.
           if (uDeployPhase > 0.5) {
-            float zMin = uPlayerIsOrelia > 0.5 ? ${MapData.SETUP_ZONES.orelia.minZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.minZ.toFixed(1)};
-            float zMax = uPlayerIsOrelia > 0.5 ? ${MapData.SETUP_ZONES.orelia.maxZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.maxZ.toFixed(1)};
-            float xLimit = ${MapData.SETUP_ZONES.orelia.maxX.toFixed(1)};
-            if (wp.y >= zMin && wp.y <= zMax && abs(wp.x) <= xLimit) {
-              float edgeDist = min(min(wp.y - zMin, zMax - wp.y), xLimit - abs(wp.x));
-              float border = 1.0 - smoothstep(0.0, 2.4, edgeDist);
-              vec3 facTint = uPlayerIsOrelia > 0.5 ? vec3(0.95, 0.75, 0.20) : vec3(0.90, 0.26, 0.26);
-              blended = mix(blended, facTint, border * 0.55 + 0.05);
+            bool south = uPlayerIsOrelia > 0.5;
+            float xMin = south ? ${MapData.SETUP_ZONES.orelia.minX.toFixed(1)} : ${MapData.SETUP_ZONES.severia.minX.toFixed(1)};
+            float xMax = south ? ${MapData.SETUP_ZONES.orelia.maxX.toFixed(1)} : ${MapData.SETUP_ZONES.severia.maxX.toFixed(1)};
+            float zMin = south ? ${MapData.SETUP_ZONES.orelia.minZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.minZ.toFixed(1)};
+            float zMax = south ? ${MapData.SETUP_ZONES.orelia.maxZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.maxZ.toFixed(1)};
+            vec2 lo = wp - vec2(xMin, zMin);
+            vec2 hi = vec2(xMax, zMax) - wp;
+            float edge = min(min(lo.x,hi.x),min(lo.y,hi.y));
+            if (edge >= 0.0) {
+              float front = south ? lo.y : hi.y;
+              vec3 tint = south ? vec3(.96,.78,.28) : vec3(.92,.36,.32);
+              float glow = 1.0 - smoothstep(0.0,6.5,edge);
+              blended = mix(blended,tint,.07 + .20*glow);
+              blended = mix(blended,tint,.64*(1.0-smoothstep(1.25,1.55,edge)));
+              float core = 1.0 - smoothstep(1.15,1.45,front);
+              float pinstripe = (1.0 - smoothstep(0.0,0.32,abs(front - 2.35))) * 0.42;
+              float tick = (1.0 - smoothstep(0.18,0.34,abs(mod(lo.x,12.0)-6.0))) *
+                           smoothstep(0.95,1.15,front) * (1.0 - smoothstep(2.15,2.40,front));
+              blended = mix(blended,vec3(1.0,.78,.18),.92*core);
+              blended = mix(blended,vec3(1.0,.90,.62),max(pinstripe,.62*tick));
+            } else {
+              blended = mix(blended,dot(blended,lum)*vec3(.56,.68,.82),.14);
             }
           }
 
@@ -2591,7 +2607,7 @@ export class BattleRenderer {
       if (isRubbled) {
         desired = 'rubbled';
         this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD);
-      } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || b.state === 'cutaway2' ||
+      } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || this._deployPreview?.buildingId === b.id || b.state === 'cutaway2' ||
           units.some(u=>u.alive && u.garrisonBuildingId===b.id && visibleEnemy(this.playerFaction,u))) {
         desired = 'cutaway2';
       } else {
@@ -3785,7 +3801,8 @@ export class BattleRenderer {
 
   _updateRightDragGizmos() {
     const rd = this._rightDrag;
-    if (!rd) {
+    // During setup the terrain-clipped HUD fan replaces the flat battle cone.
+    if (!rd || this._latestState?.phase === 'deploy') {
       this._fireConeMesh.visible = false;
       this._fireConeBorder.visible = false;
       for (const d of this._coverDotPool) d.group.visible = false;
@@ -4913,6 +4930,10 @@ export class BattleRenderer {
     };
     for (const rec of selected) {
       const u = rec.unitData;
+      const carrier = u.boardTargetId && !u.isVehicle && !u.carrierId &&
+        state.units.find(v => v.id === u.boardTargetId && v.isVehicle && v.alive !== false && v.faction === this.playerFaction);
+      // Follow the actual approach around obstacles, ending at the live hull.
+      if (carrier) drawPath(rec, [...u.waypoints.slice(0,-1),carrier], '#48f5a2', true, 'BOARDING');
       const route = [...u.waypoints];
       let pending = false;
       for (const cmd of planned) {
@@ -4924,7 +4945,7 @@ export class BattleRenderer {
           if (end) route.push(end);
         }
       }
-      if (!route.length) continue;
+      if (!route.length || (carrier && !pending)) continue;
       const attack = ['ASSAULT', 'ATTACK_MOVE'].includes(route[0].orderType);
       drawPath(rec, route, pending ? '#ffe7a1' : attack ? '#ff9568' : '#b6edca', true,
         pending && rec === selected[0] ? 'PLANNED' : '');
@@ -5016,7 +5037,38 @@ export class BattleRenderer {
     const tags = [];
     const state = this._latestState;
     const planned=state ? previewOrders(state,this.plannedOrders) : [];
-    if (state) drawGarrison(ctx,state,{
+    const blocked = [...(this.hudObstacles || [])];
+    const deploy = state?.phase === 'deploy';
+    if (deploy || (state?.phase === 'battle' && this._transportHover)) {
+      // Tactical UI must keep pulsing while the simulation clock is stopped.
+      const elapsed = performance.now()*.001;
+      const project = (x,z) => {
+        const y = getSurfaceY(x,z)+.35;
+        const p = this.worldToScreen(x,y,z);
+        if (!p.visible && this.activeCamera.isPerspectiveCamera) {
+          // Points behind the eye project backwards through the field. Keep
+          // these offscreen on the near side of a long fan or approach line.
+          const v = this._tmpProj.set(x,y,z).applyMatrix4(this.activeCamera.matrixWorldInverse);
+          if (v.z > -this.activeCamera.near) {
+            v.z = -this.activeCamera.near;
+            v.applyMatrix4(this.activeCamera.projectionMatrix);
+            p.x = (1+v.x)*W/2;
+            p.y = (1-v.y)*H/2;
+          }
+        }
+        return p;
+      };
+      const tag = (p,label,color,risk,gap) => {
+        if (p.visible && p.x>=0 && p.x<=W && p.y>=0 && p.y<=H) tags.push({p,label,color,risk,gap});
+      };
+      if (deploy) {
+        drawSetupZoneOverlay(ctx,state,this.playerFaction,project,W,H,blocked);
+        drawDeployPreview(ctx,state,this,this._deployPreview,project,tag,elapsed);
+      }
+      drawTransportHoverOverlay(ctx,state,this,project,tag,elapsed);
+    }
+    // A deploy watch fan already shows the full weapon reach from this room.
+    if (state && !(deploy && (this._deployPreview?.buildingId || this._rightDrag?.buildingId))) drawGarrison(ctx,state,{
       side:this.playerFaction, selected:this.selectedUnitIds,
       drag:this._rightDrag, hoverId:this._hoverWorld.buildingId, targeting:this.targetingMode,
       pending:planned, showFloors:this.cutawayAll || this.targetingMode==='ASSAULT'
@@ -5025,7 +5077,6 @@ export class BattleRenderer {
     if (isAxle && state) drawConvoyRoad(ctx,this,state);
     this._drawRoutes(ctx,tags,planned);
 
-    const blocked = [...(this.hudObstacles || [])];
     // 1. Victory Location floating tactical badges
     ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
     for (const vl of this._vlRecords.values()) {
@@ -5120,7 +5171,7 @@ export class BattleRenderer {
     }
 
     // 3. Right-Click-Drag Tactical Facing & Cover Readout Tag
-    if (this._rightDrag) {
+    if (this._rightDrag && state?.phase !== 'deploy') {
       const rd = this._rightDrag;
       const scr = this.worldToScreen(rd.anchorX, getSurfaceY(rd.anchorX, rd.anchorZ) + 1.5, rd.anchorZ);
       if (scr.visible) {
@@ -5147,7 +5198,7 @@ export class BattleRenderer {
     }
 
     // 4. Left-Click & Drag Tactical Box-Selection Marquee
-    if (this._leftDrag && this._leftDrag.active) {
+    if (this._leftDrag?.active && !this._leftDrag.deployUnitId) {
       const ld = this._leftDrag;
       const x = Math.min(ld.startX, ld.curX);
       const y = Math.min(ld.startY, ld.curY);
@@ -5167,11 +5218,32 @@ export class BattleRenderer {
   // MODERN RTT CAMERA CONTROLS, BOX-SELECTION & RIGHT-CLICK-DRAG ORDERS
   // ============================================================================
 
+  _emitDeployAim(rd, active) {
+    if (!rd.deploy) return;
+    this.callbacks.onDeployAim?.({
+      active, x: rd.anchorX, z: rd.anchorZ, facingYaw: rd.facingYaw,
+      dragged: rd.dragged, buildingId: rd.buildingId, friendlyUnitId: rd.friendlyUnitId
+    });
+  }
+
+  _emitDeployDrag(ld, phase, e) {
+    const hit = this.screenToWorld(e.clientX, e.clientY);
+    const target = this._pickUnitAtScreen(ld.curX, ld.curY, false, ld.deployUnitId);
+    const friendly = target?.faction === this.playerFaction ? target : null;
+    const building = this._pickBuildingAtWorld(hit.x, hit.z);
+    this.callbacks.onDeployDrag?.({
+      phase, unitId: ld.deployUnitId, x: hit.x, z: hit.z,
+      buildingId: building?.id || null, friendlyUnitId: friendly?.id || null
+    });
+  }
+
   cancelGesture() {
     const drag = this._panDrag || this._leftDrag || this._rightDrag;
     if (!drag) return false;
     this._redraw = true;
     this._leftDrag = this._rightDrag = this._panDrag = null;
+    if (drag.deployUnitId) this.callbacks.onDeployDrag?.({ phase:'cancel', unitId:drag.deployUnitId });
+    if (drag.deploy) this._emitDeployAim(drag, false);
     if (this.canvas.hasPointerCapture?.(drag.pointerId)) this.canvas.releasePointerCapture(drag.pointerId);
     this._updateRightDragGizmos();
     return true;
@@ -5222,10 +5294,13 @@ export class BattleRenderer {
           return;
         }
 
+        // Lock a click to what was under the cursor at press time. Fast
+        // vehicles can travel past their own plate before pointerup.
+        const picked = this._pickUnitAtScreen(lx, ly);
         this._leftDrag = {
-          // Lock a click to what was under the cursor at press time. Fast
-          // vehicles can travel past their own plate before pointerup.
-          picked: this._pickUnitAtScreen(lx, ly),
+          picked,
+          deployUnitId: this._latestState?.phase === 'deploy' && !e.shiftKey &&
+            picked && picked.faction === this.playerFaction && !picked.unitData?.isConvoy ? picked.id : null,
           pointerId: e.pointerId,
           startX: lx,
           startY: ly,
@@ -5256,11 +5331,15 @@ export class BattleRenderer {
         }
         const hit = this.screenToWorld(e.clientX, e.clientY);
         const enemyUnit = this._pickUnitAtScreen(lx, ly, true);
-        const bldg = !enemyUnit && this._pickBuildingAtWorld(hit.x, hit.z);
-        if (enemyUnit || bldg) {
+        const pickedAny = !enemyUnit && this._pickUnitAtScreen(lx, ly, false);
+        const friendlyUnit = pickedAny && pickedAny.faction === this.playerFaction ? pickedAny : null;
+        const carrier = friendlyUnit?.unitData?.seats > 0 ? friendlyUnit.unitData : null;
+        const bldg = !enemyUnit && !carrier && this._pickBuildingAtWorld(hit.x, hit.z);
+        const anchor = enemyUnit?.unitData || carrier || bldg;
+        if (anchor) {
           // Aim at the unit or structure behind a projected label or roof.
-          hit.x = enemyUnit?.unitData.x ?? bldg.x;
-          hit.z = enemyUnit?.unitData.z ?? bldg.z;
+          hit.x = anchor.x;
+          hit.z = anchor.z;
           hit.y = getSurfaceY(hit.x, hit.z);
         }
         const defaultYaw = this._computeDefaultOrderYaw(hit.x, hit.z);
@@ -5277,17 +5356,20 @@ export class BattleRenderer {
           curZ: hit.z,
           facingYaw: defaultYaw,
           targetUnitId: enemyUnit?.id || null,
+          friendlyUnitId: friendlyUnit?.id || null,
+          deploy: this._latestState?.phase === 'deploy',
           buildingId: bldg?.id || null,
           coverSpots: this._computeCoverSpots(hit.x, hit.z, defaultYaw, selCount),
           dragged: false,
           shiftKey: e.shiftKey
         };
         this._updateRightDragGizmos();
+        this._emitDeployAim(this._rightDrag, true);
         this.canvas.setPointerCapture?.(e.pointerId);
       }
     };
 
-    this._onPointerMove = (e) => {
+    this._onPointerMove = (e, releasing = false) => {
       if (this.inMenu || this.suspended) return;
       const drag = this._panDrag || this._leftDrag || this._rightDrag;
       if (drag ? drag.pointerId !== e.pointerId : e.target !== this.canvas) return;
@@ -5310,10 +5392,11 @@ export class BattleRenderer {
       }
 
       if (this._leftDrag) {
-        this._leftDrag.curX = lx;
-        this._leftDrag.curY = ly;
-        const distSq = (lx - this._leftDrag.startX) ** 2 + (ly - this._leftDrag.startY) ** 2;
-        if (distSq >= 49) this._leftDrag.active = true;
+        const ld = this._leftDrag;
+        ld.curX = lx;
+        ld.curY = ly;
+        if ((lx - ld.startX) ** 2 + (ly - ld.startY) ** 2 >= 49) ld.active = true;
+        if (!releasing && ld.active && ld.deployUnitId) this._emitDeployDrag(ld, 'move', e);
         return;
       }
 
@@ -5336,6 +5419,7 @@ export class BattleRenderer {
           );
         }
         this._updateRightDragGizmos();
+        if (!releasing) this._emitDeployAim(this._rightDrag, true);
         return;
       }
 
@@ -5349,6 +5433,7 @@ export class BattleRenderer {
       const hoverBldg = this._pickBuildingAtWorld(hit.x, hit.z);
       this.canvas.style.cursor = this.targetingMode ? 'crosshair' : hoverUnit ? 'pointer' : 'default';
       const changedBuilding = this._hoverWorld.buildingId !== (hoverBldg?.id || null);
+      const changedUnit = this._hoverWorld.hoverUnitId !== (hoverUnit?.id || null);
       this._hoverWorld = {
         x: hit.x,
         y: hit.y,
@@ -5356,13 +5441,15 @@ export class BattleRenderer {
         terrainType: getTerrainKind(hit.x, hit.z),
         elevation: hit.y,
         hoverUnitId: hoverUnit?.id || null,
+        friendlyUnitId: hoverUnit && hoverUnit.faction === this.playerFaction ? hoverUnit.id : null,
+        screenX: lx, screenY: ly, localX: lx, localY: ly, clientX: x, clientY: y, left: false,
         buildingId: hoverBldg?.id || null
       };
       this._updateTargetingGizmo();
       if (changedBuilding && this._latestState) this._syncBuildingsAndForests(this._latestState);
       // Avoid rewriting the coordinate HUD every rendered frame on a stationary aim.
       const cellX = Math.round(hit.x), cellZ = Math.round(hit.z);
-      if (this._hoverCellX !== cellX || this._hoverCellZ !== cellZ) {
+      if (changedUnit || changedBuilding || this._hoverCellX !== cellX || this._hoverCellZ !== cellZ) {
         this._hoverCellX = cellX;
         this._hoverCellZ = cellZ;
         this.callbacks.onHoverWorld?.(this._hoverWorld);
@@ -5374,7 +5461,7 @@ export class BattleRenderer {
       if (!drag || drag.pointerId !== e.pointerId) return;
       this._redraw = true;
       if (this.inMenu || this.suspended) { this.cancelGesture(); return; }
-      if (this._leftDrag || this._rightDrag) this._onPointerMove(e);
+      if (this._leftDrag || this._rightDrag) this._onPointerMove(e, true);
       if (this.canvas.hasPointerCapture?.(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
@@ -5389,7 +5476,9 @@ export class BattleRenderer {
         const ld = this._leftDrag;
         this._leftDrag = null;
 
-        if (ld.active) {
+        if (ld.active && ld.deployUnitId) {
+          this._emitDeployDrag(ld, 'drop', e);
+        } else if (ld.active) {
           // Box-select units inside screen marquee
           const minX = Math.min(ld.startX, ld.curX);
           const maxX = Math.max(ld.startX, ld.curX);
@@ -5429,6 +5518,7 @@ export class BattleRenderer {
         const rd = this._rightDrag;
         this._rightDrag = null;
         this._updateRightDragGizmos();
+        this._emitDeployAim(rd, false);
 
         this.callbacks.onRightClickOrder?.({
           x: rd.anchorX,
@@ -5436,6 +5526,7 @@ export class BattleRenderer {
           z: rd.anchorZ,
           facingYaw: rd.dragged ? rd.facingYaw : undefined,
           targetUnitId: rd.targetUnitId,
+          friendlyUnitId: rd.friendlyUnitId,
           buildingId: rd.buildingId,
           targetBuildingId: rd.buildingId,
           coverSpots: rd.coverSpots,
@@ -5534,10 +5625,11 @@ export class BattleRenderer {
     this._onPointerLeave = () => {
       this._pointer = null;
       this.canvas.style.cursor = this.targetingMode ? 'crosshair' : 'default';
-      this._hoverWorld.hoverUnitId = null;
-      if (this._hoverWorld.buildingId) {
-        this._hoverWorld.buildingId = null;
-        if (this._latestState) this._syncBuildingsAndForests(this._latestState);
+      const { hoverUnitId, friendlyUnitId, buildingId } = this._hoverWorld;
+      if (hoverUnitId || friendlyUnitId || buildingId || this._hoverCellX != null) {
+        this._hoverWorld = { ...this._hoverWorld, hoverUnitId:null, friendlyUnitId:null, buildingId:null, left:true };
+        if (buildingId && this._latestState) this._syncBuildingsAndForests(this._latestState);
+        this.callbacks.onHoverWorld?.(this._hoverWorld);
       }
       this._hoverCellX = this._hoverCellZ = null;
       this._targetRingGroup.visible = false;
@@ -5603,17 +5695,18 @@ export class BattleRenderer {
     });
   }
 
-  _pickUnitAtScreen(localX, localY, enemiesOnly = false) {
+  _pickUnitAtScreen(localX, localY, enemiesOnly = false, ignoreId = null) {
     let best = null;
     for (const plate of this._plateHits) {
       const {rec, x, y, w, h} = plate;
+      if (rec.id === ignoreId) continue;
       if (rec.root.visible && !rec.isDead && (!enemiesOnly || visibleEnemy(this.playerFaction, rec.unitData)) &&
           localX >= x && localX <= x + w && localY >= y && localY <= y + h) return rec;
     }
     let bestDistSq = 24 * 24;
 
     for (const rec of this._unitRecords.values()) {
-      if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
+      if (rec.id === ignoreId || !rec.root.visible || rec.isDead || !rec.unitData) continue;
       if (enemiesOnly && !visibleEnemy(this.playerFaction, rec.unitData)) continue;
       const bias = !enemiesOnly && rec.faction === this.playerFaction ? .85 : 1;
       this._unitTouches(rec, (x,y) => {
@@ -5714,6 +5807,29 @@ export class BattleRenderer {
 
   getRenderStyle() {
     return this.renderStyle;
+  }
+
+  setDeployPreview(preview) {
+    const previous = this._deployPreview?.buildingId ?? null;
+    this._deployPreview = preview ? { ...preview } : null;
+    this._redraw = true;
+    if (previous !== (this._deployPreview?.buildingId ?? null) && this._latestState) {
+      this._syncBuildingsAndForests(this._latestState);
+    }
+  }
+
+  setTransportHover(vehicleId, status) {
+    this._redraw = true;
+    if (!vehicleId) {
+      this._transportHover = null;
+      return;
+    }
+    const info = typeof status === 'string' ? {
+      eligible: ['eligible', 'approach', 'embark'].includes(status),
+      needsApproach: status === 'approach',
+      reason: status === 'full' ? 'FULL' : null
+    } : status;
+    this._transportHover = { ...info, vehicleId, eligible: !!info?.eligible, needsApproach: !!info?.needsApproach };
   }
 
   setCutawayAll(flag) {
@@ -5971,7 +6087,7 @@ export class BattleRenderer {
   // ============================================================================
 
   _canDeferFrame(deltaMs) {
-    if (this._redraw) return false;
+    if (this._redraw || this._transportHover || this._deployPreview) return false;
     // The briefing covers the world. Render changes to streamed assets once
     // and animate only when the player opens the live bridge camera.
     if (this.inMenu) return !this.liveCamera || deltaMs < 65;

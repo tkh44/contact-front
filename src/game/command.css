@@ -20,7 +20,7 @@
   --cap: 3.45rem;
   --header-end: calc(var(--edge) + var(--cap) + var(--gutter));
   --foot: var(--edge);
-  --details: clamp(12rem, 5.8rem + 20cqb, 17rem);
+  --details: clamp(12.25rem, 6.2rem + 22cqb, 17.5rem);
   --label: clamp(.74rem, .6rem + .18cqi, .86rem);
   --micro: clamp(.63rem, .56rem + .09cqi, .71rem);
   --center: calc(100% - 2 * (var(--hud-side) + var(--edge) + var(--gutter)));
@@ -198,7 +198,7 @@
   --row: clamp(2.125rem, (100cqb - var(--header-end) - var(--details) - var(--foot) - var(--gutter) - 1.25rem) / 10, 2.94rem);
   inset-block-start: var(--header-end);
   max-block-size: max(var(--row), 100% - var(--header-end) - var(--details) - var(--foot) - var(--gutter));
-  inline-size: clamp(10rem, 7rem + 4.2cqi, 11.5rem);
+  inline-size: clamp(10.6rem, 7.2rem + 4.4cqi, 12.2rem);
   gap: 2px;
   border: none;
   background: none;
@@ -226,10 +226,18 @@
   padding-block-end: .28rem;
 }
 .unit-mark { color: var(--team-color, var(--brass)); inline-size: 100%; grid-row: span 2; }
+#platoon .squad span {
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
 #platoon .squad small {
   color: var(--fg-muted);
   font: 500 var(--micro)/1.16 var(--readout);
   letter-spacing: .04em;
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
 }
 #platoon .squad i {
   inset-inline-start: .61rem;
@@ -240,6 +248,9 @@
   background: var(--signal-good);
 }
 #platoon .squad[data-firing="true"] small { color: var(--brass); }
+#platoon .squad[data-carrying="true"] small,
+#platoon .squad[data-boarding="true"] small { color: var(--signal-good); }
+#platoon .squad[data-aboard="true"] small { color: var(--brass); }
 #platoon .squad.critical :is(small,.unit-mark) { color: var(--signal-danger); }
 #platoon .squad.critical i { background: var(--signal-danger); }
 #platoon .squad[aria-pressed="true"] {
@@ -262,6 +273,28 @@
   grid-template-columns: repeat(13,minmax(0,1fr));
   gap: 2px;
   padding: .3rem;
+}
+.game-hud-cmdbar:has(.cmd-transport:not([hidden])) {
+  grid-template-columns: repeat(14,minmax(0,1fr));
+}
+.game-hud-cmdbar .cmd-btn.cmd-transport {
+  border-inline-start: 1px solid var(--rule);
+}
+.game-hud-cmdbar .cmd-btn.cmd-transport.is-loaded {
+  color: var(--signal-good);
+  background: color-mix(in oklch, var(--signal-good) 14%, transparent);
+}
+.game-hud-cmdbar .cmd-btn.cmd-transport.is-boardable {
+  color: var(--brass);
+  background: color-mix(in oklch, var(--brass) 12%, transparent);
+}
+.game-hud-cmdbar .cmd-btn.cmd-transport span:last-child {
+  font-size: .68rem;
+  line-height: 1.08;
+  overflow: clip;
+  text-overflow: ellipsis;
+  max-inline-size: 100%;
+  white-space: nowrap;
 }
 .game-hud-cmdbar .cmd-btn {
   min-block-size: 4.12rem;
@@ -308,7 +341,9 @@
 }
 @container commands (inline-size < 51rem) {
   .game-hud-cmdbar { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .game-hud-cmdbar:has(.cmd-transport:not([hidden])) { grid-template-columns: repeat(7,minmax(0,1fr)); }
   .game-hud-cmdbar [data-cmd="STOP"] { grid-column: span 2; }
+  .game-hud-cmdbar:has(.cmd-transport:not([hidden])) [data-cmd="STOP"] { grid-column: auto; }
   .game-hud-cmdbar .cmd-btn { min-block-size: 3.3rem; gap: .23rem; padding-block: .38rem .24rem; }
   .game-hud-cmdbar .cmd-btn svg { inline-size: 1.6em; }
   .game-hud-cmdbar .cmd-btn:nth-child(4n+5) { border-inline-start: none; }
@@ -366,17 +401,27 @@
 }
 .game-hud-inspector .eyebrow { font: 600 .94rem/1.1 var(--display-face); letter-spacing: .055em; color: var(--paper); }
 .game-hud-inspector .muted { color: var(--fg-muted); }
-.game-hud-inspector:has(.squad-tools) { gap: .27rem; }
+.game-hud-inspector:has(:is(.squad-tools,.transport-strip)) {
+  gap: .2rem;
+  padding-block: .44rem;
+}
+.game-hud-inspector:has(:is(.squad-tools,.transport-strip)) > .card-meta:first-child {
+  padding-block-end: .26rem;
+}
+.game-hud-inspector .specialty {
+  font-size: .72rem;
+  line-height: 1.18;
+}
 .game-hud-inspector .move-status { font: 500 var(--label)/1.2 var(--readout); }
-.game-hud-inspector .supply-strip { font: 400 .76rem/1.2 var(--body-face); gap: .2rem .65rem; }
+.game-hud-inspector .supply-strip { font: 400 .74rem/1.15 var(--body-face); gap: .16rem .58rem; }
 .game-hud-inspector .supply-strip b { font-family: var(--readout); }
 .game-hud-inspector .soldier-pip {
   background: color-mix(in oklch, currentColor 11%, transparent);
   border: none;
   border-radius: 0;
-  inline-size: .95rem;
-  block-size: .95rem;
-  font-size: .56rem;
+  inline-size: .84rem;
+  block-size: .84rem;
+  font-size: .54rem;
 }
 .game-hud-inspector .soldier-pip.is-kia { background: var(--surface-deep); }
 .game-hud-inspector .morale-meter-bar {
@@ -435,34 +480,242 @@
 .game-hud-layer .field-coach { border-inline-start: 3px solid var(--brass); }
 .field-coach p { font: 400 .91rem/1.39 var(--body-face); }
 .game-hud-layer .game-deploy-bar {
-  max-inline-size: min(47rem, calc(100% - 25rem));
+  max-inline-size: min(51rem, calc(100% - 26rem));
+  inline-size: min(51rem, calc(100% - 26rem));
   display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: .2rem .75rem;
-  padding: .62rem .8rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .38rem .65rem;
+  align-items: center;
+  padding: .52rem .75rem;
   border-inline-start: 3px solid var(--brass);
 }
+.deploy-bar-head {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-inline-size: 0;
+}
 .game-deploy-bar .badge {
+  flex: none;
   padding: 0;
   border: 0;
   background: none;
   color: var(--brass);
-  font: 600 .88rem/1.1 var(--display-face);
-  letter-spacing: .115em;
+  font: 700 .86rem/1.1 var(--display-face);
+  letter-spacing: .1em;
+  white-space: nowrap;
 }
-#deploy-hint-text { grid-column: 1; line-height: 1.28; }
-.game-deploy-bar .btn { grid-row: 1 / 3; font: 600 .8rem/1.18 var(--body-face); padding: .65rem; }
-#btn-start-battle-now { grid-column: 2; background: var(--brass); color: var(--ink); }
-#btn-open-req-shop { grid-column: 3; }
+.deploy-status-pill {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: .16rem .45rem;
+  background: color-mix(in oklch, var(--paper) 7%, transparent);
+  border: 1px solid var(--rule);
+  color: var(--paper);
+  font: 500 var(--micro)/1.25 var(--readout);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+.deploy-status-pill[data-tone="good"] {
+  border-color: color-mix(in oklch, var(--signal-good) 58%, transparent);
+  color: var(--signal-good);
+}
+.deploy-status-pill[data-tone="danger"] {
+  border-color: color-mix(in oklch, var(--signal-danger) 64%, transparent);
+  color: var(--signal-danger);
+}
+.deploy-actions {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  gap: .28rem;
+  align-self: stretch;
+  justify-content: center;
+}
+.game-deploy-bar .btn {
+  font: 700 .82rem/1.15 var(--body-face);
+  padding: .46rem .8rem;
+  white-space: nowrap;
+}
+#btn-start-battle-now {
+  background: var(--brass);
+  color: var(--ink);
+  font-family: var(--display-face);
+  font-size: .96rem;
+  letter-spacing: .05em;
+  padding-block: .52rem;
+}
+#btn-open-req-shop {
+  background: color-mix(in oklch, var(--paper) 8%, transparent);
+  color: var(--paper);
+  border: 1px solid var(--rule);
+  font-size: .74rem;
+  padding-block: .32rem;
+}
+.deploy-bar-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .26rem;
+}
+.deploy-preset-chip {
+  padding: .22rem .5rem;
+  border: 1px solid var(--rule);
+  background: color-mix(in oklch, var(--paper) 5%, transparent);
+  color: var(--fg-muted);
+  font: 600 .72rem/1.2 var(--body-face);
+  cursor: pointer;
+}
+.deploy-preset-chip[aria-pressed="true"] {
+  background: var(--brass);
+  border-color: var(--brass);
+  color: var(--ink);
+}
+#deploy-hint-text {
+  grid-column: 1 / -1;
+  color: var(--fg-muted);
+  font: 500 var(--micro)/1.3 var(--readout);
+  border-block-start: 1px solid var(--rule);
+  padding-block-start: .3rem;
+}
 .game-deploy-bar:not([hidden]) ~ #platoon { inset-block-start: var(--header-end); }
+.game-deploy-bar:not([hidden]) ~ .game-radio-feed {
+  max-inline-size: min(24%, 12.2rem);
+}
+
+/* Briefing Close Combat entry button (loads after briefing.css). */
+.brief-board .launch-orders .place-launch {
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: .55rem;
+  padding: .62rem 1rem;
+  color: var(--pale, var(--paper));
+  background: color-mix(in oklch, var(--amber, oklch(0.829 0.145 82)) 15%, var(--night, oklch(0.17 0.01 205)));
+  border: 1px solid color-mix(in oklch, var(--amber, oklch(0.829 0.145 82)) 58%, transparent);
+  font: 700 .94rem/1.2 var(--ui, var(--font-sans));
+}
+.brief-board .launch-orders .place-launch small {
+  margin-inline-start: .35rem;
+  color: var(--amber, oklch(0.829 0.145 82));
+  font: 500 .76rem/1 var(--mono, var(--font-mono));
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+@media (hover: hover) and (pointer: fine) {
+  .brief-board .launch-orders .place-launch:hover {
+    background: color-mix(in oklch, var(--amber, oklch(0.829 0.145 82)) 26%, var(--night, oklch(0.17 0.01 205)));
+    border-color: var(--amber, oklch(0.829 0.145 82));
+  }
+}
+
+/* Transport Seats Strip in Unit Inspector */
+.transport-strip {
+  display: grid;
+  gap: .14rem;
+  padding: .24rem .42rem;
+  background: color-mix(in oklch, var(--paper) 5%, transparent);
+  border: 1px solid var(--rule);
+  border-inline-start: 2px solid var(--brass);
+}
+.transport-strip.is-loaded {
+  border-inline-start-color: var(--signal-good);
+  background: color-mix(in oklch, var(--signal-good) 9%, transparent);
+}
+.transport-head {
+  display: flex;
+  align-items: center;
+  gap: .36rem;
+  font: 600 var(--micro)/1.1 var(--readout);
+  letter-spacing: .05em;
+  color: var(--fg-muted);
+}
+.transport-head strong {
+  margin-inline-start: auto;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.transport-strip.is-loaded .transport-head strong { color: var(--signal-good); }
+.seat-pips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: .16rem;
+  align-items: center;
+}
+.seat-pip {
+  inline-size: .54rem;
+  block-size: .54rem;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in oklch, var(--paper) 38%, transparent);
+  background: transparent;
+}
+.seat-pip.is-filled {
+  background: var(--signal-good);
+  border-color: var(--signal-good);
+}
+.transport-status {
+  font: 500 .7rem/1.2 var(--body-face);
+  color: var(--paper);
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+.transport-status.is-empty { color: var(--fg-muted); }
+
+/* Live Transport Hover Tooltip */
+.transport-hover-tip {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 24;
+  pointer-events: none;
+  max-inline-size: min(30rem, calc(100% - 1rem));
+  padding: .3rem .56rem;
+  background: color-mix(in oklch, var(--ink) 95%, transparent);
+  border: 1px solid var(--rule);
+  border-inline-start: 3px solid var(--signal-good);
+  box-shadow: 0 .32rem .9rem oklch(0 0 none / .42);
+  color: var(--paper);
+  font: 600 .74rem/1.2 var(--body-face);
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+  transform: translate3d(var(--tip-x, 0px), var(--tip-y, 0px), 0);
+}
+.transport-hover-tip[data-tone="good"] {
+  border-inline-start-color: var(--signal-good);
+}
+.transport-hover-tip[data-tone="good"] strong { color: var(--signal-good); }
+.transport-hover-tip[data-tone="danger"] {
+  border-inline-start-color: var(--signal-danger);
+}
+.transport-hover-tip[data-tone="danger"] strong { color: var(--signal-danger); }
+.transport-hover-tip small {
+  display: block;
+  margin-block-start: .1rem;
+  color: var(--fg-muted);
+  font: 500 var(--micro)/1.2 var(--readout);
+}
 
 @media (hover: hover) and (pointer: fine) {
   .game-hud-layer #platoon .squad:hover:not(:disabled),
   .game-hud-layer #hud-vl-bar .hud-vl-pill:hover,
-  .game-hud-layer :is(.cmd-btn,.hud-mini-btn,.multi-unit-pill,#map-toggle,#opening-toggle,#coach-close,.btn):hover:not(:disabled) {
+  .game-hud-layer :is(.cmd-btn,.hud-mini-btn,.multi-unit-pill,#map-toggle,#opening-toggle,#coach-close,.btn,.deploy-preset-chip):hover:not(:disabled) {
     color: var(--paper);
     background: color-mix(in oklch, var(--ink) 76%, var(--paper));
     box-shadow: inset 0 -2px var(--brass);
+  }
+  .game-hud-layer .deploy-preset-chip[aria-pressed="true"]:hover {
+    color: var(--ink);
+    background: var(--brass);
+    box-shadow: none;
+  }
+  .game-hud-layer #btn-start-battle-now:hover:not(:disabled) {
+    color: var(--ink);
+    background: color-mix(in oklch, var(--brass) 84%, var(--paper));
+    box-shadow: none;
   }
   .game-hud-layer .cmd-btn:hover:not(:disabled) :is(svg,.cmd-key) { color: inherit; }
   .game-hud-layer .cmd-btn.is-danger:hover:not(:disabled) svg { color: var(--signal-danger); }
@@ -483,7 +736,7 @@
   .game-hud-top { grid-template-columns: 1fr 1fr; gap: .33rem; }
   #hud-vl-bar { grid-area: 2 / 1 / 3 / -1; justify-self: center; inline-size: min(100%,31rem); min-block-size: 2.7rem; }
   #hud-vl-bar .hud-vl-pill { gap: .1rem .34rem; font-size: .93rem; }
-  .game-hud-layer .game-deploy-bar { max-inline-size: calc(100% - 23rem); }
+  .game-hud-layer .game-deploy-bar { max-inline-size: calc(100% - 25rem); inline-size: calc(100% - 25rem); }
   .game-hud-layer .game-hud-minimap.expanded { inline-size: min(85%, calc((100cqb - var(--map-clearance)) * 1.5)); }
 }
 @container (inline-size >= 55rem) {
@@ -510,10 +763,11 @@
     inset-block-end: var(--foot);
   }
   .game-hud-layer:has(.expanded) :is(#platoon,.game-hud-inspector) { display: none; }
-  .game-hud-layer .game-deploy-bar { max-inline-size: calc(100% - var(--edge) * 2); }
+  .game-hud-layer .game-deploy-bar { max-inline-size: calc(100% - var(--edge) * 2); inline-size: calc(100% - var(--edge) * 2); }
+  .game-hud-layer:has(.game-deploy-bar:not([hidden])) .game-radio-feed { display: none; }
   .game-hud-layer:has(.game-deploy-bar:not([hidden])) #platoon {
-    inset-block-start: calc(var(--header-end) + 5.5rem);
-    max-block-size: max(var(--row), 100% - var(--header-end) - 5.5rem - var(--details) - var(--foot) - var(--gutter));
+    inset-block-start: calc(var(--header-end) + 8.6rem);
+    max-block-size: max(var(--row), 100% - var(--header-end) - 8.6rem - var(--details) - var(--foot) - var(--gutter));
   }
 }
 @container (inline-size < 42rem) {
@@ -528,10 +782,9 @@
   #hud-vl-bar { inline-size: 100%; }
   #hud-vl-bar .hud-vl-pill { font-size: .83rem; gap: .18rem .22rem; }
   .hud-vl-pill .hud-vl-dot { inline-size: .33rem; block-size: .33rem; }
-  .game-hud-layer .game-deploy-bar { gap: .24rem; grid-template-columns: 1fr auto; padding: .4rem; }
-  .game-deploy-bar #btn-start-battle-now { grid-area: 1 / 2; }
-  .game-deploy-bar #btn-open-req-shop { grid-area: 2 / 2; }
-  .game-deploy-bar .btn { padding: .38rem; }
+  .game-hud-layer .game-deploy-bar { gap: .26rem; grid-template-columns: 1fr; padding: .42rem; }
+  .deploy-actions { grid-column: 1; grid-row: auto; flex-direction: row; }
+  .game-deploy-bar .btn { flex: 1; padding: .38rem; }
   .game-hud-layer .game-hud-minimap.expanded { min-inline-size: min(95%,16rem); }
   .game-hud-layer .game-hud-minimap.planning { inset-block-end: 10.4rem; }
   .game-hud-layer #orders-desk { grid-template-columns: 1fr; gap: .38rem; }
@@ -564,15 +817,15 @@
 .squad-tools, .group-callsigns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
-  gap: .28rem;
+  gap: .22rem;
 }
 .game-hud-inspector :is(.squad-tools,.group-callsigns) button {
   background: color-mix(in oklch, var(--brass) 8%, transparent);
   border: 1px solid var(--rule);
   color: var(--paper);
-  font: 600 .76rem/1.1 var(--body-face);
-  min-block-size: 1.85rem;
-  padding: .25rem;
+  font: 600 .72rem/1.1 var(--body-face);
+  min-block-size: 1.54rem;
+  padding: .16rem .24rem;
 }
 .game-hud-inspector .group-callsigns button {
   background: none;

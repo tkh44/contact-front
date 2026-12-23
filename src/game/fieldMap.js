@@ -284,11 +284,18 @@ function drawTerrain(ctx, owner, project, W, H) {
   ctx.fillRect(0,0,W,H);
   if (state?.phase === 'deploy') {
     const zone = SETUP_ZONES[owner.playerFaction];
-    const tint = colorOf(owner.playerFaction);
-    path([[zone.minX,zone.minZ],[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ],[zone.minX,zone.maxZ]],tint+'1a');
-    ctx.setLineDash([12,6]);
-    for (const z of [zone.minZ,zone.maxZ]) path([[zone.minX,z],[zone.maxX,z]],null,tint,2);
-    ctx.setLineDash([]);
+    if (zone) {
+      const tint = colorOf(owner.playerFaction);
+      const frontZ = owner.playerFaction === 'orelia' ? zone.minZ : zone.maxZ;
+      const rearZ = owner.playerFaction === 'orelia' ? zone.maxZ : zone.minZ;
+      path([[zone.minX,zone.minZ],[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ],[zone.minX,zone.maxZ]],tint+'22');
+      ctx.setLineDash([12,6]);
+      path([[zone.minX,rearZ],[zone.maxX,rearZ]],null,tint+'aa',1.8);
+      path([[zone.minX,zone.minZ],[zone.minX,zone.maxZ]],null,tint+'aa',1.8);
+      path([[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ]],null,tint+'aa',1.8);
+      ctx.setLineDash([]);
+      path([[zone.minX,frontZ],[zone.maxX,frontZ]],null,tint,3);
+    }
   }
   ctx.restore();
 }
@@ -318,6 +325,32 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
     }, w, h);
   dst.fillStyle = '#101c19a1';
   dst.fillRect(0, 0, w, h);
+  if (state?.phase === 'deploy') {
+    const zone = SETUP_ZONES[playerFaction];
+    if (zone) {
+      const tint = colorOf(playerFaction);
+      const zx = zone.minX - minX, zy = zone.minZ - minZ;
+      const zw = zone.maxX - zone.minX, zh = zone.maxZ - zone.minZ;
+      const frontY = (playerFaction === 'orelia' ? zone.minZ : zone.maxZ) - minZ;
+      dst.fillStyle = tint + '26';
+      dst.fillRect(zx, zy, zw, zh);
+      dst.setLineDash([14, 7]);
+      dst.lineWidth = 2.4;
+      dst.strokeStyle = tint + 'cc';
+      dst.strokeRect(zx + 1, zy + 1, zw - 2, zh - 2);
+      dst.setLineDash([]);
+      dst.lineWidth = 4.2;
+      dst.strokeStyle = tint;
+      dst.beginPath();
+      dst.moveTo(zx, frontY);
+      dst.lineTo(zx + zw, frontY);
+      dst.stroke();
+      dst.font = '700 20px system-ui, sans-serif';
+      dst.fillStyle = tint + 'dd';
+      dst.textBaseline = 'top';
+      dst.fillText('SETUP ZONE', zx + 14, zy + 10);
+    }
+  }
   if (isAxle) {
     dst.setLineDash([13,7]);
     dst.lineWidth = 4.8;
@@ -728,6 +761,27 @@ function drawForces(ctx, owner, project, W, H) {
       }
     }
     ctx.restore();
+    if (u.alive && u.seats > 0 && u.faction === owner.playerFaction) {
+      const rider = u.passengerId ? state.units.find(r => r.id === u.passengerId && r.alive) : null;
+      const occupied = rider ? (rider.aliveCount ?? rider.soldiers?.filter(s => s.alive).length ?? 0) : 0;
+      const badge = `${occupied}/${u.seats}`;
+      ctx.save();
+      ctx.font = '700 10px ui-monospace, monospace';
+      const tw = ctx.measureText(badge).width;
+      const bw = tw + 8, bh = 14;
+      const bx = p[0] - bw / 2;
+      const by = p[1] - Math.max(14, scale * 3.6) - bh;
+      ctx.fillStyle = occupied > 0 ? '#11251de8' : '#141b1ce0';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = occupied > 0 ? '#8ef5c2' : '#d2d6c488';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + .5, by + .5, bw - 1, bh - 1);
+      ctx.fillStyle = occupied > 0 ? '#a8ffd3' : '#d8d9c8';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, p[0], by + bh / 2 + .5);
+      ctx.restore();
+    }
   }
   for (const fx of owner.vfxItems || []) {
     if (fx.kind !== 'tracer' && fx.kind !== 'fireball') continue;

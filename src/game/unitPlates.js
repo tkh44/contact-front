@@ -7,6 +7,8 @@ const ink = '#101718';
 const paper = '#fff9e7';
 const font = '700 12px system-ui, sans-serif';
 const widths = new Map();
+const badgeFont = '700 10.5px system-ui, sans-serif';
+const badgeWidths = new Map();
 const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 const intersects = (a,b) => a.x < b.x+b.w+3 && a.x+a.w+3 > b.x && a.y < b.y+b.h+3 && a.y+a.h+3 > b.y;
 const roleNames = {
@@ -24,6 +26,57 @@ const codes = {
 export function unitLabel(u) {
   if (u.isConvoy) return 'Fuel truck';
   return roleNames[u.variant || u.modelKey] || u.shortName;
+}
+
+export function describeTransportBadge(view, u, own) {
+  if (!own || u.isConvoy || !(u.seats > 0)) return null;
+  const {seats, passengerId} = u;
+  if (!passengerId) {
+    return {loaded:false, seats, occupied:0, passengerId:null, passengerName:null, text:`0/${seats}`};
+  }
+  const passenger = view._latestState?.units?.find(t => t.id === passengerId)
+    ?? view._unitRecords.get(passengerId)?.unitData;
+  const occupied = passenger ? clamp(passenger.aliveCount ?? passenger.maxCount ?? 0, 0, seats) : seats;
+  const passengerName = passenger ? unitLabel(passenger) : passengerId.split('_').pop();
+  return {loaded:true, seats, occupied, passengerId, passengerName, text:`${occupied}/${seats} · ${passengerName}`};
+}
+
+function measureBadge(ctx, {text, seats}) {
+  if (!badgeWidths.has(text)) {
+    ctx.font = badgeFont;
+    badgeWidths.set(text, Math.ceil(ctx.measureText(text).width));
+    ctx.font = font;
+  }
+  // Allow at least four pixels per pip, two between seats and six on either end.
+  return Math.max(badgeWidths.get(text), seats*6-2) + 12;
+}
+
+function drawTransportBadge(ctx, x, y, w, {loaded, seats, occupied, text}, hot) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x+.5,y+1.5,w-1,20,6);
+  ctx.fillStyle = loaded ? (hot ? '#10523c' : '#113a2f') : (hot ? '#d7e3e4' : '#192427');
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = loaded ? '#5cf2b4' : '#648086';
+  ctx.stroke();
+  ctx.font = badgeFont;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = loaded ? (hot ? '#ffffff' : '#eafff6') : (hot ? ink : '#b8d0d4');
+  ctx.fillText(text,x+w/2,y+8.3);
+
+  const step = Math.min(10,Math.floor((w-12+2)/seats));
+  const start = x + Math.round((w-(step*seats-2))/2);
+  for (let i=0; i<seats; i++) {
+    const px = start + i*step;
+    ctx.fillStyle = i<occupied ? (hot ? '#9cffd4' : '#67f5ba') : '#0a161aaa';
+    ctx.fillRect(px,y+15.8,step-2,3.2);
+    if (i>=occupied) {
+      ctx.strokeStyle = '#b8d0d480';
+      ctx.strokeRect(px+.5,y+16.3,step-3,2.2);
+    }
+  }
+  ctx.restore();
 }
 
 // Search nearest to the unit first. If all nearby positions are busy, prefer
@@ -76,7 +129,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
   const hovered = view.rosterHoverId || view._hoverWorld.hoverUnitId;
   const scale = h / Math.max(24,view.camHeight);
   for (const rec of view._unitRecords.values()) {
-    if (!rec.root.visible || rec.isDead || !rec.unitData) continue;
+    if (!rec.root.visible || rec.isDead || !rec.unitData || rec.unitData.carrierId) continue;
     const u = rec.unitData;
     const p = rec.displayCenter || rec.root.position;
     const point = view.worldToScreen(p.x,p.y+1,p.z);
@@ -115,10 +168,10 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const pressure = { Cowering:'Suppressed', Pinned:'Pinned', Panicked:'Panicked', Routed:'Routed' }[u.moraleState];
     const action = u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
       : u.immobilized ? 'Tracks out' + (u.stunnedTicks ? ' · Stun '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '') : u.stunnedTicks ? 'Stunned '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '';
-    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.passengerId ? 'Aboard '+u.passengerId.split('_').pop() : u.holdFire ? 'Ambush' : '');
+    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.boardTargetId ? 'Boarding' : u.holdFire ? 'Ambush' : '');
     const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
     const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
-    let label = name + (alert && (!compact || pressure || action) ? ' · ' + alert : '');
+    let label = name + (alert && (!compact || pressure || action || alert === 'Boarding') ? ' · ' + alert : '');
     if (u.isConvoy) {
       const {status,route,planned} = projectedDriver(u,view.plannedOrders || []);
       const driver = u.immobilized ? 'Disabled' : status==='held' ? 'Held' :
@@ -126,7 +179,10 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
       label = (!planned && pumpLabel(u)) || (planned ? 'Plan · ' : 'Fuel · ')+driver;
     }
     if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
-    const box = placePlate(point, widths.get(label) + 42, 26, radius + 7, screen, blocked, centers);
+    const transportBadge = describeTransportBadge(view, u, own);
+    const badgeWidth = transportBadge ? measureBadge(ctx,transportBadge) : 0;
+    const plateWidth = widths.get(label) + 42 + (transportBadge ? badgeWidth + 2 : 0);
+    const box = placePlate(point, plateWidth, 26, radius + 7, screen, blocked, centers);
     if (!box) continue;
     blocked.push(box);
     const {x,y,w:width,h:height} = box;
@@ -144,10 +200,10 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     ctx.strokeStyle = hot ? paper : color;
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    plates.push({...box, rec, label, callsign, color, hot});
+    plates.push({...box, rec, label, callsign, color, hot, transportBadge, badgeWidth});
   }
 
-  for (const {x,y,w,rec,label,callsign,color,hot} of plates) {
+  for (const {x,y,w,rec,label,callsign,color,hot,transportBadge,badgeWidth} of plates) {
     const u = rec.unitData;
     ctx.fillStyle = '#05080890';
     ctx.fillRect(x-2,y-1,w+4,30);
@@ -161,6 +217,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     ctx.textAlign = 'left';
     ctx.fillStyle = hot ? ink : paper;
     ctx.fillText(label,x+33,y+11.5);
+    if (transportBadge) drawTransportBadge(ctx,x+w-badgeWidth-2,y,badgeWidth,transportBadge,hot);
     const health = u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount;
     ctx.fillStyle = '#384040';
     ctx.fillRect(x,y+23,w,3);

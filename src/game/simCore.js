@@ -1,3 +1,5 @@
+import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
+export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
 import { computeMicroCoverSpots, coverGrade, markSoldierDead, updateSquadMicroCover } from './microCover.js';
 import { controlsObjective, defaultWindowYaw } from './objectiveDefense.js';
@@ -10,7 +12,7 @@ import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, mapId, mapName } from './scenario.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
 // 100% Pure Zero-DOM Deterministic Headless State-Machine Core for CONTACT FRONT: THE LAST SPAN
-// Zero window, document, THREE, or WebGL imports. Runs identically in Browser ES Modules, Web Workers, and Node CLI.
+// Runs identically in browser modules, workers and the Node CLI.
 
 import {
   MAP_BOUNDS,
@@ -1018,6 +1020,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     role: def.role,
     category: def.category,
     seats: def.seats || 0, passengerId: null, carrierId: null,
+    boardTargetId: null, deployProne: false,
     isVehicle: Boolean(def.isVehicle),
     modelKey: def.modelKey,
     variant: def.variant || null,
@@ -1516,13 +1519,13 @@ function ungarrisonUnit(state, unit) {
     unit.x = pushed.x;
     unit.z = pushed.z;
   }
-  unit.garrisonBuildingId = null;
+  unit.garrisonBuildingId = unit.garrisonedBuildingId = null;
   unit.windowYaw = null;
   unit.y = getElevationAt(unit.x, unit.z);
 }
 
-function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null) {
-  state.events.push({ type: 'ORDER_REJECTED', faction: unit.faction, unitId: unit.id, reason, targetUnitId, buildingId });
+function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null, details = {}) {
+  state.events.push({ type: 'ORDER_REJECTED', faction: unit.faction, unitId: unit.id, reason, targetUnitId, buildingId, ...details });
 }
 
 function activateLeg(unit, order, targetUnitId) {
@@ -1567,7 +1570,56 @@ export function boardingProblem(state,team,vehicle) {
   return null;
 }
 
+const ROLE_LABELS = {
+  mortar_light: 'Light mortar', mortar_medium: 'Med. mortar', at_gun: 'AT gun', field_gun: 'Field gun',
+  officer_drone: 'Command', infantry: 'Rifles', breach: 'Breach', atgm: 'ATGM', btr: 'Carrier',
+  cavalry: 'Cavalry', ifv: 'IFV', tank: 'Tank', scout: 'Scouts', support: 'MG team', recon: 'Recon car', engineer: 'Engineers'
+};
+
+export function inspectTransport(state, teamOrUnits, vehicle) {
+  const veh = resolveUnit(state, vehicle);
+  const seats = veh?.seats || 0;
+  const passenger = veh?.passengerId && state.units.find(u => u.id === veh.passengerId && u.alive);
+  const occupied = passenger ? passenger.aliveCount : 0;
+  const passengerLabel = passenger
+    ? ROLE_LABELS[passenger.variant || passenger.modelKey] || passenger.shortName || passenger.name : null;
+  const manifest = {
+    seats, occupied, freeSeats: Math.max(0, seats - occupied),
+    passengerId: passenger?.id ?? null, passengerLabel, passengerCount: occupied
+  };
+  const candidates = (Array.isArray(teamOrUnits) ? teamOrUnits : [teamOrUnits])
+    .map(t => resolveUnit(state, t)).filter(t => t?.alive && t.id !== veh?.id);
+  const infantry = candidates.filter(t => !t.isVehicle);
+  function inspect(team) {
+    const info = { ...manifest, teamId: team?.id ?? null, teamSize: team?.aliveCount ?? 0,
+      distance: team && veh ? dist2D(team.x, team.z, veh.x, veh.z) : null };
+    const deny = (reason, reasonText) => ({
+      ...info, canBoard: false, immediate: false, needsApproach: false, reason, reasonText
+    });
+    if (!seats) return deny('NOT_TRANSPORT', 'Not a transport vehicle');
+    if (!veh.alive) return deny('VEHICLE_DEAD', 'Vehicle destroyed');
+    if (!team) return deny('NO_TEAM', passenger ? `Carrying ${passengerLabel} (${occupied}/${seats})` : `Empty · 0/${seats} seats`);
+    if (team.faction !== veh.faction) return deny('ENEMY_VEHICLE', 'Enemy vehicle');
+    if (!canEnter(team) || team.abandoned || team.carrierId)
+      return deny('INELIGIBLE_UNIT', team.carrierId ? 'Already aboard a transport' : 'Unit cannot board transports');
+    if (passenger) return deny('OCCUPIED', `Already carrying ${passengerLabel} (${occupied}/${seats})`);
+    if (team.aliveCount > seats) return deny('TOO_LARGE', `Too full: ${team.aliveCount} soldiers > ${seats} seats`);
+    if (state.phase === 'deploy') {
+      if (!isInSetupZone(veh.faction, veh.x, veh.z) || !isInSetupZone(team.faction, team.x, team.z))
+        return deny('OUTSIDE_SETUP_ZONE', 'Both units must be inside the setup zone');
+    } else if (team.moraleState !== 'Stable' || team.assaultTicks) {
+      return deny('BOARD_UNDER_FIRE', 'Squad is under fire or pinned');
+    }
+    const immediate = state.phase === 'deploy' || boardingProblem(state, team, veh) === null;
+    return { ...info, canBoard: true, immediate, needsApproach: !immediate, reason: null, reasonText: null };
+  }
+  const results = (infantry.length ? infantry : candidates).map(inspect);
+  return results.find(r => r.immediate) || results.find(r => r.canBoard) || results[0] || inspect(null);
+}
+
 function boardTeam(state,team,vehicle) {
+  team.boardTargetId = null;
+  if (team.deployProne) setDeployProne(team, false);
   team.waypoints.length=0;
   activateLeg(team,'IDLE',null);
   team.speed=team.vx=team.vz=0;
@@ -1575,21 +1627,29 @@ function boardTeam(state,team,vehicle) {
   team.carrierId=vehicle.id;
   vehicle.passengerId=team.id;
   team.spottedByOrelia=team.spottedBySeveria=false;
+  if (state.phase === 'deploy') syncPassenger(state, team, vehicle);
   state.events.push({type:'BOARDED',unitId:vehicle.id,teamId:team.id,faction:vehicle.faction,x:vehicle.x,z:vehicle.z});
 }
 
 function unloadTeam(state,vehicle,emergency) {
   const team=state.units.find(u=>u.id===vehicle.passengerId);
-  if (!team || (!emergency && (vehicle.speed>.3 || vehicle.waypoints.length))) return false;
+  const deploy = state.phase === 'deploy';
+  if (!team || (!deploy && !emergency && (vehicle.speed>.3 || vehicle.waypoints.length))) return false;
   // Prefer the ramp behind the vehicle. Check the flanks on bridges and in streets.
-  for (const offset of [Math.PI,2.4,-2.4,1.57,-1.57,.78,-.78,0]) {
+  const exits = [Math.PI,2.4,-2.4,1.57,-1.57,.78,-.78,0].map(offset => {
     const yaw=vehicle.hullYaw+offset;
     const x=vehicle.x+Math.sin(yaw)*6, z=vehicle.z+Math.cos(yaw)*6;
+    return { x, z, inside: deploy && isInSetupZone(vehicle.faction, x, z) };
+  });
+  if (deploy) exits.sort((a, b) => b.inside - a.inside);
+  for (const { x, z } of exits) {
+    if (deploy && isWaterAt(x, z)) continue;
     if (Math.abs(x)>MAP_BOUNDS.maxX-5 || Math.abs(z)>MAP_BOUNDS.maxZ-5 ||
         !getSpeedMultiplierAt(x,z,team) || state.units.some(u=>u!==vehicle && u.isVehicle && u.alive && dist2D(u.x,u.z,x,z)<4) ||
         state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
           (isInsideBuilding(b,x,z,2) || segmentIntersectsBox2D(x,z,vehicle.x,vehicle.z,b,0)))) continue;
     vehicle.passengerId=team.carrierId=null;
+    team.boardTargetId = null;
     vehicle.autoDeploy=false;
     team.x=x; team.z=z; team.y=getElevationAt(x,z);
     team.hullYaw=team.targetFacingYaw=vehicle.hullYaw;
@@ -1599,6 +1659,77 @@ function unloadTeam(state,vehicle,emergency) {
     return true;
   }
   return false;
+}
+
+function atRamp(state, team, vehicle) {
+  return dist2D(team.x, team.z, vehicle.x, vehicle.z) <= BOARD_RANGE &&
+    hasClearShot(state, team, vehicle) && getSpeedMultiplierAt(vehicle.x, vehicle.z, team) > 0;
+}
+
+function rampRoute(state, team, vehicle) {
+  return buildTacticalWaypoints(state, team, vehicle.x, vehicle.z,
+    team.stamina > 25 ? 'FAST_MOVE' : 'MOVE', null, null);
+}
+
+function orderBoard(state, cmd) {
+  const vehicle = resolveUnit(state, cmd.boardVehicleId || cmd.vehicleId || cmd.targetUnitId);
+  const ids = cmd.teamId ? [cmd.teamId] : Array.isArray(cmd.unitIds) ? cmd.unitIds : [];
+  const candidates = ids.map(id => resolveUnit(state, id)).filter(u => u && u.faction === cmd.faction);
+  const info = inspectTransport(state, candidates, vehicle);
+  const team = resolveUnit(state, info.teamId);
+  if (!info.canBoard) {
+    const subject = team || (vehicle?.faction === cmd.faction && vehicle);
+    if (subject) {
+      const reason = ['TOO_LARGE', 'OCCUPIED'].includes(info.reason) ? 'NO_SEATS' : info.reason;
+      rejectOrder(state, subject, reason, vehicle?.id, null, { reasonCode: info.reason, reasonText: info.reasonText });
+    }
+    return;
+  }
+  if (info.immediate) {
+    if (team.garrisonBuildingId) ungarrisonUnit(state, team);
+    boardTeam(state, team, vehicle);
+    return;
+  }
+  if (team.immobilized) return rejectOrder(state, team, 'IMMOBILIZED', vehicle.id);
+  if (team.garrisonBuildingId) ungarrisonUnit(state, team);
+  const route = rampRoute(state, team, vehicle);
+  if (!route.length && dist2D(team.x, team.z, vehicle.x, vehicle.z) > BOARD_RANGE)
+    return rejectOrder(state, team, 'NO_ROUTE', vehicle.id);
+  team.boardTargetId = vehicle.id;
+  team.deployProne = false;
+  team.waypoints = atRamp(state, team, vehicle) ? [] : route;
+  activateLeg(team, team.waypoints[0]?.orderType || 'IDLE', null);
+  state.events.push({ type: 'BOARD_APPROACH', faction: team.faction, unitId: team.id,
+    vehicleId: vehicle.id, x: vehicle.x, z: vehicle.z });
+}
+
+function updateBoardApproach(state, unit) {
+  const vehicle = resolveUnit(state, unit.boardTargetId);
+  function cancel(reason) {
+    unit.boardTargetId = null;
+    unit.waypoints.length = 0;
+    unit.order = 'IDLE';
+    rejectOrder(state, unit, reason, vehicle?.id);
+  }
+  if (!vehicle?.alive) return cancel('VEHICLE_DEAD');
+  if (vehicle.passengerId) return cancel('NO_SEATS');
+  if (vehicle.faction !== unit.faction || unit.aliveCount > vehicle.seats ||
+      unit.moraleState !== 'Stable' || unit.assaultTicks || unit.immobilized || unit.carrierId)
+    return cancel('BOARD_UNDER_FIRE');
+  if (atRamp(state, unit, vehicle)) {
+    unit.waypoints.length = 0;
+    unit.order = 'IDLE';
+    if (unit.speed > .3) unit.speed = unit.vx = unit.vz = 0;
+    if (boardingProblem(state, unit, vehicle) === null) boardTeam(state, unit, vehicle);
+    return;
+  }
+  const end = unit.waypoints.at(-1);
+  if (!end || (state.tick % 15 === 0 && dist2D(end.x, end.z, vehicle.x, vehicle.z) > 5)) {
+    const route = rampRoute(state, unit, vehicle);
+    if (!route.length) return cancel('NO_ROUTE');
+    unit.waypoints = route;
+    unit.order = route[0].orderType || 'MOVE';
+  }
 }
 
 // An advance with passengers ends at contact. Keep crossing until the
@@ -1751,6 +1882,168 @@ function recordFactionTactic(state, cmd) {
   }
 }
 
+const DEPLOY_REASONS = {
+  OUTSIDE_SETUP_ZONE: 'Outside the setup zone',
+  BLOCKED_TERRAIN: 'Blocked terrain',
+  GARRISON_FULL: 'Building is full',
+  GARRISON_UNAVAILABLE: 'Building unavailable'
+};
+
+function deployTarget(state, unit, x, z, opts) {
+  const building = state.buildings.find(b => b.garrisonable && b.state !== 'rubbled' &&
+    (opts.buildingId ? b.id === opts.buildingId :
+      opts.allowGarrison !== false && canEnter(unit) && isInsideBuilding(b, x, z, 3.5)));
+  let reason = null;
+  if (opts.buildingId && (!building || !canEnter(unit))) {
+    reason = 'GARRISON_UNAVAILABLE';
+  } else if (!isInSetupZone(unit.faction, building?.x ?? x, building?.z ?? z)) {
+    reason = 'OUTSIDE_SETUP_ZONE';
+  } else if (building) {
+    if (unit.garrisonBuildingId !== building.id) {
+      const occupants = state.units.filter(u => u.id !== unit.id && u.alive && u.garrisonBuildingId === building.id);
+      if (occupants.some(u => u.faction !== unit.faction)) reason = 'GARRISON_UNAVAILABLE';
+      else if (occupants.filter(u => building.garrisonIds.includes(u.id)).length >= GARRISON_CAPACITY)
+        reason = 'GARRISON_FULL';
+    }
+  } else if (isWaterAt(x, z) || getSpeedMultiplierAt(x, z, unit) <= 0 ||
+      state.buildings.some(b => !b.passable && b.state !== 'rubbled' &&
+        isInsideBuilding(b, x, z, unit.isVehicle ? 2.6 : 1.2))) {
+    reason = 'BLOCKED_TERRAIN';
+  }
+  return { building, reason };
+}
+
+function setDeployProne(unit, prone) {
+  unit.deployProne = prone;
+  if (!unit.garrisonBuildingId)
+    unit.pose = prone ? 'prone' : unit.modelKey === 'atgm' ? 'atgm' : 'standing';
+}
+
+function syncPassenger(state, team, vehicle) {
+  team.x = vehicle.x;
+  team.y = vehicle.y;
+  team.z = vehicle.z;
+  updateSoldierPositions(state, team);
+}
+
+function evaluateDeployCover(state, unit) {
+  // A new facing must take effect even below the battle reorientation threshold.
+  // During setup use the chosen bearing, independent of any spotted patrols.
+  unit.microCoverCache = null;
+  evaluateUnitCover({ ...state, units: [] }, unit);
+}
+
+function placeUnitInDeploy(state, unit, x, z, facingYaw, opts = {}) {
+  const { building: b, reason } = deployTarget(state, unit, x, z, opts);
+  if (reason) {
+    rejectOrder(state, unit, reason, null, b?.id ?? opts.buildingId);
+    return false;
+  }
+  const sameRoom = b && unit.garrisonBuildingId === b.id;
+  if (unit.garrisonBuildingId && !sameRoom) {
+    ungarrisonUnit(state, unit);
+    setDeployProne(unit, unit.deployProne);
+  }
+  if (b) {
+    const yaw = Number.isFinite(facingYaw) ? normalizeAngle(facingYaw) : defaultWindowYaw(state, b, unit);
+    if (!b.garrisonIds.includes(unit.id)) b.garrisonIds.push(unit.id);
+    unit.garrisonBuildingId = unit.garrisonedBuildingId = b.id;
+    unit.x = b.x;
+    unit.z = b.z;
+    unit.y = getElevationAt(b.x, b.z) + Math.min(7.5, b.stories * 2.1);
+    unit.windowYaw = unit.hullYaw = unit.turretYaw = unit.targetFacingYaw = yaw;
+    if (!sameRoom) {
+      unit.deployProne = false;
+      unit.pose = unit.modelKey === 'atgm' ? 'atgm' : 'crouched';
+      state.events.push({
+        type: 'SQUAD_ENTER_BUILDING', faction: unit.faction, unitId: unit.id,
+        unitName: unit.shortName || unit.name, buildingId: b.id, buildingName: b.name,
+        cleared: false, x: b.x, z: b.z
+      });
+    }
+  } else {
+    unit.x = x;
+    unit.z = z;
+    unit.y = getElevationAt(x, z);
+    if (Number.isFinite(facingYaw)) {
+      unit.hullYaw = unit.turretYaw = unit.targetFacingYaw = normalizeAngle(facingYaw);
+      if (unit.crewWeapon) unit.weaponYaw = unit.hullYaw;
+    }
+    if (typeof opts.setProne === 'boolean' && canEnter(unit)) setDeployProne(unit, opts.setProne);
+    if (unit.passengerId) {
+      const team = state.units.find(u => u.id === unit.passengerId);
+      if (team) syncPassenger(state, team, unit);
+    }
+  }
+  evaluateDeployCover(state, unit);
+  return true;
+}
+
+function resolveUnit(state, value) {
+  return typeof value === 'string' ? state.units.find(u => u.id === value) : value;
+}
+
+export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
+  const unit = resolveUnit(state, unitOrId);
+  if (!unit) return null;
+  const inSetupZone = isInSetupZone(unit.faction, x, z);
+  const clamped = clampToSetupZone(unit.faction, x, z);
+  // Run the real placement on isolated mutable records. This also previews
+  // second-row window slots, crew stations and the exact survivor cover bonus.
+  const copy = { ...unit, passengerId: null, boundState: { ...unit.boundState },
+    soldiers: unit.soldiers.map(s => ({ ...s })) };
+  const scratch = { ...state, events: [],
+    buildings: state.buildings.map(b => b.garrisonable || b.id === unit.garrisonBuildingId
+      ? { ...b, garrisonIds: [...b.garrisonIds] } : b) };
+  const valid = placeUnitInDeploy(scratch, copy, x, z, facingYaw, opts);
+  const reason = valid ? null : scratch.events[0].reason;
+  const buildingId = valid ? copy.garrisonBuildingId : scratch.events[0].buildingId;
+  const coverSpots = valid ? copy.soldiers.filter(s => s.alive).map(s => ({
+    x: s.worldX, z: s.worldZ, coverKind: s.coverKind, coverQuality: s.coverQuality,
+    inMicroCover: s.inMicroCover, coverYaw: s.coverYaw
+  })) : [];
+  const counts = new Map();
+  for (const p of coverSpots) if (p.inMicroCover && p.coverKind !== 'none')
+    counts.set(p.coverKind, (counts.get(p.coverKind) || 0) + 1);
+  const dominant = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return {
+    valid, reason, reasonText: DEPLOY_REASONS[reason] ?? null, inSetupZone, clamped,
+    clampedX: clamped.x, clampedZ: clamped.z,
+    x: valid ? copy.x : x, y: valid ? copy.y : getElevationAt(x, z), z: valid ? copy.z : z,
+    facingYaw: valid ? copy.hullYaw : facingYaw,
+    buildingId, garrisonBuildingId: buildingId, coverSpots,
+    cover: valid ? copy.cover : 0, coverQuality: valid ? copy.coverQuality : 'open',
+    coverKind: buildingId ? 'building' : dominant || getTerrainTypeAt(x, z),
+    losRange: (unit.sightRange || 190) + (buildingId ? 35 : 0)
+  };
+}
+
+function applyDeployPreset(state, faction, presetId) {
+  if (state.phase !== 'deploy' || !['orelia', 'severia'].includes(faction) ||
+      !DEPLOY_PRESET_IDS.includes(presetId)) return;
+  for (const u of state.units) {
+    if (u.faction !== faction || u.isConvoy) continue;
+    u.carrierId = u.passengerId = null;
+    u.autoDeploy = false;
+    if (u.garrisonBuildingId) ungarrisonUnit(state, u);
+  }
+  const layout = computeDeployPresetLayout(state, faction, presetId);
+  for (const p of layout.placements) {
+    const u = resolveUnit(state, p.unitId);
+    u.boardTargetId = null;
+    u.waypoints.length = 0;
+    activateLeg(u, 'IDLE', null);
+    u.holdFire = Boolean(p.holdFire);
+    placeUnitInDeploy(state, u, p.x, p.z, p.facingYaw, {
+      buildingId: p.garrisonBuildingId, allowGarrison: false
+    });
+    u.deployProne = p.pose === 'prone' && canEnter(u) && !p.garrisonBuildingId;
+    u.pose = p.pose;
+    evaluateDeployCover(state, u);
+  }
+  state.events.push({ type: 'DEPLOY_PRESET_APPLIED', faction, presetId });
+}
+
 function processCommands(state, commands) {
   if (!Array.isArray(commands) || commands.length === 0) return;
 
@@ -1786,51 +2079,42 @@ function processCommands(state, commands) {
       continue;
     }
 
+    if (kind === 'APPLY_DEPLOY_PRESET') {
+      applyDeployPreset(state, cmdObj.faction, cmdObj.presetId || cmdObj.preset || 'default');
+      continue;
+    }
+
     if (kind === 'DEPLOY_PLACE') {
       if (state.phase !== 'deploy') continue;
-      const unit = state.units.find(
-        (u) => u.id === cmdObj.unitId && (!cmdObj.faction || u.faction === cmdObj.faction)
-      );
-      if (!unit || unit.isConvoy) continue;
-      const clamped = clampToSetupZone(unit.faction, Number(cmdObj.x) || 0, Number(cmdObj.z) || 0);
-      if (!isWaterAt(clamped.x, clamped.z)) {
-        unit.x = clamped.x;
-        unit.z = clamped.z;
-        unit.y = getElevationAt(unit.x, unit.z);
-        if (typeof cmdObj.facingYaw === 'number' && Number.isFinite(cmdObj.facingYaw)) {
-          unit.hullYaw = normalizeAngle(cmdObj.facingYaw);
-          unit.turretYaw = unit.hullYaw;
-          unit.targetFacingYaw = unit.hullYaw;
-        }
-        if (unit.crewWeapon) unit.weaponYaw = unit.hullYaw;
-        evaluateUnitCover(state, unit);
-      }
+      const unit = resolveUnit(state, cmdObj.unitId);
+      if (!unit?.alive || unit.isConvoy || unit.carrierId || (cmdObj.faction && unit.faction !== cmdObj.faction)) continue;
+      placeUnitInDeploy(state, unit, Number(cmdObj.x), Number(cmdObj.z), cmdObj.facingYaw, cmdObj);
       continue;
     }
 
-    if (kind==='BOARD' || kind==='DISEMBARK') {
-      if (state.phase!=='battle') continue;
-      const vehicle=state.units.find(u=>u.id===cmdObj.vehicleId && u.alive && u.faction===cmdObj.faction && u.seats);
-      if (!vehicle) continue;
-      if (kind==='DISEMBARK') {
-        if (vehicle.passengerId && !unloadTeam(state,vehicle,false)) rejectOrder(state,vehicle,'NO_EXIT');
-        continue;
-      }
-      const team=state.units.find(u=>u.id===cmdObj.teamId && u.faction===vehicle.faction && u.alive);
-      if (!team) continue;
-      const problem=boardingProblem(state,team,vehicle);
-      if (problem) { rejectOrder(state,team,problem); continue; }
-      boardTeam(state,team,vehicle);
+    if (kind === 'BOARD' || (kind === 'ORDER_UNITS' && cmdObj.orderType === 'BOARD')) {
+      if (state.phase === 'battle' || state.phase === 'deploy') orderBoard(state, cmdObj);
       continue;
     }
 
-    if (kind === 'SET_HOLD_FIRE') {
+    if (kind === 'DISEMBARK' || kind === 'DISMOUNT') {
+      if (state.phase !== 'battle' && state.phase !== 'deploy') continue;
+      const vehicle = resolveUnit(state, cmdObj.vehicleId ||
+        (Array.isArray(cmdObj.unitIds) ? cmdObj.unitIds.find(id => resolveUnit(state, id)?.seats) : null));
+      if (vehicle?.alive && vehicle.faction === cmdObj.faction && vehicle.passengerId &&
+          !unloadTeam(state, vehicle, false)) rejectOrder(state, vehicle, 'NO_EXIT');
+      continue;
+    }
+
+    if (kind === 'SET_HOLD_FIRE' || kind === 'TOGGLE_HOLD_FIRE') {
       const ids = new Set(cmdObj.unitIds || []);
-      for (const u of state.units) {
-        if (!u.alive || u.isConvoy || u.carrierId || !ids.has(u.id)) continue;
-        if (cmdObj.faction && u.faction !== cmdObj.faction) continue;
-        u.holdFire = Boolean(cmdObj.holdFire);
-        if (u.holdFire) u.fireOrder = null;
+      const selected = state.units.filter(u => u.alive && !u.isConvoy && !u.carrierId && ids.has(u.id) &&
+        (!cmdObj.faction || u.faction === cmdObj.faction));
+      const hold = kind === 'TOGGLE_HOLD_FIRE' && typeof cmdObj.holdFire !== 'boolean'
+        ? !selected.every(u => u.holdFire) : Boolean(cmdObj.holdFire);
+      for (const u of selected) {
+        u.holdFire = hold;
+        if (hold) u.fireOrder = null;
       }
       continue;
     }
@@ -1933,6 +2217,10 @@ function processCommands(state, commands) {
     if (kind === 'ORDER_UNITS') {
       const ids = Array.isArray(cmdObj.unitIds) ? cmdObj.unitIds : [];
       const orderType = cmdObj.orderType || 'MOVE';
+      for (const u of state.units) {
+        if (u.boardTargetId && ids.includes(u.id) && (!cmdObj.faction || u.faction === cmdObj.faction))
+          u.boardTargetId = null;
+      }
       if (orderType === 'FIRE' || orderType === 'SMOKE_FIRE') {
         if (state.phase !== 'battle') continue;
         const point = cmdObj.targetUnitId
@@ -1961,14 +2249,16 @@ function processCommands(state, commands) {
         continue;
       }
       const seeking = orderType === 'SEEK_COVER';
-      if ((seeking || orderType === 'SNEAK') && (state.phase !== 'battle' || !cmdObj.faction ||
+      const deploySneak = orderType === 'SNEAK' && state.phase === 'deploy';
+      const hasPoint = Number.isFinite(Number(cmdObj.x)) && Number.isFinite(Number(cmdObj.z));
+      if ((seeking || (orderType === 'SNEAK' && !deploySneak)) && (state.phase !== 'battle' || !cmdObj.faction ||
           !Number.isFinite(cmdObj.x) || !Number.isFinite(cmdObj.z))) continue;
       const focus = (orderType === 'ATTACK_MOVE' || orderType === 'MOVE') && cmdObj.targetUnitId;
       const targetUnit = (focus || orderType === 'ASSAULT') && cmdObj.targetUnitId
         ? state.units.find((u) => u.id === cmdObj.targetUnitId && u.alive)
         : null;
       if (focus && !targetUnit) continue;
-      if (state.phase === 'deploy' && !Number.isFinite(cmdObj.z)) continue;
+      if (state.phase === 'deploy' && !hasPoint && !cmdObj.buildingId && !deploySneak && orderType !== 'STOP') continue;
 
       // Check if clicking near a garrisonable building
       const baseX = Number.isFinite(Number(cmdObj.x))
@@ -1995,6 +2285,15 @@ function processCommands(state, commands) {
           u.moraleState !== 'Panicked'
       );
       if (selected.length === 0) continue;
+
+      if (deploySneak && !hasPoint) {
+        const prone = typeof cmdObj.prone === 'boolean' ? cmdObj.prone : selected.some(u => !u.deployProne);
+        for (const u of selected) {
+          setDeployProne(u, prone);
+          evaluateDeployCover(state, u);
+        }
+        continue;
+      }
 
       // Validate the whole pickup before moving either unit. Board only
       // after pathfinding succeeds so a refused order leaves both intact.
@@ -2035,23 +2334,18 @@ function processCommands(state, commands) {
           continue;
         }
 
-        // During deploy phase, right-click move inside setup zone repositions immediately!
         if (state.phase === 'deploy') {
-          const offset = (i - (selected.length - 1) * 0.5) * 11;
-          const clamped = clampToSetupZone(u.faction, baseX + rightX * offset, baseZ + rightZ * offset);
-          if (!isWaterAt(clamped.x, clamped.z)) {
-            u.x = clamped.x;
-            u.z = clamped.z;
-            u.y = getElevationAt(u.x, u.z);
-            u.hullYaw = moveHeading;
-            u.turretYaw = moveHeading;
-            u.targetFacingYaw = moveHeading;
-            if (u.crewWeapon) u.weaponYaw = moveHeading;
-            evaluateUnitCover(state, u);
-          }
+          // A group sent to one house shares its capacity, without formation offsets.
+          const snap = cmdObj.allowGarrison !== false && clickedBuilding && canEnter(u);
+          const offset = snap ? 0 : (i - (selected.length - 1) * .5) * 11;
+          placeUnitInDeploy(state, u, baseX + rightX * offset, baseZ + rightZ * offset,
+            snap || cmdObj.buildingId ? cmdObj.facingYaw : moveHeading, {
+              buildingId: cmdObj.buildingId, allowGarrison: cmdObj.allowGarrison, setProne: deploySneak
+            });
           continue;
         }
 
+        if (orderType !== 'SNEAK') u.deployProne = false;
         const deploy = orderType==='RIDE' || (u.passengerId && orderType==='ATTACK_MOVE' && !focus && !cmdObj.queue);
         let effectiveOrder = deploy ? 'ATTACK_MOVE' : orderType;
         let destX = baseX;
@@ -2366,6 +2660,39 @@ export function shotBlockPoint(state, viewer, target) {
   const reason = shotObstruction(state,viewer,target,hit);
   if (!reason) return null;
   return { reason, t:hit.t, x:viewer.x+(target.x-viewer.x)*hit.t, z:viewer.z+(target.z-viewer.z)*hit.t };
+}
+
+export function sampleDeployLosArc(state, originX, originZ, centerYaw, range = 200,
+    halfAngleRad = Math.PI * .35, rays = 36, opts = {}) {
+  range = Math.max(10, Number(range) || 200);
+  const rayCount = Math.max(3, Math.min(128, Math.round(Number(rays) || 36)));
+  const half = Math.max(.02, Math.min(Math.PI, Number(halfAngleRad) || Math.PI * .35));
+  const b = opts.garrisonBuildingId && state.buildings.find(item => item.id === opts.garrisonBuildingId);
+  const originY = Number.isFinite(opts.originY) ? opts.originY :
+    b ? getElevationAt(b.x, b.z) + Math.min(7.5, b.stories * 2.1) : getElevationAt(originX, originZ);
+  const viewer = { x: originX, z: originZ, y: originY, garrisonBuildingId: opts.garrisonBuildingId || null };
+  const result = [];
+  // Clip the ray parameter, keeping both coordinates on the chosen bearing.
+  function edgeDistance(origin, direction, min, max) {
+    if (direction === 0) return Infinity;
+    return ((direction > 0 ? max - 2 : min + 2) - origin) / direction;
+  }
+  for (let i = 0; i < rayCount; i++) {
+    const angle = half >= Math.PI - 1e-4 ? i / rayCount * 2 * Math.PI - Math.PI :
+      (i / (rayCount - 1) * 2 - 1) * half;
+    const yaw = normalizeAngle(centerYaw + angle);
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const rayRange = Math.max(0, Math.min(range,
+      edgeDistance(originX, dx, MAP_BOUNDS.minX, MAP_BOUNDS.maxX),
+      edgeDistance(originZ, dz, MAP_BOUNDS.minZ, MAP_BOUNDS.maxZ)));
+    const endX = originX + dx * rayRange, endZ = originZ + dz * rayRange;
+    const target = { x: endX, z: endZ, y: getElevationAt(endX, endZ), garrisonBuildingId: null };
+    const block = shotBlockPoint(state, viewer, target);
+    const hitX = block?.x ?? endX, hitZ = block?.z ?? endZ;
+    result.push({ yaw, endX, endZ, hitX, hitZ, rayRange, clearDist: dist2D(originX, originZ, hitX, hitZ),
+      blocked: Boolean(block), reason: block?.reason ?? null });
+  }
+  return { originX, originZ, originY, centerYaw: normalizeAngle(centerYaw), range, halfAngleRad: half, rays: result };
 }
 
 function shotObstruction(state, viewer, target, hit = null) {
@@ -2818,7 +3145,7 @@ function updateUnitMovement(state, unit) {
 
     if (!unit.isVehicle) {
       if (def.modelKey === 'atgm') unit.pose = 'atgm';
-      else if (unit.moraleState === 'Cowering' || unit.suppression > 24) unit.pose = 'prone';
+      else if (unit.deployProne || unit.moraleState === 'Cowering' || unit.suppression > 24) unit.pose = 'prone';
       else if (unit.cover >= 0.4 || unit.autoTargetId) unit.pose = 'crouched';
       else unit.pose = 'standing';
     }
@@ -3269,6 +3596,7 @@ function destroyUnit(state, unit, attacker) {
   if (!unit.alive) return;
   abandonWeapon(state, unit);
   unit.alive = false;
+  unit.boardTargetId = null;
   unit.hp = 0;
   unit.aliveCount = 0;
   unit.vx = 0;
@@ -4506,15 +4834,14 @@ export function stepGameState(state, commands = []) {
     }
     updateMoraleAndStamina(state, u);
     updateUnitMovement(state, u);
+    if (u.deployProne && u.speed > 0) u.deployProne = false;
     updateSupplies(state, u);
     if (u.variant === 'engineer' && state.tick % SIM_TICK_RATE === 0) serviceArmor(state, u);
   }
 
-  for (const u of state.units) if (u.carrierId) {
-    const v=state.units.find(t=>t.id===u.carrierId);
-    u.x=v.x; u.y=v.y; u.z=v.z;
-    updateSoldierPositions(state, u);
-  }
+  // Check ramps after every vehicle has moved, independent of roster order.
+  for (const u of state.units) if (u.alive && !u.carrierId && u.boardTargetId) updateBoardApproach(state, u);
+  for (const u of state.units) if (u.carrierId) syncPassenger(state, u, resolveUnit(state, u.carrierId));
   refreshSpotting(state);
   for (const u of state.units) if (u.alive && u.autoDeploy) updateDeployment(state,u);
 
@@ -4606,6 +4933,8 @@ export function computeStateHash(state) {
     mixInt(Math.round(u.suppression * 10));
     mixInt(u.ammo);
     mixInt(u.coaxAmmo);
+    if (u.boardTargetId) mixInt(Number(u.boardTargetId.split('_').pop()) + 10000);
+    if (u.deployProne) mixInt(7331);
     if (u.carrierId) mixInt(Number(u.carrierId.split('_').pop()));
     if (u.autoDeploy) mixInt(2);
     if (u.recentAttackerId) {

@@ -240,3 +240,492 @@ test('suppression is readable at tactical zoom with no disclosure of enemy order
   drawUnitPlates(view,ctx,[],1280,720);
   assert.equal(view._plateHits[0].label,'RFL');
 });
+
+const { describeTransportBadge } = require('./unitPlates.js');
+
+function addPlateRecord(view, unitData, visible = true) {
+  const rec = {unitData, root:{visible, position:{x:0,y:2,z:0}}};
+  view._unitRecords.set(unitData.id,rec);
+  return rec;
+}
+
+function paintPlates(view, blocked = []) {
+  const texts = [], rects = [];
+  const canvas = Object.assign(Object.create(ctx), {
+    fillText(text,x,y) { texts.push({text,x,y,color:this.fillStyle,font:this.font}); },
+    fillRect(x,y,w,h) { rects.push({x,y,w,h,color:this.fillStyle}); }
+  });
+  drawUnitPlates(view,canvas,blocked,1280,720);
+  return {texts,rects,pips:rects.filter(r=>r.h===3.2)};
+}
+
+const vehicle = {id:'orelia_01',faction:'orelia',isVehicle:true,modelKey:'ifv',
+  seats:8,hp:100,maxHp:100,moraleState:'Stable'};
+const rifles = {id:'orelia_02',faction:'orelia',modelKey:'infantry',carrierId:vehicle.id,
+  aliveCount:7,maxCount:8,moraleState:'Stable'};
+
+test('empty friendly transports reserve clickable space for capacity and empty seats', async () => {
+  const view = await projectedView(90);
+  const rec = addPlateRecord(view,{...vehicle,modelKey:'tank',seats:0});
+  assert.equal(paintPlates(view).pips.length,0);
+  const [tank] = view._plateHits;
+  assert.equal(tank.transportBadge,null);
+  for (const [modelKey,seats] of [['ifv',8],['btr',8],['recon',3],['cavalry',3]]) {
+    rec.unitData = {...vehicle,modelKey,seats};
+    const {texts,pips} = paintPlates(view);
+    const [plate] = view._plateHits;
+    assert.deepEqual(plate.transportBadge,{loaded:false,seats,occupied:0,
+      passengerId:null,passengerName:null,text:`0/${seats}`});
+    assert.ok(plate.w>tank.w);
+    assert.equal(view._pickUnitAtScreen(plate.x+plate.w-4,plate.y+10),rec);
+    assert.equal(texts.at(-1).text,`0/${seats}`);
+    assert.equal(texts.at(-1).color,'#b8d0d4');
+    assert.equal(pips.length,seats);
+    assert.ok(pips.every(p=>p.color==='#0a161aaa'));
+    view.rosterHoverId = vehicle.id;
+    assert.equal(paintPlates(view).texts.at(-1).color,'#101718');
+    assert.equal(view._plateHits[0].w,plate.w);
+    view.rosterHoverId = null;
+  }
+});
+
+test('loaded plates show live squad names and seat pips at close and tactical zoom', async () => {
+  for (const height of [45,260]) {
+    const view = await projectedView(height);
+    const carrier = addPlateRecord(view,{...vehicle,passengerId:rifles.id});
+    // The hidden render record can be stale while the simulation has the current squad.
+    addPlateRecord(view,{...rifles,aliveCount:1},false);
+    for (const [modelKey,seats,role,occupied,passengerName] of [
+      ['ifv',8,'infantry',7,'Rifles'], ['recon',3,'scout',3,'Scouts'], ['cavalry',3,'scout',3,'Scouts']
+    ]) {
+      Object.assign(carrier.unitData,{modelKey,seats});
+      view._latestState = {units:[carrier.unitData,{...rifles,modelKey:role,aliveCount:occupied}]};
+      const {texts,pips,rects} = paintPlates(view);
+      const [plate] = view._plateHits;
+      const text = `${occupied}/${seats} · ${passengerName}`;
+      assert.equal(view._plateHits.length,1);
+      assert.deepEqual(plate.transportBadge,{loaded:true,seats,occupied,passengerId:rifles.id,passengerName,text});
+      assert.doesNotMatch(plate.label,/Aboard/);
+      assert.equal(plate.h,26);
+      const line = texts.at(-1);
+      assert.equal(line.text,text);
+      assert.equal(line.y,plate.y+8.3);
+      assert.match(line.font,/700 10\.5px/);
+      assert.equal(line.color,'#eafff6');
+      const half = ctx.measureText(text).width/2;
+      assert.ok(line.x-half>plate.x+33+ctx.measureText(plate.label).width && line.x+half<plate.x+plate.w);
+      assert.equal(pips.length,seats);
+      assert.equal(pips.filter(p=>p.color==='#67f5ba').length,occupied);
+      assert.ok(pips.every(p=>p.y===plate.y+15.8 && p.x+p.w<plate.x+plate.w));
+      assert.ok(rects.some(r=>r.y===plate.y+23 && r.h===3 && r.w===plate.w));
+    }
+  }
+});
+
+test('embarking removes a visible squad plate and preserves vehicle alerts alongside the badge', async () => {
+  const view = await projectedView(90);
+  const carrier = addPlateRecord(view,{...vehicle});
+  const squad = addPlateRecord(view,{...rifles,carrierId:null});
+  paintPlates(view);
+  assert.equal(view._plateHits.length,2);
+  squad.unitData.carrierId = vehicle.id;
+  carrier.selected = true;
+  for (const [status,alert] of [[{holdFire:true},'Ambush'],[{repairingId:'ally'},'Repair'],
+    [{immobilized:true},'Tracks out'],[{stunnedTicks:1},'Stunned 1s'],[{moraleState:'Pinned'},'Pinned']]) {
+    carrier.unitData = {...vehicle,passengerId:rifles.id,...status};
+    const {texts,pips} = paintPlates(view);
+    assert.equal(view._plateHits.length,1);
+    assert.equal(view._plateHits[0].label,'IFV · '+alert);
+    assert.equal(texts.at(-1).text,'7/8 · Rifles');
+    assert.equal(texts.at(-1).color,'#ffffff');
+    assert.equal(pips.filter(p=>p.color==='#9cffd4').length,7);
+  }
+});
+
+test('enemy transports disclose no capacity or occupants even with live passenger data', async () => {
+  for (const height of [45,260]) {
+    const view = await projectedView(height);
+    const passenger = {...rifles,id:'severia_02',faction:'severia',carrierId:'severia_01'};
+    view._latestState = {units:[passenger]};
+    const enemy = addPlateRecord(view,{...vehicle,id:passenger.carrierId,faction:'severia',
+      passengerId:passenger.id,moraleState:'Pinned',holdFire:true});
+    const {texts,pips} = paintPlates(view);
+    const [plate] = view._plateHits;
+    assert.equal(plate.transportBadge,null);
+    assert.equal(plate.label,'IFV · Pinned');
+    assert.deepEqual(texts.map(t=>t.text),['EN','IFV · Pinned']);
+    assert.equal(pips.length,0);
+    Object.assign(enemy.unitData,{passengerId:null,seats:0});
+    paintPlates(view);
+    assert.equal(view._plateHits[0].w,plate.w);
+  }
+});
+
+test('transport descriptions exclude convoys and handle incomplete or missing squad records', () => {
+  const view = {_unitRecords:new Map()};
+  const u = {...vehicle,passengerId:rifles.id};
+  assert.equal(describeTransportBadge(view,{...u,isConvoy:true},true),null);
+  assert.equal(describeTransportBadge(view,u,false),null);
+  assert.equal(describeTransportBadge(view,u,true).text,'8/8 · 02');
+  for (const [aliveCount,expected] of [[undefined,6],[0,0],[-1,0],[10,8]]) {
+    addPlateRecord(view,{...rifles,aliveCount,maxCount:6},false);
+    assert.equal(describeTransportBadge(view,u,true).text,`${expected}/8 · Rifles`);
+  }
+});
+
+test('loaded transport hit regions stay clear of the HUD and other plates through hover', async () => {
+  const view = await projectedView(260);
+  view._latestState = {units:[rifles]};
+  for (let i=0;i<6;i++) addPlateRecord(view,{...vehicle,id:'orelia_'+i,passengerId:rifles.id});
+  const hud = {x:700,y:0,w:580,h:720};
+  const blocked = [hud];
+  paintPlates(view,blocked);
+  assert.equal(view._plateHits.length,6);
+  for (const [i,{x,y,w,h,rec}] of view._plateHits.entries()) {
+    assert.deepEqual(blocked[i+1],{x,y,w,h});
+    for (const r of blocked.slice(0,i+1)) {
+      assert.ok(x>=r.x+r.w || x+w<=r.x || y>=r.y+r.h || y+h<=r.y);
+    }
+    assert.equal(view._pickUnitAtScreen(x+w-5,y+10),rec);
+  }
+  view.rosterHoverId = view._plateHits[0].rec.unitData.id;
+  const hovered = [hud];
+  paintPlates(view,hovered);
+  assert.deepEqual(hovered,blocked);
+});
+
+const { drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } = require('./tacticalPreview.js');
+const { SETUP_ZONES } = require('./mapData.js');
+
+function overlayCanvas() {
+  const strokes = [], fills = [], texts = [], tags = [];
+  let points = [], dash = [];
+  const record = color => ({color, points:points.slice(), dash, offset:canvas.lineDashOffset});
+  const canvas = Object.assign(Object.create(ctx), {
+    beginPath() { points = []; },
+    moveTo(x,y) { assert.ok(Number.isFinite(x) && Number.isFinite(y)); points.push([x,y]); },
+    lineTo(x,y) { this.moveTo(x,y); },
+    arc(x,y) { this.moveTo(x,y); },
+    setLineDash(pattern) { dash = pattern; },
+    stroke() { strokes.push(record(this.strokeStyle)); },
+    fill() { fills.push(record(this.fillStyle)); },
+    fillText(label,x,y) { texts.push({label,x,y}); }
+  });
+  return {canvas,strokes,fills,texts,tags,tag:(p,label,color,risk)=>tags.push({p,label,color,risk})};
+}
+
+function deployment() {
+  const infantry = {...rifles,alive:true,carrierId:null,x:-20,y:0,z:240,hullYaw:Math.PI,waypoints:[]};
+  const carrier = {...vehicle,alive:true,x:10,y:0,z:250,waypoints:[]};
+  const house = {id:'house',x:0,z:235,width:10,depth:8,rotY:Math.PI/2,stories:2,garrisonIds:[]};
+  const state = {phase:'deploy',units:[infantry,carrier],buildings:[house],smokes:[],forests:[],props:[]};
+  const view = Object.assign(Object.create(BattleRenderer.prototype), {
+    playerFaction:'orelia',selectedUnitIds:new Set([infantry.id]),_latestState:state,
+    _unitRecords:new Map(),_buildingRecords:new Map(),_forestRecords:new Map(),_hoverWorld:{}
+  });
+  return {view,state,infantry,carrier,house};
+}
+
+const ground = (x,z) => ({x,y:z,visible:true});
+
+test('setup fronts follow the exact faction bounds, with a visible marker clear of panels', () => {
+  for (const side of ['orelia','severia']) {
+    const {canvas,strokes,texts} = overlayCanvas();
+    const {minX,maxX,minZ,maxZ} = SETUP_ZONES[side];
+    const front = (side==='orelia' ? minZ : maxZ)+320;
+    const blocked = [{x:350,y:0,w:260,h:640}];
+    drawSetupZoneOverlay(canvas,{phase:'deploy'},side,(x,z)=>ground(x+480,z+320),960,640,blocked);
+    const line = strokes.find(s=>s.color==='#ffce4a');
+    assert.deepEqual(line.points.slice(0,2),[[minX+480,front],[minX+496,front]]);
+    assert.deepEqual(line.points.at(-1),[maxX+480,front]);
+    assert.ok(strokes.some(s=>s.color==='#6be8ff' && s.dash.length));
+    assert.equal(texts[0].label,'SETUP ZONE');
+    assert.ok(texts[0].x<301 || texts[0].x>659);
+  }
+});
+
+test('deploy preview switches live cutaways, preserves rubble and keeps paused frames animated', () => {
+  const {view,house} = deployment();
+  const variants = {intact:{visible:true},cutaway2:{},rubbled:{}};
+  view._buildingRecords.set(house.id,{variants,activeVariant:'intact'});
+  const preview = {buildingId:house.id,x:house.x,z:house.z};
+  view.setDeployPreview(preview);
+  assert.notEqual(view._deployPreview,preview);
+  assert.ok(variants.cutaway2.visible && !variants.intact.visible && view._redraw);
+  view._redraw = false;
+  assert.equal(view._canDeferFrame(8),false);
+  view.setDeployPreview(null);
+  assert.ok(variants.intact.visible && !variants.cutaway2.visible);
+  assert.equal(view._deployPreview,null);
+  house.rubbled = true;
+  view.setDeployPreview(preview);
+  assert.ok(variants.rubbled.visible && !variants.cutaway2.visible);
+  view.setDeployPreview();
+  assert.equal(view._deployPreview,null);
+});
+
+test('deployment fan follows first hits, separates shadows and draws cover dots and reach', () => {
+  const {state,view,infantry} = deployment();
+  const rays = [false,true,true,false,true,false].map((blocked,i)=>({
+    endX:i,endZ:140,hitX:i,hitZ:blocked?200:140,blocked
+  }));
+  const coverSpots = ['sandbag','hedge','trench','forest','scrub','field'].map((coverKind,x)=>({x,z:240,coverKind}));
+  for (const losArc of [rays,{rays}]) {
+    const {canvas,strokes,fills,tag,tags} = overlayCanvas();
+    view.setDeployPreview({unitId:infantry.id,x:2,z:240,losArc,coverSpots});
+    drawDeployPreview(canvas,state,view,null,ground,tag,1);
+    const fan = fills.find(f=>f.color==='rgba(58, 240, 148, 0.20)');
+    assert.deepEqual(fan.points,[[2,240],...rays.map(r=>[r.hitX,r.hitZ])]);
+    const shadows = fills.filter(f=>f.color==='rgba(235, 76, 68, 0.16)');
+    assert.equal(shadows.length,2);
+    assert.ok(shadows[0].points.some(([x,z])=>x===1 && z===140));
+    assert.ok(strokes.some(s=>s.dash.length && s.points.length===rays.length));
+    assert.ok(strokes.some(s=>s.color==='#3ef294' && s.points.length===40));
+    for (const color of ['#32f288','#f5bc36','#e57a4c']) assert.ok(fills.some(f=>f.color===color));
+    assert.equal(tags[0].label,'HIGH COVER · 3/6');
+  }
+});
+
+test('selection shows live LOS only for a single friendly on foot or vehicle, drag adds a ghost', () => {
+  const {view,state,infantry,carrier} = deployment();
+  const draw = () => {
+    const out = overlayCanvas();
+    drawDeployPreview(out.canvas,state,view,null,ground,out.tag);
+    return out;
+  };
+  infantry.weaponRange = 110;
+  const fan = draw();
+  assert.deepEqual(fan.fills[0].points[0],[-20,240]);
+  assert.ok(fan.strokes.some(s=>s.dash.length && s.points.some(([,z])=>Math.abs(z-130)<1)));
+  assert.equal(fan.tags.length,0);
+  for (const change of [{alive:false},{carrierId:carrier.id},{faction:'severia'}]) {
+    state.units[0] = {...infantry,...change};
+    assert.equal(draw().fills.length,0);
+  }
+  state.units[0] = infantry;
+  view.selectedUnitIds.add(carrier.id);
+  assert.equal(draw().fills.length,0);
+  view._rightDrag = {anchorX:8,anchorZ:260,facingYaw:0,coverSpots:[{x:8,z:260,coverKind:'hedge',coverQuality:'medium'}]};
+  const drag = draw();
+  assert.deepEqual(drag.fills[0].points[0],[8,260]);
+  assert.equal(drag.tags[0].label,'MEDIUM COVER · 1/1');
+  assert.ok(drag.fills.some(f=>f.color==='#f5bc36'));
+  view._rightDrag = null;
+  view.selectedUnitIds.delete(infantry.id);
+  assert.deepEqual(draw().fills[0].points[0],[carrier.x,carrier.z]);
+});
+
+test('invalid placement, garrison footprint and pre-board carrier have distinct rings and labels', () => {
+  const {state,view,infantry,carrier,house} = deployment();
+  function draw(props) {
+    const out = overlayCanvas();
+    drawDeployPreview(out.canvas,state,view,{unitId:infantry.id,x:0,z:235,...props},ground,out.tag,.3);
+    return out;
+  }
+  const invalid = draw({valid:false,buildingId:house.id,reason:'WATER'});
+  assert.equal(invalid.tags[0].label,'WATER');
+  assert.ok(invalid.tags[0].risk);
+  assert.ok(invalid.strokes.some(s=>s.color==='#ff5a4a' && s.points.length===4));
+  assert.equal(draw({valid:false}).tags[0].label,'OUTSIDE SETUP ZONE');
+  const garrison = draw({buildingId:house.id});
+  assert.equal(garrison.tags[0].label,'GARRISON');
+  const footprint = garrison.strokes.find(s=>s.color==='#4cebff' && s.points.length===4);
+  assert.deepEqual(footprint.points.map(([x,y])=>[Math.round(x),Math.round(y)]),[[4,230],[4,240],[-4,240],[-4,230]]);
+  const boarding = draw({boardVehicleId:carrier.id});
+  assert.equal(boarding.tags[0].label,'PRE-BOARD');
+  assert.ok(boarding.strokes.some(s=>s.color==='#5cf2b4' && s.dash.length && s.points[0][0]===infantry.x));
+  assert.equal(boarding.tags[0].p.x,carrier.x);
+});
+
+test('missing snap dots use simulated survivor positions, with a renderer fallback for partial records', () => {
+  const {view,infantry,state} = deployment();
+  const sim = createGameState({oreliaLoadout:['otf_rifle']});
+  const u = sim.units.find(unit=>unit.faction==='orelia' && !unit.isVehicle);
+  const out = overlayCanvas();
+  const preview = {unitId:u.id,x:u.x,z:u.z,yaw:u.hullYaw,losArc:[]};
+  drawDeployPreview(out.canvas,sim,view,preview,ground,out.tag);
+  const dots = out.fills.filter(f=>f.points.length===1);
+  assert.equal(dots.length,u.aliveCount);
+  const fallback = overlayCanvas();
+  view._computeCoverSpots = (x,z,yaw,count)=>{
+    assert.deepEqual([x,z,yaw,count],[5,250,0,infantry.aliveCount]);
+    return [{x:4,z:249,coverKind:'scrub'}];
+  };
+  drawDeployPreview(fallback.canvas,state,view,{unitId:infantry.id,x:5,z:250,yaw:0,losArc:[]},ground,fallback.tag);
+  assert.deepEqual(fallback.fills.find(f=>f.color==='#f5bc36').points,[[4,249]]);
+});
+
+test('transport hover normalizes statuses, pulses and tethers only eligible friendly squads', () => {
+  const {state,view,infantry,carrier} = deployment();
+  const draw = elapsed => {
+    const out = overlayCanvas();
+    drawTransportHoverOverlay(out.canvas,state,view,ground,out.tag,elapsed);
+    return out.strokes;
+  };
+  for (const status of ['eligible','approach','embark','ineligible','full']) {
+    view.setTransportHover(carrier.id,status);
+    const eligible = !['ineligible','full'].includes(status);
+    assert.equal(view._transportHover.eligible,eligible);
+    assert.equal(view._transportHover.needsApproach,status==='approach');
+    const strokes = draw(0);
+    const color = eligible ? '#48f5a2' : '#ff5e52';
+    const ring = list=>list.find(s=>s.color===color && s.points.length===40);
+    assert.notDeepEqual(ring(strokes).points,ring(draw(.2)).points);
+    assert.equal(strokes.some(s=>s.dash.length),eligible);
+    if (!eligible) assert.ok(strokes.some(s=>s.color===color && s.points.length===4));
+  }
+  state.phase = 'battle';
+  state.units.push({...infantry,id:'enemy',faction:'severia'},{...infantry,id:'dead',alive:false},
+    {...infantry,id:'aboard',carrierId:carrier.id});
+  view.selectedUnitIds.clear();
+  const info = {eligible:true,needsApproach:true,fromUnitIds:state.units.map(u=>u.id),seats:8,occupied:0};
+  view.setTransportHover(carrier.id,info);
+  assert.deepEqual(view._transportHover,{...info,vehicleId:carrier.id});
+  assert.ok(view._redraw);
+  view._redraw = false;
+  assert.equal(view._canDeferFrame(8),false);
+  const tethers = t=>draw(t).filter(s=>s.color==='#48f5a2' && s.dash.length);
+  assert.equal(tethers(0).length,1);
+  assert.notEqual(tethers(0)[0].offset,tethers(.15)[0].offset);
+  assert.deepEqual(tethers(0)[0].points,[[-20,240],[10,250]]);
+  carrier.faction = 'severia';
+  assert.equal(draw(0).length,0);
+  carrier.faction = 'orelia';
+  carrier.alive = false;
+  assert.equal(draw(0).length,0);
+  view.setTransportHover(null);
+  assert.equal(view._transportHover,null);
+});
+
+function inputView(callbacks) {
+  const setup = deployment();
+  const {view,state,infantry,carrier} = setup;
+  Object.assign(view,{
+    callbacks, canvas:{style:{},getBoundingClientRect:()=>({left:72,top:34}),addEventListener(){}},
+    _plateHits:[],_targetRingGroup:{},_fireConeMesh:{},_fireConeBorder:{},_coverDotPool:[],
+    screenToWorld:()=>({x:2,y:0,z:235}),_pickBuildingAtWorld:()=>null,
+    _unitTouches:()=>false,_computeCoverSpots:()=>[]
+  });
+  for (const u of state.units) {
+    const rec = {id:u.id,faction:u.faction,unitData:u,root:{visible:true,position:u}};
+    view._unitRecords.set(u.id,rec);
+    view._plateHits.push({rec,x:u===infantry?100:200,y:160,w:95,h:26});
+  }
+  const oldWindow = globalThis.window;
+  try {
+    globalThis.window = {addEventListener(){}};
+    view._bindInputEvents();
+  } finally {
+    if (oldWindow) globalThis.window = oldWindow;
+    else delete globalThis.window;
+  }
+  const event = (x,button=0,shiftKey=false)=>({
+    pointerId:1,clientX:x+72,clientY:204,button,shiftKey,target:view.canvas,preventDefault(){}
+  });
+  return {...setup,event};
+}
+
+test('a friendly plate anchors the order at the hull and deploy aim ends on release and cancellation', () => {
+  const orders = [], aims = [];
+  const {view,carrier,event} = inputView({onRightClickOrder:o=>orders.push(o),onDeployAim:a=>aims.push(a)});
+  view._pickBuildingAtWorld = ()=>({id:'behind',x:7,z:200});
+  view._onPointerDown(event(210,2));
+  view._onPointerMove(event(230,2));
+  view._onPointerUp(event(230,2));
+  assert.deepEqual(aims.map(a=>[a.active,a.dragged]),[[true,false],[true,true],[false,true]]);
+  for (const a of [...aims,...orders]) {
+    assert.deepEqual([a.x,a.z,a.friendlyUnitId,a.buildingId],[carrier.x,carrier.z,carrier.id,null]);
+  }
+  assert.equal(orders[0].targetUnitId,null);
+  assert.equal(orders[0].facingYaw,aims.at(-1).facingYaw);
+  view._onPointerDown(event(210,2));
+  view.cancelGesture();
+  assert.equal(aims.at(-1).active,false);
+  assert.equal(orders.length,1);
+  carrier.faction = 'severia';
+  carrier.spottedByOrelia = true;
+  view._unitRecords.get(carrier.id).faction = carrier.faction;
+  view._onPointerDown(event(210,2));
+  view._onPointerUp(event(210,2));
+  assert.equal(orders[1].targetUnitId,carrier.id);
+  assert.equal(orders[1].friendlyUnitId,null);
+});
+
+test('same-cell hover reports plate and building changes, local coordinates and one leave', () => {
+  const events = [];
+  const {view,event,infantry,carrier,house} = inputView({onHoverWorld:e=>events.push(e)});
+  for (const x of [110,115,210,215]) view._onPointerMove(event(x));
+  assert.deepEqual(events.map(e=>e.friendlyUnitId),[infantry.id,carrier.id]);
+  const hover = events[1];
+  assert.deepEqual([hover.screenX,hover.screenY,hover.localX,hover.localY,hover.clientX,hover.clientY,hover.left],
+    [210,170,210,170,282,204,false]);
+  view._pickBuildingAtWorld = ()=>house;
+  view._onPointerMove(event(215));
+  assert.equal(events[2].buildingId,house.id);
+  view._onPointerLeave();
+  view._onPointerLeave();
+  assert.equal(events.length,4);
+  assert.equal(events.at(-1).left,true);
+  for (const key of ['hoverUnitId','friendlyUnitId','buildingId']) assert.equal(events.at(-1)[key],null);
+  assert.equal(hover.hoverUnitId,carrier.id);
+});
+
+test('deploy drag ignores its own plate, delivers drop or cancel, and preserves clicks and marquees', () => {
+  const drags = [], selections = [];
+  const {view,event,infantry,carrier,house} = inputView({
+    onDeployDrag:d=>drags.push(d),onSelectUnits:(ids,opts)=>selections.push({ids,...opts})
+  });
+  view._plateHits[0].w = 180; // Source overlaps the destination plate.
+  view._pickBuildingAtWorld = ()=>house;
+  view._onPointerDown(event(110));
+  view._onPointerMove(event(116));
+  view._onPointerUp(event(116));
+  assert.deepEqual(selections[0].ids,[infantry.id]);
+  assert.equal(drags.length,0);
+  view._onPointerDown(event(203));
+  view._onPointerMove(event(210));
+  view._onPointerUp(event(215));
+  assert.deepEqual(drags,['move','drop'].map(phase=>({phase,unitId:infantry.id,x:2,z:235,
+    buildingId:house.id,friendlyUnitId:carrier.id})));
+  assert.equal(selections.length,1);
+  view._onPointerDown(event(110));
+  view._onPointerMove(event(130));
+  view.cancelGesture();
+  assert.equal(drags.at(-1).phase,'cancel');
+  for (const [x,shift] of [[40,false],[110,true]]) {
+    view._onPointerDown(event(x,0,shift));
+    view._onPointerUp(event(290,0,shift));
+    assert.equal(selections.at(-1).box,true);
+    assert.equal(selections.at(-1).additive,shift);
+  }
+  assert.equal(drags.length,4);
+});
+
+test('boarding routes and plate alerts follow live friendly targets and yield to suppression', async () => {
+  const view = await projectedView(220);
+  const state = view._latestState = createGameState({autoStartBattle:true});
+  const u = state.units.find(u=>u.faction==='orelia' && !u.isVehicle);
+  const target = {...vehicle,alive:true,id:'orelia_carrier',x:15,z:0,y:0};
+  state.units.push(target);
+  Object.assign(u,{x:0,z:0,y:0,boardTargetId:target.id,carrierId:null,
+    waypoints:[{x:8,z:4},{x:12,z:0}],moraleState:'Stable'});
+  view._unitRecords.set(u.id,{id:u.id,faction:u.faction,unitData:u,root:{visible:true,position:u}});
+  view.selectedUnitIds.add(u.id);
+  const {canvas,strokes} = overlayCanvas();
+  const tags = [];
+  view._drawRoutes(canvas,tags);
+  const approach = strokes.find(s=>s.color==='#48f5a2' && s.dash.length);
+  assert.equal(approach.points.length,3);
+  const end = view.worldToScreen(target.x,getElevationAt(target.x,target.z)+.4,target.z);
+  assert.deepEqual(approach.points.at(-1),[end.x,end.y]);
+  assert.ok(tags.some(t=>t.label==='BOARDING'));
+  paintPlates(view);
+  assert.match(view._plateHits[0].label,/Boarding/);
+  u.moraleState = 'Pinned';
+  paintPlates(view);
+  assert.match(view._plateHits[0].label,/Pinned/);
+  target.alive = false;
+  tags.length = 0;
+  view._drawRoutes(canvas,tags);
+  assert.ok(!tags.some(t=>t.label==='BOARDING'));
+});
