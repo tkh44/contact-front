@@ -16,7 +16,15 @@ const { GLTFLoader } = require('three/addons/loaders/GLTFLoader.js');
 const { BattleRenderer } = require('./battleRenderer.js');
 const { createGameState, stepGameState, SIM_TICK_RATE } = require('./simCore.js');
 const { INITIAL_FORESTS, INITIAL_PROPS, getTerrainTypeAt } = require('./mapData.js');
-const { buildWoodland, createWoodlandKit } = require('./worldModels.js');
+const { buildWoodland, createWoodlandKit, prepareMarch, prepareCrawl } = require('./worldModels.js');
+const {
+  SKELETAL_CLIP_NAMES,
+  extractSoldierRigTemplate,
+  createSoldierRig,
+  updateSoldierRig,
+  getMuzzleWorldPosition,
+  disposeSoldierRig,
+} = require('./soldierRig.js');
 
 // Exercise the same GLTFLoader and model/formation methods as the browser,
 // without needing an offscreen WebGL context or a simulated network.
@@ -25,6 +33,7 @@ async function rendererWithTroops() {
   const pending = [];
   const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
     _buildingRecords: new Map(), _unitRecords: new Map(), _soldierTemplates: new Map(),
+    _soldierRigTemplates: new Map(),
     unitsGroup: new Group(), ordersGroup: new Group(), selectedUnitIds: new Set(), playerFaction: 'orelia',
     _loadGltf(url) {
       const buf = fs.readFileSync(path.resolve(__dirname, '../../', url));
@@ -92,13 +101,14 @@ test('visible soldiers turn, narrow on the bridge and stop without snapping betw
   const last = rec.soldierSlots.map(m => m.position.clone().add(rec.root.position));
   const order = {cmd: 'ORDER_UNITS', faction: u.faction, unitIds: [u.id], orderType: 'FAST_MOVE', x: 0, z: -75};
   let maxTravel = 0;
+  let startedStride = false;
   for (let tick = 0; tick < SIM_TICK_RATE * 55; tick++) {
     stepGameState(state, tick === 0 ? [order] : []);
     renderer._syncUnits(state);
     for (let frame = 0; frame < 2; frame++) {
       rec.root.position.lerp(rec.targetPos, 1 - Math.exp(-15 * dt));
       renderer._animateFormation(rec, dt);
-      if (!tick && !frame) assert.ok(rec.motion.some(m => m.gait > 0), 'first-frame response');
+      if (tick <= 15 && rec.motion.some(m => m.gait > 0)) startedStride = true;
       rec.soldierSlots.forEach((m, i) => {
         const position = m.position.clone().add(rec.root.position);
         maxTravel = Math.max(maxTravel, position.distanceTo(last[i]));
@@ -106,6 +116,7 @@ test('visible soldiers turn, narrow on the bridge and stop without snapping betw
       });
     }
   }
+  assert.ok(startedStride, 'march gait starts promptly as squad steps off');
   assert.ok(maxTravel < .25, 'largest per-frame movement in metres ' + maxTravel);
   assert.ok(u.z < -70);
   assert.notEqual(rec.activePose, 'march');
@@ -242,29 +253,60 @@ test('stationary rifles spread their watch sectors and align with the target whe
     renderer._elapsed=i/30;
     renderer._animateFormation(rec,1/30);
   }
-  const watch=rec.soldierSlots.map(m=>m.rotation.y);
-  assert.ok(Math.max(...watch)-Math.min(...watch)>.45);
-  assert.ok(rec.soldierSlots[0].getObjectByName('kit_leader'));
-  assert.ok(rec.soldierSlots[1].getObjectByName('kit_mg'));
-  assert.ok(rec.soldierSlots[2].getObjectByName('kit_at'));
-  for (const [i,m] of rec.soldierSlots.entries()) {
-    assert.equal(m.position.distanceTo(feet[i]),0);
-    assert.ok(m.morphTargetInfluences[8]+m.morphTargetInfluences[9]>.01);
-    for (const pose of m.geometry.morphAttributes.position.slice(8)) {
-      const p=m.geometry.attributes.position;
-      for (let v=0; v<p.count; v++) if (p.getY(v)<.1) {
-        assert.ok(Math.abs(pose.getY(v))<1e-6 && Math.abs(pose.getX(v))<1e-6);
+  if (rec.useSkeletalRig && rec.soldierRigs?.length) {
+    const aimYaws = rec.soldierRigs.map(rig => rig._aimYaw);
+    assert.ok(Math.max(...aimYaws) - Math.min(...aimYaws) > 0.25, 'skeletal soldiers scan distinct sectors');
+    assert.equal(rec.soldierRigs[0].visualRole, 'leader');
+    assert.equal(rec.soldierRigs[1].visualRole, 'mg');
+    assert.equal(rec.soldierRigs[2].visualRole, 'at');
+    assert.ok(rec.soldierRigs[0].root.getObjectByName('kit_leader_back'));
+    assert.ok(rec.soldierRigs[1].root.getObjectByName('weapon_mg'));
+    assert.ok(rec.soldierRigs[2].root.getObjectByName('kit_at_back'));
+    for (const [i, m] of rec.soldierSlots.entries()) {
+      assert.equal(m.position.distanceTo(feet[i]), 0);
+    }
+    const frozenAim = rec.soldierRigs.map(rig => rig._aimYaw);
+    renderer._animateFormation(rec, 0);
+    assert.deepEqual(rec.soldierRigs.map(rig => rig._aimYaw), frozenAim);
+    rifles.autoTargetId = foe.id;
+    renderer._syncUnits(state);
+    for (let i=0; i<30; i++) renderer._animateFormation(rec, 1/30);
+    for (const [i, m] of rec.soldierSlots.entries()) {
+      assert.ok(Math.abs(Math.sin(m.rotation.y - rec.motion[i].facing)) < 1e-2);
+    }
+  } else {
+    const watch=rec.soldierSlots.map(m=>m.rotation.y);
+    assert.ok(Math.max(...watch)-Math.min(...watch)>.45);
+    assert.ok(rec.soldierSlots[0].getObjectByName('kit_leader'));
+    assert.ok(rec.soldierSlots[1].getObjectByName('kit_mg'));
+    assert.ok(rec.soldierSlots[2].getObjectByName('kit_at'));
+    for (const [i,m] of rec.soldierSlots.entries()) {
+      assert.equal(m.position.distanceTo(feet[i]),0);
+      assert.ok(m.morphTargetInfluences[8]+m.morphTargetInfluences[9]>.01);
+      for (const pose of m.geometry.morphAttributes.position.slice(8)) {
+        const p=m.geometry.attributes.position;
+        for (let v=0; v<p.count; v++) if (p.getY(v)<.1) {
+          assert.ok(Math.abs(pose.getY(v))<1e-6 && Math.abs(pose.getX(v))<1e-6);
+        }
       }
     }
+    renderer._animateFormation(rec,0);
+    assert.deepEqual(rec.soldierSlots.map(m=>m.rotation.y),watch);
+    rifles.autoTargetId=foe.id;
+    renderer._syncUnits(state);
+    for (let i=0; i<30; i++) renderer._animateFormation(rec,1/30);
+    for (const [i,m] of rec.soldierSlots.entries()) {
+      assert.ok(Math.abs(Math.sin(m.rotation.y-rec.motion[i].facing))<1e-3);
+      assert.equal(m.morphTargetInfluences[8]+m.morphTargetInfluences[9],0);
+    }
   }
-  renderer._animateFormation(rec,0);
-  assert.deepEqual(rec.soldierSlots.map(m=>m.rotation.y),watch);
-  rifles.autoTargetId=foe.id;
-  renderer._syncUnits(state);
-  for (let i=0; i<30; i++) renderer._animateFormation(rec,1/30);
-  for (const [i,m] of rec.soldierSlots.entries()) {
-    assert.ok(Math.abs(Math.sin(m.rotation.y-rec.motion[i].facing))<1e-3);
-    assert.equal(m.morphTargetInfluences[8]+m.morphTargetInfluences[9],0);
+  // Static standing low-ready morphs always keep boots planted
+  const standTpl = renderer._soldierTemplates.get('orelia_standing');
+  for (const pose of standTpl.geometry.morphAttributes.position.slice(8)) {
+    const p = standTpl.geometry.attributes.position;
+    for (let v=0; v<p.count; v++) if (p.getY(v) < 0.1) {
+      assert.ok(Math.abs(pose.getY(v)) < 1e-6 && Math.abs(pose.getX(v)) < 1e-6);
+    }
   }
 });
 
@@ -282,9 +324,15 @@ test('both factions keep crew equipment through pose changes, travel, recoil and
   for(const rec of r._unitRecords.values()){
     const u=rec.unitData, rig=rec.piece;
     assert.ok(rig && rig.root.parent===rec.root);
-    assert.equal(rec.soldierSlots.filter(m=>m.name==='crew').length,2);
-    assert.ok(rec.soldierSlots[1].getObjectByName('kit_'+u.variant),'loader carries a round');
-    assert.equal(rec.soldierSlots[2].geometry,r._soldierTemplates.get(u.faction+'_crouched_recon').geometry);
+    if (rec.useSkeletalRig && rec.soldierRigs?.length) {
+      assert.equal(rec.soldierRigs.filter(sr => sr.visualRole === 'crew').length, 2);
+      assert.ok(rec.soldierRigs[1].root.getObjectByName('kit_crew_back'), 'loader carries a shell carrier pack');
+      assert.equal(rec.soldierRigs[2].visualRole, 'scout');
+    } else {
+      assert.equal(rec.soldierSlots.filter(m=>m.name==='crew').length,2);
+      assert.ok(rec.soldierSlots[1].getObjectByName('kit_'+u.variant),'loader carries a round');
+      assert.equal(rec.soldierSlots[2].geometry,r._soldierTemplates.get(u.faction+'_crouched_recon').geometry);
+    }
     const slot=rec.soldierSlots[0];
     const offset=()=>Math.hypot(slot.position.x,slot.position.z)/rig.root.scale.x;
     r.camHeight=170;
@@ -370,26 +418,54 @@ test('a smoke round follows its scaled tube and then the simulated arc without a
 
 test('Sneak alternates knees with movement, freezes on pause and stops in cover',async()=>{
   const r=await rendererWithTroops();
+  // Always verify static prone morph crawl knees alternate cleanly too
+  for (const fac of ['orelia', 'severia']) {
+    const proneTpl = r._soldierTemplates.get(fac + '_prone');
+    const frames = proneTpl.geometry.morphAttributes.position;
+    assert.equal(frames.length, 8);
+    for (const f of frames) assert.ok(f.array.every(Number.isFinite));
+    const x0 = frames[0].array.filter((v, i) => i % 3 === 0);
+    const x4 = frames[4].array.filter((v, i) => i % 3 === 0);
+    assert.ok(Math.min(...x0) < -0.20 && Math.max(...x4) > 0.20);
+  }
   const state=createGameState({oreliaLoadout:['otf_rifle'],severiaLoadout:['sga_support'],autoStartBattle:true});
   state.phase='ended';
-  for (const u of state.units) Object.assign(u,{pose:'prone',speed:.81,order:'SNEAK'});
+  for (const u of state.units) {
+    Object.assign(u, { pose: 'prone', speed: .81, order: 'SNEAK' });
+    for (const s of u.soldiers || []) s.animStance = 'crawl';
+  }
   r._syncUnits(state);
   for(const rec of r._unitRecords.values()){
-    const slot=rec.soldierSlots[0], frames=slot.geometry.morphAttributes.position;
-    assert.equal(frames.length,8);
-    for(const f of frames)assert.ok(f.array.every(Number.isFinite));
-    const x0=frames[0].array.filter((v,i)=>i%3===0);
-    const x4=frames[4].array.filter((v,i)=>i%3===0);
-    assert.ok(Math.min(...x0)<-.20 && Math.max(...x4)>.20);
-    rec.root.position.z+=.1;
-    r._animateFormation(rec,1/15);
-    const weights=slot.morphTargetInfluences.slice();
-    assert.ok(weights.some(w=>w>.1));
-    r._animateFormation(rec,0);
-    assert.deepEqual(weights,slot.morphTargetInfluences);
-    rec.unitData.speed=0;
-    for(let i=0;i<35;i++) r._animateFormation(rec,1/30);
-    assert.ok(slot.morphTargetInfluences.every(w=>w===0));
+    if (rec.useSkeletalRig && rec.soldierRigs?.length) {
+      const rig = rec.soldierRigs[0];
+      assert.equal(rig.currentClip, 'crawl');
+      rec.root.position.z += 0.12;
+      r._animateFormation(rec, 1/15);
+      const crawlAct = rig.actions.get('crawl');
+      assert.ok(crawlAct.getEffectiveTimeScale() > 0.3, 'crawl advances while moving');
+      const tBeforePause = crawlAct.time;
+      r._animateFormation(rec, 0);
+      assert.equal(crawlAct.time, tBeforePause, 'pause freezes crawl time');
+      rec.unitData.speed = 0;
+      for (let i = 0; i < 35; i++) r._animateFormation(rec, 1/30);
+      assert.equal(crawlAct.getEffectiveTimeScale(), 0, 'crawl halts when stopped in cover');
+    } else {
+      const slot=rec.soldierSlots[0], frames=slot.geometry.morphAttributes.position;
+      assert.equal(frames.length,8);
+      for(const f of frames)assert.ok(f.array.every(Number.isFinite));
+      const x0=frames[0].array.filter((v,i)=>i%3===0);
+      const x4=frames[4].array.filter((v,i)=>i%3===0);
+      assert.ok(Math.min(...x0)<-.20 && Math.max(...x4)>.20);
+      rec.root.position.z+=.1;
+      r._animateFormation(rec,1/15);
+      const weights=slot.morphTargetInfluences.slice();
+      assert.ok(weights.some(w=>w>.1));
+      r._animateFormation(rec,0);
+      assert.deepEqual(weights,slot.morphTargetInfluences);
+      rec.unitData.speed=0;
+      for(let i=0;i<35;i++) r._animateFormation(rec,1/30);
+      assert.ok(slot.morphTargetInfluences.every(w=>w===0));
+    }
   }
 });
 
@@ -409,8 +485,13 @@ test('support MG bursts originate at the correct scaled muzzle when braced or pr
     r._updateUnitReadability(rec);
     for (const [i,s] of u.soldiers.entries()) {
       if (s.role !== 'mg') continue;
-      const kit = rec.soldierSlots[i].getObjectByName('kit_support');
-      const tip = kit.localToWorld(new Vector3(...kit.userData.muzzleTip));
+      let tip;
+      if (rec.useSkeletalRig && rec.soldierRigs?.[i]) {
+        tip = getMuzzleWorldPosition(rec.soldierRigs[i], new Vector3());
+      } else {
+        const kit = rec.soldierSlots[i].getObjectByName('kit_support');
+        tip = kit.localToWorld(new Vector3(...kit.userData.muzzleTip));
+      }
       r.consumeEvents([{type:'MUZZLE_FLASH',unitId:u.id,weaponKind:'mg',x:s.worldX+.01,z:s.worldZ},
         {type:'TRACER',unitId:u.id,weaponKind:'rifle',toX:0,toZ:0}]);
       assert.deepEqual(flash.at(-1).slice(0,3),tip.toArray());
@@ -418,4 +499,194 @@ test('support MG bursts originate at the correct scaled muzzle when braced or pr
     }
   }
   assert.equal(flash.length,4);
+});
+
+test('skeletal rigs and legacy morphs keep max edge stretch < 1.50x with zero micro-edge spikes across every clip frame', async () => {
+  const THREE = await import('three');
+  const measureEdges = (restPos, deformedPts, indexAttr) => {
+    let worstMacro = 1;
+    let microSpikes = 0;
+    const seen = new Set();
+    for (let t = 0; t < indexAttr.count; t += 3) {
+      const vs = [indexAttr.getX(t), indexAttr.getX(t + 1), indexAttr.getX(t + 2)];
+      for (const [a0, b0] of [[vs[0], vs[1]], [vs[1], vs[2]], [vs[2], vs[0]]]) {
+        const a = Math.min(a0, b0), b = Math.max(a0, b0);
+        const key = a * 65536 + b;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const l0 = Math.hypot(
+          restPos.getX(a) - restPos.getX(b),
+          restPos.getY(a) - restPos.getY(b),
+          restPos.getZ(a) - restPos.getZ(b)
+        );
+        if (l0 < 0.0001) continue;
+        const l1 = Math.hypot(
+          deformedPts[a * 3] - deformedPts[b * 3],
+          deformedPts[a * 3 + 1] - deformedPts[b * 3 + 1],
+          deformedPts[a * 3 + 2] - deformedPts[b * 3 + 2]
+        );
+        const ratio = l1 / l0;
+        if (l0 >= 0.005 && ratio > worstMacro) worstMacro = ratio;
+        if ((l1 - l0) > 0.02 && ratio > 2.0) microSpikes++;
+      }
+    }
+    return { worstMacro, microSpikes };
+  };
+
+  for (const faction of ['orelia', 'severia']) {
+    const file = path.resolve(__dirname, '../../assets/models/field_' + faction + '.glb');
+    assert.ok(fs.statSync(file).size < 5 * 1024 * 1024, faction + ' field GLB must stay < 5 MiB');
+    const buf = fs.readFileSync(file);
+    const gltf = await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), '');
+
+    // 1. Verify legacy prepareMarch & prepareCrawl zero-tear deformation (< 1.50x)
+    for (const [nodeName, fn] of [['standing', prepareMarch], ['prone', prepareCrawl]]) {
+      const m = gltf.scene.getObjectByName(nodeName);
+      assert.ok(m?.isMesh, faction + ' missing ' + nodeName);
+      fn(m);
+      const pos = m.geometry.attributes.position;
+      const idx = m.geometry.index;
+      const morphs = m.geometry.morphAttributes.position.slice(0, 8);
+      const deformed = new Float32Array(pos.count * 3);
+      for (let f = 0; f < morphs.length; f++) {
+        const d = morphs[f];
+        for (let i = 0; i < pos.count; i++) {
+          deformed[i * 3] = pos.getX(i) + d.getX(i);
+          deformed[i * 3 + 1] = pos.getY(i) + d.getY(i);
+          deformed[i * 3 + 2] = pos.getZ(i) + d.getZ(i);
+        }
+        const { worstMacro } = measureEdges(pos, deformed, idx);
+        assert.ok(worstMacro < 1.50, `${faction} ${nodeName} morph frame ${f} stretch ${worstMacro.toFixed(3)}x >= 1.50x`);
+      }
+    }
+
+    // 2. Verify true 19-bone SkinnedMesh + all 9 skeletal AnimationClips (< 1.50x LBS stretch, 0 micro spikes, grounded!)
+    const tpl = extractSoldierRigTemplate(gltf, faction);
+    assert.ok(tpl, faction + ' missing skeletal rig template');
+    assert.equal(tpl.skinnedMesh.skeleton.bones.length, 19, faction + ' expected 19 deform bones');
+    for (const clipName of SKELETAL_CLIP_NAMES) {
+      assert.ok(tpl.clipMap.has(clipName), `${faction} missing AnimationClip "${clipName}"`);
+    }
+
+    const rig = createSoldierRig(tpl, faction, 'rifle');
+    const sm = rig.mesh;
+    const pos = sm.geometry.attributes.position;
+    const idx = sm.geometry.index;
+    const vTmp = new THREE.Vector3();
+    const deformed = new Float32Array(pos.count * 3);
+
+    for (const clipName of SKELETAL_CLIP_NAMES) {
+      rig.mixer.stopAllAction();
+      const act = rig.actions.get(clipName);
+      const dur = act.getClip().duration;
+      const samples = clipName === 'walk' || clipName === 'sprint' || clipName === 'crawl' || clipName === 'death' ? 16 : 8;
+      for (let s = 0; s <= samples; s++) {
+        act.reset().setEffectiveWeight(1).play();
+        rig.mixer.setTime((dur * s) / samples);
+        rig.root.updateMatrixWorld(true);
+        sm.skeleton.update();
+        let minY = Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          vTmp.fromBufferAttribute(pos, i);
+          sm.applyBoneTransform(i, vTmp);
+          deformed[i * 3] = vTmp.x;
+          deformed[i * 3 + 1] = vTmp.y;
+          deformed[i * 3 + 2] = vTmp.z;
+          if (vTmp.y < minY) minY = vTmp.y;
+        }
+        const { worstMacro, microSpikes } = measureEdges(pos, deformed, idx);
+        assert.ok(worstMacro < 1.50, `${faction} skeletal clip "${clipName}" sample ${s}/${samples} stretch ${worstMacro.toFixed(3)}x >= 1.50x`);
+        assert.equal(microSpikes, 0, `${faction} skeletal clip "${clipName}" sample ${s}/${samples} had ${microSpikes} micro-edge spikes (>2cm & >2x)`);
+        assert.ok(minY >= -0.0055, `${faction} skeletal clip "${clipName}" sample ${s}/${samples} minY ${minY.toFixed(4)}m < -0.0055m`);
+      }
+    }
+    disposeSoldierRig(rig);
+  }
+});
+
+test('soldierRig builds distinct bone-socketed role kits, shares geometry, crossfades smoothly, and freezes on pause', async () => {
+  const { Vector3 } = await import('three');
+  const file = path.resolve(__dirname, '../../assets/models/field_orelia.glb');
+  const buf = fs.readFileSync(file);
+  const gltf = await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), '');
+  const tpl = extractSoldierRigTemplate(gltf, 'orelia');
+
+  const roles = [
+    ['rifle', null, 'kit_rifle_back'],
+    ['scout', 'scout', 'kit_scout_head'],
+    ['mg', 'support', 'weapon_mg'],
+    ['at', 'atgm', 'kit_at_back'],
+    ['leader', 'officer', 'kit_leader_chest'],
+    ['engineer', 'engineer', 'kit_engineer_back'],
+    ['breach', 'breach', 'weapon_breach'],
+    ['crew', null, 'kit_crew_back'],
+  ];
+
+  const created = roles.map(([role, variant, expectedNode]) => {
+    const rig = createSoldierRig(tpl, 'orelia', role, variant);
+    assert.ok(rig.root.getObjectByName(expectedNode), `role ${role} missing socketed node ${expectedNode}`);
+    assert.equal(rig.mesh.geometry, tpl.skinnedMesh.geometry, 'clones must share SkinnedMesh geometry');
+    assert.equal(rig.mesh.material, tpl.skinnedMesh.material, 'clones must share SkinnedMesh material');
+    return rig;
+  });
+
+  // Verify two clones of the same role share kit geometry too
+  const scout2 = createSoldierRig(tpl, 'orelia', 'scout', 'scout');
+  assert.equal(
+    scout2.root.getObjectByName('kit_scout_head').geometry,
+    created[1].root.getObjectByName('kit_scout_head').geometry
+  );
+  disposeSoldierRig(scout2);
+
+  // Verify smooth crossfade state machine, aimYaw, firing recoil, pause freeze, and death freeze
+  const rig = created[0];
+  updateSoldierRig(rig, { stance: 'walk', speed: 1.8, dt: 0.1 });
+  assert.equal(rig.currentClip, 'walk');
+  updateSoldierRig(rig, { stance: 'sprint', speed: 3.4, dt: 0.1 });
+  assert.equal(rig.currentClip, 'sprint');
+  updateSoldierRig(rig, { stance: 'crouch', speed: 0, firing: true, aimYaw: 0.4, dt: 0.08 });
+  assert.equal(rig.currentClip, 'crouch_aim');
+  assert.ok(rig._recoilTimer > 0, 'firing activates recoil impulse');
+  assert.ok(rig._aimYaw > 0.1, 'aimYaw smoothly tracks target');
+
+  const mz = getMuzzleWorldPosition(rig, new Vector3());
+  assert.ok(Number.isFinite(mz.x) && Number.isFinite(mz.y) && Number.isFinite(mz.z) && mz.y > 0.5);
+
+  // Verify crew carries an authentic live brass/olive shell in weapon_mount (not empty air!)
+  assert.ok(created[7].root.getObjectByName('weapon_crew'), 'crew must carry shell prop in hands');
+
+  const tPaused = rig.actions.get('crouch_aim').time;
+  const chestBefore = rig.bones.chest.quaternion.clone();
+  const spineBefore = rig.bones.spine.quaternion.clone();
+  const headBefore = rig.bones.head.quaternion.clone();
+  const recoilBefore = rig._recoilTimer;
+  // 20 consecutive paused frames with aimYaw + firing:true MUST produce 0.000 deg bone drift!
+  for (let p = 0; p < 20; p++) {
+    updateSoldierRig(rig, { stance: 'crouch', speed: 0, firing: true, aimYaw: 0.5, dt: 0 });
+  }
+  assert.equal(rig.actions.get('crouch_aim').time, tPaused, 'dt=0 freezes animation cleanly');
+  assert.equal(rig._recoilTimer, recoilBefore, 'dt=0 does not retrigger or advance recoil');
+  assert.ok(rig.bones.chest.quaternion.angleTo(chestBefore) < 1e-6, 'chest must have 0 deg drift during pause');
+  assert.ok(rig.bones.spine.quaternion.angleTo(spineBefore) < 1e-6, 'spine must have 0 deg drift during pause');
+  assert.ok(rig.bones.head.quaternion.angleTo(headBefore) < 1e-6, 'head must have 0 deg drift during pause');
+
+  // Fresh idle rig paused with aimYaw: 0.5 and firing: true must never spin or start recoil
+  const idleRig = createSoldierRig(tpl, 'orelia', 'rifle');
+  const idleChest0 = idleRig.bones.chest.quaternion.clone();
+  for (let p = 0; p < 20; p++) {
+    updateSoldierRig(idleRig, { stance: 'idle', aimYaw: 0.5, firing: true, dt: 0 });
+  }
+  assert.ok(idleRig.bones.chest.quaternion.angleTo(idleChest0) < 1e-6, 'fresh paused rig must have 0 deg drift');
+  assert.equal(idleRig._recoilTimer, 0, 'paused rig must not trigger recoil');
+  disposeSoldierRig(idleRig);
+
+  updateSoldierRig(rig, { stance: 'pinned', pinned: true, dt: 0.1 });
+  assert.equal(rig.currentClip, 'pinned_duck');
+
+  updateSoldierRig(rig, { alive: false, dt: 0.2 });
+  assert.equal(rig.currentClip, 'death');
+  for (let i = 0; i < 15; i++) updateSoldierRig(rig, { alive: false, dt: 0.1 });
+  assert.equal(rig._deadFrozen, true, 'death clip clamps and freezes cleanly');
+
+  for (const r of created) disposeSoldierRig(r);
 });

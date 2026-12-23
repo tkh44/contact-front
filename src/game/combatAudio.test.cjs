@@ -79,7 +79,8 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
 test('generated samples are finite and varied, distance attenuates high frequencies', () => {
   for (const name of ['tube', 'fieldgun', 'rifle', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
     'steel', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
-    'diesel','coast','crack','lark','orchard','river']) {
+    'diesel','coast','crack','lark','orchard','river',
+    'whistle', 'firecrackle', 'armor_pen', 'valley_echo', 'radio_squelch']) {
     const pcm = synthesizeSound(name);
     assert.ok(pcm.length > 1000 && pcm.every(x => Math.abs(x) < 1), name);
     assert.ok(pcm.some(x => Math.abs(x) > .1), name);
@@ -97,7 +98,8 @@ test('16-second normal and saturation mixes have headroom before compression and
     const peak = samples.reduce((p, x) => Math.max(p, Math.abs(x)), 0);
     assert.ok(peak < .95 && peak > .2, 'linear peak ' + peak);
     assert.ok(maxVoices <= 36);
-    assert.ok(samples.subarray(-32000).every(x => x === 0), 'pause releases all tails');
+    assert.ok(samples.every(Number.isFinite), 'finite mix before WAV conversion');
+    assert.ok(samples.subarray(-2 * 32000).every(x => x === 0), 'pause releases both channels for the full second');
   }
 });
 
@@ -253,4 +255,177 @@ test('mortar launches and field guns have distinct reports before the impact eve
   }
   assert.deepEqual(sounds, ['tube', 'fieldgun']);
   audio.dispose();
+});
+
+test('incoming shells whistle at the impact point and off-map warnings also alert the radio', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  const sounds = [];
+  a._play = (kind, level, pan) => sounds.push({ kind, pan });
+  for (const type of ['OFFMAP_INCOMING', 'INCOMING_SHELL', 'MORTAR_INCOMING']) {
+    a.ctx.advance(a.ctx.currentTime + 1);
+    a.consumeEvents([{ type, fromX: -80, fromZ: 210, x: 15, z: 210 }]);
+    assert.deepEqual(sounds.map(s => s.kind), type === 'OFFMAP_INCOMING' ? ['whistle', 'alert'] : ['whistle']);
+    assert.ok(sounds[0].pan > 0);
+    if (sounds[1]) assert.equal(sounds[1].pan, 0);
+    sounds.length = 0;
+  }
+  a.dispose();
+});
+
+test('penetrations and vehicle destruction place spall at the target', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  const sounds = [];
+  a._play = (kind, level, pan) => sounds.push({ kind, pan });
+  for (const type of ['ARMOR_PENETRATION', 'PENETRATION', 'VEHICLE_DESTROYED']) {
+    a.ctx.advance(a.ctx.currentTime + 1);
+    a.consumeEvents([{ type, fromX: 90, fromZ: 210, toX: -12, toZ: 210 }]);
+    assert.equal(sounds[0].kind, 'armor_pen');
+    assert.ok(sounds[0].pan < 0);
+    sounds.length = 0;
+  }
+  a.dispose();
+});
+
+test('only audible distant heavy ordnance returns a delayed opposite-side valley echo', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  const sounds = [];
+  a._play = (kind, level, pan, delay) => sounds.push({ kind, level, pan, delay });
+  for (const [kind, x] of [['heavy', -110], ['cannon', 170], ['collapse', 310], ['fieldgun', -180]]) {
+    const pos = { x, z: cam.z };
+    const { dist } = a._space(pos, 600);
+    a._report(kind, pos, .8, 600, 1, 0, .12);
+    const [direct, echo] = sounds;
+    assert.equal(direct.kind, kind);
+    assert.equal(echo.kind, 'valley_echo');
+    assert.ok(echo.pan * direct.pan < 0);
+    assert.equal(echo.level, direct.level * .22);
+    assert.equal(echo.delay, direct.delay + .24 + Math.min(.45, dist / 520));
+    sounds.length = 0;
+  }
+  a.ctx.advance(1);
+  a.playGunfire(unit, 'cannon');
+  a.playExplosion({ x: 650, z: cam.z });
+  a.playExplosion({ x: -120, z: cam.z }, 'medium');
+  assert.ok(sounds.some(s => s.kind === 'cannon'));
+  assert.ok(!sounds.some(s => s.kind === 'valley_echo'));
+  a.dispose();
+});
+
+test('wreck fire follows visible vehicles, fades out at high zoom and stops on pause', () => {
+  const a = createMixer();
+  const wreck = { ...unit, alive: false, isVehicle: true };
+  const enemy = { ...wreck, id: 'enemy', x: -5, faction: 'severia' };
+  const move = (units, height = 50) => a.updateMovement(units, 'orelia', { ...cam, height }, true);
+  const fires = () => [...a._active].filter(v => v.kind === 'firecrackle');
+  move([enemy, { ...unit, alive: false }]);
+  assert.equal(fires().length, 0);
+  move([wreck, enemy]);
+  const [fire] = fires();
+  assert.ok(fire.gain.output.pan.value > 0);
+  assert.equal(a._wreckMap.size, 1);
+  a.ctx.advance(.2);
+  move([wreck]);
+  assert.equal(fires().length, 1);
+  move([wreck], 250);
+  assert.equal(fire.gain.gain.target.value, 0);
+  a.ctx.advance(.25);
+  assert.equal(fires().length, 0);
+  move([wreck, { ...enemy, spottedByOrelia: true }]);
+  assert.ok(fires()[0].gain.output.pan.value < 0);
+  a.updateMovement([wreck], 'orelia', cam, false);
+  assert.equal(a._active.size, 0);
+  assert.equal(a._fireId, null);
+  assert.equal(a._wreckMap.size, 2);
+  assert.ok(a.ctx.voices.every(v => v.endTime <= a.ctx.currentTime));
+  a.dispose();
+  assert.equal(a._wreckMap.size, 0);
+});
+
+test('a burning wreck cools to a steady smolder over four minutes and resets cleanly', () => {
+  const a = createMixer();
+  const wreck = { ...unit, destroyed: true, isVehicle: true, x: 3 };
+  const levels = [];
+  a._play = (kind, level) => { if (kind === 'firecrackle') levels.push(level); };
+  for (const time of [0, 120, 240, 300]) {
+    a.ctx.advance(time);
+    a.updateMovement([wreck], 'orelia', cam, true);
+  }
+  assert.ok(levels[0] > levels[1] && levels[1] > levels[2]);
+  assert.ok(Math.abs(levels[2] / levels[0] - .15) < 1e-6);
+  assert.equal(levels[2], levels[3]);
+  // Pause/unpause and mute/unmute must preserve cooled wreck age rather than roaring back at full heat.
+  a.updateMovement([wreck], 'orelia', cam, false);
+  a.ctx.advance(310);
+  a.updateMovement([wreck], 'orelia', cam, true);
+  assert.equal(levels[4], levels[2]);
+  a.setMuted(true);
+  a.ctx.advance(320);
+  a.setMuted(false);
+  a.updateMovement([wreck], 'orelia', cam, true);
+  assert.equal(levels[5], levels[2]);
+  a.resetWrecks();
+  assert.equal(a._wreckMap.size, 0);
+  a.updateMovement([wreck], 'orelia', cam, true);
+  assert.equal(levels[6], levels[0]);
+  a.dispose();
+  assert.equal(a._wreckMap.size, 0);
+});
+
+test('radio chatter uses reserved slots, throttles, ducks urgent messages and respects mute and pause', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  for (let i = 0; i < 36; i++) a._play('heavy', .1, 0, 0, 1, false, true);
+  assert.equal(a._active.size, 32);
+  a.playRadioChatter('info');
+  const info = [...a._active].at(-1);
+  assert.equal(info.kind, 'radio_squelch');
+  assert.equal(info.gain.output.output, a.compressor);
+  assert.equal(a.fieldGain.gain.automation.length, 0);
+  a.ctx.advance(.34);
+  a.playRadioChatter('danger');
+  assert.equal(a.ctx.voices.length, 33);
+  assert.equal(a.fieldGain.gain.automation.length, 0);
+  a.ctx.advance(.35);
+  a.playRadioChatter('danger');
+  const danger = [...a._active].at(-1);
+  assert.equal(danger.kind, 'radio_squelch');
+  assert.equal(danger.gain.output.output, a.compressor);
+  assert.ok(danger.gain.gain.value > info.gain.gain.value);
+  const [duck, restore] = a.fieldGain.gain.automation;
+  assert.ok(duck.value < 1 && restore.value === 1 && restore.time > duck.time);
+  a.setMuted(true);
+  a.ctx.advance(1);
+  a.playRadioChatter();
+  a.updateMovement([], 'orelia', cam, false);
+  a.setMuted(false);
+  a.playRadioChatter('urgent');
+  assert.equal(a.ctx.voices.length, 34);
+  a.dispose();
+});
+
+test('radio subscriptions forward tones, replace prior listeners and detach once on disposal', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  let emit, detached = 0;
+  const subscribe = fn => {
+    emit = fn;
+    return () => { detached++; };
+  };
+  const detach = a.attachRadioChatter(subscribe);
+  emit('info');
+  assert.equal([...a._active].at(-1).kind, 'radio_squelch');
+  a.attachRadioChatter(subscribe);
+  detach();
+  assert.equal(detached, 1);
+  a.ctx.advance(.5);
+  emit({ tone: 'urgent' });
+  assert.ok(a.fieldGain.gain.automation[0].value < 1);
+  a.dispose();
+  a.dispose();
+  emit('danger');
+  assert.equal(detached, 2);
+  assert.equal(a._active.size, 0);
 });

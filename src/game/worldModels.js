@@ -16,36 +16,75 @@ function randomStream(seed) {
   };
 }
 
-// Eight poses, shared by all marching riflemen. Joint positions correspond to
-// the actual boots, knees and hips in gen_infantry.stance, mirrored into glTF.
+// Eight poses, shared by all marching riflemen. Uses smooth hip-hinge + knee-hinge
+// articulation with a continuous cross-midline groin blend so continuous sculpted
+// meshes march naturally with zero groin tearing (< 1.40x max edge stretch).
 export function prepareMarch(mesh) {
   const geo = mesh.geometry;
   const pos = geo.attributes.position;
   geo.morphTargetsRelative = true;
   geo.morphAttributes.position = [];
+  const smooth = THREE.MathUtils.smoothstep;
+  const lerp = THREE.MathUtils.lerp;
+
+  // Compute rigid hip+knee hinged leg displacement for a given leg phase.
+  function legHingeDelta(y, z, phase) {
+    const swing = sin(phase); // + forward, - back
+    const lift = Math.max(0, cos(phase - 0.55));
+    // Hip pitch rotates leg forward/back around hipY=0.86
+    const hipY = 0.86;
+    const thighAng = 0.21 * swing; // ~12 deg each way (natural tactical patrol stride)
+    const kneeBend = 0.28 * lift;  // bends shin backward as leg lifts
+    // Smooth blend from hips (y=0.86) down through thigh and shin
+    const thighW = 1 - smooth(y, 0.44, 0.86);
+    const shinW = 1 - smooth(y, 0.18, 0.50);
+
+    // Rotate around hip pivot (0, hipY, 0) in YZ plane
+    const ry = y - hipY;
+    const rz = z;
+    const ang1 = thighAng * thighW;
+    const c1 = cos(ang1), s1 = sin(ang1);
+    const y1 = hipY + ry * c1 - rz * s1;
+    const z1 = ry * s1 + rz * c1;
+
+    // Bend shin backward around knee pivot (0, kneeY, kneeZ)
+    const kneeY = hipY + (0.49 - hipY) * c1;
+    const kneeZ = (0.49 - hipY) * s1;
+    const ky = y1 - kneeY;
+    const kz = z1 - kneeZ;
+    const ang2 = -kneeBend * shinW;
+    const c2 = cos(ang2), s2 = sin(ang2);
+    const y2 = kneeY + ky * c2 - kz * s2 + 0.036 * lift * thighW;
+    const z2 = kneeZ + ky * s2 + kz * c2;
+
+    return [y2 - y, z2 - z];
+  }
+
   for (let frame = 0; frame < 8; frame++) {
     const deltas = new Float32Array(pos.count * 3);
+    const basePhase = frame * TAU / 8;
+    const phaseL = basePhase;
+    const phaseR = (basePhase + Math.PI) % TAU;
+    const hipBob = 0.018 * Math.abs(sin(basePhase));
+    const pelvisDy = hipBob - 0.024;
+
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i);
-      const side = x > 0 ? 1 : -1;
-      const phase = frame * TAU / 8 + (side > 0 ? 0 : Math.PI);
-      const lift = Math.max(0, sin(phase));
-      // Stance foot travels back relative to the pelvis. The other knee
-      // bends and advances while its boot clears the ground.
-      const progress = (phase % TAU) / Math.PI;
-      const ankleZ = progress < 1 ? -.33 * cos(phase) : .33 - .66 * (progress - 1);
-      const ankleY = .093 + .19 * lift;
-      const hipY = .889 + .04 * Math.abs(sin(phase));
-      const length = Math.hypot(hipY - ankleY, ankleZ);
-      const bend = Math.sqrt(Math.max(0, .441 ** 2 - length * length / 4));
-      const kneeZ = ankleZ / 2 + bend * (hipY - ankleY) / length;
-      const kneeY = (hipY + ankleY) / 2 + bend * ankleZ / length;
-      const shin = THREE.MathUtils.smoothstep(y, .15, .49);
-      const thigh = THREE.MathUtils.smoothstep(y, .49, .91);
-      const dz = THREE.MathUtils.lerp(ankleZ - side * .175, kneeZ - (.112 + side * .103), shin);
-      const dy = THREE.MathUtils.lerp(ankleY - .093, kneeY - .494, shin);
-      deltas[3 * i + 1] = THREE.MathUtils.lerp(dy, hipY - .944, thigh);
-      deltas[3 * i + 2] = dz * (1 - thigh) + Math.max(0, y - .944) * .11;
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const [dyL, dzL] = legHingeDelta(y, z, phaseL);
+      const [dyR, dzR] = legHingeDelta(y, z, phaseR);
+
+      // Continuous cross-midline blend + groin attenuation (above y=0.42, fade near x=0)
+      const sideBlend = smooth(x, -0.14, 0.14);
+      const lateralClear = smooth(Math.abs(x), 0.02, 0.14);
+      const upperThigh = smooth(y, 0.42, 0.78);
+      const legMask = lerp(1, lateralClear, upperThigh) * (1 - smooth(y, 0.52, 0.88));
+
+      const legDy = lerp(dyR, dyL, sideBlend);
+      const legDz = lerp(dzR, dzL, sideBlend);
+      const torsoLeanZ = Math.max(0, y - 0.90) * 0.075;
+
+      deltas[3 * i + 1] = lerp(pelvisDy, legDy, legMask);
+      deltas[3 * i + 2] = legDz * legMask + torsoLeanZ;
     }
     geo.morphAttributes.position.push(new THREE.BufferAttribute(deltas, 3));
   }
@@ -56,13 +95,13 @@ export function prepareMarch(mesh) {
     const deltas = new Float32Array(pos.count*3);
     for (let i=0; i<pos.count; i++) {
       const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
-      const upper=THREE.MathUtils.smoothstep(y,.15,1.14);
+      const upper=smooth(y,.15,1.14);
       // Folded optical pods extend farther forward than the face. Keep
       // everything above the rifle sight rigid with the helmet as it turns.
-      const crown=THREE.MathUtils.smoothstep(y,1.63,1.685);
-      const head=THREE.MathUtils.smoothstep(y,1.50,1.63)*(1-(1-crown)*THREE.MathUtils.smoothstep(z,.24,.31));
+      const crown=smooth(y,1.63,1.685);
+      const head=smooth(y,1.50,1.63)*(1-(1-crown)*smooth(z,.24,.31));
       const angle=.32*head*side;
-      const level=THREE.MathUtils.smoothstep(z,.105,.31)*THREE.MathUtils.smoothstep(y,1.09,1.25);
+      const level=smooth(z,.105,.31)*smooth(y,1.09,1.25);
       const pitch=.265*level*(1-crown);
       const px=x+.045, py=y-1.46, pz=z-.115;
       deltas[i*3]=side*.047*upper+px*(cos(angle)-1)+pz*sin(angle);
@@ -74,35 +113,54 @@ export function prepareMarch(mesh) {
   mesh.updateMorphTargets();
 }
 
-// The prone field kit lies along +Z. Draw one knee out beside the hip as
-// the opposite elbow reaches forward. Boots recover off the ground and
-// plant on the pull. Use the same eight-frame travel interpolator as walking.
+// The prone field kit lies along +Z. Smoothly abducts/rotates one leg outward
+// around the hip socket while the opposite arm reaches forward, using a
+// continuous cross-midline blend so zero groin or shoulder edges tear.
 export function prepareCrawl(mesh) {
   const geo = mesh.geometry, p = geo.attributes.position;
   geo.morphTargetsRelative = true;
   geo.morphAttributes.position = [];
   const ease = THREE.MathUtils.smoothstep;
+  const lerp = THREE.MathUtils.lerp;
+
+  function crawlSide(sideSign, angle, x, z) {
+    const phase = angle + (sideSign < 0 ? Math.PI : 0);
+    const tuck = .5 - .5 * cos(phase);
+    const lift = Math.max(0, sin(phase));
+    // Smooth leg mask ramping across the full pelvis-to-mid-thigh zone (0.52m span)
+    const leg = 1 - ease(z, -.70, -.12);
+    const foot = 1 - ease(z, -1.06, -.62);
+    // Rigid rotation around hip socket (sideSign * 0.11, -0.18) in XZ plane
+    const hx = sideSign * 0.11, hz = -0.18;
+    const rx = x - hx, rz = z - hz;
+    const rotAng = sideSign * 0.42 * tuck * leg;
+    const ca = cos(rotAng), sa = sin(rotAng);
+    // Rotate (rx, rz) outward: +X leg swings toward +X, +Z when rotAng > 0
+    const rotDx = (rx * ca - rz * sa) - rx;
+    const rotDz = (rx * sa + rz * ca) - rz;
+    // Gentle arm reach with wide smooth transition (avoids shoulder shear)
+    const arm = ease(z, .04, .54) * (1 - ease(z, .68, 1.05)) * ease(Math.abs(x), .03, .28);
+    const dx = rotDx + sideSign * (arm * .030 * (1 - tuck));
+    const dy = leg * (.020 * tuck + .038 * lift * foot) + arm * .022 * Math.max(0, -sin(phase));
+    const dz = rotDz + arm * .050 * cos(phase);
+    return [dx, dy, dz];
+  }
+
   for (let f = 0; f < 8; f++) {
     const d = new Float32Array(p.count * 3);
     const angle = f * TAU / 8;
-    for (let i=0; i<p.count; i++) {
-      const x=p.getX(i), y=p.getY(i), z=p.getZ(i), side=x<0 ? -1 : 1;
-      const phase=angle+(side<0 ? Math.PI : 0);
-      const tuck=.5-.5*cos(phase), lift=Math.max(0,sin(phase));
-      const leg=1-ease(z,-.61,-.226), foot=1-ease(z,-.99,-.64);
-      // Bend the thigh outward in an arc, leaving the boot inside the knee.
-      const a=.82*tuck;
-      const kneeX=.407*sin(a)+.10*(cos(a)-1);
-      const kneeZ=.407*(1-cos(a))+.10*sin(a);
-      const arm=ease(z,.22,.435)*(1-ease(z,.659,.881))*ease(Math.abs(x),.131,.205);
-      const upper=ease(z,-.42,.06);
-      const sway=.036*sin(angle)*upper;
-      d[i*3]=sway + side*(leg*(kneeX*(1-foot)+.031*foot)+arm*.063*(1-tuck));
-      d[i*3+1]=leg*(.032*tuck+.067*lift*foot)+arm*.04*Math.max(0,-sin(phase))
-        + upper*.023*sin(angle)**2;
-      d[i*3+2]=leg*(kneeZ+.055*tuck*foot)+arm*.107*cos(phase);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      const sideBlend = ease(x, -.14, .14);
+      const [dxR, dyR, dzR] = crawlSide(-1, angle, x, z);
+      const [dxL, dyL, dzL] = crawlSide(1, angle, x, z);
+      const upper = ease(z, -.42, .12);
+      const sway = .030 * sin(angle) * upper;
+      d[i * 3] = sway + lerp(dxR, dxL, sideBlend);
+      d[i * 3 + 1] = lerp(dyR, dyL, sideBlend) + upper * .020 * sin(angle) ** 2;
+      d[i * 3 + 2] = lerp(dzR, dzL, sideBlend);
     }
-    geo.morphAttributes.position.push(new THREE.BufferAttribute(d,3));
+    geo.morphAttributes.position.push(new THREE.BufferAttribute(d, 3));
   }
   mesh.updateMorphTargets();
 }

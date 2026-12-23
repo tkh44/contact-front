@@ -1,10 +1,11 @@
-import { earthworkAt, earthworkSpots } from './earthworks.js';
+import { earthworkAt } from './earthworks.js';
+import { computeMicroCoverSpots, coverGrade, markSoldierDead, updateSquadMicroCover } from './microCover.js';
 import { controlsObjective, defaultWindowYaw } from './objectiveDefense.js';
 import { resolveObjectiveOrder } from './objectiveOrders.js';
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 export { isInsideBuilding };
 import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
-import { canEnter, watching, windowSlots, GARRISON_CAPACITY } from './garrison.js';
+import { canEnter, watching, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, mapId, mapName } from './scenario.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
@@ -680,228 +681,56 @@ function segmentCircleDistSq(x1, z1, x2, z2, cx, cz) {
   return dx * dx + dz * dz;
 }
 
-// Snap tactical cover preview dots & individual soldier positions around (x, z, facingYaw)
 export function getCoverPreviewSpots(state, x, z, facingYaw = 0, count = 6) {
-  const n = Math.max(1, Math.min(10, Math.round(count)));
-  const clamped = clampToMap(x, z, 6);
-  const cx = clamped.x;
-  const cz = clamped.z;
-
-  const rightX = Math.cos(facingYaw);
-  const rightZ = -Math.sin(facingYaw);
-  const fwdX = Math.sin(facingYaw);
-  const fwdZ = Math.cos(facingYaw);
-
-  // Do not fan a halted fireteam out through the neighbouring lane. Keep
-  // the two-file marching footprint even when looking across the bridge.
-  const crossing = isOnBridge(cx, cz) ? BRIDGE_BOUNDS : isOnFord(cx, cz) ? FORD_BOUNDS : null;
-  if (crossing) {
-    const sign = fwdZ >= 0 ? 1 : -1;
-    const rows = Math.ceil(n / 2);
-    const centerX = Math.max(crossing.minX + 2.6, Math.min(crossing.maxX - 2.6, cx));
-    return Array.from({length:n}, (_,i) => ({
-      x: centerX + (n === 1 ? 0 : (i % 2 ? 1.2 : -1.2) * sign),
-      z: cz + ((rows-1)/2 - Math.floor(i/2)) * 2.1 * sign,
-      coverQuality: 'medium'
-    }));
-  }
-
-  const work=earthworkAt(cx,cz);
-  if (work) {
-    const positions=earthworkSpots(work);
-    return Array.from({length:n},(_,i)=>({...positions[i%positions.length],coverQuality:coverGrade(work.cover)}));
-  }
-
-  const buildings = state?.buildings || [];
-  const props = state?.props || [];
-  const craters = state?.craters || [];
-  const forests = state?.forests || [];
-
-  // Check if target lies inside a garrisonable intact/cutaway building
-  let insideBldg = null;
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    if (b.garrisonable && b.state !== 'rubbled' && isInsideBuilding(b, cx, cz, 2.0)) {
-      insideBldg = b;
-      break;
-    }
-  }
-
-  if (insideBldg) return windowSlots(insideBldg,facingYaw,n);
-  const spots = [];
-  const propOccupancy = new Map();
-
-  for (let i = 0; i < n; i++) {
-    const centeredIdx = i - (n - 1) * 0.5;
-    const rank = i % 2 === 0 ? 0 : -1.4;
-    let sx = cx + rightX * (centeredIdx * 2.15) + fwdX * rank;
-    let sz = cz + rightZ * (centeredIdx * 2.15) + fwdZ * rank;
-    let coverQuality = 'open';
-
-    // Search nearby cover props within 7.5m
-    let bestProp = -1;
-    let bestDist = 7.5;
-    for (let p = 0; p < props.length; p++) {
-      if ((propOccupancy.get(p) || 0) >= 3) continue;
-      const pr = props[p];
-      if (pr.cover < 0.4) continue;
-      const d = dist2D(sx, sz, pr.x, pr.z);
-      if (d < bestDist) {
-        bestDist = d;
-        bestProp = p;
-      }
-    }
-
-    if (bestProp >= 0) {
-      const pr = props[bestProp];
-      const slot = propOccupancy.get(bestProp) || 0;
-      propOccupancy.set(bestProp, slot + 1);
-      const jitter = [0, -1.6, 1.6][slot];
-      sx = pr.x - fwdX * 1.35 + rightX * jitter;
-      sz = pr.z - fwdZ * 1.35 + rightZ * jitter;
-      coverQuality = 'high';
-    } else {
-      // Check adjacent building wall cover within 5.5m
-      for (let b = 0; b < buildings.length; b++) {
-        const bldg = buildings[b];
-        if (!bldg.passable && isInsideBuilding(bldg, sx, sz, 1.4)) {
-          const pushed = pushOutOfBuilding(bldg, sx, sz, 1.6);
-          sx = pushed.x;
-          sz = pushed.z;
-          coverQuality = bldg.state === 'rubbled' ? 'medium' : 'high';
-          break;
-        }
-        if (isInsideBuilding(bldg, sx + fwdX * 2.5, sz + fwdZ * 2.5, 1.2)) {
-          coverQuality = 'high';
-          break;
-        }
-      }
-    }
-
-    // Check craters or forest groves if still open
-    if (coverQuality === 'open') {
-      for (let c = 0; c < craters.length; c++) {
-        const cr = craters[c];
-        if (dist2D(sx, sz, cr.x, cr.z) <= cr.radius + 1.8) {
-          coverQuality = 'medium';
-          break;
-        }
-      }
-    }
-    if (coverQuality === 'open') {
-      for (let f = 0; f < forests.length; f++) {
-        const fo = forests[f];
-        if (dist2D(sx, sz, fo.x, fo.z) <= fo.radius) {
-          coverQuality = 'medium';
-          break;
-        }
-      }
-    }
-    if (coverQuality === 'open') {
-      const terr = getTerrainTypeAt(sx, sz);
-      if (terr === 'urban' || terr === 'bridge' || terr === 'ford') {
-        coverQuality = 'medium';
-      }
-    }
-
-    // Keep the squad on the deck. Snapping a soldier over the railing
-    // to the nearest bank can otherwise separate him by thirty metres.
-    if (isWaterAt(sx, sz)) {
-      const zc = getRiverZCenter(sx);
-      const hw = getRiverHalfWidth(sx) + 2.5;
-      sz = sz >= zc ? zc + hw : zc - hw;
-    }
-
-    const cSpot = clampToMap(sx, sz, 4);
-    spots.push({ x: cSpot.x, z: cSpot.z, coverQuality });
-  }
-
-  return spots;
+  return computeMicroCoverSpots(state, x, z, facingYaw, count);
 }
 
+const crewHelpers = { positionCrew };
+
 function updateSoldierPositions(state, unit) {
-  if (unit.isVehicle || !unit.soldiers || unit.soldiers.length === 0) return;
-
-  if (isOrdnance(unit) && !unit.abandoned) return positionCrew(unit);
-  const aliveIndices = [];
-  for (let i = 0; i < unit.soldiers.length; i++) {
-    if (unit.soldiers[i].alive) aliveIndices.push(i);
+  if (unit.isVehicle) return;
+  const { boundEvent } = updateSquadMicroCover(state, unit, crewHelpers);
+  if (boundEvent && state.tick - unit.lastBoundEventTick >= 16 * SIM_TICK_RATE) {
+    unit.lastBoundEventTick = state.tick;
+    state.events.push({
+      type: 'SQUAD_BOUND_COVER', faction: unit.faction, unitId: unit.id,
+      unitName: unit.shortName || unit.name, ...boundEvent, x: unit.x, z: unit.z
+    });
   }
-  if (aliveIndices.length === 0) return;
+}
 
-  const isMoving = unit.speed > 0.35 && !unit.garrisonBuildingId;
-  if (isMoving) {
-    const rightX = Math.cos(unit.hullYaw);
-    const rightZ = -Math.sin(unit.hullYaw);
-    const fwdX = Math.sin(unit.hullYaw);
-    const fwdZ = Math.cos(unit.hullYaw);
-    for (let k = 0; k < aliveIndices.length; k++) {
-      const s = unit.soldiers[aliveIndices[k]];
-      // Stagger two files on narrow crossings and spread out on open ground.
-      const crossing = isOnBridge(unit.x, unit.z) || isOnFord(unit.x, unit.z);
-      const col = crossing ? (k % 2 ? 0.8 : -0.8) : k - (aliveIndices.length - 1) * 0.5;
-      const row = crossing ? (Math.floor((aliveIndices.length - 1) / 2) / 2 - Math.floor(k / 2)) * 2.1
-        : (k % 2 === 0 ? 0.5 : -1.1);
-      let wx = unit.x + rightX * (col * 1.65) + fwdX * row;
-      let wz = unit.z + rightZ * (col * 1.65) + fwdZ * row;
-      if (isOnBridge(unit.x, unit.z)) {
-        wx = Math.max(BRIDGE_BOUNDS.minX + 1.2, Math.min(BRIDGE_BOUNDS.maxX - 1.2, wx));
-      } else if (isOnFord(unit.x, unit.z)) {
-        wx = Math.max(FORD_BOUNDS.minX + 1.2, Math.min(FORD_BOUNDS.maxX - 1.2, wx));
-      }
-      if (isWaterAt(wx, wz)) {
-        const side = Math.sign(unit.z - getRiverZCenter(unit.x)) || 1;
-        wz = getRiverZCenter(wx) + side * (getRiverHalfWidth(wx) + 0.8);
-      }
-      s.worldX = wx;
-      s.worldZ = wz;
-      s.offsetX = wx - unit.x;
-      s.offsetZ = wz - unit.z;
-      s.coverQuality = 'open';
-    }
-    return;
+function baseUnitCover(state, unit) {
+  if (unit.isVehicle) {
+    return Math.min(.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
   }
-
-  const building = unit.garrisonBuildingId && state.buildings.find(b=>b.id===unit.garrisonBuildingId);
-  const spots = building ? windowSlots(building,unit.windowYaw ?? unit.hullYaw,aliveIndices.length,unit.id) :
-    getCoverPreviewSpots(state, unit.x, unit.z, unit.hullYaw, aliveIndices.length);
-  for (let k = 0; k < aliveIndices.length; k++) {
-    const s = unit.soldiers[aliveIndices[k]];
-    const sp = spots[k] || { x: unit.x, z: unit.z, coverQuality: 'open' };
-    s.worldX = sp.x;
-    s.worldZ = sp.z;
-    s.offsetX = sp.x - unit.x;
-    s.offsetZ = sp.z - unit.z;
-    s.coverQuality = sp.coverQuality;
+  if (unit.garrisonBuildingId) {
+    const b = state.buildings.find(item => item.id === unit.garrisonBuildingId);
+    if (b && b.state !== 'rubbled') return b.cover * (b.state === 'cutaway2' ? .72 : 1);
   }
+  const cov = infantryCoverAt(state, unit.x, unit.z);
+  if (unit.pose === 'prone') return Math.min(.88, cov + .18);
+  if (unit.pose === 'crouched') return Math.min(.85, cov + .08);
+  return cov;
 }
 
 function evaluateUnitCover(state, unit) {
-  if (unit.garrisonBuildingId) {
-    const b = state.buildings.find((item) => item.id === unit.garrisonBuildingId);
-    if (b && b.state !== 'rubbled') {
-      unit.cover = b.cover * (b.state==='cutaway2' ? .72 : 1);
-      unit.coverQuality = 'high';
-      return;
-    }
-  }
-
-  let cov;
-  if (!unit.isVehicle) {
-    cov = infantryCoverAt(state, unit.x, unit.z);
-    if (unit.pose === 'prone') cov = Math.min(0.88, cov + 0.18);
-    else if (unit.pose === 'crouched') cov = Math.min(0.85, cov + 0.08);
-  } else {
-    // Vehicles benefit moderately from hull-down ridge crests & urban walls
-    cov = Math.min(0.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
-  }
-
+  // Crew stations inherit this tick's terrain protection before any bonuses.
+  const cov = baseUnitCover(state, unit);
   unit.cover = cov;
-  unit.coverQuality = coverGrade(cov);
-}
+  unit.coverQuality = unit.garrisonBuildingId ? 'high' : coverGrade(cov);
+  if (unit.isVehicle) return;
+  updateSoldierPositions(state, unit);
+  if (unit.garrisonBuildingId) return;
 
-function coverGrade(cover) {
-  return cover >= .52 ? 'high' : cover >= .22 ? 'medium' : 'open';
+  // Dividing by all survivors weights the bonus by the sheltered fraction.
+  let total = 0, alive = 0;
+  for (const s of unit.soldiers) {
+    if (!s.alive) continue;
+    alive++;
+    if (s.inMicroCover) total += s.coverQuality === 'high' ? .56 : s.coverQuality === 'medium' ? .42 : 0;
+  }
+  if (alive) unit.cover = Math.max(cov, total / alive);
+  unit.coverQuality = coverGrade(unit.cover);
 }
 
 // Both movement previews and damage resolution use this protection value.
@@ -1171,7 +1000,10 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
         worldZ: uz,
         offsetX: 0,
         offsetZ: 0,
-        coverQuality: 'open'
+        coverQuality: 'open',
+        coverOffsetX: 0, coverOffsetZ: 0,
+        inMicroCover: false, coverKind: 'none', coverYaw: null,
+        boundRole: 'idle', animStance: 'idle'
       });
     }
   }
@@ -1218,6 +1050,8 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     hp: maxHp,
     maxHp,
     soldiers,
+    boundState: { active: false, phase: 0, phaseTicks: 0 },
+    lastContactEventTick: -9999, lastBoundEventTick: -9999, lastCombatTick: -9999, inContact: false,
     aliveCount: def.isVehicle ? 1 : def.squadSize,
     maxCount: def.isVehicle ? 1 : def.squadSize,
     morale: def.baseMorale,
@@ -1266,7 +1100,6 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     }
   };
 
-  updateSoldierPositions(state, unit);
   evaluateUnitCover(state, unit);
   return unit;
 }
@@ -1401,6 +1234,7 @@ export function createGameState(opts = {}) {
         score: 0,
         tickets: START_TICKETS,
         vlsHeld: 0,
+        tactics: createFactionTactics(),
         avgMorale: 80,
         routed: false,
         stats: {
@@ -1425,6 +1259,7 @@ export function createGameState(opts = {}) {
         score: 0,
         tickets: START_TICKETS,
         vlsHeld: 0,
+        tactics: createFactionTactics(),
         avgMorale: 78,
         routed: false,
         stats: {
@@ -1759,8 +1594,7 @@ function unloadTeam(state,vehicle,emergency) {
     team.x=x; team.z=z; team.y=getElevationAt(x,z);
     team.hullYaw=team.targetFacingYaw=vehicle.hullYaw;
     if (emergency) team.suppression=Math.max(70,team.suppression);
-    updateSoldierPositions(state,team);
-    evaluateUnitCover(state,team);
+    evaluateUnitCover(state, team);
     state.events.push({type:'DISEMBARKED',unitId:team.id,vehicleId:vehicle.id,faction:team.faction,emergency,x,z});
     return true;
   }
@@ -1787,6 +1621,136 @@ function updateDeployment(state,vehicle) {
   }
 }
 
+function createFactionTactics() {
+  return {
+    lastReassessTick: -9999, lastShiftTick: -9999, lastCounterTick: -9999,
+    mainSector: null, sectorAssignments: {}, withdrawing: {}, withdrawCooldown: {},
+    ralliedIds: [], stallTicks: {}, recentCasualties: {}
+  };
+}
+
+function sectorAt(x) {
+  const edge = isAxle ? 50 : isOrchard ? 55 : 120;
+  return x < -edge ? 'west' : x > edge ? 'east' : 'center';
+}
+
+export function sectorOf(state, point) {
+  // Town and Silo belong to the approach they defend, even though their
+  // flag poles fall on the opposite side of the nominal sector boundary.
+  if (!state.convoy && !isOrchard) {
+    if (point.id === 'vl3' || point.id === 'vl5') return 'east';
+    if (point.id === 'vl4') return 'center';
+  }
+  return sectorAt(point.x);
+}
+
+function recordCasualties(state, unit, count = 1) {
+  const losses = state.factions[unit.faction].tactics.recentCasualties;
+  const sector = sectorAt(unit.x);
+  losses[sector] = (losses[sector] || 0) + count;
+}
+
+function stepFactionTactics(state) {
+  const live = new Map();
+  for (const u of state.units) if (u.alive) live.set(u.id, u);
+  for (const { tactics: t } of Object.values(state.factions)) {
+    t.ralliedIds = t.ralliedIds.filter(id => live.has(id));
+    for (const id of Object.keys(t.sectorAssignments)) if (!live.has(id)) delete t.sectorAssignments[id];
+    for (const [id, until] of Object.entries(t.withdrawCooldown)) {
+      if (!live.has(id) || state.tick >= until) delete t.withdrawCooldown[id];
+    }
+    for (const [id, retreat] of Object.entries(t.withdrawing)) {
+      const u = live.get(id);
+      const elapsed = state.tick - retreat.sinceTick;
+      if (u && elapsed < 24 * SIM_TICK_RATE &&
+          dist2D(u.x, u.z, retreat.rallyX, retreat.rallyZ) > 6 &&
+          !(elapsed >= 6 * SIM_TICK_RATE && u.suppression < 18 && u.morale >= 52)) continue;
+      delete t.withdrawing[id];
+      if (u && !t.ralliedIds.includes(id)) t.ralliedIds.push(id);
+    }
+    for (const sector of Object.keys(t.recentCasualties)) {
+      t.recentCasualties[sector] *= .94;
+      if (t.recentCasualties[sector] < .01) delete t.recentCasualties[sector];
+    }
+  }
+}
+
+// Apply tags only to accepted orders. Split objective orders, smoke support
+// and individual movement legs can all describe the same tactical decision.
+function recordTactic(state, cmd, unit) {
+  if (!cmd.aiTag || state.phase !== 'battle') return;
+  const { faction, id, x, z } = unit;
+  const { tick, events } = state;
+  const t = state.factions[faction].tactics;
+  const meta = cmd.aiMeta || {};
+  if (cmd.aiTag === 'smoke_withdraw') {
+    const previous = t.withdrawing[id];
+    // A legacy tagged smoke throw carries the screen point, not the rally.
+    const destination = cmd.cmd === 'POP_UNIT_SMOKE'
+      ? { x: previous?.rallyX, z: previous?.rallyZ }
+      : cmd.cmd === 'ORDER_UNITS' ? unit.waypoints.at(-1) ?? cmd : cmd;
+    const rallyX = Number.isFinite(meta.rallyX) ? meta.rallyX : destination.x ?? x;
+    const rallyZ = Number.isFinite(meta.rallyZ) ? meta.rallyZ : destination.z ?? z;
+    const reason = cmd.aiReason ?? meta.reason ?? previous?.reason ?? 'suppression';
+    const smokeUsed = Boolean(cmd.aiSmoke || meta.smokeUsed || unit.lastSmokeTick === tick);
+    t.withdrawing[id] = { sinceTick: tick, rallyX, rallyZ, reason };
+    t.withdrawCooldown[id] = tick + 34 * SIM_TICK_RATE;
+    t.ralliedIds = t.ralliedIds.filter(other => other !== id);
+    if (previous?.sinceTick !== tick) {
+      events.push({ type: 'AI_SMOKE_WITHDRAW', faction, unitId: id, unitName: unit.shortName || unit.name,
+        x, z, rallyX, rallyZ, reason, smokeUsed });
+    } else {
+      const event = events.find(e => e.type === 'AI_SMOKE_WITHDRAW' && e.unitId === id);
+      if (event) {
+        Object.assign(event, { rallyX, rallyZ, reason });
+        event.smokeUsed ||= smokeUsed;
+      }
+    }
+    return;
+  }
+  const shift = cmd.aiTag === 'flank_shift';
+  if (!shift && cmd.aiTag !== 'regroup_counterattack') return;
+  const type = shift ? 'FLANK_SHIFT' : 'AI_REGROUP_COUNTERATTACK';
+  const objectiveId = cmd.objectiveId ?? cmd.aiObjectiveId ?? meta.objectiveId;
+  let vl = state.vls.find(v => v.id === objectiveId);
+  if (!vl && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+    let nearest = 55;
+    for (const v of state.vls) {
+      const d = dist2D(cmd.x, cmd.z, v.x, v.z);
+      if (d <= nearest) { nearest = d; vl = v; }
+    }
+  }
+  const fromSector = meta.fromSector ?? t.sectorAssignments[id]?.sector ?? sectorAt(x);
+  const toSector = meta.toSector ?? meta.sector ?? (vl ? sectorOf(state, vl) : sectorAt(cmd.x ?? x));
+  if (shift) {
+    t.sectorAssignments[id] = { sector: toSector, sinceTick: tick };
+    t.lastShiftTick = tick;
+    t.mainSector = toSector;
+  } else {
+    t.ralliedIds = t.ralliedIds.filter(other => other !== id);
+    t.lastCounterTick = tick;
+  }
+  const event = events.find(e => e.type === type && e.faction === faction);
+  if (event) {
+    if (!event.unitIds.includes(id)) event.unitIds.push(id);
+  } else if (shift) {
+    events.push({ type, faction, unitIds: [id], fromSector, toSector, reason: cmd.aiReason ?? meta.reason ?? 'main_effort',
+      x: cmd.x ?? x, z: cmd.z ?? z });
+  } else {
+    events.push({ type, faction, unitIds: [id], objectiveId: objectiveId ?? vl?.id ?? null,
+      objectiveName: meta.objectiveName ?? vl?.name ?? null, sector: toSector, x: cmd.x ?? x, z: cmd.z ?? z });
+  }
+}
+
+function recordFactionTactic(state, cmd) {
+  const meta = cmd.aiMeta || {};
+  const ids = meta.unitIds ?? cmd.unitIds ?? [meta.unitId ?? cmd.unitId];
+  if (!Array.isArray(ids)) return;
+  for (const u of state.units) {
+    if (u.alive && u.faction === cmd.faction && ids.includes(u.id)) recordTactic(state, cmd, u);
+  }
+}
+
 function processCommands(state, commands) {
   if (!Array.isArray(commands) || commands.length === 0) return;
 
@@ -1794,6 +1758,21 @@ function processCommands(state, commands) {
     const cmdObj = commands[c];
     if (!cmdObj || typeof cmdObj !== 'object') continue;
     const kind = cmdObj.cmd;
+
+    if (kind === 'AI_TACTIC_SYNC') {
+      if (state.phase !== 'battle') continue;
+      const t = state.factions[cmdObj.faction]?.tactics;
+      if (!t) continue;
+      const meta = cmdObj.aiMeta || {};
+      t.lastReassessTick = state.tick;
+      const sector = cmdObj.mainSector ?? meta.mainSector;
+      if (typeof sector === 'string') t.mainSector = sector;
+      for (const [sector, ticks] of Object.entries(meta.stallTicks || {})) {
+        if (Number.isFinite(ticks)) t.stallTicks[sector] = Math.max(0, Math.floor(ticks));
+      }
+      recordFactionTactic(state, cmdObj);
+      continue;
+    }
 
     if (kind === 'START_BATTLE') {
       if (state.phase === 'deploy') {
@@ -1824,7 +1803,6 @@ function processCommands(state, commands) {
           unit.targetFacingYaw = unit.hullYaw;
         }
         if (unit.crewWeapon) unit.weaponYaw = unit.hullYaw;
-        updateSoldierPositions(state, unit);
         evaluateUnitCover(state, unit);
       }
       continue;
@@ -1874,6 +1852,9 @@ function processCommands(state, commands) {
 
         u.smokeCharges -= 1;
         u.smokeCooldown = 8.0;
+        u.lastSmokeTick = state.tick;
+        const withdrawal = state.events.find(e => e.type === 'AI_SMOKE_WITHDRAW' && e.unitId === u.id);
+        if (withdrawal) withdrawal.smokeUsed = true;
 
         let {x:sx, z:sz} = Number.isFinite(cmdObj.x) && Number.isFinite(cmdObj.z)
           ? cmdObj : smokeScreenPoint(state, u);
@@ -1886,6 +1867,7 @@ function processCommands(state, commands) {
         }
         const cPos = clampToMap(sx, sz, 4);
         spawnSmokeCloud(state, u.faction, cPos.x, cPos.z, u.isVehicle ? 18 : 14, 24);
+        recordTactic(state, cmdObj, u);
       }
       continue;
     }
@@ -1930,11 +1912,21 @@ function processCommands(state, commands) {
         z: pos.z,
         impactDelaySec: delaySec
       });
+      if (cmdObj.aiTag) recordFactionTactic(state, cmdObj);
       continue;
     }
 
     if (kind === 'ORDER_UNITS' && cmdObj.objectiveId && state.phase==='battle') {
-      processCommands(state,resolveObjectiveOrder(state,cmdObj));
+      const orders = resolveObjectiveOrder(state, cmdObj);
+      if (cmdObj.aiTag) for (const order of orders) {
+        order.aiTag = cmdObj.aiTag;
+        // Preserve the flag after resolution without resolving the leg again.
+        order.aiObjectiveId = cmdObj.objectiveId;
+        order.aiReason = cmdObj.aiReason;
+        order.aiSmoke = cmdObj.aiSmoke;
+        order.aiMeta = cmdObj.aiMeta;
+      }
+      processCommands(state, orders);
       continue;
     }
 
@@ -1964,6 +1956,7 @@ function processCommands(state, commands) {
           }
           if (u.garrisonBuildingId) u.windowYaw = Math.atan2(point.x-u.x, point.z-u.z);
           setFireOrder(state, u, point, orderType);
+          recordTactic(state, cmdObj, u);
         }
         continue;
       }
@@ -2038,6 +2031,7 @@ function processCommands(state, commands) {
           u.waypoints.length = 0;
           u.targetFacingYaw = u.hullYaw;
           u.targetUnitId = null;
+          recordTactic(state, cmdObj, u);
           continue;
         }
 
@@ -2053,7 +2047,6 @@ function processCommands(state, commands) {
             u.turretYaw = moveHeading;
             u.targetFacingYaw = moveHeading;
             if (u.crewWeapon) u.weaponYaw = moveHeading;
-            updateSoldierPositions(state, u);
             evaluateUnitCover(state, u);
           }
           continue;
@@ -2098,6 +2091,7 @@ function processCommands(state, commands) {
             u.targetFacingYaw = u.hullYaw;
             activateLeg(u, 'IDLE', null);
             setFireOrder(state, u, enemy, 'FIRE');
+            recordTactic(state, cmdObj, u);
           }
           continue;
         }
@@ -2120,6 +2114,7 @@ function processCommands(state, commands) {
             activateLeg(u, 'IDLE', enemy.id);
             u.waypoints.length = 0;
             u.targetFacingYaw = u.hullYaw;
+            recordTactic(state, cmdObj, u);
             continue;
           }
         } else if (!u.isVehicle && (effectiveOrder === 'GARRISON' ||
@@ -2139,7 +2134,8 @@ function processCommands(state, commands) {
             rejectOrder(state, u, 'GARRISON_FULL', null, bTarget.id);
             continue;
           }
-          if (effectiveOrder === 'MOVE') effectiveOrder = 'GARRISON';
+          // The final waypoint controls entry. Preserve MOVE so the team
+          // can bound on the approach without bounding on earlier legs.
           bldgId = bTarget.id;
           destX = bTarget.x;
           destZ = bTarget.z;
@@ -2179,6 +2175,7 @@ function processCommands(state, commands) {
             u.targetUnitId = null;
             u.autoTargetId = null;
           }
+          recordTactic(state, cmdObj, u);
           continue;
         }
         if (!enemy && !localRetreat && u.isVehicle && u.mobility !== 'amphibious' && isOnFord(baseX, baseZ)) {
@@ -2208,6 +2205,7 @@ function processCommands(state, commands) {
           activateLeg(u, effectiveOrder, enemy?.id || null);
           if (deploy) u.autoDeploy=true;
         }
+        recordTactic(state, cmdObj, u);
       }
     }
   }
@@ -2672,8 +2670,6 @@ function brakeUnit(state, unit) {
     unit.z = z;
     unit.y = getElevationAt(x, z);
   }
-  updateSoldierPositions(state, unit);
-  evaluateUnitCover(state, unit);
 }
 
 // Assault is an explicit, interruptible fight at the entrance. The defenders
@@ -2689,8 +2685,6 @@ function contestEntrance(state,unit,b,defenders) {
   unit.speed = unit.vx = unit.vz = 0;
   unit.pose = 'crouched';
   unit.hullYaw = Math.atan2(b.x-unit.x, b.z-unit.z);
-  updateSoldierPositions(state,unit);
-  evaluateUnitCover(state,unit);
   const strength = u => u.aliveCount*(1-u.suppression*.008)*(u.ammo ? 1 : .25)*(u.inOfficerAura ? 1.12 : 1);
   const resistance = defenders.reduce((sum,d)=>sum+strength(d),0);
   const attackers = state.units.filter(u=>u.alive && u.faction===unit.faction &&
@@ -2746,8 +2740,6 @@ function closeAssault(state,u,wp) {
   u.speed=u.vx=u.vz=0;
   u.pose='crouched';
   u.hullYaw=u.targetFacingYaw=Math.atan2(vehicle.x-u.x,vehicle.z-u.z);
-  updateSoldierPositions(state,u);
-  evaluateUnitCover(state,u);
   if (!u.assaultTicks) state.events.push({type:'CLOSE_ASSAULT',unitId:u.id,
     targetUnitId:vehicle.id,faction:u.faction,x:vehicle.x,z:vehicle.z});
   if (++u.assaultTicks < assaultSeconds(u)*SIM_TICK_RATE) return true;
@@ -2795,8 +2787,6 @@ function updateUnitMovement(state, unit) {
         unit.hullYaw = rotateToward(unit.hullYaw,unit.windowYaw,4.5*SIM_DT);
       unit.y = getElevationAt(b.x, b.z) + Math.min(7.5, b.stories * 2.1);
       unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
-      updateSoldierPositions(state, unit);
-      evaluateUnitCover(state, unit);
       return;
     }
   }
@@ -2813,8 +2803,6 @@ function updateUnitMovement(state, unit) {
     unit.vz = 0;
     unit.speed = 0;
     unit.pose = unit.isVehicle ? 'standing' : 'prone';
-    updateSoldierPositions(state, unit);
-    evaluateUnitCover(state, unit);
     return;
   }
 
@@ -2834,8 +2822,6 @@ function updateUnitMovement(state, unit) {
       else if (unit.cover >= 0.4 || unit.autoTargetId) unit.pose = 'crouched';
       else unit.pose = 'standing';
     }
-    updateSoldierPositions(state, unit);
-    evaluateUnitCover(state, unit);
     return;
   }
 
@@ -2914,13 +2900,19 @@ function updateUnitMovement(state, unit) {
       const defenders = state.units.filter(gu=>gu.alive && gu.garrisonBuildingId===bTarget.id && gu.faction!==unit.faction);
       if (defenders.length && assault && !contestEntrance(state,unit,bTarget,defenders)) return;
       if ((!defenders.length || assault) && bTarget.garrisonIds.length < GARRISON_CAPACITY) {
-        if (unit.breach) state.events.push({type:'BUILDING_CLEARED',faction:unit.faction,unitId:unit.id,
+        const hadBreach = Boolean(unit.breach);
+        if (hadBreach) state.events.push({type:'BUILDING_CLEARED',faction:unit.faction,unitId:unit.id,
           buildingId:bTarget.id,x:bTarget.x,z:bTarget.z});
         unit.breach = null;
         unit.windowYaw = unit.targetFacingYaw = wp.facingYaw ?? unit.hullYaw;
         unit.hullYaw = unit.windowYaw;
         unit.targetUnitId = null;
         bTarget.garrisonIds.push(unit.id);
+        state.events.push({
+          type: 'SQUAD_ENTER_BUILDING', faction: unit.faction, unitId: unit.id,
+          unitName: unit.shortName || unit.name, buildingId: bTarget.id, buildingName: bTarget.name,
+          cleared: hadBreach, x: bTarget.x, z: bTarget.z
+        });
         unit.garrisonBuildingId = bTarget.id;
         unit.waypoints.shift();
         unit.order = 'IDLE';
@@ -2930,8 +2922,6 @@ function updateUnitMovement(state, unit) {
         unit.x = bTarget.x;
         unit.z = bTarget.z;
         unit.y = getElevationAt(bTarget.x, bTarget.z) + Math.min(7.5, bTarget.stories * 2.1);
-        updateSoldierPositions(state, unit);
-        evaluateUnitCover(state, unit);
         return;
       }
       // Full or hostile garrison. Hold outside, never walk through the wall.
@@ -2962,8 +2952,6 @@ function updateUnitMovement(state, unit) {
       unit.vx = 0;
       unit.vz = 0;
       unit.speed = 0;
-      updateSoldierPositions(state, unit);
-      evaluateUnitCover(state, unit);
     }
     return;
   }
@@ -3128,8 +3116,6 @@ function updateUnitMovement(state, unit) {
   if (!unit.isVehicle) {
     unit.pose = unit.moraleState === 'Pinned' || activeOrder === 'SNEAK' ? 'prone' : isSprint && unit.speed > 2.6 ? 'sprint' : terrType === 'ford' ? 'crouched' : 'standing';
   }
-  updateSoldierPositions(state, unit);
-  evaluateUnitCover(state, unit);
 }
 
 function getTerrainSpeedMultiplierSafe(terrType, unit) {
@@ -3166,6 +3152,8 @@ function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacke
   if (victim.hp <= 0) {
     victim.hp = 0;
     victim.alive = false;
+    markSoldierDead(victim, target);
+    recordCasualties(state, target);
     target.aliveCount = target.soldiers.filter((s) => s.alive).length;
     target.hp = target.soldiers.reduce((acc, s) => acc + (s.alive ? s.hp : 0), 0);
 
@@ -3294,6 +3282,10 @@ function destroyUnit(state, unit, attacker) {
     ungarrisonUnit(state, unit);
   }
 
+  unit.inContact = false;
+  unit.boundState = { active: false, phase: 0, phaseTicks: 0 };
+  for (const s of unit.soldiers) markSoldierDead(s, unit);
+
   if (unit.isConvoy) {
     unit.convoyStatus='lost';
     state.convoy.lost++;
@@ -3301,11 +3293,13 @@ function destroyUnit(state, unit, attacker) {
       route:unit.route,x:unit.x,z:unit.z});
   }
   if (unit.isVehicle) {
+    recordCasualties(state, unit);
     state.factions[unit.faction].stats.vehiclesLost += 1;
     if (unit.passengerId && !unloadTeam(state,unit,true)) {
       // No safe exit (for instance an amphibious vehicle lost midriver).
       const team=state.units.find(u=>u.id===unit.passengerId);
       unit.passengerId=team.carrierId=null;
+      recordCasualties(state, team, team.aliveCount);
       state.factions[team.faction].stats.soldiersLost+=team.aliveCount;
       for (const soldier of team.soldiers) { soldier.alive=false; soldier.hp=0; }
       destroyUnit(state,team,attacker);
@@ -3404,6 +3398,9 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
             const gu = state.units.find((u) => u.id === gid && u.alive);
             if (gu) {
               ungarrisonUnit(state, gu);
+              // Collapse can happen after this tick's formation pass. Move
+              // occupants off the windows with the anchor, before casualties.
+              updateSoldierPositions(state, gu);
               (collapsed ??= new Set()).add(gu);
               applyInfantryDamage(state, gu, 145, 55, attacker);
             }
@@ -3659,6 +3656,28 @@ function updateCrewGuard(state,u) {
     {type:'TRACER',unitId:u.id,faction:u.faction,weaponKind:'rifle',fromX:x,fromY:y,fromZ:z,
       toX:target.x,toY:target.y+1,toZ:target.z,hit,caliberMm:5.45});
   applyInfantryDamage(state,target,hit ? 8 : 1,3,u);
+}
+
+function updateContact(state, unit) {
+  if (!unit.alive) return;
+  if (!(unit.autoTargetId || unit.targetUnitId || unit.firingRevealTicks > 0 || unit.recentAttackerId)) {
+    if (state.tick - unit.lastCombatTick > 4 * SIM_TICK_RATE) unit.inContact = false;
+    return;
+  }
+  unit.lastCombatTick = state.tick;
+  if (unit.inContact || state.tick - unit.lastContactEventTick < 18 * SIM_TICK_RATE ||
+      !(unit.autoTargetId || unit.targetUnitId)) return;
+  const target = state.units.find(t => (t.id === unit.autoTargetId || t.id === unit.targetUnitId) &&
+    hasContact(unit.faction, t));
+  if (!target) return;
+  unit.inContact = true;
+  unit.lastContactEventTick = state.tick;
+  const targetKind = target.modelKey === 'tank' || target.modelKey === 'ifv' ? 'armor' :
+    target.isVehicle ? 'vehicle' : target.crewWeapon ? 'crew' : 'infantry';
+  state.events.push({
+    type: 'SQUAD_CONTACT', faction: unit.faction, unitId: unit.id, unitName: unit.shortName || unit.name,
+    targetId: target.id, targetKind, x: unit.x, z: unit.z, targetX: target.x, targetZ: target.z
+  });
 }
 
 function updateUnitCombat(state, unit) {
@@ -4494,17 +4513,24 @@ export function stepGameState(state, commands = []) {
   for (const u of state.units) if (u.carrierId) {
     const v=state.units.find(t=>t.id===u.carrierId);
     u.x=v.x; u.y=v.y; u.z=v.z;
+    updateSoldierPositions(state, u);
   }
   refreshSpotting(state);
   for (const u of state.units) if (u.alive && u.autoDeploy) updateDeployment(state,u);
+
+  // Resolve all formations against the same fresh spotting picture before
+  // anyone fires. Even a halted or pinned team gets one update per tick.
+  for (const u of state.units) if (u.alive && !u.carrierId) evaluateUnitCover(state, u);
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
     if (!u.alive || u.isConvoy || u.carrierId) continue;
     updateUnitCombat(state, u);
+    updateContact(state, u);
   }
 
   stepProjectiles(state);
+  if (state.tick % SIM_TICK_RATE === 0) stepFactionTactics(state);
   stepVictoryLocationsAndWinConditions(state);
 
   // Sync UI convenience aliases on units

@@ -10,6 +10,8 @@ import { loadModel, textureSource } from '../assetSource.js';
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
+import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
+import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { terrainObstruction } from './terrainSight.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
@@ -37,6 +39,10 @@ import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './cre
 import { engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
 import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
+import {
+  extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
+  disposeSoldierRig, disposeRoleKitCache
+} from './soldierRig.js';
 
 const hasRiver = !isOrchard && !isAxle;
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
@@ -93,6 +99,68 @@ function lerpAngle(a, b, t) {
   let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
   return a + diff * t;
+}
+
+function soldierPinned(u, motion) {
+  return u.moraleState === 'Pinned' || u.moraleState === 'Panicked' || motion.animStance === 'pinned';
+}
+
+function soldierStance(rec, motion, speed) {
+  const stance = motion.animStance;
+  if (stance) {
+    if ((stance === 'idle' || stance === 'crouch') && speed > .35) return speed >= 2.75 ? 'sprint' : 'walk';
+    return stance;
+  }
+  // The legacy prone pose also represents suppression, which has its own clip.
+  if (soldierPinned(rec.unitData, motion)) return 'pinned';
+  if (motion.serving || rec.activePose === 'crouched') return 'crouch';
+  if (rec.activePose === 'march') return rec.unitData.pose === 'sprint' ? 'sprint' : 'walk';
+  return rec.activePose === 'prone' ? 'crawl' : 'idle';
+}
+
+function syncSoldierPose(rig, rec, m, alive, initial, paused) {
+  const stance = soldierStance(rec, m, 0);
+  const pinned = soldierPinned(rec.unitData, m);
+  const changed = m.poseStance !== stance || m.pinned !== pinned || m.alive !== alive;
+  m.poseStance = stance;
+  m.pinned = pinned;
+  m.alive = alive;
+  // Repeated paused syncs must preserve the current stride, aim and recoil.
+  if (!initial && !(paused && changed)) return;
+  const previous = rig.currentClip;
+  updateSoldierRig(rig, { stance, speed: 0, firing: false, pinned, alive, aimYaw: 0, dt: 0 });
+  // A zero-delta mixer cannot advance a fade. Sample the requested first frame.
+  if (alive && previous !== rig.currentClip) {
+    rig.mixer.stopAllAction();
+    rig.actions.get(rig.currentClip).play();
+    rig.mixer.update(0);
+  }
+}
+
+function placeFallenSoldier(slot, m, root) {
+  // Counter the moving parent so the casualty stays where it fell.
+  slot.position.set(m.wx - root.x, m.wy - root.y, m.wz - root.z);
+}
+
+function firingSoldierIndex(rec, event, x, z) {
+  const soldiers = rec.unitData.soldiers;
+  let best = -1, nearest = Infinity, foundMG = false;
+  for (let i = 0; i < rec.soldierRigs.length; i++) {
+    const soldier = soldiers?.[i];
+    const rig = rec.soldierRigs[i];
+    if (soldier?.alive === false || !rig.root.visible) continue;
+    if (i === event.soldierIndex) return i;
+    const mg = event.weaponKind === 'mg' && rig.role === 'mg';
+    if (foundMG && !mg) continue;
+    const wx = soldier?.worldX ?? rec.root.position.x + rig.root.position.x;
+    const wz = soldier?.worldZ ?? rec.root.position.z + rig.root.position.z;
+    const distance = Math.hypot(wx - x, wz - z);
+    if (mg === foundMG && distance >= nearest) continue;
+    best = i;
+    nearest = distance;
+    foundMG = mg;
+  }
+  return best;
 }
 
 function factionPalette(faction) {
@@ -198,38 +266,6 @@ class SoftwareBattleRenderer {
   }
 }
 
-// Shared GLSL 4-octave FBM noise chunk for soft, polygon-edge-free volumetric shaders & terrain/water
-const FBM_GLSL = `
-  float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-  }
-
-  float vnoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-  }
-
-  float fbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.52;
-    mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
-      v += a * vnoise(p);
-      p = rot * p * 2.04 + vec2(17.3, 9.2);
-      a *= 0.5;
-    }
-    return v;
-  }
-`;
-
 export class BattleRenderer {
   constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
@@ -322,6 +358,7 @@ export class BattleRenderer {
     this.gltfLoader = new GLTFLoader();
     this._gltfPromises = new Map();
     this._soldierTemplates = new Map(); // key: `${faction}_${pose}` -> THREE.Object3D[]
+    this._soldierRigTemplates = new Map();
 
     // Scene layer groups
     this.worldGroup = new THREE.Group();
@@ -335,6 +372,10 @@ export class BattleRenderer {
     this.smokeScreenGroup = new THREE.Group();
     this.vfxGroup = new THREE.Group();
     if (this.isWebGL) this._wheelDust = vehicleDust(this.vfxGroup);
+    this._atmosphere = new BattlefieldAtmosphere(this.vfxGroup, this.destructibleGroup, this.scene, {
+      getSurfaceY, isWebGL: this.isWebGL
+    });
+    this._radioChatter = new RadioChatter({ emitGlobal: true });
     this.scene.add(
       this.worldGroup,
       this.destructibleGroup,
@@ -1783,12 +1824,16 @@ export class BattleRenderer {
 
   _ensureSoldierTemplates(faction) {
     const key = faction + '_standing';
-    if (this._soldierTemplates.has(key)) return;
+    if (this._soldierTemplates.has(key) || this._soldierRigTemplates?.has(faction)) return;
     this._soldierTemplates.set(key, null);
-    this._loadGltf(`./assets/models/field_${faction}.glb`).then(({scene}) => {
+    this._loadGltf(`./assets/models/field_${faction}.glb`).then(gltf => {
       if (this._disposed) return;
+      const { scene } = gltf;
       this._preparePbrTree(scene);
+      const rigTemplate = extractSoldierRigTemplate(gltf, faction);
+      if (rigTemplate) this._soldierRigTemplates.set(faction, rigTemplate);
       for (const mesh of scene.children) {
+        if (mesh === rigTemplate?.root || mesh.name === 'rig_soldier' || mesh.isSkinnedMesh) continue;
         if (mesh.name.startsWith('standing')) prepareMarch(mesh);
         if (mesh.name.startsWith('prone')) prepareCrawl(mesh);
         this._soldierTemplates.set(faction + '_' + mesh.name, mesh);
@@ -1903,7 +1948,6 @@ export class BattleRenderer {
       rotY: b.rotY || 0,
       group,
       rubbleApron,
-      rubbleDustTimer: 0,
       variants: { intact: null, cutaway2: null, rubbled: null },
       activeVariant: 'intact',
       simState: b.state || 'intact'
@@ -2420,6 +2464,7 @@ export class BattleRenderer {
 
     if (opts.playerFaction) this.playerFaction = opts.playerFaction;
     else if (state.playerFaction) this.playerFaction = state.playerFaction;
+    this._radioChatter?.update(state, this.playerFaction);
 
     if (opts.selectedUnitIds) {
       this.selectedUnitIds = new Set(opts.selectedUnitIds);
@@ -2453,6 +2498,9 @@ export class BattleRenderer {
     // IDs restart at 1 per faction, even when the next loadout has different models.
     this._syncUnits({ units: [] });
     this._wheelDust?.clear();
+    this._atmosphere?.clear();
+    this._radioChatter?.reset();
+    this._consumedEvents = new WeakSet();
     this._syncTacticalSmokes({ smokes: [] });
     this._syncLiveProjectiles({ projectiles: [] });
     this._syncCraters({ craters: [] });
@@ -2542,6 +2590,7 @@ export class BattleRenderer {
       let desired = 'intact';
       if (isRubbled) {
         desired = 'rubbled';
+        this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD);
       } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || b.state === 'cutaway2' ||
           units.some(u=>u.alive && u.garrisonBuildingId===b.id && visibleEnemy(this.playerFaction,u))) {
         desired = 'cutaway2';
@@ -2703,7 +2752,19 @@ export class BattleRenderer {
       // A tactical pause can land on the very tick a target is acquired.
       // Resolve interpolation before freezing the models and their hit regions.
       if (!rec.initializedPos || state.phase === 'deploy' || this.timeScale === 0) {
-        if (!rec.initializedPos || rec.root.position.distanceToSquared(rec.targetPos) > .001) rec.motion = null;
+        if (!rec.initializedPos || rec.root.position.distanceToSquared(rec.targetPos) > .001) {
+          if (rec.useSkeletalRig && rec.motion && rec.initializedPos && state.phase === 'battle') {
+            // Resolve the squad anchor without restarting strides or recoil on pause.
+            const delta = this._anchorDelta ??= new THREE.Vector3();
+            delta.subVectors(rec.targetPos, rec.root.position);
+            rec.displayCenter.add(delta);
+            for (const m of rec.motion) {
+              if (!m?.alive) continue;
+              m.wx += delta.x;
+              m.wz += delta.z;
+            }
+          } else rec.motion = null;
+        }
         rec.root.position.copy(rec.targetPos);
         rec.visualHullYaw = u.hullYaw ?? u.facingYaw ?? 0;
         rec.visualTurretYaw = u.turretYaw ?? rec.visualHullYaw;
@@ -2733,6 +2794,7 @@ export class BattleRenderer {
     // Remove records for units no longer in state (e.g. loadout changed in deploy phase)
     for (const [uid, rec] of this._unitRecords.entries()) {
       if (!seenIds.has(uid)) {
+        this._disposeUnitRigs(rec);
         this.unitsGroup.remove(rec.root);
         for (const mesh of [rec.selRing, rec.outerSelRing, rec.contactShadow]) {
           mesh.dispose();
@@ -2808,6 +2870,8 @@ export class BattleRenderer {
       turretObj: null,
       droneObj: null,
       soldierSlots: [],
+      soldierRigs: [],
+      useSkeletalRig: false,
       activePose: 'standing',
       needsRebuild: true,
       initializedPos: false,
@@ -2820,7 +2884,6 @@ export class BattleRenderer {
       selected: false,
       isDead: false,
       markedWreck: false,
-      wreckSmokeTimer: 0,
       unitData: u
     };
 
@@ -2853,6 +2916,7 @@ export class BattleRenderer {
       if (!rec.unitData.abandoned && rec.crewScale && rec.crewScale!==scale) {
         const ratio=scale/rec.crewScale;
         rec.motion.forEach((m,i)=>{
+          if (rec.useSkeletalRig && rec.unitData.soldiers[i]?.alive === false) return;
           m.x*=ratio; m.z*=ratio; m.tx*=ratio; m.tz*=ratio;
           m.wx=rec.root.position.x+m.x; m.wz=rec.root.position.z+m.z;
           rec.soldierSlots[i].position.set(m.x,getSurfaceY(m.wx,m.wz)-rec.root.position.y,m.z);
@@ -2863,7 +2927,7 @@ export class BattleRenderer {
     }
     rec.selRing.visible = rec.outerSelRing.visible = visible;
     rec.contactShadow.visible = !rec.inBuilding;
-    if (!vehicle) {
+    if (!vehicle && !rec.useSkeletalRig) {
       // Small specialist additions only contribute subpixel detail at overview.
       for (const slot of rec.soldierSlots) {
         if (slot.isMesh && slot.children[0]) slot.children[0].visible = height < (rec.variant ? 250 : 145);
@@ -2887,9 +2951,11 @@ export class BattleRenderer {
       rec.droneObj.position.y = (2.85 + Math.sin((this._elapsed || 0) * 2.6) * .22) * scale;
     }
     const marker = rec.marker;
-    let count = 0;
+    let shadowCount = 0, ringCount = 0;
     const slots = rec.soldierSlots;
     for (let i = 0; i < (vehicle ? 1 : slots.length); i++) {
+      const rig = rec.soldierRigs?.[i];
+      const fallen = rig && rec.unitData.soldiers?.[i]?.alive === false;
       if (vehicle) {
         marker.position.set(0, .125, 0);
         // Follow the road embankment. The hull and ring share its local slope.
@@ -2910,20 +2976,22 @@ export class BattleRenderer {
         marker.scale.set(2.47*scale*size,1,4.49*scale*size);
       } else {
         marker.rotation.set(0, slots[i].rotation.y,0);
-        marker.scale.set(.60*scale,1,(rec.activePose==='prone' ? 1.29 : .66)*scale);
+        const prone = fallen || rec.activePose === 'prone' || rig?.currentClip === 'crawl' || rig?.currentClip === 'death';
+        marker.scale.set(.60*scale,1,(prone ? 1.29 : .66)*scale);
       }
       marker.updateMatrix();
-      rec.contactShadow.setMatrixAt(count,marker.matrix);
-      if (!visible) { count++; continue; }
+      rec.contactShadow.setMatrixAt(shadowCount++, marker.matrix);
+      if (!visible || fallen) continue;
       const radius = vehicle ? (rec.variant==='fuel_truck' ? 4.35 : rec.variant==='cavalry' ? 2.86 : rec.modelKey === 'tank' ? 4.0 : 3.80) :
         (active ? .475 : .366) + .069 * THREE.MathUtils.smoothstep(height, 125, 290);
       marker.scale.setScalar(scale * radius);
       marker.updateMatrix();
-      rec.outerSelRing.setMatrixAt(count, marker.matrix);
+      rec.outerSelRing.setMatrixAt(ringCount, marker.matrix);
       marker.matrix.elements[13] += .009;
-      rec.selRing.setMatrixAt(count++, marker.matrix);
+      rec.selRing.setMatrixAt(ringCount++, marker.matrix);
     }
-    rec.contactShadow.count = rec.selRing.count = rec.outerSelRing.count = count;
+    rec.contactShadow.count = shadowCount;
+    rec.selRing.count = rec.outerSelRing.count = ringCount;
     rec.contactShadow.instanceMatrix.needsUpdate = true;
     rec.selRing.instanceMatrix.needsUpdate = rec.outerSelRing.instanceMatrix.needsUpdate = true;
   }
@@ -3060,6 +3128,10 @@ export class BattleRenderer {
 
   _convertVehicleToWreck(rec) {
     rec.markedWreck = true;
+    this._atmosphere?.registerWreck(rec.unitData?.id || rec.id, rec.root.position, {
+      isHeavy: rec.variant === 'tank' || rec.modelKey === 'tank',
+      radius: rec.variant === 'tank' ? 3.2 : 2.4
+    });
     this._applyWreckChar(rec.bodyGroup);
     if (rec.turretObj) {
       rec.turretObj.rotation.z = 0.12;
@@ -3196,13 +3268,25 @@ export class BattleRenderer {
     return this._privateModel(g);
   }
 
+  _disposeUnitRigs(rec) {
+    if (!rec.soldierRigs) return;
+    for (const rig of rec.soldierRigs) {
+      disposeSoldierRig(rig);
+      rig.skeleton.dispose();
+    }
+    rec.soldierRigs.length = 0;
+  }
+
   _updateInfantrySoldiers(rec, u, garrisonBldg) {
     const soldiers = Array.isArray(u.soldiers) && u.soldiers.length > 0 ? u.soldiers : null;
     const desiredCount = soldiers ? soldiers.length : u.modelKey === 'atgm' ? 3 : u.modelKey === 'officer_drone' ? 4 : 6;
     const pose = this._resolveInfantryPose(u);
     // Keep feet moving while the squad fans out after a stop. Morale and
     // garrison transitions take precedence over the formation animation.
-    const reforming = rec.activePose === 'march' && rec.motion?.some(p => p.gait > .04);
+    const rigTemplate = this._soldierRigTemplates?.get(rec.faction);
+    const wasSkeletal = rec.useSkeletalRig;
+    rec.useSkeletalRig = Boolean(rigTemplate);
+    const reforming = !rigTemplate && rec.activePose === 'march' && rec.motion?.some(p => p.gait > .04);
     const desiredPose = reforming && !garrisonBldg && pose !== 'prone' ? 'march' : pose;
 
     const scale = rec.preview || this.inMenu ? 1.25 : tacticalModelScale(this.camHeight ?? 100,false);
@@ -3210,32 +3294,55 @@ export class BattleRenderer {
     const crew = rec.piece && !u.abandoned ? u.soldiers.map((_,i)=>crewStation(u,i,rec.crewScale ?? scale)) : null;
     if (crew) rec.crewScale ??= scale;
     const roles = rec.piece && soldiers ? soldiers.map((_,i)=>crewRole(u,i)) : null;
-    const crewKey = roles ? (serving?'work':'travel') + roles.join('/') : '';
-    if (rec.needsRebuild || rec.activePose !== desiredPose || rec.soldierSlots.length !== desiredCount ||
-        rec.crewKey !== crewKey) {
+    const crewRoleKey = roles?.join('/') ?? '';
+    const crewKey = roles ? (serving?'work':'travel') + crewRoleKey : '';
+    const rebuild = rec.needsRebuild || rec.soldierSlots.length !== desiredCount ||
+      (rigTemplate ? !wasSkeletal || rec.crewRoleKey !== crewRoleKey
+        : wasSkeletal || rec.activePose !== desiredPose || rec.crewKey !== crewKey);
+    rec.activePose = desiredPose;
+    if (rebuild) {
+      rec.crewRoleKey = crewRoleKey;
       rec.crewKey = crewKey;
       rec.needsRebuild = false;
-      rec.activePose = desiredPose;
-      this._clearGroup(rec.bodyGroup);
+      this._disposeUnitRigs(rec);
+      // Dispose the squad's shared material once, across all of its slots.
+      this._disposeTree(rec.bodyGroup);
+      rec.bodyGroup.clear();
       rec.kitMaterials.clear();
       rec.soldierSlots = [];
+      rec.soldierRigs ??= [];
       rec.droneObj = null;
 
+      let kitMaterial;
       for (let s = 0; s < desiredCount; s++) {
-        const role = roles?.[s] ?? soldiers?.[s]?.role;
-        const mesh = this._buildIndividualSoldierMesh(rec.faction, serving && crew[s].serving ? 'crew' : desiredPose, s, rec.modelKey, rec.variant, role);
+        let role = roles?.[s] ?? soldiers?.[s]?.role;
+        let slot, mesh;
+        if (rigTemplate) {
+          role ??= s === 0 && rec.modelKey === 'atgm' ? 'atgm'
+            : s === 0 && rec.modelKey === 'breach' ? 'breach'
+            : s === 0 && rec.modelKey === 'officer_drone' ? 'officer' : 'rifle';
+          const rig = createSoldierRig(rigTemplate, rec.faction, role, rec.variant || rec.modelKey);
+          rec.soldierRigs.push(rig);
+          slot = rig.root;
+          mesh = rig.mesh;
+        } else {
+          slot = this._buildIndividualSoldierMesh(rec.faction, serving && crew[s].serving ? 'crew' : desiredPose, s, rec.modelKey, rec.variant, role);
+          mesh = slot;
+          if (mesh.isMesh) {
+            this._specialistKits ??= new Map();
+            fitSpecialistKit(this._specialistKits, mesh, rec.variant, role, rec.faction);
+          }
+        }
         if (mesh.isMesh) {
-          this._specialistKits ??= new Map();
-          fitSpecialistKit(this._specialistKits, mesh, rec.variant, role, rec.faction);
-          if (!rec.kitMaterials.size) {
-            const kitMaterial = mesh.material.clone();
+          if (!kitMaterial) {
+            kitMaterial = mesh.material.clone();
             kitMaterial.userData.clonedForInstance = true;
             rec.kitMaterials.add(kitMaterial);
           }
-          mesh.material = rec.kitMaterials.values().next().value;
+          mesh.material = kitMaterial;
         }
-        rec.bodyGroup.add(mesh);
-        rec.soldierSlots.push(mesh);
+        rec.bodyGroup.add(slot);
+        rec.soldierSlots.push(slot);
       }
 
       if (rec.modelKey === 'officer_drone') {
@@ -3252,18 +3359,26 @@ export class BattleRenderer {
     const squadYaw = u.hullYaw ?? u.turretYaw ?? u.facingYaw ?? 0;
     rec.inBuilding = Boolean(garrisonBldg && garrisonBldg.activeVariant !== 'rubbled');
     rec.motion ??= [];
+    if (rec.motion.length > desiredCount) rec.motion.length = desiredCount;
     const scanning = desiredPose === 'standing' && u.moraleState === 'Stable' && !u.fireOrder &&
-      !u.autoTargetId && !u.targetUnitId && !u.firingRevealTicks && !u.waypoints.length;
+      !u.autoTargetId && !u.targetUnitId && !u.firingRevealTicks && !u.waypoints?.length;
     rec.scanning = scanning;
     for (let s = 0; s < rec.soldierSlots.length; s++) {
       const slot = rec.soldierSlots[s];
       const data = soldiers?.[s];
-      slot.visible = !rec.isDead && data?.alive !== false;
+      const alive = !rec.isDead && data?.alive !== false;
+      slot.visible = !rec.isDead && (rec.useSkeletalRig || alive);
       if (!slot.visible) continue;
       let x, z;
       // The simulation distributes both squads between the actual windows.
-      if (crew?.[s]) {
+      if (!alive && Number.isFinite(data?.worldX) && Number.isFinite(data?.worldZ)) {
+        x = data.worldX - rec.root.position.x;
+        z = data.worldZ - rec.root.position.z;
+      } else if (crew?.[s]) {
         ({x,z}=crew[s]);
+      } else if (Number.isFinite(data?.coverOffsetX) && Number.isFinite(data?.coverOffsetZ)) {
+        x = data.coverOffsetX;
+        z = data.coverOffsetZ;
       } else if (Number.isFinite(data?.worldX) && Number.isFinite(data?.worldZ)) {
         x = data.worldX - u.x;
         z = data.worldZ - u.z;
@@ -3279,13 +3394,24 @@ export class BattleRenderer {
       };
       m.tx = x;
       m.tz = z;
-      m.facing = crew?.[s]?.yaw ?? data?.yaw ?? squadYaw;
-      if (crew?.[s] && (!m.seen || this.timeScale === 0)) m.yaw = m.facing;
+      m.serving = Boolean(serving && crew[s].serving);
+      m.inMicroCover = Boolean(data?.inMicroCover);
+      m.coverKind = data?.coverKind || 'none';
+      m.boundRole = data?.boundRole || 'idle';
+      m.animStance = data?.animStance || null;
+      m.hasCoverYaw = Number.isFinite(data?.coverYaw);
+      m.facing = crew?.[s]?.yaw ?? (m.hasCoverYaw ? data.coverYaw : null) ?? data?.yaw ?? squadYaw;
+      if (alive && crew?.[s] && (!m.seen || this.timeScale === 0)) m.yaw = m.facing;
+      const rig = rec.soldierRigs[s];
+      if (rig) syncSoldierPose(rig, rec, m, alive, rebuild || !m.seen, this.timeScale === 0 || rec.preview || this.inMenu);
       if (!m.seen) {
         m.seen=true;
-        m.yaw += watchSector(slot,m,s,this._elapsed || 0,scanning);
+        if (rig && m.hasCoverYaw) m.yaw = m.facing;
+        if (!rig) m.yaw += watchSector(slot,m,s,this._elapsed || 0,scanning);
       }
-      slot.position.set(m.x, rec.inBuilding ? 0 : getSurfaceY(m.wx, m.wz) - rec.root.position.y, m.z);
+      if (alive || m.wy == null) m.wy = rec.inBuilding ? rec.root.position.y : getSurfaceY(m.wx, m.wz);
+      if (alive) slot.position.set(m.x, m.wy - rec.root.position.y, m.z);
+      else placeFallenSoldier(slot, m, rec.root.position);
       slot.rotation.y = m.yaw;
     }
   }
@@ -3296,14 +3422,23 @@ export class BattleRenderer {
     const marching = rec.activePose === 'march';
     const crawling = rec.activePose === 'prone' && rec.unitData.order === 'SNEAK' && rec.unitData.speed > .05;
     const sprint = rec.unitData.pose === 'sprint';
+    const rigs = rec.useSkeletalRig && rec.soldierRigs?.length ? rec.soldierRigs : null;
     let sumX = 0, sumZ = 0, count = 0;
     for (let i = 0; i < rec.soldierSlots.length; i++) {
       const slot = rec.soldierSlots[i];
-      if (!slot.visible) continue;
       const m = rec.motion[i];
+      const rig = rigs?.[i];
+      if (rig && (rec.isDead || rec.unitData.soldiers?.[i]?.alive === false)) {
+        if (m) placeFallenSoldier(slot, m, root);
+        updateSoldierRig(rig, { alive: false, dt });
+        continue;
+      }
+      if (!slot.visible) continue;
       const dx = m.tx - m.x, dz = m.tz - m.z;
       const distance = Math.hypot(dx, dz);
-      const fraction = Math.min(1, (rec.unitData.speed > .35 ? 2.8 : 4.1) * dt / Math.max(distance, .0001));
+      const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
+      const moveRate = boundingMove ? 4.8 : (rec.unitData.speed > .35 ? 2.8 : 4.1);
+      const fraction = Math.min(1, moveRate * dt / Math.max(distance, .0001));
       m.x += dx * fraction;
       m.z += dz * fraction;
       const wx = root.x + m.x, wz = root.z + m.z;
@@ -3314,19 +3449,38 @@ export class BattleRenderer {
       sumX += m.x;
       sumZ += m.z;
       count++;
-      const inStep = (marching || crawling) && travel > .15 * dt;
+      const soldierCrawling = m.animStance === 'crawl' || crawling;
+      const soldierMarching = m.animStance === 'walk' || m.animStance === 'sprint' || marching || boundingMove;
+      const speed = travel / Math.max(dt, 1e-4);
+      const inStep = rig ? speed > .35 : (soldierMarching || soldierCrawling) && travel > .15 * dt;
       // Only standing, uncommitted soldiers watch a sector. Main weapon
-      // orientation otherwise follows the actual movement or attack.
+      // orientation otherwise follows the actual movement, cover yaw, or attack.
       const yaw = inStep ? Math.atan2(vx, vz) : m.facing;
-      const scanning = rec.scanning && m.gait < .01;
-      const watch = watchSector(slot,m,i,this._elapsed || 0,scanning);
+      const scanning = rec.scanning && (!rig || !m.hasCoverYaw) && m.gait < .01;
+      const watch = rig ? 0 : watchSector(slot,m,i,this._elapsed || 0,scanning);
       const desired = yaw + watch;
       const turn = lerpAngle(m.yaw, desired, 1 - Math.exp(-18 * dt)) - m.yaw;
       m.yaw += clamp(turn, -9 * dt, 9 * dt);
       m.gait += ((inStep ? 1 : 0) - m.gait) * (1 - Math.exp(-22 * dt));
+      slot.rotation.y = m.yaw;
+      m.wy = rec.inBuilding ? root.y : getSurfaceY(wx, wz);
+      slot.position.set(m.x, m.wy - root.y, m.z);
+      if (rig) {
+        const stance = soldierStance(rec, m, speed);
+        const pinned = soldierPinned(rec.unitData, m);
+        m.firePulse = Math.max(0, (m.firePulse || 0) - dt);
+        const firing = m.firePulse > 0 || (rec.unitData.firingRevealTicks > 0 && speed < .25 && m.boundRole !== 'bound');
+        // The rig smooths this relative target across spine, chest and head.
+        const aimYaw = scanning && !inStep
+          ? .38 * Math.sin((this._elapsed || 0) * .62 + m.seed + i * 2.4)
+          : clamp(lerpAngle(m.yaw, m.facing, 1) - m.yaw, -.78, .78);
+        updateSoldierRig(rig, { stance, speed, firing, pinned, alive: true, aimYaw, dt });
+        continue;
+      }
       // Advance with visible travel, including the interpolated frames between
       // ticks and each soldier's own movement as the line narrows into files.
-      m.phase = (m.phase + travel * (crawling ? 8.6 : sprint ? 4.9 : 6.05)) % 8;
+      const soldierSprint = m.animStance === 'sprint' || sprint || boundingMove;
+      m.phase = (m.phase + travel * (soldierCrawling ? 8.6 : soldierSprint ? 4.9 : 6.05)) % 8;
       if (!scanning) {
         setStride(slot, m.phase, m.gait);
         if (slot.isMesh && slot.children[0] && !marching) {
@@ -3340,8 +3494,6 @@ export class BattleRenderer {
         // Match the torso displacement baked into the eight walking poses.
         slot.children[0].position.set(0, m.gait * (-.055 + .04 * Math.abs(Math.sin(m.phase * Math.PI / 4))), m.gait * .055);
       }
-      slot.rotation.y = m.yaw;
-      slot.position.set(m.x, rec.inBuilding ? 0 : getSurfaceY(wx, wz) - root.y, m.z);
     }
     // The simulation anchor can be metres away once soldiers find cover.
     // Keep the squad marker on its surviving members.
@@ -3974,6 +4126,10 @@ export class BattleRenderer {
   spawnExplosion(x, z, scale = 1.0, opts = {}) {
     const baseY = Number.isFinite(opts.y) ? opts.y : getSurfaceY(x, z);
     const sc = clamp(scale, 0.55, 2.2);
+    this._atmosphere?.recordImpact(x, z, sc, {
+      y: baseY, isEra: Boolean(opts.isEra), isBuildingCollapse: Boolean(opts.isBuildingCollapse),
+      width: opts.width, depth: opts.depth
+    });
     const pos = new THREE.Vector3(x, baseY + 0.5 * sc, z);
     const seed = Math.random() * 100.0;
 
@@ -4427,12 +4583,13 @@ export class BattleRenderer {
   consumeEvents(events) {
     if (this._disposed || !Array.isArray(events) || events.length === 0) return;
 
-    let muzzles;
+    let muzzles, freshEvents;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (!ev || typeof ev !== 'object') continue;
       if (this._consumedEvents.has(ev)) continue;
       this._consumedEvents.add(ev);
+      (freshEvents ??= []).push(ev);
 
       const type = String(ev.type || ev.kind || '').toUpperCase();
       const x = ev.x ?? ev.toX ?? ev.targetX ?? ev.fromX ?? 0;
@@ -4448,7 +4605,7 @@ export class BattleRenderer {
           this.spawnExplosion(x, z, 0.72, { y: (ev.y ?? getSurfaceY(x, z)) + 1.2, isEra: true });
           break;
         case 'BUILDING_RUBBLED':
-          this.spawnExplosion(x, z, 1.65, { isBuildingCollapse: true });
+          this.spawnExplosion(x, z, 1.65, { y: ev.y, isBuildingCollapse: true, width: ev.width, depth: ev.depth });
           break;
         case 'RICOCHET':
           this.spawnRicochet(x, z);
@@ -4483,13 +4640,19 @@ export class BattleRenderer {
         case 'MUZZLE_FLASH': {
           const shooter = this._unitRecords.get(ev.unitId);
           let muzzle = shooter?.root.visible && shooter.rig && (ev.weaponKind !== 'mg' || shooter.variant==='cavalry') ? fireGun(shooter.rig) : null;
-          if (shooter?.piece && ev.soldierIndex!=null) {
+          if (shooter?.root.visible && !shooter.isVehicle && shooter.useSkeletalRig && shooter.soldierRigs?.length) {
+            const idx = firingSoldierIndex(shooter, ev, x, z);
+            if (idx >= 0) {
+              if (shooter.motion?.[idx]) shooter.motion[idx].firePulse = .25;
+              muzzle = getMuzzleWorldPosition(shooter.soldierRigs[idx], new THREE.Vector3());
+            }
+          } else if (shooter?.piece && ev.soldierIndex!=null) {
             const slot=shooter.soldierSlots[ev.soldierIndex];
             if (slot?.visible) muzzle=slot.localToWorld(new THREE.Vector3(-.06,.96,.78));
           }
           // The event identifies the firing member by his simulated position.
           // Anchor the burst to that gun after local pose, terrain and zoom scaling.
-          if (shooter?.root.visible && !shooter.isVehicle && ev.weaponKind === 'mg') {
+          if (shooter?.root.visible && !shooter.isVehicle && !shooter.useSkeletalRig && ev.weaponKind === 'mg') {
             let nearest = Infinity;
             for (const [index, slot] of shooter.soldierSlots.entries()) {
               const s = shooter.unitData.soldiers[index];
@@ -4540,6 +4703,7 @@ export class BattleRenderer {
           break;
       }
     }
+    if (freshEvents) this._radioChatter?.consumeEvents(freshEvents, this._latestState, this.playerFaction);
   }
 
   // ============================================================================
@@ -4910,6 +5074,10 @@ export class BattleRenderer {
       ctx.fillRect(box.x,box.y,3,23);
       ctx.fillStyle = risk ? '#fff7e3' : color;
       ctx.fillText(label,box.x+10,box.y+16,width-17);
+    }
+
+    if (state?.phase === 'battle') {
+      drawRadioChatterTicker(ctx, this._radioChatter?.getActiveEntries() || [], W, H, blocked);
     }
 
     // A short-lived destination mark also confirms orders queued during tactical pause.
@@ -5891,7 +6059,7 @@ export class BattleRenderer {
       this._updateFogOfWarTexture();
     }
 
-    // 4. Smoothly interpolate unit hull positions, turret traverse, drone spin & wreck smoke
+    // 4. Smoothly interpolate unit hull positions, turret traverse & drone spin
     const unitLerp = 1 - Math.exp(-15 * dt);
     const turretLerp = 1 - Math.exp(-12 * dt);
     for (const rec of this._unitRecords.values()) {
@@ -5922,14 +6090,6 @@ export class BattleRenderer {
         if (!rec.markedWreck && this._latestState?.phase === 'battle' && rec.unitData.speed > 0.1) {
           this._maybeStampVehicleTrackRut(rec);
         }
-        // Continuous rising black smoke plume from knocked-out vehicle wrecks
-        if (rec.markedWreck) {
-          rec.wreckSmokeTimer -= dt;
-          if (rec.wreckSmokeTimer <= 0 && this.vfxItems.length < 760) {
-            rec.wreckSmokeTimer = 0.34 + Math.random() * 0.16;
-            this._spawnWreckSmokePuff(rec.root.position, t);
-          }
-        }
       } else if (rec.droneObj) {
         // Spin & hover-bob "Drone_Body" above Command & Recon sections!
         rec.droneObj.rotation.y = t * 2.4;
@@ -5959,18 +6119,13 @@ export class BattleRenderer {
       }
     }
 
-    // Subtle lingering masonry dust wisps drifting over rubbled buildings
-    for (const bRec of this._buildingRecords.values()) {
-      if (bRec.activeVariant === 'rubbled') {
-        bRec.rubbleDustTimer -= dt;
-        if (bRec.rubbleDustTimer <= 0 && this.vfxItems.length < 740) {
-          bRec.rubbleDustTimer = 1.15 + Math.random() * 0.85;
-          const ox = (Math.random() - 0.5) * bRec.localW * 0.7;
-          const oz = (Math.random() - 0.5) * bRec.localD * 0.7;
-          this._spawnContrailPuff(new THREE.Vector3(bRec.x + ox, bRec.y + 1.2, bRec.z + oz), 4.4);
-        }
-      }
+    // 5. Persistent battle scars, drifting plumes and tactical radio share the simulation clock.
+    if (!isAxle && this._latestState?.phase === 'preview' && this.isWebGL &&
+        !this._atmosphere?.wrecks.has('preview_wreck')) {
+      this._atmosphere?.registerWreck('preview_wreck', { x: -14.4, y: getSurfaceY(-14.4, 64), z: 64 });
     }
+    this._atmosphere?.update(dt, this.camTarget);
+    this._radioChatter?.advance(dt);
 
     // 6. Update pooled dynamic blast PointLights & muzzle flash decay
     let strongestLight = null;
@@ -6011,13 +6166,6 @@ export class BattleRenderer {
       this.muzzleLight.intensity = 0;
     }
 
-    if (!isAxle && this._latestState?.phase === 'preview' && this.isWebGL) {
-      this._smokeTimer = (this._smokeTimer || 0) - dt;
-      if (this._smokeTimer <= 0) {
-        this._smokeTimer = .24;
-        this._spawnWreckSmokePuff({ x: -14.4, y: getSurfaceY(-14.4,64), z: 64 }, t);
-      }
-    }
     // 7. Step all active custom GLSL combat VFX items
     this._stepVfxItems(dt, t);
 
@@ -6039,7 +6187,8 @@ export class BattleRenderer {
 
     // 9. Render 3D WebGL HDR Bloom Pipeline + 2D Tactical HUD Overlay
     if (this.composer && this.isWebGL && this.renderStyle !== 'cc2' &&
-        this.vfxItems.some(item => item.kind === 'flash' || item.kind === 'fireball')) {
+        (this._atmosphere?.hasActiveFire?.() ||
+          this.vfxItems.some(item => item.kind === 'flash' || item.kind === 'fireball'))) {
       this.renderPass.camera = this.activeCamera;
       this.composer.render();
     } else {
@@ -6331,7 +6480,11 @@ export class BattleRenderer {
       this.destructibleGroup.remove(this._trackRutItems.pop());
     }
     this._syncUnits({units:[]});
+    this._soldierRigTemplates.clear();
+    disposeRoleKitCache();
     this._wheelDust?.dispose();
+    this._atmosphere?.dispose();
+    this._radioChatter?.reset();
     this._parish?.dispose();
     for (const cache of [this._specialistKits,this._vehicleStores]) {
       if (cache) for (const kit of cache.values()) if (kit) this._disposeTree(kit,false);

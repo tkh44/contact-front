@@ -6,7 +6,7 @@ production infantry & field-kit GLBs:
   - infantry_{standing,crouched,prone,sprint,atgm}_{orelia,severia}.glb
   - officer_drone_{orelia,severia}.glb
   - breach_{orelia,severia}.glb
-  - field_{orelia,severia}.glb  (1-material, 1-draw-call, 16 roles, < 5.0 MiB)
+  - field_{orelia,severia}.glb  (1 material, 16 roles + animated rig, < 5.0 MiB)
 
 Usage:
   tools/blender/blender -b -t 8 --python-exit-code 1 -P tools/build_sculpted_troops.py -- \\
@@ -386,7 +386,7 @@ def _ensure_valid_uvs_and_tris(mesh: bpy.types.Mesh):
 
 def retopo_and_bake(
     raw: bpy.types.Object,
-    target_tris: int = 5600,
+    target_tris: int = 4400,
     bake_res: int = 1024,
     bake_samples: int = 16,
     faction: str = "orelia",
@@ -830,20 +830,20 @@ def _build_region_bone_mask(verts: np.ndarray, lm: dict, bone_names: list[str]) 
     d_arm_R = chain_dist([lm["shoulder.R"], lm["elbow.R"], lm["wrist.R"], lm["hand_tip.R"]])
     d_leg_L = chain_dist([lm["hip.L"], lm["knee.L"], lm["ankle.L"], lm["toe.L"]])
     d_leg_R = chain_dist([lm["hip.R"], lm["knee.R"], lm["ankle.R"], lm["toe.R"]])
-    d_torso = chain_dist([lm["hips"], lm["spine"], lm["chest"], lm["neck"]])
 
     # Strict geometric classification of arms vs legs vs head vs torso
     in_arm_L = (verts[:, 0] > torso_w - 0.03) & (d_arm_L < 0.145) & (d_arm_L < d_leg_L)
     in_arm_R = (verts[:, 0] < -(torso_w - 0.03)) & (d_arm_R < 0.145) & (d_arm_R < d_leg_R)
+    in_arm_L |= (verts[:, 0] > 0.31) & (verts[:, 2] > 0.74)
+    in_arm_R |= (verts[:, 0] < -0.31) & (verts[:, 2] > 0.74)
     # Shoulder blend zone allows both chest/clavicle and upper_arm
     in_sh_L = (verts[:, 0] > torso_w - 0.05) & (verts[:, 2] > lm["chest"].z - 0.06) & (verts[:, 2] < neck_z + 0.04) & (d_arm_L < 0.16)
     in_sh_R = (verts[:, 0] < -(torso_w - 0.05)) & (verts[:, 2] > lm["chest"].z - 0.06) & (verts[:, 2] < neck_z + 0.04) & (d_arm_R < 0.16)
 
     in_head = (verts[:, 2] >= neck_z - 0.04) & (np.abs(verts[:, 0]) < 0.165) & (verts[:, 1] < lm["head_center"].y + 0.16)
-    # STRICT midline X-side isolation for legs: NEVER allow left-leg bone on x<=0 or right-leg bone on x>=0!
-    # Eliminates kneeling inner-thigh / groin spikes completely!
-    in_leg_L = (verts[:, 2] < hip_z + 0.03) & (verts[:, 0] > 0.006) & (~in_arm_L) & (~in_arm_R)
-    in_leg_R = (verts[:, 2] < hip_z + 0.03) & (verts[:, 0] < -0.006) & (~in_arm_L) & (~in_arm_R)
+    # Allow only the ipsilateral leg outside the central 24 mm strip.
+    in_leg_L = (verts[:, 2] < hip_z + 0.03) & (verts[:, 0] > 0.012) & (~in_arm_L) & (~in_arm_R)
+    in_leg_R = (verts[:, 2] < hip_z + 0.03) & (verts[:, 0] < -0.012) & (~in_arm_L) & (~in_arm_R)
 
     in_torso = (~in_arm_L) & (~in_arm_R) & (verts[:, 2] >= crotch_z - 0.02) & (verts[:, 2] < neck_z + 0.03)
     # Also allow shoulder blend zone to see chest/clavicle, and upper torso pouches/backpacks
@@ -856,12 +856,6 @@ def _build_region_bone_mask(verts: np.ndarray, lm: dict, bone_names: list[str]) 
     for bi, bn in enumerate(bone_names):
         if bn in ("hips", "spine", "chest"):
             mask[in_torso, bi] = 1.0
-            if bn == "hips":
-                # Midline crotch/groin stays softly anchored to hips (never opposing thigh!);
-                # outer thigh below crotch_z-0.01 (including right-thigh holster) belongs purely to thigh!
-                groin_mid = (verts[:, 2] >= crotch_z - 0.045) & (verts[:, 2] < hip_z + 0.12) & (np.abs(verts[:, 0]) < 0.13)
-                hip_band = (verts[:, 2] >= crotch_z + 0.005) & (verts[:, 2] < hip_z + 0.12) & (~in_arm_L) & (~in_arm_R)
-                mask[groin_mid | hip_band, bi] = 1.0
         elif bn in ("neck", "head"):
             mask[in_head, bi] = 1.0
             if bn == "neck":
@@ -883,27 +877,21 @@ def _build_region_bone_mask(verts: np.ndarray, lm: dict, bone_names: list[str]) 
         elif bn in ("thigh.R", "shin.R", "foot.R"):
             mask[in_leg_R, bi] = 1.0
 
-    # Safety fallback: any unclassified vertex gets nearest anatomical group (torso/head/leg/arm)
-    unassigned = mask.sum(axis=1) < 0.5
-    if unassigned.any():
-        for vi in np.flatnonzero(unassigned):
-            dists = [d_torso[vi], d_leg_L[vi], d_leg_R[vi], d_arm_L[vi], d_arm_R[vi]]
-            grp = int(np.argmin(dists))
-            if grp == 0:
-                for bn in ("hips", "spine", "chest"):
-                    mask[vi, bone_names.index(bn)] = 1.0
-            elif grp == 1:
-                for bn in ("thigh.L", "shin.L", "foot.L"):
-                    mask[vi, bone_names.index(bn)] = 1.0
-            elif grp == 2:
-                for bn in ("thigh.R", "shin.R", "foot.R"):
-                    mask[vi, bone_names.index(bn)] = 1.0
-            elif grp == 3:
-                for bn in ("upper_arm.L", "forearm.L", "hand.L"):
-                    mask[vi, bone_names.index(bn)] = 1.0
-            else:
-                for bn in ("upper_arm.R", "forearm.R", "hand.R"):
-                    mask[vi, bone_names.index(bn)] = 1.0
+    # Include the armpit and the inside of the sleeve in the overlap.
+    for side, sign, dist in (("L", 1, d_arm_L), ("R", -1, d_arm_R)):
+        x = sign * verts[:, 0]
+        shoulder = (dist < 0.20) & (x > torso_w - 0.09) & (x < torso_w + 0.16)
+        shoulder &= (verts[:, 2] > 1.15) & (verts[:, 2] < neck_z + 0.035)
+        for name in ("chest", "clavicle." + side, "upper_arm." + side):
+            mask[shoulder, bone_names.index(name)] = 1
+
+    # Some sculpts have a continuous trouser gusset below the nominal crotch.
+    mask[(verts[:, 2] <= hip_z + 0.08) & (np.abs(verts[:, 0]) < 0.21),
+         bone_names.index("hips")] = 1
+    missing = mask.sum(axis=1) == 0
+    for name, region in (("hips", verts[:, 2] < hip_z), ("head", verts[:, 2] >= neck_z),
+                         ("chest", (verts[:, 2] >= hip_z) & (verts[:, 2] < neck_z))):
+        mask[missing & region, bone_names.index(name)] = 1
     return mask
 
 
@@ -934,6 +922,27 @@ def _smooth_weights_mesh_laplacian(mesh: bpy.types.Mesh, W: np.ndarray, mask: np
         good = (s[:, 0] > 1e-6)
         cur[good] /= s[good]
     return cur
+
+
+def _top_four(weights):
+    indices = np.argsort(-weights, axis=1, kind="stable")[:, :4]
+    result = np.zeros_like(weights)
+    np.put_along_axis(result, indices, np.take_along_axis(weights, indices, axis=1), axis=1)
+    return result / result.sum(axis=1, keepdims=True)
+
+
+def _pack_weights(weights):
+    """Largest-remainder rounding keeps every UNORM8 row at exactly 255."""
+    joints = np.argsort(-weights, axis=1, kind="stable")[:, :4]
+    scaled = np.take_along_axis(weights, joints, axis=1).astype(float)
+    scaled *= 255 / scaled.sum(axis=1, keepdims=True)
+    packed = np.floor(scaled).astype(np.uint8)
+    order = np.argsort(packed - scaled, axis=1)
+    remainder = 255 - packed.sum(axis=1)
+    rows, ranks = np.nonzero(np.arange(4) < remainder[:, None])
+    packed[rows, order[rows, ranks]] += 1
+    assert np.all(packed.sum(axis=1) == 255)
+    return joints.astype(np.uint8), packed
 
 
 def bind_mesh_to_armature(mesh_obj: bpy.types.Object, arm_obj: bpy.types.Object, lm: dict):
@@ -979,47 +988,45 @@ def bind_mesh_to_armature(mesh_obj: bpy.types.Object, arm_obj: bpy.types.Object,
         rad = 0.065 if any(k in b.name for k in ("forearm", "hand", "shin", "foot")) else 0.085 if any(k in b.name for k in ("upper_arm", "thigh", "neck")) else 0.125
         W_cap[:, bi] = np.exp(-((d / rad) ** 2.4)) * region_mask[:, bi]
 
-    if not heat_ok:
-        W = W_cap
-        smooth_iters = 7
-    else:
-        # Clean cross-limb bleed from heat weights and fill any zeroed/unweighted verts from capsule
-        W *= region_mask
-        missing = W.sum(axis=1) < 0.05
-        if missing.any():
-            W[missing] = W_cap[missing]
-        smooth_iters = 6
-
-    # Guarantee every vertex has nonzero weight
-    still_zero = W.sum(axis=1) < 1e-6
-    if still_zero.any():
-        # Nearest bone without mask
-        for vi in np.flatnonzero(still_zero):
-            p = verts[vi]
-            dists = [
-                _point_to_segment_dist(p[None, :], np.array(b.head_local[:]), np.array(b.tail_local[:]))[0][0]
-                for b in arm_obj.data.bones
-            ]
-            W[vi, int(np.argmin(dists))] = 1.0
-
+    W *= region_mask
+    W_cap /= np.maximum(W_cap.sum(axis=1, keepdims=True), 1e-30)
+    coverage = W.sum(axis=1, keepdims=True)
+    W = np.where((coverage > 0.05) & heat_ok,
+                 0.75 * W / np.maximum(coverage, 1e-6) + 0.25 * W_cap, W_cap)
+    missing = W.sum(axis=1) < 1e-6
+    W[missing] = region_mask[missing]
     W /= W.sum(axis=1, keepdims=True)
-    W = _smooth_weights_mesh_laplacian(mesh_obj.data, W, region_mask, iters=smooth_iters, alpha=0.42)
 
-    # Limit to top 4 bone influences per vertex & renormalize
-    for vi in range(V_n):
-        row = W[vi]
-        if (row > 1e-4).sum() > 4:
-            top4 = np.argpartition(row, -4)[-4:]
-            new_row = np.zeros_like(row)
-            new_row[top4] = row[top4]
-            s = new_row.sum()
-            W[vi] = new_row / s if s > 1e-6 else new_row
+    def smooth(t):
+        t = np.clip(t, 0, 1)
+        return t * t * (3 - 2 * t)
+
+    # Blend onto the pelvis before diffusion. Also anchor the ends of actual
+    # cross-midline edges so even a coarse asymmetric triangle has a bridge.
+    x, _, z = verts.T
+    crotch = lm["crotch_z"]
+    anchor = smooth((z - crotch + 0.16) / 0.19) * smooth((0.15 - abs(x)) / 0.138)
+    anchor *= smooth((lm["hips"].z + 0.08 - z) / 0.07)
+    edges = np.array([e.vertices[:] for e in mesh_obj.data.edges])
+    bridge = edges[(x[edges].prod(axis=1) <= 0) & (z[edges].max(axis=1) < lm["hips"].z + 0.08)]
+    anchor[bridge.ravel()] = 1
+    hips = bone_names.index("hips")
+    anchor *= region_mask[:, hips]
+    W *= 1 - anchor[:, None]
+    W[:, hips] += anchor
+    W = _smooth_weights_mesh_laplacian(mesh_obj.data, W, region_mask, iters=9, alpha=0.42)
+    # Keep the tread rigid during heel strike and toe-off.
+    for side, sign in (("L", 1), ("R", -1)):
+        sole = (x * sign > 0.012) & (z < 0.10)
+        W[sole] = 0
+        W[sole, bone_names.index("foot." + side)] = 1
+    W = _top_four(W)
 
     # Write clean weights back into mesh vertex groups
     mesh_obj.vertex_groups.clear()
     vgs = [mesh_obj.vertex_groups.new(name=bn) for bn in bone_names]
     for bi, vg in enumerate(vgs):
-        nz = np.flatnonzero(W[:, bi] > 0.002)
+        nz = np.flatnonzero(W[:, bi] > 0)
         for vi in nz:
             vg.add([int(vi)], float(W[vi, bi]), "REPLACE")
 
@@ -1029,6 +1036,7 @@ def bind_mesh_to_armature(mesh_obj: bpy.types.Object, arm_obj: bpy.types.Object,
     mod = mesh_obj.modifiers.new("Armature", "ARMATURE")
     mod.object = arm_obj
     mod.use_deform_preserve_volume = True
+    return W
 
 
 # ==============================================================================
@@ -1868,6 +1876,7 @@ def _extract_mesh_arrays_gltf(
     east: bool = False,
     waist_z: float = 0.90,
     pose: str = "standing",
+    source_vertices: list | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Extract glTF Y-up (pos, norm, color_rgb_lin, uv_gltf, indices) mapped into the shared field atlas."""
     mesh = obj.data
@@ -2034,6 +2043,8 @@ def _extract_mesh_arrays_gltf(
     p3 = pos_g.reshape((tri_n, 3, 3))
     area3d = np.linalg.norm(np.cross(p3[:, 1] - p3[:, 0], p3[:, 2] - p3[:, 0]), axis=1)
     valid = area3d > 1e-10
+    if source_vertices is not None:
+        source_vertices.extend(loop_vi[tri_loops].reshape(-1, 3)[valid].ravel())
     if not valid.all():
         keep_l = np.repeat(valid, 3)
         pos_g = pos_g[keep_l]
@@ -2111,13 +2122,479 @@ def _build_kit_addon_obj(kit: str, pose: str, meta: dict, east: bool) -> bpy.typ
     return obj
 
 
+# Channels are sampled in place. The game supplies travel and heading.
+CLIP_SPECS = (
+    ("idle", 2.40, 9), ("walk", 0.96, 13), ("sprint", 0.64, 13),
+    ("crouch_idle", 2.00, 7), ("crouch_aim", 1.60, 7), ("crawl", 1.20, 13),
+    ("pinned_duck", 1.40, 7), ("fire_recoil", 0.30, 6), ("death", 0.90, 25),
+)
+
+
+def _motion_spec(name, k, phase, lm, east):
+    """Foot contacts in Blender space, rifle stock and grip offsets in soldier space."""
+    wave, sway = sin(phase), cos(phase)
+    height = min((lm["hip." + side] - lm["knee." + side]).length +
+                 (lm["knee." + side] - lm["ankle." + side]).length for side in ("L", "R"))
+    x, y, h = 0.009 * wave, 0, height + 0.052 + 0.003 * sway
+    pitch, yaw, roll = 0.105 + 0.012 * wave, 0.022 * sway, 0
+    look, glance = 0.015 * wave, -0.06 + 0.06 * sway
+    stock, azimuth, elevation = (0.14, 0.035, -0.05), -0.35 + yaw, -0.25 + 0.025 * wave
+    feet = {"L": (0.155, -0.105, 0.10, 0), "R": (-0.161, 0.105, 0.10, 0)}
+    poles = {"L": (0.14, -1, 0), "R": (-0.14, -1, 0)}
+    elbows = {"L": (0.32, 0.32, -1), "R": (-0.55, 0.4, -1)}
+    hip_yaw = 0
+    hip_pitch = None
+    gun = None
+    if name in ("walk", "sprint"):
+        run = name == "sprint"
+        # Heel strike, load, mid-stance, toe off, recovery and knee drive.
+        # The planted ankle travels backwards at a constant rate.
+        if run:
+            stride = (0.21, 0.117, 0.024, -0.069, -0.162, -0.255, -0.33, -0.35, -0.25, -0.075, 0.105, 0.215)
+            lift = (0, 0, 0, 0, 0.012, 0.049, 0.118, 0.206, 0.246, 0.218, 0.145, 0.055)
+            angle = (-0.06, 0, 0, 0, 0.09, 0.41, 0.86, 1.11, 1.03, 0.7, 0.29, 0.015)
+        else:
+            stride = (0.194, 0.13, 0.066, 0.002, -0.062, -0.126, -0.19, -0.212, -0.16, -0.052, 0.074, 0.172)
+            lift = (0.013, 0, 0, 0, 0, 0, 0.026, 0.074, 0.103, 0.087, 0.058, 0.036)
+            angle = (-0.11, 0, 0, 0, 0, 0, 0.19, 0.46, 0.47, 0.24, 0.01, -0.13)
+        for side, sign in (("L", 1), ("R", -1)):
+            i = (k + (0 if sign == 1 else 6)) % 12
+            feet[side] = (sign * (0.125 if run else 0.14), -stride[i], 0.10 + lift[i], angle[i])
+        x = (0.022 if run else 0.032) * wave
+        h = height + (0.001 + 0.033 * cos(2 * phase + 0.55) if run else 0.055 - 0.013 * cos(2 * phase))
+        hip_yaw = -0.095 * sway
+        pitch = (0.30 if run else 0.14) + 0.023 * sin(2 * phase)
+        yaw, roll = (0.14 if run else 0.075) * sway, -0.035 * wave
+        look, glance = 0.035 + 0.018 * sin(2 * phase), -0.04 + 0.02 * sway
+        stock = (0.17, 0.094, -0.112) if run else (0.14, 0.036, -0.045)
+        azimuth = (-0.78 if run else -0.32) - 0.55 * yaw
+        elevation = (-0.19 if run else -0.12) + 0.024 * sin(2 * phase + 0.4)
+    elif name in ("crouch_idle", "crouch_aim", "pinned_duck"):
+        aim = name == "crouch_aim"
+        # Fast tuck, hold through a second flinch, then cautiously rise.
+        duck = (0, 1, 0.82, 0.91, 0.51, 0.18, 0)[k] if name == "pinned_duck" else 0
+        x, y, h = 0.025, 0.025, 0.432 - 0.012 * duck + 0.001 * wave
+        hip_pitch = -0.36 + duck * 0.06
+        pitch = (0.24 if aim else 0.18) + 0.36 * duck + 0.009 * wave
+        yaw, roll = -0.055, -0.046 - 0.075 * duck
+        look, glance = 0.04 + 0.88 * duck, -0.12 + 0.03 * sway
+        feet = {"L": (0.188, -0.345, 0.1, 0), "R": (-0.182, 0.385, 0.166, 1.29)}
+        poles["R"] = (-0.17, -0.62, -1)
+        stock = (0.102, 0.018, 0.025) if aim else (0.131, 0.02, -0.012 - duck * 0.075)
+        azimuth = (-0.157 if aim else -0.23) - 0.45 * duck
+        elevation = (0.009 if aim else -0.067) + 0.008 * wave - 0.29 * duck
+    elif name == "crawl":
+        x, y, h = 0.045 * wave, 0.212 + 0.025 * sin(2 * phase), 0.161 + 0.012 * sway ** 2
+        pitch, yaw, roll = 1.39 + 0.034 * sin(2 * phase), 0.13 * wave, 0.115 * sway
+        look, glance = 0.58 + 0.045 * wave, -0.07 - 0.09 * wave
+        for side, sign in (("L", 1), ("R", -1)):
+            tuck = (1 + sign * wave) / 2
+            feet[side] = (sign * (0.20 + 0.16 * tuck), y + height - 0.035 - 0.24 * tuck,
+                          0.16 + 0.052 * tuck, 1.43)
+            poles[side] = (sign, 0, -0.32)
+            elbows[side] = (sign * 0.64, sign * 0.46 * sway, -0.93)
+        gun = Frame((0.125 - x, 0.46 - y + 0.032 * wave, 0.281 + 0.012 * sway)).yaw(-0.21 - yaw).pitch(0.037)
+    elif name == "fire_recoil":
+        kick = (0, 1, 0.52, 0.14, -0.035, 0)[k]
+        x, h, pitch, yaw = -0.012, height + 0.038, 0.19 - 0.047 * kick, -0.055 + 0.025 * kick
+        look, glance = 0.026 - 0.036 * kick, -0.12
+        stock, azimuth, elevation = (0.11, 0.024 - 0.025 * kick, 0.021), -0.16, 0.008 + 0.081 * kick
+    elif name == "death":
+        # Recoil, buckle, pitch forward, impact and a small settling bounce.
+        # Sampled at 17 keyframes (k = 0..16, u = k/2 in [0..8]) so midpoint slerp
+        # stays grounded within 5mm across the entire collapse.
+        keys = (
+            (0, 0, height + 0.04, 0.14, 0, 0.01),
+            (-0.058, 0.056, height + 0.018, -0.07, -0.12, -0.24),
+            (-0.096, 0.034, 0.728, 0.15, -0.19, 0.31),
+            (-0.115, -0.062, 0.571, 0.44, -0.25, 0.68),
+            (-0.13, -0.216, 0.402, 0.84, -0.28, 1.09),
+            (-0.128, -0.403, 0.255, 1.19, -0.26, 1.38),
+            (-0.115, -0.586, 0.13, 1.63, -0.18, 1.71),
+            (-0.109, -0.61, 0.169, 1.48, -0.13, 1.52),
+            (-0.107, -0.625, 0.139, 1.55, -0.095, 1.61),
+        )
+        u = k / 3.0
+        i0 = min(len(keys) - 2, int(u))
+        frac = u - i0
+        x, y, h, pitch, roll, look = (a * (1.0 - frac) + b * frac for a, b in zip(keys[i0], keys[i0 + 1]))
+        fall = min(1.0, max(0.0, (u - 2.0) / 4.0))
+        yaw, glance = -0.19 * sin(pi * u / 8.0), -0.54 * fall
+        for side, sign in (("L", 1), ("R", -1)):
+            feet[side] = (sign * (0.16 + 0.12 * fall), -0.11 * sign + (0.24 + 0.09 * sign) * fall,
+                          0.1 + 0.045 * fall, 1.5 * fall)
+            poles[side] = (sign * (0.14 + fall), -1 + fall, -0.48 * fall)
+        # Let the elbows splay out on impact instead of propping up the chest.
+        for side, sign in (("L", 1), ("R", -1)):
+            elbows[side] = (sign * (0.5 + fall), 0.35 - 0.8 * fall, -1 + 1.12 * fall)
+        stock = (0.14 + 0.11 * fall, 0.04 + 0.035 * fall, -0.04 + 0.115 * fall)
+        azimuth, elevation = -0.3 - 0.4 * fall, -0.13 * (1 - fall) + 0.09 * fall
+
+    pelvis = Vector((x, y, h))
+    torso = Euler((pitch, roll, yaw)).to_matrix()
+    if gun is None:
+        shoulder = pelvis + torso @ Vector((0, 0, 0.49))
+        if hip_pitch is not None:
+            shoulder += (Matrix.Rotation(hip_pitch, 3, "X") - torso) @ Vector((0, 0, 0.207))
+        shoulder = soldier_to_blender(shoulder)
+        gun = Frame(shoulder + V(stock)).yaw(azimuth).pitch(elevation)
+    return dict(pelvis=pelvis, torso=torso, hips=Euler((hip_pitch if hip_pitch is not None else pitch * 0.82, roll * 0.55, hip_yaw)).to_matrix(),
+                head=Euler((look, 0, glance)).to_matrix(), feet=feet, poles=poles, elbows=elbows,
+                gun_frame=gun, support=0.465 if east else 0.475)
+
+
+def _pose_motion(arm_obj, lm, spec):
+    """Solve in world space, then apply parent-relative deltas in one depsgraph update."""
+    bones = arm_obj.data.bones
+    world = {}
+
+    def place(name, pos, rotation):
+        mat = (rotation @ bones[name].matrix_local.to_3x3()).to_4x4()
+        mat.translation = pos
+        world[name] = mat
+        return pos + rotation @ (bones[name].tail_local - bones[name].head_local)
+
+    def point(name, pos, target, base):
+        direction = base @ (bones[name].tail_local - bones[name].head_local)
+        swing = direction.rotation_difference(target - pos)
+        rotation = swing.to_matrix() @ base
+        return place(name, pos, rotation), rotation
+
+    pelvis, hips, torso = spec["pelvis"], spec["hips"], spec["torso"]
+    spine = place("hips", pelvis - hips @ Vector((0, 0, 0.04)), hips)
+    chest = place("spine", spine, torso)
+    neck = place("chest", chest, torso)
+    neck_rot = torso.to_quaternion().slerp(spec["head"].to_quaternion(), 0.62).to_matrix()
+    head = place("neck", neck, neck_rot)
+    place("head", head, spec["head"])
+
+    for side, sign in (("L", 1), ("R", -1)):
+        thigh, shin, foot = (part + "." + side for part in ("thigh", "shin", "foot"))
+        hip = pelvis + hips @ (lm["hip." + side] - lm["hips"])
+        ax, ay, az, roll = spec["feet"][side]
+        knee, ankle = _solve_2bone_ik(hip, Vector((ax, ay, az)), bones[thigh].length,
+                                     bones[shin].length, Vector(spec["poles"][side]))
+        point(thigh, hip, knee, hips)
+        point(shin, knee, ankle, hips)
+        place(foot, ankle, Euler((roll, 0, sign * 0.085)).to_matrix())
+
+        clav, upper, fore, hand = (part + "." + side for part in ("clavicle", "upper_arm", "forearm", "hand"))
+        gun = spec["gun_frame"]
+        palm = soldier_to_blender(gun(0, spec["support"], -0.042) if sign == 1 else gun(0.005, 0.274, -0.078))
+        root = chest + torso @ (lm["clav." + side] - lm["chest"])
+        shoulder = chest + torso @ (lm["shoulder." + side] - lm["chest"])
+        reach = palm - shoulder
+        shoulder, _ = point(clav, root, shoulder + reach * 0.08, torso)
+        # Solve to the palm with wrist and hand aligned along the forearm.
+        elbow, end = _solve_2bone_ik(shoulder, palm, bones[upper].length,
+                                     bones[fore].length + 0.45 * bones[hand].length,
+                                     Vector(spec["elbows"][side]))
+        _, upper_rot = point(upper, shoulder, elbow, torso)
+        wrist, fore_rot = point(fore, elbow, end, upper_rot)
+        point(hand, wrist, end, fore_rot)
+
+    for name, matrix in world.items():
+        bone = bones[name]
+        parent = bone.parent
+        if parent:
+            matrix = parent.matrix_local @ world[parent.name].inverted() @ matrix
+        arm_obj.pose.bones[name].matrix_basis = bone.matrix_local.inverted() @ matrix
+    bpy.context.view_layer.update()
+
+
+def _weapon_world(gun):
+    def to_gltf(v):
+        return Vector((-v.x, v.z, v.y))
+
+    forward = to_gltf(gun.y).normalized()
+    left = to_gltf(gun.z).cross(forward).normalized()
+    up = forward.cross(left)
+    world = Matrix((left, up, forward)).transposed().to_4x4()
+    world.translation = to_gltf(gun.at(0, 0.274, -0.04).p)
+    return world
+
+
+def _local_tr(world, parents, name):
+    parent = parents[name]
+    local = world[parent].inverted() @ world[name] if parent else world[name]
+    q = local.to_quaternion().normalized()
+    return tuple(local.to_translation()), (q.x, q.y, q.z, q.w)
+
+
+def _mesh_weights(body, names):
+    weights = np.zeros((len(body.data.vertices), len(names)), np.float32)
+    columns = {group.index: names.index(group.name) for group in body.vertex_groups if group.name in names}
+    for v in body.data.vertices:
+        for group in v.groups:
+            if group.group in columns:
+                weights[v.index, columns[group.group]] = group.weight
+    return weights
+
+
+def generate_skeletal_clips(body_low, arm_obj, lm, east):
+    names = ["hips", "spine", "chest", "neck", "head"]
+    for chain in (("clavicle", "upper_arm", "forearm", "hand"), ("thigh", "shin", "foot")):
+        names.extend(part + "." + side for side in ("L", "R") for part in chain)
+    bones = arm_obj.data.bones
+    parents = {n: bones[n].parent.name if bones[n].parent else None for n in names}
+    parents["weapon_mount"] = "chest"
+    C = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+    inv_c = C.inverted()
+    rest = {n: C @ bones[n].matrix_local @ inv_c for n in names}
+    ibm = np.array([rest[n].inverted() for n in names], np.float32)
+    rest["weapon_mount"] = _weapon_world(_motion_spec("idle", 0, 0, lm, east)["gun_frame"])
+    rest_local = {n: _local_tr(rest, parents, n) for n in parents}
+    verts = np.array([(v.co.x, v.co.z, -v.co.y, 1) for v in body_low.data.vertices])
+    joints, packed = _pack_weights(_mesh_weights(body_low, names))
+    clips = []
+    for name, duration, count in CLIP_SPECS:
+        times = np.linspace(0, duration, count, dtype=np.float32)
+        if name == "fire_recoil":
+            times = np.array([0, 0.042, 0.095, 0.16, 0.235, duration], np.float32)
+        loop = name not in ("fire_recoil", "death")
+        channels = {n: dict(translation=np.empty((count, 3), np.float32),
+                            rotation=np.empty((count, 4), np.float32)) for n in parents}
+        for k in range(count - int(loop)):
+            spec = _motion_spec(name, k, 2 * pi * k / (count - 1), lm, east)
+            # Solve contacts on the actual boot tread and knee pad. Their
+            # thickness and toe overhang differ considerably between sculpts.
+            kneeling = name in ("crouch_idle", "crouch_aim", "pinned_duck")
+            planted = kneeling or name in ("idle", "fire_recoil")
+            for solve in range(4 if planted else 1):
+                _pose_motion(arm_obj, lm, spec)
+                world = {n: C @ arm_obj.pose.bones[n].matrix @ inv_c for n in names}
+                skin = np.array([world[n] for n in names]) @ ibm
+                heights = np.einsum("vji,vi,vj->v", skin[joints, 1, :], verts, packed / 255.)
+                if not planted or solve == 3:
+                    break
+                left = heights[(verts[:, 0] > 0) & (verts[:, 1] < 0.18)].min()
+                right = heights[(verts[:, 0] < 0) & (verts[:, 1] < 0.18)].min()
+                floor = right
+                if kneeling:
+                    floor = heights[(verts[:, 0] < 0) & (verts[:, 1] > 0.28) & (verts[:, 1] < 0.6)].min()
+                if max(abs(left - floor), max(0, floor - right)) < 0.0001:
+                    break
+                for side, dz in (("L", floor - left), ("R", max(0, floor - right))):
+                    x, y, z, angle = spec["feet"][side]
+                    spec["feet"][side] = x, y, z + dz, angle
+            ground = -heights.min()
+            world["weapon_mount"] = _weapon_world(spec["gun_frame"])
+            # Common world translation cancels out of all child locals.
+            for matrix in world.values():
+                matrix.translation.y += ground
+            for node, tracks in channels.items():
+                t, q = _local_tr(world, parents, node)
+                if k and np.dot(q, tracks["rotation"][k - 1]) < 0:
+                    q = tuple(-v for v in q)
+                tracks["translation"][k], tracks["rotation"][k] = t, q
+        if loop:
+            for tracks in channels.values():
+                for values in tracks.values():
+                    values[-1] = values[0]
+        clips.append(dict(name=name, times=times, channels=channels))
+    reset_pose(arm_obj)
+    return names, parents, rest_local, ibm, clips
+
+
+def _skin_matrices(names, parents, ibm, clips, subdivisions=1):
+    """Reconstruct glTF joint matrices from the actual float32 LINEAR keys."""
+    matrices = []
+    for clip in clips:
+        world = {}
+        for name in names:
+            tracks = clip["channels"][name]
+            t = tracks["translation"]
+            q = [Quaternion((w, x, y, z)).normalized() for x, y, z, w in tracks["rotation"]]
+            if subdivisions > 1:
+                # glTF LINEAR uses lerp for translations and slerp for rotations.
+                steps = np.arange(subdivisions) / subdivisions
+                t = np.vstack([t[:-1].repeat(subdivisions, axis=0) +
+                               (np.diff(t, axis=0)[:, None] * steps[None, :, None]).reshape(-1, 3), t[-1]])
+                q = [a.slerp(b, f) for a, b in zip(q, q[1:]) for f in steps] + [q[-1]]
+            local = np.repeat(np.eye(4)[None], len(t), axis=0)
+            local[:, :3, 3] = t
+            local[:, :3, :3] = [rotation.to_matrix() for rotation in q]
+            parent = parents[name]
+            world[name] = world[parent] @ local if parent else local
+        matrices.append(np.stack([world[n] for n in names], axis=1) @ ibm)
+    return np.concatenate(matrices)[:, :, :3]
+
+
+def _lbs_positions(vertices, skin, weights):
+    result = np.zeros((len(skin), len(vertices), 3))
+    for j, column in enumerate(weights.T):
+        rows = np.flatnonzero(column)
+        result[:, rows] += (vertices[rows] * column[rows, None]) @ skin[:, j].transpose(0, 2, 1)
+    return result
+
+
+def _relax_edges(vertices, skin, weights, edges, lengths, names, limit):
+    """Diffuse only along overstretched edges. With identical endpoint weights
+    an LBS edge is a convex sum of rotations and can never elongate.
+    """
+    hips = names.index("hips")
+    chest = names.index("chest")
+    allowed = np.ones_like(weights, bool)
+    arm_cols = np.zeros(len(names), bool)
+    for j, name in enumerate(names):
+        if name.startswith(("thigh.", "shin.", "foot.")):
+            allowed[:, j] = vertices[:, 0] * (1 if name.endswith(".L") else -1) > 0.012
+        elif name.startswith(("upper_arm.", "forearm.", "hand.")):
+            # Strictly keep arm weights off the front/back central chest & vest
+            allowed[:, j] = vertices[:, 0] * (1 if name.endswith(".L") else -1) > 0.135
+            arm_cols[j] = True
+        elif name.startswith("clavicle."):
+            allowed[:, j] = (vertices[:, 0] * (1 if name.endswith(".L") else -1) > 0.075) & (vertices[:, 1] > 1.24)
+            arm_cols[j] = True
+    # Enforce anatomical mask immediately before relaxing edges
+    bad_init = ~allowed
+    if (weights * bad_init).any():
+        arm_drop = (weights * (bad_init & arm_cols[None, :])).sum(axis=1)
+        leg_drop = (weights * (bad_init & ~arm_cols[None, :])).sum(axis=1)
+        weights[bad_init] = 0.0
+        weights[:, chest] += arm_drop
+        weights[:, hips] += leg_drop
+        weights[:] = _top_four(weights)
+    a, b = edges.T
+    # Track the active one-ring. Only edges incident on changed vertices
+    # can violate a previously satisfied constraint in the next solver step.
+    active = np.ones(len(edges), bool)
+    # Bound the inner Jacobi solve even for incompatible constraints.
+    for _ in range(512):
+        rows, pair = np.unique(edges[active], return_inverse=True)
+        p = _lbs_positions(vertices[rows], skin, weights[rows])
+        left, right = pair.reshape(-1, 2).T
+        delta = p[:, left] - p[:, right]
+        max_len = np.sqrt(np.einsum("kvi,kvi->kv", delta, delta).max(axis=0))
+        ratio = np.zeros(len(edges))
+        ratio[active] = max_len / lengths[active]
+        bad = np.zeros(len(edges), bool)
+        bad_act = (lengths[active] >= 0.005) & (ratio[active] > limit)
+        bad_micro = (lengths[active] < 0.005) & ((max_len - lengths[active]) > 0.012) & (ratio[active] > 1.75)
+        bad[active] = bad_act | bad_micro
+        if not bad.any():
+            break
+        u, v = a[bad], b[bad]
+        blend = np.clip((ratio[bad] - limit) / np.maximum(ratio[bad] - 1.0, 1e-4), 0.5, 1.0)
+        # Propagate the fixed central gusset outward instead of repeatedly
+        # pulling its neighbours back towards the forbidden leg influences.
+        thigh = (vertices[u, 1] < 0.83) & (vertices[u, 1] > 0.42)
+        bias = np.where(thigh, np.sign(weights[u, hips] - weights[v, hips]) * 0.4, 0)
+        # Favor the distal end of the sleeve so a sharp elbow bend does not
+        # carry upper-arm weights all the way down to the rifle grip.
+        sleeve = (np.minimum(abs(vertices[u, 0]), abs(vertices[v, 0])) > 0.365) & (vertices[u, 1] < 1.04)
+        bias[sleeve] = 0.1 * np.sign(vertices[v[sleeve], 1] - vertices[u[sleeve], 1])
+        middle = weights[u] * (0.5 + bias[:, None]) + weights[v] * (0.5 - bias[:, None])
+        blocked = ~(allowed[u] & allowed[v])
+        middle[:, chest] += (middle * (blocked & arm_cols[None, :])).sum(axis=1)
+        middle[:, hips] += (middle * (blocked & ~arm_cols[None, :])).sum(axis=1)
+        middle[blocked] = 0
+        change = np.zeros_like(weights)
+        for end in (u, v):
+            np.add.at(change, end, blend[:, None] * (middle - weights[end]))
+        degree = np.bincount(np.r_[u, v], minlength=len(weights))
+        local = degree > 0
+        active = local[a] | local[b]
+        weights[local] = _top_four(weights[local] + change[local] / degree[local, None])
+
+
+def _round_local_weights(vertices, skin, weights, edges, lengths, limit):
+    """Choose byte rounding locally when one unit can move a short edge by several percent."""
+    joints, packed = _pack_weights(weights)
+    weights.fill(0)
+    np.put_along_axis(weights, joints, packed / 255., axis=1)
+    posed = _lbs_positions(vertices, skin, weights)
+    a, b = edges.T
+    delta = posed[:, a] - posed[:, b]
+    peak = np.sqrt(np.einsum("kvi,kvi->kv", delta, delta).max(axis=0)) / lengths
+    # Try transferring one unit between active influences. Accept a transfer
+    # only if it improves the worst incident edge over the entire animation.
+    for vi in np.unique(edges[peak >= limit]):
+        incident = (a == vi) | (b == vi)
+        adjacent = np.where(a[incident] == vi, b[incident], a[incident])
+        active = np.flatnonzero(weights[vi])
+        if len(active) < 2:
+            continue
+        unit = np.eye(len(active)) / 255
+        moves = (unit[:, None] - unit[None, :]).reshape(-1, len(active))
+        candidates = weights[vi, active] + moves
+        xyz = (skin[:, active] @ vertices[vi]).transpose(0, 2, 1) @ candidates.T
+        diff = xyz[:, None, :, :] - posed[:, adjacent, :, None]
+        scores = (np.linalg.norm(diff, axis=2) / lengths[incident, None]).max(axis=(0, 1))
+        best = scores.argmin()
+        if scores[best] < scores[0]:
+            weights[vi, active] = candidates[best]
+            posed[:, vi] = xyz[:, :, best]
+
+
+def verify_skeletal_lbs_stretch(pos_g, idx_g, joints_u8, weights_f32, joint_names, parent_map,
+                                ibm_g, clips, max_allowed=1.45):
+    """Verify the byte-rounded skin, polishing weights and root heights in place."""
+    # Weld UV splits for diffusion so corrections cannot split a seam.
+    positions, first, weld = np.unique(pos_g, axis=0, return_index=True, return_inverse=True)
+    vertices = np.column_stack((positions, np.ones(len(first))))
+    triangles = weld.ravel()[idx_g].reshape(-1, 3)
+    edges = np.stack((triangles, np.roll(triangles, -1, axis=1)), axis=-1).reshape(-1, 2)
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
+    lengths = np.linalg.norm(vertices[edges[:, 0]] - vertices[edges[:, 1]], axis=1)
+    all_mask = lengths >= 0.0001
+    edges_all, lengths_all = edges[all_mask], lengths[all_mask]
+    macro_mask = lengths_all >= 0.005
+    edges_macro, lengths_macro = edges_all[macro_mask], lengths_all[macro_mask]
+    subdivisions = 4
+    samples = _skin_matrices(joint_names, parent_map, ibm_g, clips, subdivisions)
+    spans = np.cumsum([0] + [subdivisions * (len(c["times"]) - 1) + 1 for c in clips])
+    keys = np.concatenate([np.arange(start, end, subdivisions) for start, end in zip(spans, spans[1:])])
+    skin = samples[keys]
+    weights = np.zeros((len(vertices), len(joint_names)))
+    np.add.at(weights, (np.arange(len(vertices))[:, None], joints_u8[first]), weights_f32[first])
+    for attempt in range(5):
+        joints, packed = _pack_weights(weights)
+        weights.fill(0)
+        np.put_along_axis(weights, joints, packed / 255., axis=1)
+        posed = _lbs_positions(vertices, samples, weights)
+        delta_all = posed[:, edges_all[:, 0]] - posed[:, edges_all[:, 1]]
+        len_all = np.sqrt(np.einsum("kvi,kvi->kv", delta_all, delta_all))
+        ratio_all = len_all / lengths_all
+        ratio = ratio_all[:, macro_mask]
+        worst = ratio.max(initial=0)
+        micro_bad = int((((len_all - lengths_all) > 0.018) & (ratio_all > 1.95)).any(axis=0).sum())
+        if (worst < max_allowed and micro_bad == 0) or attempt == 4:
+            break
+        print(f"[lbs] polish {attempt + 1}: {worst:.3f}x, {np.sum(ratio.max(0) >= max_allowed)} macro, {micro_bad} micro", flush=True)
+        # Leave headroom for the UNORM8 step at short edges.
+        solve_skin = skin if ratio[keys].max(initial=0) >= max_allowed else samples
+        _relax_edges(vertices, solve_skin, weights, edges_all, lengths_all, joint_names, max_allowed - 0.045 - 0.001 * attempt)
+        _round_local_weights(vertices, samples, weights, edges_macro, lengths_macro, max_allowed - 0.02)
+
+    joints_u8[:] = joints[weld.ravel()]
+    weights_f32[:] = packed[weld.ravel()] / 255.
+    # Quantization or local smoothing may change which point touches the floor.
+    for clip, start, end in zip(clips, spans, spans[1:]):
+        root = clip["channels"]["hips"]["translation"]
+        root[:, 1] -= posed[start:end:subdivisions, :, 1].min(axis=1)
+    # Re-evaluate subdivided frames to verify BOTH keyframe and midpoint grounding!
+    sub_grounded = _lbs_positions(vertices, _skin_matrices(joint_names, parent_map, ibm_g, clips, subdivisions), weights)
+    for clip, start, end in zip(clips, spans, spans[1:]):
+        min_sub = float(sub_grounded[start:end, :, 1].min())
+        min_key = float(sub_grounded[start:end:subdivisions, :, 1].min())
+        peak = ratio[start:end].max(initial=0)
+        print(f"[lbs] {clip['name']}: max_stretch={peak:.4f}x minY_key={min_key:+z.4f} minY_sub={min_sub:+z.4f}", flush=True)
+        assert abs(min_key) < 1e-4, f"{clip['name']}: keyframe ungrounded ({min_key})"
+        assert min_sub >= -0.005, f"{clip['name']}: midpoint dip {min_sub:.4f}m < -0.005m"
+    assert micro_bad == 0, f"LBS micro-edge spikes remaining: {micro_bad}"
+    assert worst < max_allowed, f"LBS stretch {worst:.5f}x >= {max_allowed}x"
+
+
 def write_field_glb(
     out_path: Path,
     faction: str,
     atlas_jpgs: tuple[bytes, bytes, bytes],
     role_meshes: list[tuple[str, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    body_low: bpy.types.Object,
+    rig: tuple,
 ):
-    """Write 1-material, 16-role KHR_mesh_quantization GLB passing 100% of worldModels.test.cjs."""
+    """Pack the static roles and an independent skeletal hierarchy on the same atlas."""
     doc = dict(
         asset={"version": "2.0"},
         scene=0,
@@ -2149,21 +2626,29 @@ def write_field_glb(
         doc["bufferViews"].append(dict(buffer=0, byteOffset=len(blob), byteLength=len(img_bytes)))
         blob.extend(img_bytes)
 
-    def add_accessor(arr: np.ndarray, field: str, comp_type: int, **kwargs) -> int:
-        while len(blob) % 4:
-            blob.append(0)
-        idx = len(doc["accessors"])
-        bv = dict(buffer=0, byteOffset=len(blob), byteLength=arr.nbytes)
-        if comp_type == 5120:
-            bv.update(byteStride=4, target=34962)
-        doc["bufferViews"].append(bv)
-        doc["accessors"].append(
-            dict(bufferView=len(doc["bufferViews"]) - 1, componentType=comp_type, type=field, count=len(arr), **kwargs)
-        )
-        blob.extend(arr.tobytes())
-        return idx
+    # Several kit variants share complete streams (e.g. indices and UVs).
+    views = {}
 
-    for key, p, n, c, uv, indices in role_meshes:
+    def add_accessor(arr: np.ndarray, field: str, comp_type: int, **kwargs) -> int:
+        data = arr.tobytes()
+        key = (field, comp_type, data)
+        if key not in views:
+            blob.extend(bytes(-len(blob) % 4))
+            bv = dict(buffer=0, byteOffset=len(blob), byteLength=len(data))
+            if comp_type == 5120:
+                bv.update(byteStride=4, target=34962)
+            views[key] = len(doc["bufferViews"])
+            doc["bufferViews"].append(bv)
+            blob.extend(data)
+        doc["accessors"].append(dict(bufferView=views[key], componentType=comp_type,
+                                     type=field, count=len(arr), **kwargs))
+        return len(doc["accessors"]) - 1
+
+    assert len(role_meshes) == 16
+    names, parents, rest, ibm, clips = rig
+    source = []
+    body = _extract_mesh_arrays_gltf(body_low, is_body=True, source_vertices=source)
+    for key, p, n, c, uv, indices in [*role_meshes, ("Rig_Body", *body)]:
         # Quantize attributes identically to bake_field_units.py
         c_u8 = np.rint(np.clip(c, 0.0, 1.0) * 255.0).astype("u1")
         rgba = np.pad(c_u8, ((0, 0), (0, 1)), constant_values=255)
@@ -2192,18 +2677,51 @@ def write_field_glb(
             TEXCOORD_0=add_accessor(uv_w, "VEC2", 5123, normalized=True),
             COLOR_0=add_accessor(rgba_w, "VEC4", 5121, normalized=True),
         )
+        node = dict(name=key, mesh=len(doc["meshes"]))
+        if key == "Rig_Body":
+            joints, packed = _pack_weights(_mesh_weights(body_low, names)[np.asarray(source)[unique_idx]])
+            weights = packed.astype(np.float32) / 255
+            verify_skeletal_lbs_stretch(p_w, idx_w, joints, weights, names, parents, ibm, clips)
+            packed = np.rint(weights * 255).astype("u1")
+            assert (packed.sum(axis=1) == 255).all()
+            attrs["JOINTS_0"] = add_accessor(joints, "VEC4", 5121)
+            attrs["WEIGHTS_0"] = add_accessor(packed, "VEC4", 5121, normalized=True)
+            node["skin"] = 0
         prim = dict(attributes=attrs, material=0, indices=add_accessor(idx_w, "SCALAR", 5123))
-        doc["nodes"].append(dict(name=key, mesh=len(doc["meshes"])))
+        doc["nodes"].append(node)
         doc["meshes"].append(dict(name=key, primitives=[prim]))
 
-    doc["scenes"] = [dict(nodes=list(range(len(doc["nodes"]))))]
+    nodes = doc["nodes"]
+    body_id = len(nodes) - 1
+    node_ids = {}
+    for name, (translation, rotation) in rest.items():
+        node_ids[name] = len(nodes)
+        nodes.append(dict(name=name, translation=translation, rotation=rotation))
+        if parents[name]:
+            nodes[node_ids[parents[name]]].setdefault("children", []).append(node_ids[name])
+    hips_id = node_ids["hips"]
+    doc["scenes"] = [dict(nodes=[*range(body_id), len(nodes)])]
+    nodes.append(dict(name="rig_soldier", children=[hips_id, body_id]))
+    doc["skins"] = [dict(name=f"{faction}_skin", skeleton=hips_id, joints=[node_ids[n] for n in names],
+                         inverseBindMatrices=add_accessor(ibm.transpose(0, 2, 1).astype("<f4"), "MAT4", 5126))]
+    doc["animations"] = []
+    for clip in clips:
+        times = clip["times"]
+        time_id = add_accessor(times, "SCALAR", 5126, min=[float(times[0])], max=[float(times[-1])])
+        animation = dict(name=clip["name"], samplers=[], channels=[])
+        for name, tracks in clip["channels"].items():
+            for path, keys in tracks.items():
+                target = dict(node=node_ids[name], path=path)
+                output = add_accessor(keys.astype("<f4"), "VEC" + str(keys.shape[1]), 5126)
+                animation["channels"].append(dict(sampler=len(animation["samplers"]), target=target))
+                animation["samplers"].append(dict(input=time_id, output=output, interpolation="LINEAR"))
+        doc["animations"].append(animation)
     doc["buffers"] = [dict(byteLength=len(blob))]
     text = json.dumps(doc, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     blob.extend(bytes(-len(blob) % 4))
     total_size = 28 + len(text) + len(blob)
 
-    assert len(doc["meshes"]) == 16, f"Expected 16 roles, got {len(doc['meshes'])}"
     assert total_size < 5 * 1024 * 1024, f"{out_path.name} is {total_size / (1024*1024):.2f} MiB (>= 5.0 MiB)!"
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2230,6 +2748,7 @@ def build_faction(
     rot_z: str,
     cache_dir: Path | None,
     skip_cache: bool,
+    field_only: bool = False,
 ):
     east = (faction == "severia")
     t_fac = time.monotonic()
@@ -2283,7 +2802,7 @@ def build_faction(
     def build_and_cleanup(build_fn):
         created = build_fn()
         for o in created:
-            if o.name in bpy.data.objects:
+            if o is not None and o.name in bpy.data.objects:
                 bpy.data.objects.remove(o, do_unlink=True)
         for m in list(bpy.data.meshes):
             if m.users == 0:
@@ -2310,6 +2829,8 @@ def build_faction(
         def _do_single(sk=single_kind, pn=pose_name):
             b, hw, meta = create_posed_soldier_parts(body_low, arm_obj, lm, pn, 0, east)
             stash_field_source(pn, b, hw, meta)
+            if field_only:
+                return [b, hw]
             ob = join_objects_as([b, hw], "Rifleman")
             export_standalone_glb([ob], out_dir / f"{sk}_{faction}.glb")
             return [ob]
@@ -2318,6 +2839,11 @@ def build_faction(
     # 2. infantry_{standing,crouched,prone,sprint,atgm}_{faction}.glb
     for squad_pose in ("standing", "crouched", "prone", "sprint", "atgm"):
         def _do_squad(sp=squad_pose):
+            if field_only:
+                if sp in ("crouched", "atgm"):
+                    pose = "atgm_gunner" if sp == "atgm" else sp
+                    field_sources[sp] = create_posed_soldier_parts(body_low, arm_obj, lm, pose, 0, east)
+                return []
             pos_list = inf.formation(sp)
             objs = []
             for i, (ox, oy, oyaw) in enumerate(pos_list):
@@ -2354,12 +2880,15 @@ def build_faction(
         for i, (role_name, node_name) in enumerate((("officer", "Officer"), ("operator", "Operator"))):
             b, hw, meta = create_posed_soldier_parts(body_low, arm_obj, lm, role_name, i, east)
             stash_field_source(role_name, b, hw, meta)
+            if field_only:
+                objs.extend([b, hw])
+                continue
             ox, oy, oyaw = positions[i]
             ob = join_objects_as([b, hw], node_name, (ox, oy, 0.0), oyaw)
             objs.append(ob)
-        ue.rings(positions)
-        ring = bpy.data.objects["tactical-ring"]
-        objs.append(ring)
+        if not field_only:
+            ue.rings(positions)
+            objs.append(bpy.data.objects["tactical-ring"])
         # ISR Quad-Drone with exact Drone_Body parent at PIVOT=(0, 2.4, 0.15)
         before = set(bpy.data.objects)
         ue.aircraft()
@@ -2375,12 +2904,17 @@ def build_faction(
         field_sources["drone"] = (None, af_copy, {})
 
         objs.extend(drone_objs)
-        export_standalone_glb(objs, out_dir / f"officer_drone_{faction}.glb")
+        if not field_only:
+            export_standalone_glb(objs, out_dir / f"officer_drone_{faction}.glb")
         return objs
     build_and_cleanup(_do_officer_drone)
 
     # 5. breach_{faction}.glb
     def _do_breach():
+        if field_only:
+            for i, (role, pose) in enumerate((("breach", "breach"), ("assault", "assault_l"))):
+                field_sources[role] = create_posed_soldier_parts(body_low, arm_obj, lm, pose, i, east)
+            return []
         positions = [(-0.115, 0.24, 0.0), (-0.948, -0.276, -0.176), (0.948, -0.248, 0.296)]
         objs = []
         for i, (p_key, node_name) in enumerate((("breach", "Breacher"), ("assault_l", "Assault L"), ("assault_r", "Assault R"))):
@@ -2471,7 +3005,8 @@ def build_faction(
 
         packed_roles.append((out_key, P, N, C, UV, IDX))
 
-    write_field_glb(out_dir / f"field_{faction}.glb", faction, atlas_jpgs, packed_roles)
+    rig = generate_skeletal_clips(body_low, arm_obj, lm, east)
+    write_field_glb(out_dir / f"field_{faction}.glb", faction, atlas_jpgs, packed_roles, body_low, rig)
 
     # Cleanup stashed objects
     for b_o, h_o, _ in field_sources.values():
@@ -2545,13 +3080,14 @@ def parse_args():
     p.add_argument("--severia", type=Path, default=DEFAULT_RAW_DIR / "severia_raw.glb")
     p.add_argument("--factions", default="orelia,severia")
     p.add_argument("--out-dir", type=Path, default=DEFAULT_MODELS)
-    p.add_argument("--target-tris", type=int, default=5600)
+    p.add_argument("--target-tris", type=int, default=4400)
     p.add_argument("--bake-res", type=int, default=1024)
     p.add_argument("--bake-samples", type=int, default=16)
     p.add_argument("--rot-z-orelia", default="auto")
     p.add_argument("--rot-z-severia", default="auto")
     p.add_argument("--cache-dir", type=Path, default=None)
     p.add_argument("--skip-cache", action="store_true")
+    p.add_argument("--field-only", action="store_true", help="Build only field GLBs with static roles and animated rig")
     p.add_argument("--dry-run-synthetic", action="store_true")
     return p.parse_args(argv)
 
@@ -2576,6 +3112,7 @@ def main():
                     rot_z="auto",
                     cache_dir=args.cache_dir,
                     skip_cache=True,
+                    field_only=args.field_only,
                 )
         return
 
@@ -2595,6 +3132,7 @@ def main():
             rot_z=rot_map[fac],
             cache_dir=args.cache_dir,
             skip_cache=args.skip_cache,
+            field_only=args.field_only,
         )
 
 

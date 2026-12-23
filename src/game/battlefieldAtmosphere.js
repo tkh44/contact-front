@@ -1,0 +1,592 @@
+import * as THREE from 'three';
+
+export const WRECK_STAGES = Object.freeze({
+  FIRE: 'fire',
+  SMOKE: 'smoke',
+  HAZE: 'haze'
+});
+
+// The renderer passes the wreck itself as the output to avoid allocating a
+// thermal sample every frame. Keep the curves continuous at both transitions.
+export function getWreckThermalState(age, out = {}) {
+  const t = Math.max(0, age || 0);
+  if (t < 35) {
+    out.stage = WRECK_STAGES.FIRE;
+    out.emberHeat = .95 - .4 * (t / 35);
+    out.opacity = .82 - .04 * (t / 35);
+  } else if (t < 165) {
+    const f = (t - 35) / 130;
+    out.stage = WRECK_STAGES.SMOKE;
+    out.emberHeat = .55 - .47 * f;
+    out.opacity = .78 - .26 * f;
+  } else {
+    const seconds = t - 165;
+    out.stage = WRECK_STAGES.HAZE;
+    out.emberHeat = .08 * Math.exp(-seconds / 5);
+    out.opacity = .1 + .32 * Math.exp(-seconds / 152) + .1 * Math.exp(-seconds / 6);
+  }
+  return out;
+}
+
+export function getWind(time, out = {}) {
+  const angle = .34 + .18 * Math.sin(time * .057) + .09 * Math.sin(time * .137);
+  out.speed = 2.2 + .52 * Math.sin(time * .19) + .24 * Math.cos(time * .43);
+  out.x = Math.cos(angle) * out.speed;
+  out.z = Math.sin(angle) * out.speed;
+  return out;
+}
+
+// Shared by the renderer's terrain, water and transient blast shaders.
+export const FBM_GLSL = `
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.52;
+    mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoise(p);
+      p = rot * p * 2.04 + vec2(17.3, 9.2);
+      a *= 0.5;
+    }
+    return v;
+  }
+`;
+
+const smokeVertex = `
+  attribute vec4 aParams;
+  attribute vec4 aColor;
+  varying vec4 vParams;
+  varying vec3 vColor;
+  varying vec2 vP;
+  void main() {
+    vParams = aParams;
+    vColor = aColor.rgb;
+    float c = cos(aColor.w), s = sin(aColor.w);
+    mat2 turn = mat2(c, s, -s, c);
+    vP = uv * 2.0 - 1.0;
+    vec4 center = modelViewMatrix * instanceMatrix[3];
+    center.xy += turn * (position.xy * vec2(instanceMatrix[0].x, instanceMatrix[1].y));
+    gl_Position = projectionMatrix * center;
+  }
+`;
+
+const smokeFragment = `
+  varying vec4 vParams;
+  varying vec3 vColor;
+  varying vec2 vP;
+  ${FBM_GLSL}
+  void main() {
+    float r2 = dot(vP, vP);
+    if (r2 > 1.0) discard;
+    float age = vParams.x;
+    vec2 drift = vec2(vParams.y + age * .85, vParams.y * 2.1 - age * 2.9);
+    float n1 = fbm(vP * 2.5 + drift);
+    float n2 = fbm(vP * 5.1 - drift * .68 + vec2(n1 * 1.15, -n1 * .85));
+    float n = n1 * .62 + n2 * .38;
+    float edge = 1.0 - smoothstep(.14, .95, sqrt(r2) + (.50 - n) * .52);
+    float fade = smoothstep(0.0, .055, age) * (1.0 - smoothstep(.52, 1.0, age));
+    float alpha = edge * fade * vParams.w;
+    if (alpha < .003) discard;
+
+    vec3 normal = normalize(vec3(vP + vec2(n1 - .5, n2 - .5) * 1.05, sqrt(max(.001, 1.0 - r2))));
+    float sun = max(0.0, dot(normal, normalize(vec3(.46, .75, .47))));
+    vec3 sootCol = mix(vec3(.022, .020, .022), vColor, smoothstep(.08, .55, age));
+    vec3 lit = sootCol * (.34 + .96 * sun + .54 * n) + vec3(.056, .052, .046) * sun * (.28 + .72 * age);
+    float heat = vParams.z * (1.0 - smoothstep(.03, .30, age));
+    float flameDist = length(vec2(vP.x * 1.28, vP.y + .36));
+    float flameMask = max(0.0, 1.0 - flameDist * (1.05 + (1.0 - n1) * .38));
+    // Carve dark turbulent soot licks through the fire core so cook-off flames read as burning oil.
+    float sootLick = 1.0 - .68 * smoothstep(.36, .78, n2) * smoothstep(.15, .85, flameDist);
+    float core = flameMask * sootLick;
+    vec3 fireCol = mix(vec3(1.65, .28, .02), vec3(2.85, .96, .14), smoothstep(.18, .78, core * (.65 + n1 * .7)));
+    lit += fireCol * heat * heat * core * (.45 + n * 1.25);
+    gl_FragColor = vec4(lit, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const scorchFragment = `
+  varying vec2 vP;
+  ${FBM_GLSL}
+  void main() {
+    float ash = fbm(vP * 6.2);
+    float r = length(vP) + (ash - .5) * .34;
+    float center = 1.0 - smoothstep(.08, .52, r);
+    float ring = 1.0 - smoothstep(.0, .19, abs(r - .58));
+    float alpha = (1.0 - smoothstep(.30, .92, r)) * (.58 + ash * .26 + ring * .32 + center * .18);
+    vec3 col = mix(vec3(.036, .028, .022), vec3(.012, .010, .009), clamp(center * .85 + ring * .65, 0.0, 1.0));
+    gl_FragColor = vec4(col * (.55 + ash * .65), clamp(alpha, 0.0, .92));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const TAU = Math.PI * 2;
+const brick = [0x383331, 0x774839, 0x8b8175, 0x584f47];
+const wood = [0x33261d, 0x62472f, 0x826349];
+const oil = [.026, .024, .026];
+const ash = [.28, .255, .23];
+const dust = [.39, .31, .225];
+const acrid = [.36, .36, .32];
+
+function instances(parent, name, geometry, material, capacity, colored = false) {
+  const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  if (colored) {
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  }
+  parent.add(mesh);
+  return mesh;
+}
+
+// Static scars overwrite the oldest slot. Moving particles stay tightly packed
+// by swapping the last live record into any expired slot.
+function stamp(mesh) {
+  const i = mesh.userData.head || 0;
+  mesh.userData.head = (i + 1) % mesh.instanceMatrix.count;
+  mesh.count = Math.min(mesh.count + 1, mesh.instanceMatrix.count);
+  return i;
+}
+
+class ParticlePool {
+  constructor(mesh) {
+    this.mesh = mesh;
+    this.slots = Array.from({ length: mesh.instanceMatrix.count }, () => ({
+      x: 0, y: 0, z: 0, born: 0, age: 0, life: 0, size: 0, seed: 0,
+      color: null, opacity: 0, heat: 0, rise: 0, vx: 0, vz: 0, spin: 0, angle: 0
+    }));
+    this.count = this.head = 0;
+  }
+
+  take() {
+    if (this.count < this.slots.length) return this.slots[this.count++];
+    const slot = this.slots[this.head];
+    this.head = (this.head + 1) % this.slots.length;
+    return slot;
+  }
+
+  expire(i) {
+    const old = this.slots[i];
+    this.slots[i] = this.slots[--this.count];
+    this.slots[this.count] = old;
+  }
+
+  upload() {
+    this.mesh.count = this.count;
+    if (this.count) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+export class BattlefieldAtmosphere {
+  constructor(vfxGroup, destructibleGroup, scene, { getSurfaceY = () => 0 } = {}) {
+    this.getSurfaceY = getSurfaceY;
+    this.simTime = 0;
+    this.wind = getWind(0);
+    this._matrix = new THREE.Matrix4();
+    this._pos = new THREE.Vector3();
+    this._scale = new THREE.Vector3();
+    this._rotation = new THREE.Quaternion();
+    this._yawQuat = new THREE.Quaternion();
+    this._up = new THREE.Vector3(0, 1, 0);
+    this._normal = new THREE.Vector3(0, 1, 0);
+    this._euler = new THREE.Euler();
+    this._color = new THREE.Color();
+    this.wrecks = new Map();
+    this.ruins = new Map();
+    // Indexed traversal avoids Map iterator allocations in the hot loop.
+    this._wreckList = [];
+    this._ruinList = [];
+
+    const plane = new THREE.PlaneGeometry(1, 1);
+    this._params = new THREE.InstancedBufferAttribute(new Float32Array(280 * 4), 4);
+    this._colors = new THREE.InstancedBufferAttribute(new Float32Array(280 * 4), 4);
+    plane.setAttribute('aParams', this._params.setUsage(THREE.DynamicDrawUsage));
+    plane.setAttribute('aColor', this._colors.setUsage(THREE.DynamicDrawUsage));
+    this.smoke = new ParticlePool(instances(vfxGroup, 'Drifting smoke and dust', plane,
+      new THREE.ShaderMaterial({
+        vertexShader: smokeVertex, fragmentShader: smokeFragment, transparent: true, depthWrite: false
+      }), 280));
+    this.smoke.mesh.renderOrder = 3;
+    this.embers = new ParticlePool(instances(vfxGroup, 'Cook-off sparks',
+      new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+      }), 180, true));
+    this.embers.mesh.renderOrder = 4;
+    this.scorches = instances(destructibleGroup, 'Soot rings',
+      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        vertexShader: `
+          varying vec2 vP;
+          void main() {
+            vP = uv * 2.0 - 1.0;
+            gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: scorchFragment
+      }), 96);
+    this._ruinMarks = new Uint8Array(this.scorches.instanceMatrix.count);
+    this.masonry = instances(destructibleGroup, 'Broken masonry',
+      new THREE.DodecahedronGeometry(.32, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 }), 260, true);
+    this.timber = instances(destructibleGroup, 'Splintered timber',
+      new THREE.BoxGeometry(.14, .08, .95), new THREE.MeshStandardMaterial({ roughness: 1 }), 140, true);
+    this._meshes = [this.smoke.mesh, this.embers.mesh, this.scorches, this.masonry, this.timber];
+
+    this.lights = Array.from({ length: 3 }, () => {
+      const light = new THREE.PointLight(0xff6b1c, 0, 34, 1.55);
+      scene.add(light);
+      return light;
+    });
+    this._scores = new Float64Array(3);
+    this._sources = [null, null, null];
+  }
+
+  getWind(time = this.simTime) {
+    return getWind(time);
+  }
+
+  registerWreck(id, pos, opts = {}) {
+    if (this.wrecks.has(id)) return this.wrecks.get(id);
+    const wreck = getWreckThermalState(0, {
+      id, x: pos.x, y: pos.y ?? this.getSurfaceY(pos.x, pos.z), z: pos.z,
+      radius: opts.radius ?? (opts.isHeavy ? 3.2 : 2.4), intensity: opts.isHeavy ? 1.15 : .9,
+      seed: Math.random() * TAU, age: 0, puffTimer: 0, sparkTimer: 0
+    });
+    this.wrecks.set(id, wreck);
+    this._wreckList.push(wreck);
+    this._scorch(wreck.x, wreck.z, wreck.radius * 1.8);
+    return wreck;
+  }
+
+  registerRuinedBuilding(id, pos, w = 10, d = 10) {
+    if (this.ruins.has(id)) return this.ruins.get(id);
+    const ruin = {
+      id, x: pos.x, y: pos.y ?? this.getSurfaceY(pos.x, pos.z), z: pos.z,
+      w, d, age: 0, puffTimer: 0, sparkTimer: 0
+    };
+    this.ruins.set(id, ruin);
+    this._ruinList.push(ruin);
+    this._rubbleScars(pos.x, pos.z, w, d);
+    return ruin;
+  }
+
+  _rubbleScars(x, z, w, d) {
+    // A collapse event and its state snapshot can arrive in either order.
+    // Use the bounded decal pool itself to recognize an existing foundation.
+    const transforms = this.scorches.instanceMatrix.array;
+    for (let i = 0; i < this.scorches.count; i++) {
+      if (this._ruinMarks[i] && Math.abs(transforms[i * 16 + 12] - x) < .1 &&
+          Math.abs(transforms[i * 16 + 14] - z) < .1) return;
+    }
+    this._scorch(x, z, Math.max(w, d) * .83, true);
+    this._scatter(x, z, w * .83, d * .83, 18, 9);
+  }
+
+  _scorch(x, z, radius, ruin = false) {
+    const mesh = this.scorches;
+    const h = Math.max(1.0, radius * .35);
+    const yC = this.getSurfaceY(x, z);
+    const yL = this.getSurfaceY(x - h, z);
+    const yR = this.getSurfaceY(x + h, z);
+    const yB = this.getSurfaceY(x, z - h);
+    const yF = this.getSurfaceY(x, z + h);
+    this._normal.set((yL - yR) / (2 * h), 1, (yB - yF) / (2 * h)).normalize();
+    this._rotation.setFromUnitVectors(this._up, this._normal);
+    this._yawQuat.setFromAxisAngle(this._normal, Math.random() * TAU);
+    this._rotation.premultiply(this._yawQuat);
+    this._pos.set(x, yC, z).addScaledVector(this._normal, .065);
+    this._scale.set(radius * 2, 1, radius * 1.74);
+    this._matrix.compose(this._pos, this._rotation, this._scale);
+    const slot = stamp(mesh);
+    this._ruinMarks[slot] = ruin;
+    mesh.setMatrixAt(slot, this._matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  _scatter(x, z, rx, rz, chunks, planks) {
+    for (let i = 0; i < chunks + planks; i++) {
+      const isWood = i >= chunks;
+      const mesh = isWood ? this.timber : this.masonry;
+      const palette = isWood ? wood : brick;
+      const a = TAU * Math.random();
+      const r = .53 + Math.random() * .65;
+      const px = x + rx * Math.cos(a) * r, pz = z + rz * Math.sin(a) * r;
+      const size = .55 + Math.random() * 1.22;
+      this._pos.set(px, this.getSurfaceY(px, pz) + (isWood ? .06 : .11) * size, pz);
+      this._euler.set((Math.random() - .5) * (isWood ? .25 : 1.5), Math.random() * TAU, Math.random() * .45, 'YXZ');
+      this._rotation.setFromEuler(this._euler);
+      this._scale.set(size, size * (.46 + Math.random() * .54), size * (.78 + Math.random()));
+      const slot = stamp(mesh);
+      mesh.setMatrixAt(slot, this._matrix.compose(this._pos, this._rotation, this._scale));
+      mesh.setColorAt(slot, this._color.setHex(palette[Math.floor(Math.random() * palette.length)]));
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  recordImpact(x, z, scale = 1, opts = {}) {
+    if (opts.isEra) return this.recordEraBlast(x, z, opts.y);
+    if (opts.isBuildingCollapse) return this.recordBuildingCollapse(x, z, opts.width ?? scale * 6, opts.depth ?? scale * 6, opts);
+    const s = Math.min(2.2, Math.max(.55, scale));
+    const y = opts.y ?? this.getSurfaceY(x, z);
+    this._scorch(x, z, 5.2 * s);
+    this._scatter(x, z, 4.8 * s, 4.8 * s, 6, 2);
+    for (let i = 0; i < 6; i++) {
+      this._puff(x, y + .45, z, 2.2 * s, 9 + Math.random() * 8, i < 4 ? dust : ash,
+        .48, .12, i < 4 ? .48 : 1.32, 2.4 * s);
+    }
+  }
+
+  recordEraBlast(x, z, y = this.getSurfaceY(x, z)) {
+    this._scorch(x, z, 2.8);
+    for (let i = 0; i < 4; i++) this._puff(x, y + .6, z, 1.6, 6 + Math.random() * 5, acrid, .58, .25, .85, 1.3);
+  }
+
+  recordBuildingCollapse(x, z, w = 10, d = 10, opts = {}) {
+    const y = opts.y ?? this.getSurfaceY(x, z);
+    const radius = Math.max(w, d) * .5;
+    this._rubbleScars(x, z, w, d);
+    for (let i = 0; i < 12; i++) {
+      this._puff(x + (Math.random() - .5) * w, y + .7, z + (Math.random() - .5) * d,
+        radius * .72, 12 + Math.random() * 9, dust, .64, .05, .68, radius * .45);
+    }
+  }
+
+  _puff(x, y, z, size, life, color, opacity, heat, rise, spread) {
+    const p = this.smoke.take();
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.born = this.simTime;
+    p.age = 0;
+    p.life = life;
+    p.size = size * (.86 + Math.random() * .38);
+    p.seed = Math.random() * 79;
+    p.color = color;
+    p.opacity = opacity;
+    p.heat = heat;
+    p.rise = rise * (.86 + Math.random() * .28);
+    p.vx = Math.sin(p.seed) * spread;
+    p.vz = Math.cos(p.seed) * spread;
+    p.spin = (Math.random() - .5) * .26;
+  }
+
+  _spark(source, radius, heat) {
+    const p = this.embers.take();
+    p.angle = Math.random() * TAU;
+    p.x = source.x + Math.cos(p.angle) * radius * Math.random();
+    p.z = source.z + Math.sin(p.angle) * radius * Math.random();
+    p.y = source.y + 1.1;
+    p.born = this.simTime;
+    p.age = 0;
+    p.life = 1.75 + Math.random() * 2.8;
+    p.rise = 3.0 + Math.random() * 2.8;
+    p.size = .034 + Math.random() * .052;
+    p.heat = heat;
+  }
+
+  _updateSources(dt, focus) {
+    this._scores.fill(0);
+    this._sources.fill(null);
+    for (let i = 0; i < this._wreckList.length; i++) {
+      const w = this._wreckList[i];
+      w.age += dt;
+      getWreckThermalState(w.age, w);
+      const haze = w.stage === WRECK_STAGES.HAZE;
+      const heat = w.emberHeat * w.intensity;
+      w.puffTimer -= dt;
+      if (w.puffTimer <= 0) {
+        w.puffTimer = (haze ? 1.7 : .39) * (.82 + Math.random() * .36);
+        this._puff(w.x, w.y + 1.65, w.z, w.radius * 1.48, haze ? 13 : 10.5,
+          haze ? ash : oil, w.opacity * w.intensity, heat, haze ? .68 : 2.75, .48);
+      }
+      if (haze) continue;
+      w.sparkTimer -= dt;
+      if (w.sparkTimer <= 0) {
+        w.sparkTimer = (.065 + Math.random() * .065) / (heat * heat);
+        this._spark(w, w.radius * .46, heat);
+      }
+
+      const dist2 = (w.x - (focus?.x ?? 0)) ** 2 + (w.z - (focus?.z ?? 0)) ** 2;
+      if (dist2 > 180 * 180) continue;
+      const score = heat / (1 + dist2 / 3600);
+      // Three-place insertion avoids sorting or allocating a candidate list.
+      let slot = 3;
+      while (slot > 0 && score > this._scores[slot - 1]) slot--;
+      if (slot === 3) continue;
+      for (let j = 2; j > slot; j--) {
+        this._sources[j] = this._sources[j - 1];
+        this._scores[j] = this._scores[j - 1];
+      }
+      this._sources[slot] = w;
+      this._scores[slot] = score;
+    }
+
+    for (let i = 0; i < this.lights.length; i++) {
+      const light = this.lights[i], w = this._sources[i];
+      if (!w) {
+        light.intensity = 0;
+        continue;
+      }
+      const t = this.simTime, seed = w.seed;
+      const flicker = .93 + .14 * Math.sin(t * 17 + seed) + .1 * Math.sin(t * 31 + seed * 3)
+        + .22 * Math.sin(t * 3.7 + seed) ** 8;
+      light.position.set(w.x, w.y + 2.35, w.z);
+      light.intensity = 88 * (w.emberHeat * w.intensity) ** 2 * flicker;
+    }
+
+    for (let i = 0; i < this._ruinList.length; i++) {
+      const b = this._ruinList[i];
+      b.age += dt;
+      b.puffTimer -= dt;
+      if (b.puffTimer <= 0) {
+        b.puffTimer = 1.3 + Math.random() * 1.8;
+        this._puff(b.x + (Math.random() - .5) * b.w, b.y + .95, b.z + (Math.random() - .5) * b.d,
+          2.6, 11, Math.random() < .28 ? oil : dust, .14 + .19 * Math.exp(-b.age / 48), 0, .55, .21);
+      }
+      b.sparkTimer -= dt;
+      if (b.age < 24 && b.sparkTimer <= 0) {
+        b.sparkTimer = .38 + Math.random() * .53;
+        this._spark(b, Math.min(b.w, b.d) * .43, .54 * (1 - b.age / 24));
+      }
+    }
+  }
+
+  update(dt, cameraFocus) {
+    if (!dt || dt <= 0 || !Number.isFinite(dt)) return;
+    this.simTime += dt;
+    const wind = getWind(this.simTime, this.wind);
+    this._updateSources(dt, cameraFocus);
+    const smoke = this.smoke, embers = this.embers;
+    for (let i = 0; i < smoke.count;) {
+      const p = smoke.slots[i];
+      // Bursts recorded between frames age by dt. A source that just emitted
+      // at this simulation instant must survive even a multi-minute time step.
+      p.age = this.simTime - p.born;
+      if (p.age >= p.life) {
+        smoke.expire(i);
+        continue;
+      }
+      const f = p.age / p.life;
+      const drift = .23 + .8 * f, kick = Math.exp(-p.age * .72);
+      const step = Math.min(dt, p.age);
+      p.x += (wind.x * drift + p.vx * kick) * step;
+      p.z += (wind.z * drift + p.vz * kick) * step;
+      p.y += p.rise * (1 - .48 * f) * step;
+      const size = p.size * (1 + 3.2 * f);
+      this._matrix.makeScale(size, size * 1.14, 1).setPosition(p.x, p.y, p.z);
+      smoke.mesh.setMatrixAt(i, this._matrix);
+      this._params.setXYZW(i, f, p.seed, p.heat, p.opacity);
+      this._colors.setXYZW(i, p.color[0], p.color[1], p.color[2], Math.sin(p.seed) * .54 + p.spin * p.age);
+      i++;
+    }
+    smoke.upload();
+    if (smoke.count) this._params.needsUpdate = this._colors.needsUpdate = true;
+
+    for (let i = 0; i < embers.count;) {
+      const p = embers.slots[i];
+      p.age = this.simTime - p.born;
+      if (p.age >= p.life) {
+        embers.expire(i);
+        continue;
+      }
+      const f = p.age / p.life;
+      const step = Math.min(dt, p.age);
+      p.angle += step * 4.5;
+      p.x += step * (wind.x * .66 + Math.sin(p.angle) * 1.6);
+      p.z += step * (wind.z * .66 + Math.cos(p.angle) * 1.6);
+      p.y += step * p.rise * (1 - f * .57);
+      const size = p.size * (1 - f * f);
+      this._matrix.makeScale(size, size * 2.35, size).setPosition(p.x, p.y, p.z);
+      embers.mesh.setMatrixAt(i, this._matrix);
+      const glow = p.heat * (1 - f);
+      const pulse = Math.sin(p.angle);
+      embers.mesh.setColorAt(i, this._color.setRGB(
+        (1.85 + .55 * pulse) * glow,
+        (.56 + .22 * pulse) * glow * (1 - .65 * f),
+        .03 * glow
+      ));
+      i++;
+    }
+    embers.upload();
+    if (embers.count) embers.mesh.instanceColor.needsUpdate = true;
+  }
+
+  hasActiveFire() {
+    if (this.embers.count > 0) return true;
+    for (let i = 0; i < this._wreckList.length; i++) {
+      if (this._wreckList[i].stage === WRECK_STAGES.FIRE || this._wreckList[i].emberHeat > .25) return true;
+    }
+    return false;
+  }
+
+  getNearestBurningWreck(x, z, maxDist = 140) {
+    let nearest = null, best = maxDist * maxDist;
+    for (let i = 0; i < this._wreckList.length; i++) {
+      const w = this._wreckList[i];
+      if (w.stage === WRECK_STAGES.HAZE) continue;
+      const dist2 = (x - w.x) ** 2 + (z - w.z) ** 2;
+      if (dist2 <= best) {
+        nearest = w;
+        best = dist2;
+      }
+    }
+    return nearest;
+  }
+
+  getStats() {
+    return {
+      simTime: this.simTime, wrecks: this.wrecks.size, ruins: this.ruins.size,
+      smoke: this.smoke.count, embers: this.embers.count, scorches: this.scorches.count,
+      masonry: this.masonry.count, timber: this.timber.count,
+      lights: this.lights.filter(light => light.intensity > 0).length
+    };
+  }
+
+  clear() {
+    this.simTime = 0;
+    getWind(0, this.wind);
+    this.wrecks.clear();
+    this.ruins.clear();
+    this._wreckList.length = this._ruinList.length = 0;
+    this.smoke.head = this.smoke.count = this.embers.head = this.embers.count = 0;
+    this._sources.fill(null);
+    this._scores.fill(0);
+    this._ruinMarks.fill(0);
+    for (const mesh of this._meshes) mesh.count = mesh.userData.head = 0;
+    for (const light of this.lights) light.intensity = 0;
+  }
+
+  dispose() {
+    this.clear();
+    for (const mesh of this._meshes) {
+      mesh.removeFromParent();
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    for (const light of this.lights) {
+      light.removeFromParent();
+      light.dispose();
+    }
+  }
+}
