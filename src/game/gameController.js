@@ -653,18 +653,33 @@ export function initPlayableGame(rootEl) {
     coach.querySelector('#coach-close').textContent = step === 3 ? 'Finish' : 'End guide';
   }
 
-  // Fit the actual deployment, including the rear mortar and the two flank
-  // parties. Keep the front rank below the placement panel at either scale.
+  // The minimap is north-up for both sides. Keep +X pointing right in
+  // deployment, quick starts and replays, with space ahead of the column.
+  let gateOverview = null;
   function frameGateDeployment(own) {
     if (!renderer || !own.length) return;
-    const sign = playerFaction === 'orelia' ? 1 : -1;
     const xs = own.map(u => u.x), zs = own.map(u => u.z);
-    const depth = Math.max(...xs) - Math.min(...xs);
-    const width = Math.max(...zs) - Math.min(...zs);
+    const width = Math.max(...xs) - Math.min(...xs);
+    const depth = Math.max(...zs) - Math.min(...zs);
     const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16/9;
-    const height = clamp(Math.max((depth + 28) / .32, (width + 32) / (.42 * aspect)), 145, 550);
-    renderer.framePosition((Math.min(...xs) + Math.max(...xs)) / 2 + sign * height * .052,
-      (Math.min(...zs) + Math.max(...zs)) / 2, height, -sign * Math.PI / 2);
+    const height = clamp(Math.max((depth + 26) / .32, (width + 36) / (.38 * aspect)), 160, 1250);
+    // Give narrow columns more space ahead, without pushing rear units
+    // under the roster or minimap. Keep the top row below the controls.
+    const forward = clamp(height * aspect * .12 - width / 2, 0, height * aspect * .082);
+    const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+    renderer.framePosition(centerX + (playerFaction === 'orelia' ? forward : -forward),
+      (Math.min(...zs) + Math.max(...zs)) / 2 - height * .026, height, 0);
+    gateOverview = renderer.getCameraFocus();
+  }
+
+  function frameGateLead(lead, animate = false) {
+    if (!renderer || !lead) return;
+    const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16/9;
+    const height = clamp(194 / aspect, 128, 164);
+    const x = lead.x + (playerFaction === 'orelia' ? 1 : -1) * Math.min(22, height * aspect * .09);
+    const z = lead.z + height * .05;
+    if (animate) renderer.focusWorldPos(x, z, height);
+    else renderer.framePosition(x, z, height, 0);
   }
 
   function frameSelection() {
@@ -1489,6 +1504,7 @@ export function initPlayableGame(rootEl) {
     if (renderer) renderer.timeScale = paused ? 0 : simSpeed;
     setTargetingMode(null);
     const own = state.units.filter(u => !u.isConvoy && u.faction === playerFaction);
+    gateOverview = null;
     const lead = (isAxle && state.phase === 'deploy' && own.find(u => canEnter(u) && isInSetupZone(playerFaction, u.x, u.z))) ||
       ((isOrchard || isAxle) && own.find(u => u.variant === 'scout')) || own.find(u => u.modelKey === 'tank') || own[0];
     if (lead) {
@@ -1502,10 +1518,9 @@ export function initPlayableGame(rootEl) {
       const cz = (Math.min(...core.map(u => u.z)) + Math.max(...core.map(u => u.z))) / 2;
       const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16 / 9;
       const height = clamp(138 / aspect, 88, 135);
-      if (isLaurelGate && !checkpoint) {
-        const yaw = south ? -Math.PI * 0.5 + 0.22 : Math.PI * 0.5 - 0.22;
+      if (isLaurelGate) {
         if (state.phase === 'deploy') frameGateDeployment(own);
-        else renderer?.framePosition(lead.x + (south ? 13 : -13), lead.z, clamp(194 / aspect, 128, 164), yaw);
+        else frameGateLead(lead);
       } else if (isAxle && !checkpoint) {
         if (state.phase === 'deploy') renderer?.framePosition(cx, cz, 245, -.13);
         else renderer?.framePosition(-30, 166, 515, -.13);
@@ -1520,7 +1535,7 @@ export function initPlayableGame(rootEl) {
     if (highlight) {
       selectedUnitIds.clear();
       primarySelectedId = null;
-      renderer?.framePosition(highlight.flag.x, highlight.flag.z, 175, playerFaction === 'orelia' ? 0 : Math.PI);
+      renderer?.framePosition(highlight.flag.x, highlight.flag.z, 175, isLaurelGate || playerFaction === 'orelia' ? 0 : Math.PI);
     }
     buildRoster();
     if (checkpoint) {
@@ -1614,6 +1629,15 @@ export function initPlayableGame(rootEl) {
       renderer?.consumeEvents?.(events);
       if (!document.hidden) audio.consumeEvents?.(events);
       handleGameplayEvents(events);
+    }
+
+    if (wasDeploying && state.phase === 'battle' && gateOverview && mode !== 'replay') {
+      // Leave a manually panned, zoomed or rotated deployment view alone.
+      const view = renderer.getCameraFocus();
+      if (['x', 'z', 'height', 'yaw'].every(k => Math.abs(view[k] - gateOverview[k]) < .01)) {
+        frameGateLead(state.units.find(u => u.id === primarySelectedId) || getSelectedOwnUnits()[0], true);
+      }
+      gateOverview = null;
     }
 
     if (wasDeploying && cmds.length && mode !== 'replay') {

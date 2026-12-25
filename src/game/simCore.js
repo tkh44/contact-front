@@ -29,6 +29,7 @@ import {
   INITIAL_BUILDINGS,
   SETUP_ZONES,
   BRIDGE_BOUNDS,
+  CROSSINGS,
   FORD_BOUNDS,
   TERRAIN_COVER,
   clampToMap,
@@ -1330,6 +1331,7 @@ export function createGameState(opts = {}) {
 // The map is static except for collapsed buildings. Sample terrain once and
 // keep a separate building mask so demolition opens routes immediately.
 const CELL = 6;
+const footbridge = isLaurelGate && CROSSINGS.find(c => c.footOnly);
 const HALF_X = Math.floor((MAP_BOUNDS.maxX - 6) / CELL);
 const HALF_Z = Math.floor((MAP_BOUNDS.maxZ - 6) / CELL);
 const COLS = HALF_X * 2 + 1;
@@ -1511,7 +1513,26 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     return best;
   }
 
-  const first = nearest(start), last = nearest(goal);
+  // A 4.5 m diagonal footbridge cannot be represented by a connected chain
+  // of 6 m cells. Give infantry a bidirectional edge via the actual landings.
+  // A* still compares the cost of walking there with the ford and road bridge.
+  const deck = mobility === 'infantry' && footbridge;
+  const a = deck ? nearest(deck.entryA) : -1;
+  const b = deck ? nearest(deck.entryB) : -1;
+  const cellPoint = i => ({ x: gridX(i), z: gridZ(i) });
+  const span = deck && a >= 0 && b >= 0 && clear(cellPoint(a), deck.entryA) &&
+    clear(deck.entryA, deck.entryB) && clear(deck.entryB, cellPoint(b));
+  const length = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+  const crossingCost = span && (length(cellPoint(a), deck.entryA) +
+    length(deck.entryA, deck.entryB) + length(deck.entryB, cellPoint(b)));
+  // A stop or new order on the deck must join the bank facing the rest of
+  // the route, never an isolated cell in the middle of the river.
+  function landing(p, other) {
+    if (!span || getCrossingAt(p.x, p.z) !== deck) return null;
+    return length(other, deck.entryA) < length(other, deck.entryB) ? deck.entryA : deck.entryB;
+  }
+  const from = landing(start, goal), to = landing(goal, start);
+  const first = nearest(from || start), last = nearest(to || goal);
   if (first < 0 || last < 0) return [];
   const distance = new Float64Array(NODE_COUNT).fill(Infinity);
   const previous = new Int32Array(NODE_COUNT).fill(-1);
@@ -1553,6 +1574,9 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     if (closed[i]) continue;
     closed[i] = 1;
     if (i === last) break;
+    if (span && (i === a || i === b)) {
+      enqueue(i === a ? b : a, distance[i] + crossingCost, i);
+    }
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const next = i + dz * COLS + dx;
@@ -1568,7 +1592,13 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   }
   if (!closed[last]) return [];
   const path = [];
-  for (let i = last; i !== -1; i = previous[i]) path.push({ x: gridX(i), z: gridZ(i) });
+  if (to) path.push(to);
+  for (let i = last; i !== -1; i = previous[i]) {
+    path.push(cellPoint(i));
+    if (span && i === b && previous[i] === a) path.push(deck.entryB, deck.entryA);
+    if (span && i === a && previous[i] === b) path.push(deck.entryA, deck.entryB);
+  }
+  if (from) path.push(from);
   path.reverse();
   // Retain exact legal click coordinates. Orders inside walls or dense woods
   // terminate at the closest accessible cell instead of pushing indefinitely.

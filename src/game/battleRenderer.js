@@ -6568,7 +6568,7 @@ export class BattleRenderer {
       const following = this.followId;
       const amount = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this._viewH : 1);
       const height = clamp(this._desiredCamHeight * Math.exp(clamp(amount * 0.0017, -0.36, 0.36)), 9,
-        following ? 815 : Math.max(550,this._desiredCamHeight));
+        following ? 815 : Math.max(this._cameraCeiling(), this._desiredCamHeight));
       if (following && this._followRig?.id === following) {
         this._desiredCamHeight = this._followRig.manual = height;
         this._redraw = true;
@@ -6939,6 +6939,11 @@ export class BattleRenderer {
     this._coverSpotProvider = typeof fn === 'function' ? fn : null;
   }
 
+  _cameraCeiling() {
+    if (!isLaurelGate) return 550;
+    return this._latestState?.phase === 'deploy' ? 1250 : Math.max(550, this._desiredCamHeight);
+  }
+
   focusWorldPos(x, z, height = null) {
     this.followId = null;
     const bounds = getMapBounds();
@@ -6946,13 +6951,15 @@ export class BattleRenderer {
     const cz = clamp(Number(z) || 0, bounds.minZ + 20, bounds.maxZ - 20);
     this._desiredCamTarget.set(cx, getSurfaceY(cx, cz), cz);
     if (Number.isFinite(height)) {
-      this._desiredCamHeight = clamp(height, 9, 550);
+      this._desiredCamHeight = clamp(height, 9, this._cameraCeiling());
     }
   }
 
   framePosition(x, z, height, yaw) {
     this._redraw = true;
     this.focusWorldPos(x, z, height);
+    // The controller frames the initial formation before the first state sync.
+    if (isLaurelGate && height > 550) this._desiredCamHeight = Math.min(height, 1250);
     this.camTarget.copy(this._desiredCamTarget);
     this.camHeight = this._desiredCamHeight;
     this._desiredYaw = yaw;
@@ -7060,10 +7067,18 @@ export class BattleRenderer {
     } else if (isLaurelGate && this.perspCamera.view?.enabled) {
       this.perspCamera.clearViewOffset();
     }
-    const horizBack = this.camHeight / Math.tan(pitch);
+    // At full formation scale, widen the lens instead of lifting the camera
+    // through the fog and far plane. Keep picking and both views in sync.
+    const altitude = isLaurelGate ? Math.min(this.camHeight, 550) : this.camHeight;
+    const zoom = altitude / this.camHeight;
+    if (this.perspCamera.zoom !== zoom) {
+      this.perspCamera.zoom = zoom;
+      this.perspCamera.updateProjectionMatrix();
+    }
+    const horizBack = altitude / Math.tan(pitch);
 
     const camX = this.camTarget.x + Math.sin(this.camYaw) * horizBack;
-    const camY = this.camTarget.y + this.camHeight;
+    const camY = this.camTarget.y + altitude;
     const camZ = this.camTarget.z + Math.cos(this.camYaw) * horizBack;
 
     this.perspCamera.position.set(camX, camY, camZ);
@@ -7073,7 +7088,7 @@ export class BattleRenderer {
     this.orthoCamera.lookAt(this.camTarget);
 
     // Match orthographic frustum size 1:1 to perspective framing at camTarget distance
-    const dist = Math.hypot(this.camHeight, horizBack);
+    const dist = Math.hypot(altitude, horizBack) / zoom;
     const frustumH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * 0.5));
     const aspect = (this._viewW || 960) / Math.max(1, this._viewH || 600);
     this.orthoCamera.top = frustumH * 0.5;

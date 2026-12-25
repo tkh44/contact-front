@@ -41,3 +41,52 @@ test('Highline troops can leave a steep shoulder without snapping across the cli
 test('Movement through the reserve camp respects occupied tent footprints', () => {
   traverse('ifv', 420, 94, 461, 94);
 });
+
+test('Rifle 11 uses the West Prong footbridge in both directions, including mid-deck orders', () => {
+  const { isOnFootbridge, isWaterAt, getCrossingAt } = require('./mapData.js');
+  const south = [-204, 193], north = [-181, 105], deck = [-172, 154], inn = [-158, 88];
+  for (const [[x, z], goal] of [[south, inn], [north, south], [south, deck], [deck, north], [deck, south]]) {
+    const state = createGameState({ seed: 2026, autoStartBattle: true });
+    const rifles = state.units.find(u => u.id === 'orelia_11');
+    const guard = state.units.find(u => u.faction === 'severia' && !u.isVehicle && !u.garrisonBuildingId);
+    state.units = [rifles, guard];
+    Object.assign(guard, { x: 460, z: -275, holdFire: true });
+    state.buildings.find(b => b.id === 'town_river_inn').garrisonIds = [];
+    Object.assign(rifles, { x, z, y: getElevationAt(x, z), holdFire: true });
+    const move = {
+      cmd: 'ORDER_UNITS', faction: 'orelia', unitIds: [rifles.id], x: goal[0], z: goal[1],
+      ...(goal === inn ? { orderType: 'GARRISON', buildingId: 'town_river_inn' } : { orderType: 'MOVE' })
+    };
+    let bridgeTicks = 0;
+    for (let tick = 0; tick < 65 * SIM_TICK_RATE; tick++) {
+      stepGameState(state, tick ? [] : [move]);
+      assert.ok(!isWaterAt(rifles.x, rifles.z));
+      const span = getCrossingAt(rifles.x, rifles.z);
+      if (span) assert.ok(isOnFootbridge(rifles.x, rifles.z), 'squad detoured via a different crossing');
+      if (span) bridgeTicks++;
+      if (!rifles.waypoints.length) break;
+    }
+    assert.ok(bridgeTicks >= SIM_TICK_RATE, 'rifles should visibly traverse the deck');
+    if (goal === inn) assert.equal(rifles.garrisonBuildingId, 'town_river_inn');
+    else assert.ok(Math.hypot(rifles.x - goal[0], rifles.z - goal[1]) < .25);
+  }
+});
+
+test('The infantry shortcut stays closed to armor, including amphibious vehicles', () => {
+  const { isOnFootbridge } = require('./mapData.js');
+  for (const model of ['ifv', 'btr', 'tank']) {
+    const st = createGameState({ seed: 2026, autoStartBattle: true });
+    const u = st.units.find(v => v.faction === 'orelia' && v.modelKey === model && !v.variant);
+    Object.assign(u, { x: -204, z: 193, y: getElevationAt(-204, 193) });
+    stepGameState(st, [{ cmd: 'ORDER_UNITS', orderType: 'MOVE', faction: u.faction, unitIds: [u.id], x: -181, z: 105 }]);
+    assert.ok(u.waypoints.length);
+    let prev = u;
+    for (const pt of u.waypoints) {
+      const steps = Math.ceil(Math.hypot(prev.x - pt.x, prev.z - pt.z));
+      for (let j = 0; j < steps; j++) {
+        assert.ok(!isOnFootbridge(prev.x + (pt.x - prev.x) * j / steps, prev.z + (pt.z - prev.z) * j / steps));
+      }
+      prev = pt;
+    }
+  }
+});

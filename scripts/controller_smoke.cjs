@@ -173,11 +173,21 @@ async function run(game) {
     assert.match(el('.brief-story').textContent, /Sugarlands|kill-box|Motor Pool/i);
     click('[data-side="orelia"]');
     frames();
+    const assertNorthUp = () => {
+      const { x, y, z, yaw } = renderer.getCameraFocus();
+      assert.equal(yaw, 0, 'Laurel Gate defaults to the minimap orientation');
+      const center = renderer.worldToScreen(x, y, z);
+      const east = renderer.worldToScreen(x + 30, y, z);
+      const north = renderer.worldToScreen(x, y, z - 30);
+      assert.ok(east.x > center.x && Math.abs(east.y - center.y) < .01);
+      assert.ok(north.y < center.y && Math.abs(north.x - center.x) < .01);
+    };
     // Tactical Deployment panel & Highline Hook / Gorge Breach / Double Envelopment presets
     click('#place-battle');
     frames();
     assert.equal(state().phase, 'deploy');
     assert.ok(!el('#game-deploy-bar').hidden);
+    assertNorthUp();
     assert.match(el('#deploy-presets').textContent, /Highline Hook/);
     assert.match(el('#deploy-presets').textContent, /Gorge Breach/);
     assert.match(el('#deploy-presets').textContent, /Double Envelopment/);
@@ -187,6 +197,7 @@ async function run(game) {
     frames();
     click('[data-deploy-preset="default"]');
     frames();
+    assertNorthUp();
     // Verify raymarched screenToWorld accuracy on +22 m Highline Overlook ridge
     const { getElevationAt } = require('../src/game/mapData.js');
     renderer.framePosition(35, -192, 92, -0.8);
@@ -228,6 +239,7 @@ async function run(game) {
     await Promise.resolve();
     frames(3);
     assert.equal(state().phase, 'battle');
+    assertNorthUp();
     console.log('PASS  Laurel Gate briefing, presets, +22m raymarch, openings, minimap, save & resume');
     return;
   }

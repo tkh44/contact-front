@@ -919,7 +919,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
         continue;
       }
       if (vl3.owner !== faction) {
-        if (distance(u, vl3) <= 26) continue;
+        if (controlsObjective(state, vl3, u)) continue;
         const pts = u.x > 170
           ? [{ x: 292, z: 14 }, { x: 155, z: 12 }, { x: 44, z: 6 }, { x: 12, z: 6, objectiveId: 'vl3' }]
           : [{ x: 12, z: 6, objectiveId: 'vl3' }];
@@ -958,7 +958,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
         continue;
       }
       if (vl3.owner !== faction) {
-        if (distance(u, vl3) > 24) {
+        if (!controlsObjective(state, vl3, u)) {
           const pts = u.x > 170
             ? [{ x: 292, z: 14 }, { x: 155, z: 12 }, { x: 44, z: 6 }, { x: 12, z: 6, objectiveId: 'vl3' }]
             : [{ x: 12, z: 6, objectiveId: 'vl3' }];
@@ -1002,7 +1002,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
         continue;
       }
       if (vl3.owner !== faction) {
-        if (distance(u, vl3) <= 26) continue;
+        if (controlsObjective(state, vl3, u)) continue;
         cmds.push(...lgWaypointsOrder(faction, [u.id], [{ x: 12, z: 6, objectiveId: 'vl3' }], 'ATTACK_MOVE'));
         continue;
       }
