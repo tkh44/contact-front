@@ -155,6 +155,7 @@ async function run(game) {
     'Field map should paint the center of the canvas');
   if (laurelgate) {
     assert.equal(state().mapId, 'laurelgate');
+    assert.equal(renderer.liveCamera, true, 'open the briefing on the playable gate');
     assert.equal(el('.missions a[aria-current]').getAttribute('href'), '?map=laurelgate');
     assert.equal(document.querySelectorAll('.missions a').length, 4);
     assert.equal(state().vls.length, 5);
@@ -194,15 +195,18 @@ async function run(game) {
     const ridgeScr = renderer.worldToScreen(35, ridgeY, -192);
     assert.ok(ridgeScr.visible);
     const ridgeHit = renderer.screenToWorld(ridgeScr.x, ridgeScr.y);
-    assert.ok(Math.hypot(ridgeHit.x - 35, ridgeHit.z - (-192)) < 2.0,
+    assert.ok(Math.hypot(ridgeHit.x - 35, ridgeHit.z - (-192)) < .5,
       `Raymarched ridge pick drifted: (${ridgeHit.x.toFixed(1)}, ${ridgeHit.z.toFixed(1)})`);
     // Verify battle launch, opening plans, expanded minimap, and save/resume
     click('#btn-start-battle-now');
     frames(6);
     assert.equal(state().phase, 'battle');
     assert.ok(el('#game-deploy-bar').hidden);
+    assert.match(el('#territory').textContent, /Riverfront/);
+    assert.doesNotMatch(el('#territory').textContent, /out ~/);
     key(' ');
     click('#opening-toggle');
+    assert.equal(el('[data-opening="double_envelopment"]').getAttribute('aria-pressed'), 'true');
     click('[data-opening="highline_hook"]');
     click('#orders-apply');
     assert.ok(renderer.plannedOrders.length >= 1, 'Highline Hook opening plan should stage orders');

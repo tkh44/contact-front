@@ -1,10 +1,13 @@
+import { SIM_TICK_RATE } from './simCore.js';
+import { riverCenterZ } from './laurelGateData.js';
+import { strikeProfile } from './strikeProfile.js';
 import { isAxle, isOrchard, isLaurelGate } from './scenario.js';
 // Opening orders are ordinary player commands. Once accepted there is no AI
 // controlling the platoon, and the usual pause, undo and replay rules apply.
 export const openings = isLaurelGate ? [
-  { id: 'highline_hook', name: 'Highline Hook', detail: 'Fast mechanized hook up the concealed North Bypass to seize VL-2 Overlook while infantry pin the Riverfront.' },
-  { id: 'gorge_breach', name: 'Gorge Breach', detail: 'Concentrate armor and thermobaric breach teams on US-441 to smoke and crack Laurel Gate Arch.' },
-  { id: 'double_envelopment', name: 'Double Envelopment', detail: 'Synchronized 3-lane push: BTR/Recon on North Bypass, MBT/Breach on Laurel Gate, Scouts/Rifles down Mynatt Ravine.' }
+  { id: 'highline_hook', name: 'Highline Hook', detail: 'Send the column up Highline. Scouts and the missile team hold the Riverfront.' },
+  { id: 'gorge_breach', name: 'Gorge Breach', detail: 'One timed smoke mission, if ready, covers the tank at the Arch. Suppress the north bunker as the breach teams approach.' },
+  { id: 'double_envelopment', name: 'Double Envelopment', detail: 'Recon takes the Riverfront. Armor circles over Highline while scouts and rifles follow Mynatt Ravine.' }
 ] : isAxle ? [
   {id:'fork',name:'Secure fork',detail:'Take the church and nearby houses. Watch for patrol reports before choosing a road.'},
   {id:'west',name:'Scout west',detail:'Armor and scouts stop at the mill bend. Infantry hold the Fork. Order the push to West Depot when ready.'},
@@ -45,14 +48,14 @@ export function openingOrders(state, faction, kind, pending, committed) {
       const [vl1, vl2, vl3, vl4] = state.vls;
       if (kind === 'highline_hook') {
         goal = (u.modelKey === 'atgm' || u.variant === 'scout') ? vl1 : vl2;
+      } else if (u.variant === 'scout' || u.typeId === 'otf_rifle') {
+        goal = vl4;
       } else if (kind === 'gorge_breach') {
-        goal = u.variant === 'recon' ? vl2 : vl3;
-      } else {
-        // double_envelopment
-        if (u.variant === 'recon' || u.modelKey === 'btr' || u.modelKey === 'ifv') goal = vl2;
-        else if (u.variant === 'scout') goal = vl4;
-        else if (u.modelKey === 'atgm') goal = vl1;
+        if (['btr', 'ifv', 'atgm'].includes(u.modelKey)) goal = vl2;
+        else if (u.modelKey === 'breach' && !groups.has(vl1)) goal = vl1;
         else goal = vl3;
+      } else {
+        goal = u.variant === 'recon' ? vl1 : vl2;
       }
     } else if (isAxle) {
       const screen = u.isVehicle || u.variant === 'scout';
@@ -74,26 +77,35 @@ export function openingOrders(state, faction, kind, pending, committed) {
     if (!groups.has(goal)) groups.set(goal, []);
     groups.get(goal).push(u.id);
   }
-  return [...groups].flatMap(([goal, unitIds]) => {
+  const orders = [...groups].flatMap(([goal, unitIds]) => {
     const move = {
       cmd: 'ORDER_UNITS', faction, orderType: 'ATTACK_MOVE', unitIds,
       x: goal.x, z: goal.z, ...(goal.id ? {objectiveId:goal.id} : {}),
       facingYaw: isLaurelGate ? (south ? Math.PI * 0.5 : -Math.PI * 0.5) : (sign > 0 ? Math.PI : 0)
     };
     if (isLaurelGate) {
-      if (goal.id === 'vl2' && south) {
-        return [
-          { ...move, objectiveId: undefined, x: -340, z: -225 },
-          { ...move, objectiveId: undefined, x: -200, z: -242, queue: true },
-          { ...move, queue: true }
-        ];
-      }
-      if (goal.id === 'vl4' && south) {
-        return [
-          { ...move, objectiveId: undefined, x: -110, z: 212 },
-          { ...move, objectiveId: undefined, x: 135, z: 208, queue: true },
-          { ...move, queue: true }
-        ];
+      if (!south) return [move];
+      // Formation offsets can put the outer file on the cliff. Follow the
+      // road in single file, then let objective defense spread the group.
+      const bends = goal.id === 'vl2' ? [[-385, -120], [-340, -225], [-200, -242], [-35, -214]]
+        : goal.id === 'vl3' ? [[-204, 10], [-85, 6], [-28, 6]]
+        : goal.id === 'vl4' ? [[-295, 212], [-110, 212], [135, 208]] : null;
+      if (bends) {
+        const legs = unitIds.flatMap(id => {
+          const u = state.units.find(unit => unit.id === id);
+          const crossTownBridge = goal.id === 'vl4' && u.z < riverCenterZ(u.x);
+          // Enter the highway west of the lodge when coming off the northern
+          // slope. The direct diagonal puts armor in the infantry column.
+          const joinHighway = goal.id === 'vl3' && u.isVehicle && u.z < -75;
+          const path = crossTownBridge ? [[-368, 178], [-365, 196], [-361, 214], ...bends]
+            : joinHighway ? [[-235, 10], ...bends] : bends;
+          return path.map(([x, z], index) => ({
+            ...move, objectiveId: undefined, unitIds: [id], x, z, queue: index > 0,
+            orderType: (goal.id === 'vl4' && x < 0 || goal.id === 'vl2' && x < -100 ||
+              joinHighway && index === 0) ? 'FAST_MOVE' : 'ATTACK_MOVE'
+          }));
+        });
+        return [...legs, { ...move, queue: true }];
       }
       return [move];
     }
@@ -103,4 +115,21 @@ export function openingOrders(state, faction, kind, pending, committed) {
     // the trees before turning toward the far flag.
     return [{ ...move, objectiveId:undefined, x: 175 * sign, z: 155 * sign }, { ...move, queue: true }];
   });
+  if (isLaurelGate && south && kind === 'gorge_breach' && groups.has(state.vls[2])) {
+    const support = state.factions[faction].offmap;
+    const reserved = pending.some(c => c.cmd === 'CALL_OFFMAP' && c.strikeKind === 'smoke' && c.faction === faction);
+    if (support.smoke > 0 && support.smokeCooldown <= 0 && !reserved) {
+      // Budget for the lead vehicle's approach via the road junction. A
+      // screen at time zero would dissipate while the tank is still in town.
+      const column = groups.get(state.vls[2]);
+      const lead = state.units.find(u => column.includes(u.id) && u.isVehicle);
+      const approach = !lead ? 0 : lead.z < -75
+        ? Math.hypot(lead.x + 235, lead.z - 10) + 191
+        : Math.hypot(lead.x + 204, lead.z - 10) + 160;
+      const impactSec = lead ? Math.min(60, Math.max(8, Math.round(approach / 8))) : 60;
+      const delayTicks = (impactSec - strikeProfile(faction, 'smoke').delaySec) * SIM_TICK_RATE;
+      orders.push({ cmd: 'CALL_OFFMAP', faction, unitIds: [], strikeKind: 'smoke', x: 0, z: 6, delayTicks });
+    }
+  }
+  return orders;
 }

@@ -3,6 +3,7 @@ import { markObjective } from './objectiveOrders.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
 import { assaultSeconds, canAssaultVehicle, hasContact } from './armor.js';
@@ -142,7 +143,8 @@ export function initPlayableGame(rootEl) {
   let cutawayAll = false;
   let targetingMode = null;
   let briefingOpen = true;
-  let activeDeployPreset = 'default';
+  let activeDeployPreset = isLaurelGate ? null : 'default';
+  const gatePlans = { left_flank: 'highline_hook', center: 'gorge_breach', default: 'double_envelopment' };
   let deployGesture = null;
   let pressedHouse = null;
   let transportHover = null;
@@ -231,7 +233,7 @@ export function initPlayableGame(rootEl) {
               <span class="muted">|</span>
               <strong id="hud-clock">${formatClock(MATCH_DURATION_SEC)}</strong>
             </div>
-            <span id="territory" aria-label="${isAxle?'Convoy objective':'Your objective points and ticket trend'}"></span>
+            <span id="territory" aria-label="${isAxle ? 'Convoy objective' : isLaurelGate ? 'Breakthrough phase and objective hold times' : 'Your objective points and ticket trend'}"></span>
           </div>
 
           <div class="hud-cluster hud-interactive" id="hud-vl-bar" aria-label="${isAxle?'Convoy locations':'Victory Locations'}"></div>
@@ -260,7 +262,7 @@ export function initPlayableGame(rootEl) {
             <button type="button" class="btn btn-primary" id="btn-start-battle-now">▶ START BATTLE</button>
             <button type="button" class="btn" id="btn-open-req-shop" ${isAxle ? 'hidden' : ''}>Edit force</button>
           </div>
-          <span id="deploy-hint-text">Drag or right-click to place · Right-drag to aim &amp; check LOS · Click a house to garrison · Right-click a carrier to pre-board</span>
+          <span id="deploy-hint-text">${isLaurelGate ? 'Formations place units only · Right-click to adjust · Press P after starting to review and issue orders' : 'Drag or right-click to place · Right-drag to aim &amp; check LOS · Click a house to garrison · Right-click a carrier to pre-board'}</span>
         </div>
         <div class="transport-hover-tip" id="transport-hover-tip" hidden role="status" aria-live="polite"></div>
 
@@ -273,7 +275,7 @@ export function initPlayableGame(rootEl) {
         <div class="game-radio-feed" id="game-radio-feed" aria-live="polite"></div>
 
         ${isAxle ? '<section id="convoy-panel" class="hud-interactive" aria-label="Dispatch fuel trucks"></section>' : ''}
-        <nav id="platoon" class="hud-interactive" aria-label="Platoon roster"></nav>
+        <nav id="platoon" data-map="${mapId}" class="hud-interactive" aria-label="Platoon roster"></nav>
         <!-- Bottom-Left Unit Inspector -->
         <aside class="game-hud-inspector hud-interactive" id="game-hud-inspector" aria-label="Selected Unit Inspector"></aside>
 
@@ -649,6 +651,20 @@ export function initPlayableGame(rootEl) {
     coach.querySelector('#coach-step').textContent = (step+1) + ' / 4   ' + heading;
     coach.querySelector('#coach-copy').textContent = hint;
     coach.querySelector('#coach-close').textContent = step === 3 ? 'Finish' : 'End guide';
+  }
+
+  // Fit the actual deployment, including the rear mortar and the two flank
+  // parties. Keep the front rank below the placement panel at either scale.
+  function frameGateDeployment(own) {
+    if (!renderer || !own.length) return;
+    const sign = playerFaction === 'orelia' ? 1 : -1;
+    const xs = own.map(u => u.x), zs = own.map(u => u.z);
+    const depth = Math.max(...xs) - Math.min(...xs);
+    const width = Math.max(...zs) - Math.min(...zs);
+    const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16/9;
+    const height = clamp(Math.max((depth + 28) / .32, (width + 32) / (.42 * aspect)), 145, 550);
+    renderer.framePosition((Math.min(...xs) + Math.max(...xs)) / 2 + sign * height * .052,
+      (Math.min(...zs) + Math.max(...zs)) / 2, height, -sign * Math.PI / 2);
   }
 
   function frameSelection() {
@@ -1466,7 +1482,7 @@ export function initPlayableGame(rootEl) {
     briefingOpen = false;
     briefingModalEl.hidden = true;
     deployBarEl.hidden = mode === 'replay' || state.phase !== 'deploy';
-    setActiveDeployPreset('default');
+    setActiveDeployPreset(isLaurelGate ? null : 'default');
 
     if (!renderer) initRenderer();
     renderer?.setMenu(false);
@@ -1488,8 +1504,8 @@ export function initPlayableGame(rootEl) {
       const height = clamp(138 / aspect, 88, 135);
       if (isLaurelGate && !checkpoint) {
         const yaw = south ? -Math.PI * 0.5 + 0.22 : Math.PI * 0.5 - 0.22;
-        if (state.phase === 'deploy') renderer?.framePosition(cx, cz, 190, yaw);
-        else renderer?.framePosition(cx + (south ? 42 : -42), cz, clamp(150 / aspect, 102, 152), yaw);
+        if (state.phase === 'deploy') frameGateDeployment(own);
+        else renderer?.framePosition(lead.x + (south ? 13 : -13), lead.z, clamp(194 / aspect, 128, 164), yaw);
       } else if (isAxle && !checkpoint) {
         if (state.phase === 'deploy') renderer?.framePosition(cx, cz, 245, -.13);
         else renderer?.framePosition(-30, 166, 515, -.13);
@@ -1675,6 +1691,9 @@ export function initPlayableGame(rootEl) {
       }
       if (t === 'DEPLOY_PRESET_APPLIED' && ev.faction === playerFaction) {
         setActiveDeployPreset(ev.presetId);
+        if (isLaurelGate && state.phase === 'deploy') {
+          frameGateDeployment(state.units.filter(u => u.alive && !u.carrierId && u.faction === playerFaction));
+        }
         clearTransportHover();
       } else if (t === 'BOARD_APPROACH' && ev.faction === playerFaction) {
         const team = state.units.find(u => u.id === (ev.teamId || ev.unitId));
@@ -1993,18 +2012,27 @@ export function initPlayableGame(rootEl) {
       drivers.render(state,pendingLocalCmds,mode==='replay'||state.done,paused);
     } else {
       const trend = situation(state,playerFaction);
-      const forecast = ticketForecast(state);
-      const losing = forecast?.side === 'orelia' ? 'OTF' : 'SGA';
-      const btHold = isLaurelGate && state.breakthrough?.gateAndCitadelHoldTicks > 0
-        ? Math.max(0, Math.ceil(45 - state.breakthrough.gateAndCitadelHoldTicks / SIM_TICK_RATE))
-        : null;
-      territory.textContent = btHold !== null
-        ? `Breakthrough hold · ${btHold}s`
-        : trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
+      if (isLaurelGate && state.breakthrough) {
+        const bt = state.breakthrough;
+        const gate = Math.ceil(GATE_CITADEL_HOLD_SEC - bt.gateAndCitadelHoldTicks / SIM_TICK_RATE);
+        const flags = Math.ceil(FOUR_VL_HOLD_SEC - bt.fourVlHoldTicks / SIM_TICK_RATE);
+        const clocks = [];
+        if (bt.gateAndCitadelHoldTicks) clocks.push('Gate + lodge ' + Math.max(0, gate) + 's');
+        if (bt.fourVlHoldTicks) clocks.push('4 flags ' + Math.max(0, flags) + 's');
+        const phase = ['Riverfront', 'Park Gate', 'Counterattack'][bt.chapter - 1];
+        territory.textContent = state.done ? 'Final' : clocks.length ? clocks.join(' · ')
+          : phase + ' · OTF ' + state.factions.orelia.vlsHeld + '/5';
+        territory.title = 'Orelia must hold the gate and lodge for ' + GATE_CITADEL_HOLD_SEC +
+          ' seconds or four flags for ' + FOUR_VL_HOLD_SEC + ' seconds. Losing control resets that timer.';
+      } else {
+        const forecast = ticketForecast(state);
+        const losing = forecast?.side === 'orelia' ? 'OTF' : 'SGA';
+        territory.textContent = trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
           ? losing + ' out ~' + formatClock(forecast.seconds)
           : state.done ? 'Final' : trend.flow);
-      territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
-        ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
+        territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
+          ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
+      }
       territory.dataset.trend = Math.sign(trend.margin);
       scoreOreliaEl.title = `Orelia · ${oTickets} tickets · ${state.factions.orelia.score} objective points`;
       scoreSeveriaEl.title = `Severia · ${sTickets} tickets · ${state.factions.severia.score} objective points`;
@@ -2583,7 +2611,10 @@ export function initPlayableGame(rootEl) {
   }
   function toggleOpening() {
     if (proposal) setMapOpen(false);
-    else if (mode === 'ai' && state.phase === 'battle') previewOpening(openings[0].id);
+    else if (mode === 'ai' && state.phase === 'battle') {
+      const match = isLaurelGate && playerFaction === 'orelia' && gatePlans[activeDeployPreset];
+      previewOpening(match || openings[0].id);
+    }
   }
   openingToggle.onclick = toggleOpening;
   for (const btn of desk.querySelectorAll('[data-opening]')) btn.onclick = () => previewOpening(btn.dataset.opening);
@@ -3789,7 +3820,7 @@ export function initPlayableGame(rootEl) {
   window.addEventListener('keydown', onKeyDown);
 
   function framePreview() {
-    if (isLaurelGate) renderer?.framePosition(12, 6, 94, -1.16);
+    if (isLaurelGate) renderer?.framePosition(-17, 4, 24, -1.17);
     else if (isAxle) renderer?.framePosition(0,64,110,-.22);
     else if (isOrchard) renderer?.framePosition(-46, -6, 74, -.30);
     else renderer?.framePosition(-12, 49, 63, Math.PI / 3.7);
@@ -3812,7 +3843,7 @@ export function initPlayableGame(rootEl) {
       return;
     }
     if (isLaurelGate) {
-      const patrol = { tank: [-68, 8], ifv: [-96, 10], btr: [-120, 6], breach: [-52, -2], infantry: [-56, 16] };
+      const patrol = { tank: [-37, 5], ifv: [-58, 10], btr: [-76, 6], breach: [-38, 11], infantry: [-41, 0] };
       const kept = new Set();
       state.units = state.units.filter(u => {
         if (u.faction !== 'orelia' || u.variant || !patrol[u.modelKey] || kept.has(u.modelKey)) return false;
@@ -3854,7 +3885,7 @@ export function initPlayableGame(rootEl) {
           initRenderer();
           syncRendererFull();
           framePreview();
-          renderer?.setMenu(true);
+          renderer?.setMenu(true, !!briefingModalEl.querySelector('.bridge-feed'));
         }
         if (renderer) renderer.suspended = false;
         refreshIdleDeployPreview();

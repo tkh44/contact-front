@@ -994,3 +994,34 @@
 .brief-head .missions a {
   padding-inline: clamp(.52rem, 1.15cqi, 1.35rem);
 }
+
+/* Keep both recon views and all launch controls on screen on compact displays. */
+@container (block-size < 49rem) and (inline-size >= 55rem) {
+  .brief-board[data-map="laurelgate"] {
+    --hdr: clamp(3rem, 7.5cqb, 3.65rem);
+    --v: clamp(.34rem, .9cqb, .48rem);
+  }
+  .brief-board[data-map="laurelgate"] .brief-tasks button { padding-block: .32rem; }
+  .brief-board[data-map="laurelgate"] .launch-orders .launch { padding-block: .64rem; }
+  .brief-board[data-map="laurelgate"] .brief-copy { justify-content: center; }
+}
+
+#platoon[data-map="laurelgate"] {
+  --row: clamp(1.96rem, (100cqb - var(--header-end) - var(--details) - var(--foot) - var(--gutter) - 1.5rem) / 13, 2.94rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-muted) var(--ink);
+}
+#platoon[data-map="laurelgate"] .squad { padding-block: .06rem; gap: .04rem .48rem; }
+
+/* In the stacked briefing, the tactical survey lives below the launch panel.
+   Keep a view of the actual crossing above the fold on compact displays. */
+@container (inline-size < 55rem) {
+  .brief-board[data-map="laurelgate"] .brief-copy:has(.choose-bank) h1::after {
+    content: "";
+    display: block;
+    block-size: clamp(8rem, 35cqi, 14rem);
+    margin-block-start: var(--v);
+    background: center 52% / cover url("../../assets/previews/laurel-gate.webp");
+  }
+}

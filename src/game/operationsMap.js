@@ -225,7 +225,11 @@ export function drawOperations(ctx, state, controls, project) {
   for (const s of state.pendingStrikes) if (s.faction === side) {
     strike(s.x,s.z,s.strikeKind,Math.max(0,(s.nextShellTick-state.tick)/controls.tickRate).toFixed(1)+' s');
   }
-  for (const cmd of pending) if (cmd.cmd === 'CALL_OFFMAP') strike(cmd.x,cmd.z,cmd.strikeKind,'Planned');
+  for (const cmd of [...pending, ...proposedOrders]) if (cmd.cmd === 'CALL_OFFMAP') {
+    const eta = strikeProfile(side,cmd.strikeKind).delaySec + (cmd.delayTicks || 0) / controls.tickRate;
+    const caption = cmd.delayTicks ? 'Smoke in ' + Math.round(eta) + ' s' : 'Planned';
+    strike(cmd.x,cmd.z,cmd.strikeKind,caption);
+  }
   if (pointer && targeting?.startsWith('OFFMAP_')) {
     const kind = targeting === 'OFFMAP_HE' ? 'he' : 'smoke';
     strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s');

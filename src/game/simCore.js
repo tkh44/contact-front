@@ -1382,29 +1382,34 @@ function canTraverseRiver(x, z, canFord, mobility = 'infantry') {
 }
 
 const lgPassableCache = new Map();
-function getLgPassableGrid(mobility, canFord) {
-  const key = mobility + ':' + (canFord ? 1 : 0);
-  if (lgPassableCache.has(key)) return lgPassableCache.get(key);
-  const grid = new Uint8Array(NODE_COUNT);
-  const wheeled = mobility === 'wheeled';
-  const vehicle = mobility !== 'infantry';
-  for (let i = 0; i < NODE_COUNT; i++) {
-    const x = gridX(i), z = gridZ(i);
-    if (!canTraverseRiver(x, z, canFord, mobility)) continue;
-    const t = getTerrainTypeAt(x, z);
-    if (t === 'water') continue;
-    if (t === 'cliff' && (vehicle || getSlopeAt(x, z) > 0.75)) continue;
-    if (t === 'footbridge' && vehicle) continue;
-    if (t === 'ford' && !canFord) continue;
-    if (wheeled) {
-      if (t === 'forest') continue;
-      if (getTerrainTypeAt(x - 1, z) === 'forest' || getTerrainTypeAt(x + 1, z) === 'forest' ||
-          getTerrainTypeAt(x, z - 1) === 'forest' || getTerrainTypeAt(x, z + 1) === 'forest') continue;
-    }
-    grid[i] = 1;
-  }
-  lgPassableCache.set(key, grid);
+function getLgPassableGrid(mobility, traversable) {
+  if (lgPassableCache.has(mobility)) return lgPassableCache.get(mobility);
+  // Cache terrain only. Destructible buildings still use the live mask.
+  const nodes = new Uint8Array(NODE_COUNT);
+  for (let i = 0; i < NODE_COUNT; i++) nodes[i] = +traversable(gridX(i), gridZ(i));
+  const grid = { nodes, edges: new Uint8Array(NODE_COUNT * 4) };
+  lgPassableCache.set(mobility, grid);
   return grid;
+}
+
+// A 2 m cliff strip can separate two legal 6 m cells. Cache each undirected
+// edge once, using the four forward offsets (E, SW, S, SE) from the lower ID.
+function lgEdgeClear(edges, i, next, traversable) {
+  const a = Math.min(i, next), b = Math.max(i, next);
+  const delta = b - a;
+  const key = a * 4 + (delta === 1 ? 0 : delta - COLS + 2);
+  if (!edges[key]) {
+    const x = gridX(a), z = gridZ(a);
+    const dx = (gridX(b) - x) / CELL, dz = (gridZ(b) - z) / CELL;
+    edges[key] = 1;
+    for (let k = 1; k < CELL; k++) {
+      if (!traversable(x + dx * k, z + dz * k)) {
+        edges[key] = 2;
+        break;
+      }
+    }
+  }
+  return edges[key] === 1;
 }
 
 // A* with a stable neighbor order. Only needed when a direct order would
@@ -1426,10 +1431,11 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     if (!canTraverseRiver(x, z, canFord, mobility)) return false;
     if (isLaurelGate) {
       const t = getTerrainTypeAt(x, z);
-      if (t === 'water') return false;
-      if (t === 'cliff' && (vehicle || getSlopeAt(x, z) > 0.72)) return false;
-      if (t === 'footbridge' && vehicle) return false;
-      if (t === 'ford' && !canFord) return false;
+      if (getSpeedMultiplierAt(x, z, mobility) <= 0) return false;
+      if (t === 'cliff' && getSlopeAt(x, z) > 0.72) return false;
+      // Allow for steering drift as the hull rounds a bend along a cliff.
+      if (vehicle && (getTerrainTypeAt(x - .65, z) === 'cliff' || getTerrainTypeAt(x + .65, z) === 'cliff' ||
+          getTerrainTypeAt(x, z - .65) === 'cliff' || getTerrainTypeAt(x, z + .65) === 'cliff')) return false;
       if (!vehicle && (getSlopeAt(x - 1.5, z) > 0.72 || getSlopeAt(x + 1.5, z) > 0.72 ||
           getSlopeAt(x, z - 1.5) > 0.72 || getSlopeAt(x, z + 1.5) > 0.72)) return false;
     }
@@ -1445,7 +1451,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     for (const wall of solids) {
       if (segmentIntersectsBox2D(a.x, a.z, b.x, b.z, wall, pad)) return false;
     }
-    const n = Math.ceil(dist2D(a.x, a.z, b.x, b.z) / 2);
+    const n = Math.ceil(dist2D(a.x, a.z, b.x, b.z) / (isLaurelGate ? .5 : 2));
     for (let j = 1; j <= n; j++) {
       if (!traversable(a.x + (b.x - a.x) * j / n, a.z + (b.z - a.z) * j / n)) return false;
     }
@@ -1454,7 +1460,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
 
   if (clear(start, goal)) return [goal];
   const mask = getBuildingMask(pad);
-  const lgGrid = isLaurelGate ? getLgPassableGrid(mobility, canFord) : null;
+  const lgGrid = isLaurelGate ? getLgPassableGrid(mobility, traversable) : null;
   function wheelCanPass(x, z) {
     // Grid nodes and edge midpoints share a half-cell lattice.
     const key = (z / (CELL / 2) + HALF_Z * 2) * COLS * 2 + x / (CELL / 2) + HALF_X * 2;
@@ -1463,24 +1469,41 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   }
   function passable(i) {
     if ((mask[i] & blocked) !== 0) return false;
-    if (isLaurelGate) return lgGrid[i] === 1;
+    if (isLaurelGate) return lgGrid.nodes[i] === 1;
     const terr = terrainGrid[i];
     if (terr === 'water' || (terr === 'forest' && mobility === 'wheeled')) return false;
     if (wheeled) return wheelCanPass(gridX(i), gridZ(i));
     return Math.abs(gridZ(i)) > 55 || traversable(gridX(i), gridZ(i));
   }
 
+  // A unit stopped on a narrow shoulder can be closer to a node on the
+  // opposite side of a cliff. Test the actual approach, allowing it to move
+  // out of the softer steering margin without crossing impassable terrain.
+  function canJoinGrid(x, z) {
+    const dx = x - start.x, dz = z - start.z;
+    const n = Math.ceil(Math.hypot(dx, dz) / .5);
+    for (let k = 1; k < n; k++) {
+      if (getSpeedMultiplierAt(start.x + dx * k / n, start.z + dz * k / n, mobility) <= 0) return false;
+    }
+    return true;
+  }
+
   function nearest(p) {
     const cx = Math.round(p.x / CELL) + HALF_X;
     const cz = Math.round(p.z / CELL) + HALF_Z;
     let best = -1, bestDist = Infinity;
-    for (let r = 0; r < Math.max(COLS, ROWS); r++) {
+    const joining = isLaurelGate && p === start;
+    const rings = joining ? 4 : Math.max(COLS, ROWS);
+    for (let r = 0; r < rings; r++) {
       for (let x = Math.max(0, cx - r); x <= Math.min(COLS - 1, cx + r); x++) {
         for (let z = Math.max(0, cz - r); z <= Math.min(ROWS - 1, cz + r); z++) {
           if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) !== r) continue;
           const i = z * COLS + x;
           const d = (p.x - gridX(i)) ** 2 + (p.z - gridZ(i)) ** 2;
-          if (d < bestDist && passable(i)) { best = i; bestDist = d; }
+          if (d < bestDist && passable(i) && (!joining || canJoinGrid(gridX(i), gridZ(i)))) {
+            best = i;
+            bestDist = d;
+          }
         }
       }
       if (bestDist < ((r + 0.5) * CELL) ** 2) break;
@@ -1537,7 +1560,8 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
         if (closed[next] || !passable(next)) continue;
         // Do not squeeze diagonally through a blocked corner.
         if (dx && dz && (!passable(i + dx) || !passable(i + dz * COLS))) continue;
-        if (wheeled && !wheelCanPass((gridX(i) + gridX(next)) / 2, (gridZ(i) + gridZ(next)) / 2)) continue;
+        if (lgGrid && !lgEdgeClear(lgGrid.edges, i, next, traversable)) continue;
+        if (!lgGrid && wheeled && !wheelCanPass((gridX(i) + gridX(next)) / 2, (gridZ(i) + gridZ(next)) / 2)) continue;
         enqueue(next, distance[i] + CELL * (dx && dz ? Math.SQRT2 : 1), i);
       }
     }
@@ -2271,6 +2295,10 @@ function processCommands(state, commands) {
       const pos = clampToMap(Number(cmdObj.x) || 0, Number(cmdObj.z) || 0, 8);
       const { caliberMm, delaySec, shellsCount, radius, scatter } = strikeProfile(faction, strikeKind);
 
+      // A scheduled opening barrage spends its charge when the plan is
+      // accepted. Its delay travels with the ordinary recorded command.
+      const delayTicks = isLaurelGate && strikeKind === 'smoke' && Number.isSafeInteger(cmdObj.delayTicks)
+        ? Math.max(0, Math.min(cmdObj.delayTicks, 60 * SIM_TICK_RATE)) : 0;
       state.pendingStrikes.push({
         id: `strike_${state.nextEntityId++}`,
         faction,
@@ -2280,7 +2308,7 @@ function processCommands(state, commands) {
         z: pos.z,
         radius, scatter,
         shellsLeft: shellsCount,
-        nextShellTick: state.tick + Math.round(delaySec * SIM_TICK_RATE)
+        nextShellTick: state.tick + delayTicks + Math.round(delaySec * SIM_TICK_RATE)
       });
 
       state.events.push({
@@ -2291,7 +2319,7 @@ function processCommands(state, commands) {
         x: pos.x,
         y: getElevationAt(pos.x, pos.z),
         z: pos.z,
-        impactDelaySec: delaySec
+        impactDelaySec: delaySec + delayTicks / SIM_TICK_RATE
       });
       if (cmdObj.aiTag) recordFactionTactic(state, cmdObj);
       continue;

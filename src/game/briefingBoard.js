@@ -180,9 +180,9 @@ export function boardMarkup(side, saveLabel, locations = null) {
         <div class="launch-orders">
           ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : isAxle ? `
             <button class="launch" id="quick-battle">Start escort ${icon('arrow')}</button>
-            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical deploy <small>Place units</small></span></button>` : `
+            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical Deployment</span></button>` : `
             <button class="launch" id="${isOrchard ? 'guided-battle' : 'quick-battle'}">${isOrchard ? 'Guided battle' : 'Deploy platoon'} ${icon('arrow')}</button>
-            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical deploy <small>Place units</small></span></button>
+            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical Deployment</span></button>
             <button id="custom-battle">${icon('sliders')}Plan deployment</button>
             ${isOrchard ? `<button id="quick-battle">${icon('arrow')}Deploy platoon</button>`
               : `<button id="guided-battle">${icon('guide')}Guided battle</button>`}`}
@@ -198,8 +198,17 @@ export function connectBoard(root, side, onCameraChange) {
   const text = board.querySelector('.recon-tip p');
   const heading = board.querySelector('.recon-tip b');
   let active = null;
+  // Crossing into the stacked layout hides the toggle. Restore the survey so
+  // the map beneath the briefing stays visible and keyboard-accessible.
+  const cameraLayout = isLaurelGate && view && typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(() => {
+      if (!board.isConnected) cameraLayout.disconnect();
+      else if (window.getComputedStyle(view).display === 'none') switchView(false);
+    }) : null;
   function switchView(live) {
     if (!view) return;
+    if (live) cameraLayout?.observe(board);
+    else cameraLayout?.disconnect();
     onCameraChange?.(live);
     board.classList.toggle('bridge-feed', live);
     view.setAttribute('aria-pressed',String(live));
@@ -207,6 +216,11 @@ export function connectBoard(root, side, onCameraChange) {
     board.querySelector('.brief-photo').inert = live;
   }
   if (view) view.onclick = () => switchView(!board.classList.contains('bridge-feed'));
+  // Keep the in-battle briefing on the survey. On narrow displays the board
+  // stacks below the mission text, outside the live canvas.
+  if (isLaurelGate && view) {
+    switchView(window.getComputedStyle(board.querySelector('.brief-map')).position !== 'relative');
+  }
   const controls = board.querySelectorAll('[data-task],[data-site]');
   for (const control of controls) control.onclick = () => {
     switchView(false);

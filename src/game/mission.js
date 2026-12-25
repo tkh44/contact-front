@@ -87,7 +87,7 @@ const escort = {
 };
 
 export const laurelGateSites = [
-  ['Riverfront Bridgehead', 492, 532, 'Contested alpine town edge. Seize the motels to unlock mortar counter-battery and the steel footbridge into Mynatt Ravine.'],
+  ['Riverfront Bridgehead', 492, 532, 'Use the inn and shops to cover the river road. A footbridge south of the inn leads to the old farm and Mynatt Ravine.'],
   ['Highline Overlook', 858, 180, '+22 m north ridge terrace reached via the concealed reverse-slope Bypass. Grants over-canopy LOS onto Laurel Gate rear and Y-Merge Bridge.'],
   ['Laurel Gate Arch', 820, 458, 'The 140 m US-441 gorge throat: Stone Gateway Arch, CCC Double-Arch Bridge, pillboxes B1-B2, and a dug-in 100mm AT gun. Smoke before breaching.'],
   ['East Shoulder Bastion', 997, 596, '+16.5 m wooded south knob anchoring B3. Infiltrate via Mynatt Ravine outside its watch arc to collapse the southern kill-box.'],
@@ -100,14 +100,14 @@ const laurelGateMission = {
     side: 'Republic of Orelia',
     callsign: 'Kestrel',
     time: '06:42',
-    sector: 'Smoky Mountain Gateway · West Approach',
-    heading: 'Break the Smoky Mountain Gateway',
-    situation: 'Severian mountain troops have fortified the National Park throat with interlocking pillboxes, zig-zag trenches, and a 100mm AT gun covering the CCC Stone Bridge. Frontal armor rushes without smoke are suicide — combine 82mm smoke, thermobaric breach teams, the concealed North Highline Bypass, and Mynatt Ravine.',
-    intent: 'Hold Laurel Gate Arch + Sugarlands Citadel for 45 seconds (or 4 of 5 VLs for 90 seconds) before time or tickets expire.',
+    sector: 'Smokies · West approach',
+    heading: 'Open the mountain road',
+    situation: 'Our relief column is trapped west of town. Severia commands the bridge from Sugarlands Lodge. Open the pass before their reserve arrives.',
+    intent: 'Hold gate and lodge for 45s, or four flags for 90s.',
     tasks: [
-      { vl: 0, label: 'Riverfront Bridgehead', detail: 'Push through the forward screen and secure town rooftops for overwatch.' },
-      { vl: 1, label: 'Highline Overlook', detail: 'Send fast armor up the concealed North Bypass to seize +22 m plunging LOS.' },
-      { vl: 2, label: 'Laurel Gate → Citadel', detail: 'Smoke the 100mm AT gun & bunkers, clear with thermobarics, and storm Sugarlands Citadel.' }
+      { vl: 0, label: 'Riverfront Bridgehead', detail: 'Take the riverfront buildings and watch the road.' },
+      { vl: 1, label: 'Highline Overlook', detail: 'Take the ridge or flank through Mynatt Ravine.' },
+      { vl: 2, label: 'Laurel Gate → Citadel', detail: 'Smoke the guns. Clear the way for armor.' }
     ],
     intel: 'Bunkers have 0.90 cover inside ±72° embrasure arcs — thermobaric Breach teams cut bunker cover by 55%. Expect a mobile reserve when VL-2 or VL-3 falls.'
   },
@@ -116,14 +116,14 @@ const laurelGateMission = {
     side: 'Severian Federation',
     callsign: 'Rook',
     time: '06:42',
-    sector: 'Smoky Mountain Gateway · Sugarlands Citadel',
+    sector: 'Smokies · Sugarlands',
     heading: 'Hold the Park Gateway',
-    situation: 'Orelian breakthrough armor is staging along the riverfront strip. Delay them with your forward screen, punish unsmoked charges inside the 210 m Laurel Gate kill-box, and commit your Motor Pool reserve against whichever flank cracks first.',
-    intent: 'Deny Breakthrough for 15 minutes while holding Sugarlands Citadel, or bleed the attacker to zero tickets.',
+    situation: 'Orelian armor has reached town. Your column is still crossing the pass behind Sugarlands Lodge. Delay them at the river, then fall back to the gate.',
+    intent: 'Hold for 15 minutes or exhaust Orelia’s tickets.',
     tasks: [
-      { vl: 2, label: 'Laurel Gate Arch', detail: 'Hold fire until < 210 m. Interlock B1, B2, and the 100mm AT gun across the stone bridge.' },
-      { vl: 1, label: 'Highline Overlook', detail: 'Guard the +22 m Bypass ridge with ATGM and rifle overwatch.' },
-      { vl: 4, label: 'Sugarlands Citadel', detail: 'Fall back elastically under smoke and counterattack with the Motor Pool reserve.' }
+      { vl: 2, label: 'Laurel Gate Arch', detail: 'Cover the bridge from both pillboxes.' },
+      { vl: 1, label: 'Highline Overlook', detail: 'Watch the ridge road for armored scouts.' },
+      { vl: 4, label: 'Sugarlands Citadel', detail: 'Use smoke to regroup at the lodge.' }
     ],
     intel: 'Steep granite cliffs channel enemy vehicles onto US-441 and the North Bypass. Watch Mynatt Ravine for dismounted flankers.'
   }

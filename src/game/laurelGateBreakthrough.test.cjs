@@ -111,3 +111,94 @@ test('Laurel Gate triggers odd-seed ERA MBT reserve and maintains zero terrain/N
   const frontalWins = [2026, 2027, 3010, 3011].filter((s) => runBattle(s, 'frontal_charge').state.winner === 'orelia').length;
   assert.ok(frontalWins <= 1, `Naive frontal charge won ${frontalWins}/4 (expected <= 1/4)`);
 });
+
+test('Mynatt opening and AI both stage scouts and two rifle squads behind the pavilion', () => {
+  const { openingOrders } = require('./openingOrders.js');
+  const st = sim.createGameState({ seed: 2026, autoStartBattle: true });
+  const expected = st.units.filter(u => ['otf_scout', 'otf_rifle'].includes(u.typeId));
+  assert.equal(expected.length, 3);
+  const orders = openingOrders(st, 'orelia', 'double_envelopment', [], new Set());
+  const south = orders.filter(c => c.objectiveId === 'vl4');
+  assert.deepEqual(south.flatMap(c => c.unitIds), expected.map(u => u.id));
+  for (const u of expected) {
+    const route = orders.filter(c => c.unitIds.includes(u.id));
+    assert.deepEqual(route.slice(-4).map(c => [c.x, c.z]), [[-295, 212], [-110, 212], [135, 208], [118, 104]]);
+    if (u.z < 190) assert.deepEqual(route.slice(0, 3).map(c => [c.x, c.z]), [[-368, 178], [-365, 196], [-361, 214]]);
+    else assert.equal(route.length, 4);
+    assert.ok(!route[0].queue && route.slice(1).every(c => c.queue));
+  }
+  sim.stepGameState(st, []);
+  const aiOrders = ai.computeAiCommands(st, 'orelia', { doctrine: 'double_envelopment' });
+  for (const u of expected) {
+    const route = aiOrders.filter(c => c.unitIds?.includes(u.id) && c.cmd === 'ORDER_UNITS');
+    assert.equal(route.at(-1).objectiveId, 'vl4');
+    if (u.z < 190) assert.deepEqual([route[0].x, route[0].z], [-295, 212]);
+  }
+});
+
+test('Gorge Breach previews and spends one available smoke mission, without double-booking support', () => {
+  const { openingOrders } = require('./openingOrders.js');
+  const st = sim.createGameState({ seed: 2026, autoStartBattle: true });
+  const support = st.factions.orelia.offmap;
+  const orders = (pending = []) => openingOrders(st, 'orelia', 'gorge_breach', pending, new Set());
+  const smoke = c => c.cmd === 'CALL_OFFMAP' && c.strikeKind === 'smoke';
+  const before = support.smoke;
+  const first = orders();
+  assert.equal(first.filter(smoke).length, 1);
+  assert.equal(support.smoke, before);
+  assert.equal(orders(first.filter(smoke)).filter(smoke).length, 0);
+  support.smoke = 0;
+  assert.equal(orders().filter(smoke).length, 0);
+  support.smoke = before;
+  support.smokeCooldown = 2;
+  assert.equal(orders().filter(smoke).length, 0);
+  support.smokeCooldown = 0;
+  sim.stepGameState(st, first);
+  assert.equal(support.smoke, before - 1);
+  const strike = st.pendingStrikes.filter(s => s.strikeKind === 'smoke');
+  assert.equal(strike.length, 1);
+  assert.equal(strike[0].nextShellTick, first.find(smoke).delayTicks + 3 * sim.SIM_TICK_RATE);
+  assert.ok(strike[0].nextShellTick >= 25 * sim.SIM_TICK_RATE);
+  assert.ok(Math.hypot(strike[0].x - st.vls[2].x, strike[0].z - st.vls[2].z) <= st.vls[2].radius);
+});
+
+test('An idle reserve shifts from a secured Highline to an attacked ravine', () => {
+  for (const seed of [2026, 2027]) {
+    const st = sim.createGameState({ seed, autoStartBattle: true });
+    sim.stepGameState(st, []);
+    Object.assign(st.breakthrough, { chapter: 3, reserveTriggered: true, reserveTargetLane: 'bypass' });
+    st.vls[3].attacked = true;
+    const orders = ai.computeAiCommands(st, 'severia');
+    const response = orders.filter(c => c.aiTag === 'regroup_counterattack');
+    const armor = st.units.find(u => u.isReserve && u.isVehicle && u.mobility !== 'wheeled');
+    assert.ok(response.some(c => c.unitIds.includes(armor.id) && c.objectiveId === 'vl4'));
+    assert.ok(!response.some(c => c.objectiveId === 'vl2'));
+  }
+});
+
+test('Highline armor follows the road in single file and spreads out at the Overlook', () => {
+  const { openingOrders } = require('./openingOrders.js');
+  const st = sim.createGameState({ seed: 2026, autoStartBattle: true });
+  const orders = openingOrders(st, 'orelia', 'highline_hook', [], new Set());
+  for (const unit of st.units.filter(u => u.faction === 'orelia' && u.isVehicle)) {
+    const legs = orders.filter(c => c.unitIds.includes(unit.id));
+    assert.equal(legs.at(-1).objectiveId, 'vl2');
+    assert.ok(legs.slice(0, -1).every(c => c.unitIds.length === 1));
+    assert.deepEqual(legs.slice(0, -1).map(c => [c.x, c.z]), [[-385, -120], [-340, -225], [-200, -242], [-35, -214]]);
+  }
+});
+
+test('The delayed Arch screen is still live when a player-ordered tank enters the capture ring', () => {
+  const { openingOrders } = require('./openingOrders.js');
+  const st = sim.createGameState({ seed: 2026, autoStartBattle: true });
+  const orders = openingOrders(st, 'orelia', 'gorge_breach', [], new Set());
+  const tank = st.units.find(u => u.typeId === 'otf_tank');
+  const gate = st.vls[2];
+  while (st.timeSec < 90 && tank.alive && Math.hypot(tank.x - gate.x, tank.z - gate.z) > gate.radius) {
+    const commands = st.tick === 0 ? [...orders] : [];
+    commands.push(...ai.computeAiCommands(st, 'severia'));
+    sim.stepGameState(st, commands);
+  }
+  assert.ok(tank.alive && Math.hypot(tank.x - gate.x, tank.z - gate.z) <= gate.radius);
+  assert.ok(st.smokes.some(s => s.faction === 'orelia' && Math.hypot(s.x - gate.x, s.z - gate.z) < gate.radius));
+});
