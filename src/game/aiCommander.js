@@ -1,6 +1,7 @@
 import { clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { isOrchard, isLaurelGate } from './scenario.js';
+import { riverCenterZ } from './laurelGateData.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Only stepGameState applies orders and updates faction memory.
@@ -518,9 +519,9 @@ function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyI
     if (u.x > (u.isVehicle ? -85 : -115) || t.withdrawCooldown[u.id] > state.tick ||
         (u.waypoints.length && ['FALLBACK', 'REVERSE'].includes(u.order))) continue;
     const nearby = enemies.filter((e) => distance(u, e) <= 185).sort((a, b) => distance(u, a) - distance(u, b));
-    const pressured = u.hp < u.maxHp * 0.68 || u.suppression >= 30 || u.moraleState !== 'Stable' ||
+    const pressured = u.hp < u.maxHp * 0.86 || u.suppression >= 30 || u.moraleState !== 'Stable' ||
       vl1.contested || vl1.owner === 'orelia' ||
-      (state.timeSec >= 6 && nearby.some(e => e.x > -250 && distance(u, e) <= (u.isVehicle ? 145 : 120))) ||
+      (state.timeSec >= 6 && nearby.some(e => distance(u, e) <= (u.isVehicle ? 185 : 120))) ||
       (state.timeSec >= 55 && enemies.some((e) => e.x > -210));
     if (!pressured) continue;
 
@@ -537,7 +538,7 @@ function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyI
     } else {
       smokeUsed = lgRequestSmoke(state, faction, allies, cmds, offmap, smokePt, flags);
     }
-    const rally = u.isVehicle ? { x: -73, z: 10 } : { x: -110, z: 74 };
+    const rally = u.isVehicle ? { x: -54, z: -20 } : { x: -110, z: 74 };
     cmds.push({
       cmd: 'ORDER_UNITS', faction, unitIds: [u.id],
       orderType: u.isVehicle ? 'REVERSE' : 'FALLBACK',
@@ -980,7 +981,11 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
       }
       if (vl4.owner !== faction) {
         if (distance(u, vl4) <= 24 || controlsObjective(state, vl4, u)) continue;
-        const pts = u.x < -235 && u.z < 190 ? [{ x: -295, z: 212 }, ...ravineRouteToVl4]
+        // Stay on the town bridge. A direct path from the north bank can
+        // route all the way to the ford, leaving the southern wing split.
+        const pts = u.x < -235 && u.z < riverCenterZ(u.x)
+          ? [{ x: -368, z: 178 }, { x: -365, z: 196 }, { x: -361, z: 214 }, { x: -295, z: 212 }, ...ravineRouteToVl4]
+          : u.x < -235 && u.z < 190 ? [{ x: -295, z: 212 }, ...ravineRouteToVl4]
           : u.x < -160 ? ravineRouteToVl4
           : u.x < 10 ? ravineRouteToVl4.slice(2)
           : [{ x: 118, z: 104, objectiveId: 'vl4' }];

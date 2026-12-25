@@ -1025,3 +1025,10 @@
     background: center 52% / cover url("../../assets/previews/laurel-gate.webp");
   }
 }
+
+/* New reports are prepended. Keep the playfield clear on short displays. */
+@container (block-size <= 48rem) {
+  .game-hud-layer:has(#platoon[data-map="laurelgate"]) .radio-line:nth-child(n + 3) {
+    display: none;
+  }
+}

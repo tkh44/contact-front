@@ -6,7 +6,7 @@ import { isAxle, isOrchard, isLaurelGate } from './scenario.js';
 // controlling the platoon, and the usual pause, undo and replay rules apply.
 export const openings = isLaurelGate ? [
   { id: 'highline_hook', name: 'Highline Hook', detail: 'Send the column up Highline. Scouts and the missile team hold the Riverfront.' },
-  { id: 'gorge_breach', name: 'Gorge Breach', detail: 'One timed smoke mission, if ready, covers the tank at the Arch. Suppress the north bunker as the breach teams approach.' },
+  { id: 'gorge_breach', name: 'Gorge Breach', detail: 'Engineers secure the Riverfront. Breach teams flank through the north woods as the tank advances under smoke if available.' },
   { id: 'double_envelopment', name: 'Double Envelopment', detail: 'Recon takes the Riverfront. Armor circles over Highline while scouts and rifles follow Mynatt Ravine.' }
 ] : isAxle ? [
   {id:'fork',name:'Secure fork',detail:'Take the church and nearby houses. Watch for patrol reports before choosing a road.'},
@@ -52,7 +52,7 @@ export function openingOrders(state, faction, kind, pending, committed) {
         goal = vl4;
       } else if (kind === 'gorge_breach') {
         if (['btr', 'ifv', 'atgm'].includes(u.modelKey)) goal = vl2;
-        else if (u.modelKey === 'breach' && !groups.has(vl1)) goal = vl1;
+        else if (!groups.has(vl1) && (south ? u.variant === 'engineer' : u.modelKey === 'breach')) goal = vl1;
         else goal = vl3;
       } else {
         goal = u.variant === 'recon' ? vl1 : vl2;
@@ -97,11 +97,15 @@ export function openingOrders(state, faction, kind, pending, committed) {
           // Enter the highway west of the lodge when coming off the northern
           // slope. The direct diagonal puts armor in the infantry column.
           const joinHighway = goal.id === 'vl3' && u.isVehicle && u.z < -75;
-          const path = crossTownBridge ? [[-368, 178], [-365, 196], [-361, 214], ...bends]
+          // Keep the breach teams and their officer out of the tank's lane.
+          // Move quickly through the woods, then attack from the last bend.
+          const flankGate = goal.id === 'vl3' && !u.isVehicle;
+          const path = flankGate ? [[-210, -42], [-110, -62], [-36, -37]]
+            : crossTownBridge ? [[-368, 178], [-365, 196], [-361, 214], ...bends]
             : joinHighway ? [[-235, 10], ...bends] : bends;
           return path.map(([x, z], index) => ({
             ...move, objectiveId: undefined, unitIds: [id], x, z, queue: index > 0,
-            orderType: (goal.id === 'vl4' && x < 0 || goal.id === 'vl2' && x < -100 ||
+            orderType: (flankGate || goal.id === 'vl4' && x < 0 || goal.id === 'vl2' && x < -100 ||
               joinHighway && index === 0) ? 'FAST_MOVE' : 'ATTACK_MOVE'
           }));
         });
@@ -119,14 +123,14 @@ export function openingOrders(state, faction, kind, pending, committed) {
     const support = state.factions[faction].offmap;
     const reserved = pending.some(c => c.cmd === 'CALL_OFFMAP' && c.strikeKind === 'smoke' && c.faction === faction);
     if (support.smoke > 0 && support.smokeCooldown <= 0 && !reserved) {
-      // Budget for the lead vehicle's approach via the road junction. A
-      // screen at time zero would dissipate while the tank is still in town.
+      // Estimate road time at 8 m/s plus five seconds for turning and
+      // acceleration. Keep the screen up as infantry reach the north woods.
       const column = groups.get(state.vls[2]);
       const lead = state.units.find(u => column.includes(u.id) && u.isVehicle);
       const approach = !lead ? 0 : lead.z < -75
         ? Math.hypot(lead.x + 235, lead.z - 10) + 191
         : Math.hypot(lead.x + 204, lead.z - 10) + 160;
-      const impactSec = lead ? Math.min(60, Math.max(8, Math.round(approach / 8))) : 60;
+      const impactSec = lead ? Math.min(60, Math.max(8, Math.round(approach / 8) + 5)) : 60;
       const delayTicks = (impactSec - strikeProfile(faction, 'smoke').delaySec) * SIM_TICK_RATE;
       orders.push({ cmd: 'CALL_OFFMAP', faction, unitIds: [], strikeKind: 'smoke', x: 0, z: 6, delayTicks });
     }

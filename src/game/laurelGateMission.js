@@ -77,7 +77,8 @@ const oreliaSlots = [
 const severiaBaseSlots = [
   // Chapter 1: Riverfront forward screen
   { x: -158, z:   88, yaw: -Math.PI * 0.5, buildingId: 'town_river_inn',       role: 'screen',   holdFire: false },
-  { x: -196, z:   78, yaw: -Math.PI * 0.5, buildingId: null,                   role: 'screen',   holdFire: false },
+  // The patrol watches the north approach from the meadow, clear of the tank lane.
+  { x: -110, z:  -32, yaw: -Math.PI * 0.5, buildingId: null,                   role: 'screen',   holdFire: false },
   // Chapter 2: Laurel Gate kill-box, Bypass Overlook & East Shoulder Bastion
   { x:   12, z:  -34, yaw: -55  * Math.PI / 180, buildingId: 'bunker_north_gate',   role: 'gate',     holdFire: true },
   { x:   82, z:   44, yaw: -105 * Math.PI / 180, buildingId: 'bunker_south_bridge', role: 'gate',     holdFire: true },

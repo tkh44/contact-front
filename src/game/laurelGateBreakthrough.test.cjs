@@ -132,7 +132,10 @@ test('Mynatt opening and AI both stage scouts and two rifle squads behind the pa
   for (const u of expected) {
     const route = aiOrders.filter(c => c.unitIds?.includes(u.id) && c.cmd === 'ORDER_UNITS');
     assert.equal(route.at(-1).objectiveId, 'vl4');
-    if (u.z < 190) assert.deepEqual([route[0].x, route[0].z], [-295, 212]);
+    if (u.z < 190) {
+      assert.deepEqual(route.slice(0, 4).map(c => [c.x, c.z]),
+        [[-368, 178], [-365, 196], [-361, 214], [-295, 212]]);
+    }
   }
 });
 
@@ -201,4 +204,22 @@ test('The delayed Arch screen is still live when a player-ordered tank enters th
   }
   assert.ok(tank.alive && Math.hypot(tank.x - gate.x, tank.z - gate.z) <= gate.radius);
   assert.ok(st.smokes.some(s => s.faction === 'orelia' && Math.hypot(s.x - gate.x, s.z - gate.z) < gate.radius));
+});
+
+test('The covering patrol can reverse under smoke and regroup at the Gate', () => {
+  const st = sim.createGameState({ seed: 2026, autoStartBattle: true });
+  const patrol = st.units.find(u => u.lgRole === 'screen' && u.isVehicle);
+  let retreat;
+  while (st.timeSec < 45) {
+    sim.stepGameState(st, [
+      ...ai.computeAiCommands(st, 'orelia', { doctrine: 'bypass_hook' }),
+      ...ai.computeAiCommands(st, 'severia')
+    ]);
+    retreat ??= st.events.find(e => e.type === 'AI_SMOKE_WITHDRAW' && e.unitId === patrol.id);
+    if (retreat && patrol.alive && Math.hypot(patrol.x - retreat.rallyX, patrol.z - retreat.rallyZ) <= 20) {
+      assert.ok(retreat.smokeUsed);
+      return;
+    }
+  }
+  assert.fail('Expected a living patrol to reach its rally point under smoke');
 });
