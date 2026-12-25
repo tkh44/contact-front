@@ -162,7 +162,7 @@ export const trails = freezeRows([
 // Paved road segments used for elevation corridor grading
 const gradedSegments = [...roads, ...trails];
 
-// 24 / 32 Buildings (Uint32Array safe, zero road/river/trench overlaps, verified atan2(dx, dz) bunker watch arcs)
+// 31 / 32 Buildings (Uint32Array safe, zero road/river/trench overlaps, verified atan2(dx, dz) bunker watch arcs)
 // Note: battleRenderer sets group.rotation.y = -(b.rotY || 0). For bunkers whose local embrasure faces +Z,
 // setting rotY = -watchYaw points the GLB embrasure exactly along world (sin(watchYaw), cos(watchYaw))!
 function makeHouse(id, name, x, z, width = 13, depth = 9, rotY = 0, cover = 0.74, maxHp = 220, style = 'lodge') {
@@ -222,7 +222,16 @@ export const buildings = freezeRows([
     rotY: 0, cover: 0.84, maxHp: 360, garrisonable: true, passable: false
   },
   makeHouse('hq_ranger_annex', 'Sugarlands Ranger Annex', 410, -48, 15, 10, -0.08, 0.76, 240, 'lodge'),
-  makeHouse('hq_motor_pool', 'Park HQ Motor Pool', 412, 76, 16, 10, 0.04, 0.76, 240, 'depot')
+  makeHouse('hq_motor_pool', 'Park HQ Motor Pool', 412, 76, 16, 10, 0.04, 0.76, 240, 'depot'),
+  // Keep the original indices stable for building masks and replay commands.
+  // These outlying sites give squads a roof between the major flags.
+  makeHouse('parkway_diner', 'Parkway Lunch Counter', -355, -30, 15, 9, .035, .74, 220, 'baker'),
+  makeApartment('town_creek_suites', 'Creekside Suites', -308, -22, 17, 10, 2, -.03),
+  makeHouse('riverfront_boathouse', 'Riverbend Canoe Rental', -261, 69, 14, 9, -.16, .74, 220, 'station'),
+  makeHouse('highline_timber_office', 'Highline Timber Office', -199, -218, 12, 8, -.08, .74, 220, 'depot'),
+  makeHouse('mynatt_mill', 'West Prong Gristmill', -147, 184, 13, 9, -.18, .74, 220, 'depot'),
+  makeHouse('highline_fire_warden', 'Fire Warden Station', 255, -166, 12, 8, .26, .74, 220, 'station'),
+  makeHouse('orchard_packhouse', 'Apple Packing Barn', 205, 104, 13, 9, .12, .74, 220, 'depot')
 ]);
 
 // Landmark anchors exported cleanly for lg_visuals / battleRenderer / briefingBoard
@@ -238,7 +247,7 @@ export const landmarks = Object.freeze({
   ])
 });
 
-// 29 Appalachian Eastern Hemlock & Autumn Maple groves.
+// Appalachian Eastern Hemlock & Autumn Maple groves.
 // Strictly clear of all 5 wheeled roads (while carpeting Mynatt Ravine Trail & gorge walls).
 export const forests = freezeRows([
   // NW Reverse-Slope Spur woods (conceals Bypass climb; stays south of Bypass road)
@@ -275,7 +284,13 @@ export const forests = freezeRows([
   ['South Rim East Wall', 175, 284, 40, 'maple'],
   // Sugarlands Citadel flank woods
   ['Citadel NE Hemlocks', 428, -112, 30, 'hemlock'],
-  ['Citadel SE Maples', 424, 154, 34, 'maple']
+  ['Citadel SE Maples', 424, 154, 34, 'maple'],
+  ['Timber Spur', -318, -159, 19, 'maple'],
+  ['Ridge Switchback', 127, -219, 24, 'hemlock'],
+  ['Fire Tower Pines', 284, -187, 19, 'hemlock'],
+  ['Packing House Windbreak', 237, 83, 19, 'maple'],
+  ['Sugarlands Hollow', 373, 138, 22, 'hemlock'],
+  ['West Bank Maples', -244, 126, 13, 'maple']
 ].map(([name, x, z, radius, foliage], i) => ({
   id: 'forest_lg_' + i, name, x, z, radius, foliage
 })));
@@ -288,7 +303,7 @@ const propStats = {
   hedgehog: { cover: 0.32, radius: 1.6 }
 };
 
-// 54 Tactical Cover Props (strictly off paved road carriageways; >= 12 m clear lanes through chicanes)
+// Tactical Cover Props (strictly off paved road carriageways; >= 12 m clear lanes through chicanes)
 export const props = freezeRows([
   // Town staging & VL-1 Riverfront cover (10)
   ['sandbags', -328, -4, 1.55], ['sandbags', -328, 28, 1.55],
@@ -326,7 +341,13 @@ export const props = freezeRows([
   ['crates', 26, -182, 0.05],
   ['crates', 148, 28, 0.22],
   ['crates', 134, 114, -0.15],
-  ['crates', 356, 4, 0.10]
+  ['crates', 356, 4, 0.10],
+  // Short holds along the timber road, south landing and orchard turn.
+  ['wreck_truck', -166, -218, -.21], ['jersey', -155, -216, .14],
+  ['sandbags', 235, -165, .32], ['sandbags', 245, -163, .14],
+  ['sandbags', -156, 177, -.24], ['jersey', -134, 181, 1.39],
+  ['sandbags', 222, 139, -.41], ['sandbags', 227, 134, -.75],
+  ['wreck_truck', 311, 134, .58], ['sandbags', 322, 135, .43]
 ].map(([kind, x, z, rotY], i) => ({
   id: 'prop_lg_' + i, kind, x, z, rotY, ...propStats[kind]
 })));

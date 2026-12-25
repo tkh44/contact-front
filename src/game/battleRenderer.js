@@ -1,6 +1,8 @@
 import { buildLaurelCamp } from './laurelCamp.js';
 import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
-import { buildLaurelTown } from './laurelTown.js';
+import { buildLaurelTown, wornTracks } from './laurelTown.js';
+import { buildLaurelUnderstory } from './laurelUnderstory.js';
+import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, dressHouse, dressFlats } from './village.js';
 import { drawGarrison } from './garrisonView.js';
@@ -1060,7 +1062,8 @@ export class BattleRenderer {
     const { width, depth, minX, minZ } = bounds;
     const data = new Uint8Array(width * depth * 4).fill(255);
     const channels = { asphalt: 0, cobblestone: 1, mud_road: 2 };
-    for (const { kind, x1, z1, x2, z2, halfWidth } of MapData.ROAD_SEGMENTS) {
+    const segments = isLaurelGate ? [...MapData.ROAD_SEGMENTS, ...wornTracks] : MapData.ROAD_SEGMENTS;
+    for (const { kind, x1, z1, x2, z2, halfWidth } of segments) {
       const dx = x2 - x1;
       const dz = z2 - z1;
       const invLenSq = 1 / Math.max(0.001, dx * dx + dz * dz);
@@ -2242,6 +2245,8 @@ export class BattleRenderer {
       if (isLaurelGate) {
         this._woodlandScreens = this._buildLaurelGateLandscape();
         buildLaurelTown(this.worldGroup, getSurfaceY);
+        buildLaurelUnderstory(this.worldGroup, getGroundY);
+        buildLaurelMotorCourt(this.worldGroup, getSurfaceY);
         buildLaurelCamp(this.worldGroup, getSurfaceY);
         buildLaurelCheckpoint(this.worldGroup, getSurfaceY);
         dressEarthworks(this.worldGroup);
@@ -2372,10 +2377,10 @@ export class BattleRenderer {
     group.add(rec.variants.intact, rec.variants.cutaway2, rec.variants.rubbled);
     this._buildingRecords.set(b.id, rec);
 
-    // Keep the standard house cutaway and rubble states for both Mynatt buildings.
+    // Keep the standard house cutaway and rubble states for the rural buildings.
     const homestead = isLaurelGate && (
-      b.id === 'mynatt_pavilion_w' ? 'mynatt_cantilever_barn' :
-      b.id === 'mynatt_cabin_e' ? 'mynatt_log_cabin' : null
+      ['mynatt_pavilion_w', 'orchard_packhouse', 'mynatt_mill'].includes(b.id) ? 'mynatt_cantilever_barn' :
+      ['mynatt_cabin_e', 'highline_timber_office', 'highline_fire_warden'].includes(b.id) ? 'mynatt_log_cabin' : null
     );
     const landmark = homestead ||
       (b.kind === 'gateway' ? 'park_gateway_arch' :

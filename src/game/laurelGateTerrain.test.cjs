@@ -26,7 +26,11 @@ test('Laurel Gate meets map budgets, pre-owned VLs, and non-overlapping setup zo
     assert.equal(state.vls[i].capture, -100);
   }
   assert.ok(state.buildings.length <= 32, 'Uint32Array building mask cap <= 32');
-  assert.equal(state.buildings.length, 24);
+  assert.equal(state.buildings.length, 31);
+  for (const id of ['highline_timber_office', 'mynatt_mill', 'highline_fire_warden', 'orchard_packhouse']) {
+    const b = state.buildings.find(b => b.id === id);
+    assert.ok(b?.garrisonable && !b.passable, id + ' must offer real shelter');
+  }
   assert.equal(map.CROSSINGS.length, 5);
   assert.equal(ew.EARTHWORKS.filter((w) => w.kind === 'trench').length, 12);
   assert.equal(ew.EARTHWORKS.filter((w) => w.kind === 'crater').length, 14);

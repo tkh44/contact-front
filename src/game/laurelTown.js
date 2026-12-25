@@ -2,6 +2,39 @@
 import * as THREE from 'three';
 import { buildings, crossings } from './laurelGateData.js';
 
+// Dirt tracks are wear, not new roads. They use the existing terrain material,
+// without granting wheeled vehicles passage through the woods or changing grade.
+const trackRuns = [
+  [3, [-381,-40],[-361,-43],[-346,-39],[-326,-36],[-310,-35],[-289,-33],[-280,-22],[-277,10]],
+  [2.6, [-349,-25],[-348,-11],[-356,8]],
+  [2.4, [-306,-18],[-307,-7],[-298,9]],
+  [2.3, [-336,-91],[-319,-82],[-299,-63],[-284,-60],[-268,-58],[-250,-44]],
+  [2.2, [-403,53],[-395,69],[-365,78],[-343,83]],
+  [2.6, [-306,51],[-301,70],[-284,83],[-264,84],[-258,99]],
+  [2.3, [-214,65],[-205,90],[-183,108],[-178,130],[-176,137]],
+  [1.8, [-160,96],[-158,109],[-172,121],[-176,137]],
+  [2.3, [-168,171],[-165,179],[-161,187],[-150,193],[-127,187],[-105,173],[-76,162],[-59,150],[-58,142]],
+  [1.8, [-164,183],[-189,190],[-215,206],[-247,214],[-286,212],[-314,210],[-359,216]],
+  [1.9, [-151,193],[-142,200],[-119,209],[-64,214],[-16,214],[19,209],[62,214],[105,209],[137,206],[179,195],[220,176],[251,143],[285,115],[335,78]],
+  [3.2, [-224,-240],[-207,-231],[-190,-227],[-168,-228],[-144,-230],[-133,-234]],
+  [2.6, [-207,-229],[-209,-212],[-190,-204],[-173,-208],[-166,-219],[-168,-228]],
+  [2, [33,-195],[30,-203],[42,-204],[66,-196],[83,-184]],
+  [3.2, [204,-147],[222,-157],[237,-155],[259,-151],[267,-139],[255,-124]],
+  [1.6, [257,-154],[271,-164],[283,-169]],
+  [3.1, [176,12],[163,29],[162,45],[174,56],[191,64],[203,81],[199,96]],
+  [2.4, [199,96],[185,99],[182,110],[195,117],[213,116],[222,128],[213,141],[201,149],[196,161],[219,175]],
+  [2.2, [182,110],[163,110],[153,122],[135,131],[132,149],[137,193],[136,205]],
+  [2.4, [282,116],[298,121],[312,126],[336,134],[350,124],[351,98],[370,85],[410,88]],
+  [3.6, [411,25],[424,40],[426,65],[413,88],[388,91]],
+  [2.6, [383,-16],[386,-33],[402,-39],[424,-33],[423,-12],[410,23]],
+  [2.4, [348,22],[363,4],[378,3],[391,12],[397,23]]
+];
+export const wornTracks = trackRuns.flatMap(([halfWidth, ...points]) =>
+  points.slice(1).map(([x2,z2], i) => ({
+    x1:points[i][0], z1:points[i][1], x2, z2, kind:'mud_road', halfWidth
+  }))
+);
+
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const timber = 0x795338, iron = 0x434342, cream = 0xeddbab;
 const slate = [0x837c70, 0x746f69, 0x938878, 0x686767, 0x988e82];
@@ -389,10 +422,11 @@ export function buildLaurelTown(parent, getSurfaceY) {
   fence(-235,189,-224,188);
   fence(-224,188,-225,201);
   const leaves = [0x96602b,0x996b2d,0x80502a,0xaf7330,0x787332,0x9b451e];
-  for (const [x,z,bare] of [
+  const oldRows = [
     [-268,201],[-259,199],[-250,198,true],[-241,196],[-232,195],
     [-263,207,true],[-254,205],[-245,204],[-229,202],[-299,204]
-  ]) {
+  ];
+  function appleTree(x,z,bare) {
     const y = getSurfaceY(x,z), phase = random()*6.28;
     const fork = V(x+random()*.4,y+1.25+random()*.4,z-.14);
     beam(V(x,y-.29,z),fork,.5,0x54402e,true);
@@ -416,6 +450,116 @@ export function buildLaurelTown(parent, getSurfaceY) {
         }
       }
     }
+  }
+
+  for (const row of oldRows) appleTree(...row);
+  // Trace the old apple rows with gaps where the ravine footpath and the
+  // approach to the barn pass through. Keep crowns low under the unit plates.
+  for (const [x,z,cols,rows] of [[166,81,4,3], [177,125,4,4], [302,147,6,3]]) {
+    for (let i=0;i<cols;i++) for (let j=0;j<rows;j++) {
+      const px=x+7*i+1.2*j+random(), pz=z+7*j-1.1*i+random();
+      if (random()<.1 || (x===166 && pz>92 && px>182)) continue;
+      appleTree(px,pz,random()<.11);
+    }
+  }
+  fence(159,79,186,75);
+  fence(161,125,169,146);
+  fence(171,150,200,145);
+  fence(214,147,222,143);
+  fence(295,144,312,141);
+  fence(323,138,342,136);
+  fence(345,141,348,159);
+  fence(301,168,325,165);
+  fence(173,101,161,101);
+  fence(-189,182,-172,179);
+  fence(-162,176,-158,175);
+  fence(-138,191,-118,182);
+  fence(216,-169,232,-176);
+  fence(234,-176,245,-178);
+  fence(260,-143,268,-148);
+  fence(-225,-217,-212,-211);
+  fence(-171,-204,-152,-207);
+
+  function placeSign(x,z,yaw,width,caption,sub) {
+    const at=frame(x,z,yaw), y=ground(at(0,0,0))+2.2;
+    for (const k of [-1,1]) post(at(k*width*.38,y+.28,0),.17,timber,yaw);
+    board(at(0,y,0),yaw,width,[caption,sub,'#28463e','#8e4028']);
+  }
+  placeSign(-210,-231,.04,3.6,'Highline','TIMBER CO.');
+  placeSign(265,-151,.38,3.2,'FIRE WATCH','RANGER  04');
+  placeSign(-137,188,-.22,3.4,'West Prong','GRIST MILL');
+  placeSign(215,112,.12,3.6,'Sugarlands','APPLE HOUSE');
+  merchant('orchard_packhouse',-2.4,6.8,0x923823,['CIDER','WIND FALLS','#744023','#554627']);
+
+  // Cordwood stacks with sawn ends and individual crib stakes.
+  for (const [x,z,yaw] of [[-187,-218,.12],[-178,-217,.12],[-188,-214,.12],
+    [-212,-222,-.25],[-222,-225,-.12],[-149,194,-.21],[-136,174,-.21]]) {
+    const at=frame(x,z,yaw);
+    for (const d of [-1,1]) {
+      const p=at(d*2.45,0,0);
+      box(at(d*2.45,ground(p)+.035,0),.32,.24,3.46,timber,yaw);
+      for (const side of [-1,1]) {
+        const q=at(d*2.45,0,side*1.48);
+        post(at(d*2.45,ground(q)+1.6,side*1.48),.17,0x564532,yaw);
+      }
+    }
+    for (let row=0;row<4;row++) for (let i=0;i<6-row;i++) {
+      const v=(i-(5-row)*.5)*.46, length=3+random()*.62;
+      const ends=[-1,1].map(k=>{
+        const p=at(k*length,0,v);
+        p.y=ground(p)+.32+row*.39;
+        return p;
+      });
+      beam(...ends,.55,pick([0x624535,0x664933,0x473428,0x503b2c]),true);
+      for (const k of [0,1]) {
+        const p=ends[k];
+        beam(p,p.clone().lerp(ends[1-k],-.005),.35,pick([0xc3915a,0xd9ad75,0xb98850]),true);
+      }
+    }
+  }
+
+  // The mill's dry overshot wheel faces the footbridge. The wooden race
+  // stays on its own trestles so the deck and its railings remain clear.
+  {
+    const mill=frame(-147,184,-.18), hub=ground(mill(0,0,-6.2))+2.46;
+    const rim=(angle,d,r=2.25)=>mill(r*Math.cos(angle),hub+r*Math.sin(angle),d);
+    const step=Math.PI/12;
+    for (let i=0;i<24;i++) {
+      const a=i*step;
+      for (const d of [-5.52,-6.86]) {
+        beam(rim(a,d),rim(a+step,d),.22,0x5d3820);
+        beam(rim(a,d,2.39),rim(a+step,d,2.39),.067,iron);
+        if (!(i%3)) beam(mill(0,hub,d),rim(a,d),.19,timber);
+      }
+      beam(rim(a,-5.54),rim(a,-6.84),.25,0x94643c);
+    }
+    beam(mill(0,hub,-4.1),mill(0,hub,-7.5),.46,iron,true);
+    for (const k of [-1,1]) {
+      post(mill(k*.83,hub,-7.25),.24,0x4f3420,-.18);
+      beam(mill(k*.83,hub-1.3,-7.25),mill(0,hub,-7.25),.15,timber);
+      for (const x of [2.4,6.4,10.4]) post(mill(x,hub+2.83,-6.2+k*.62),.22,timber,-.18);
+      box(mill(6.1,hub+2.96,-6.2+k*.64),10.4,.46,.13,0x775131,-.18);
+    }
+    box(mill(0,hub-.14,-7.25),2.4,.26,.36,timber,-.18);
+    box(mill(6.1,hub+2.76,-6.2),10.5,.16,1.3,0x523823,-.18);
+  }
+
+  // Triangulated fire-watch radio mast and white/red obstruction bands.
+  {
+    const x=266,z=-165,y=getSurfaceY(x,z);
+    const point=(i,j)=>V(x+(1.45-j*.105)*Math.cos(i*2.0944),y+j*1.85,z+(1.45-j*.105)*Math.sin(i*2.0944));
+    for (let i=0;i<3;i++) {
+      post(point(i,.3),.55,0x847c71);
+      for (let j=0;j<7;j++) {
+        const color=j%4<2 ? 0x973526 : 0xbdb7ac;
+        beam(point(i,j),point(i,j+1),.13,color);
+        beam(point(i,j+1),point((i+1)%3,j+1),.086,color);
+        beam(point(i,j),point((i+1)%3,j+1),.067,color);
+      }
+      beam(point(i,7),V(x,y+14,z),.12,iron);
+    }
+    beam(V(x,y+14,z),V(x,y+16,z),.11,cream);
+    box(V(x,y+16,z),.31,.46,.31,0xd65728);
   }
 
   cube.dispose();
