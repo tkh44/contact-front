@@ -135,6 +135,42 @@ export const STUDIO_ASSETS = [
     scale: 'Burned truck, ammo & barriers',
     description:
       'Composite bridge checkpoint barricade pairing the burned-out military cargo truck wreck, sandbagged 120mm munitions cache, chipped Jersey barrier, and steel Czech hedgehog.'
+  },
+  {
+    id: 'park_gateway_arch',
+    name: 'Laurel Gate Stone Park Arch',
+    category: 'Map 04 Landmark · US-441',
+    polyBudget: '17,628 tris · 1K PBR GLB',
+    scale: '24.6m × 7.5m × 10.9m (16.4m clear span)',
+    description:
+      'Stacked Appalachian river-cobble piers, heavy dark-stained timber gable truss, warm-amber timber lanterns, cedar-shingle hood, and carved LAUREL GATE NATIONAL PARK signboard straddling US-441.'
+  },
+  {
+    id: 'stone_arch_bridge',
+    name: 'CCC Double-Arch Stone Bridge',
+    category: 'Map 04 Landmark · West Prong',
+    polyBudget: '16,388 tris · 1K PBR GLB',
+    scale: '34.1m × 15.0m × 6.4m (deck +5.2m)',
+    description:
+      'Historic 1930s CCC dressed-granite double segmental arch bridge with proud radial voussoirs, pointed river cutwater pier, weathered asphalt US-441 deck, and battle-scuffed masonry parapets.'
+  },
+  {
+    id: 'pillbox_bunker',
+    name: 'Reinforced Mountain Pillbox Casemate',
+    category: 'Map 04 Fortification · B1–B4',
+    polyBudget: '10,010 tris · 1K PBR GLB',
+    scale: '10.0m × 8.0m × 3.5m (90% cover)',
+    description:
+      'Low-slung reinforced concrete & Ocoee sandstone casemate with overhanging concrete blast brow, curved burlap sandbag glacis, mossy earth roof camouflage, and recessed +Z firing embrasure.'
+  },
+  {
+    id: 'visitor_lodge',
+    name: 'Sugarlands Stone & Log Visitor Lodge',
+    category: 'Map 04 VL5 Citadel HQ',
+    polyBudget: '19,538 tris · 1K PBR GLB',
+    scale: '24.1m × 14.1m × 11.5m (2-story)',
+    description:
+      'Two-story sandstone-and-log National Park HQ citadel with steep cedar-shingle gable roof, 4 dormers, tapering river-stone chimney, flagstone entry portico, and warm amber glowing windows.'
   }
 ];
 
@@ -1880,8 +1916,13 @@ export class Studio3D {
       case 'rural_house':
         return new THREE.Vector3((Math.random() - 0.5) * 4.4, 0, 2.95 + Math.random() * 1.15);
       case 'grain_silo':
-        return new THREE.Vector3((Math.random() - 0.5) * 4.8, 0, 3.8 + Math.random() * 1.4);
+      case 'park_gateway_arch':
+      case 'visitor_lodge':
+        return new THREE.Vector3((Math.random() - 0.5) * 6.0, 0, 5.2 + Math.random() * 1.8);
+      case 'pillbox_bunker':
+        return new THREE.Vector3((Math.random() - 0.5) * 4.2, 0, 3.8 + Math.random() * 1.1);
       case 'bridge':
+      case 'stone_arch_bridge':
         return new THREE.Vector3((Math.random() - 0.5) * 2.4, this._bridgeDeckY || 2.02, (Math.random() - 0.5) * 5.6);
       case 'tank':
       case 'ifv':
@@ -2289,7 +2330,8 @@ export class Studio3D {
           groundY: 0
         };
       }
-      case 'bridge': {
+      case 'bridge':
+      case 'stone_arch_bridge': {
         const deckY = this._bridgeDeckY || 2.02;
         return {
           muzzle: new THREE.Vector3(side * 1.45, deckY + 0.65, side * 6.3),
@@ -2310,6 +2352,9 @@ export class Studio3D {
       case 'grain_silo':
       case 'rural_house':
       case 'ruined_trestle':
+      case 'park_gateway_arch':
+      case 'pillbox_bunker':
+      case 'visitor_lodge':
         return {
           muzzle: new THREE.Vector3(side * -6.2, 1.5, 5.8),
           targetCenter: new THREE.Vector3(side * 0.4, 2.4, 0.8),
@@ -2772,11 +2817,15 @@ export class Studio3D {
     const isSmallAsset = this.state.asset === 'infantry' || this.state.asset === 'officer_drone' || this.state.asset === 'breach';
     const frustum = isSmallAsset
       ? 6.2
-      : this.state.asset === 'grain_silo'
-        ? 19.5
-        : this.state.asset === 'bridge' || this.state.asset === 'apartment'
-          ? 15.0
-          : 12.2;
+      : this.state.asset === 'stone_arch_bridge'
+        ? 30.0
+        : this.state.asset === 'park_gateway_arch' || this.state.asset === 'visitor_lodge'
+          ? 24.0
+          : this.state.asset === 'grain_silo'
+            ? 19.5
+            : this.state.asset === 'bridge' || this.state.asset === 'apartment'
+              ? 15.0
+              : 12.2;
     this.orthoCamera.left = (-frustum * aspect) / 2;
     this.orthoCamera.right = (frustum * aspect) / 2;
     this.orthoCamera.top = frustum / 2;
@@ -2873,21 +2922,27 @@ export class Studio3D {
       grain_silo: 2.18,
       rural_house: 1.24,
       ruined_trestle: 1.44,
-      wreck_truck: 1.12
+      wreck_truck: 1.12,
+      park_gateway_arch: 2.35,
+      stone_arch_bridge: 2.95,
+      pillbox_bunker: 1.25,
+      visitor_lodge: 2.45
     };
     const scale = scaleMap[this.state.asset] || 1.05;
     const targetY =
       this.state.asset === 'apartment'
         ? 2.1
-        : this.state.asset === 'grain_silo'
-          ? 5.2
-          : this.state.asset === 'bridge' || this.state.asset === 'ruined_trestle'
-            ? 1.8
-            : this.state.asset === 'rural_house'
-              ? 1.6
-              : this.state.asset === 'officer_drone'
-                ? 1.25
-                : p.target[1];
+        : this.state.asset === 'grain_silo' || this.state.asset === 'park_gateway_arch' || this.state.asset === 'visitor_lodge'
+          ? 4.8
+          : this.state.asset === 'stone_arch_bridge'
+            ? 3.2
+            : this.state.asset === 'bridge' || this.state.asset === 'ruined_trestle'
+              ? 1.8
+              : this.state.asset === 'rural_house' || this.state.asset === 'pillbox_bunker'
+                ? 1.6
+                : this.state.asset === 'officer_drone'
+                  ? 1.25
+                  : p.target[1];
     this.orthoCamera.zoom = 1;
     this.orthoCamera.updateProjectionMatrix();
     this.activeCamera.position.set(p.pos[0] * scale, p.pos[1] * scale, p.pos[2] * scale);
@@ -2949,6 +3004,14 @@ export class Studio3D {
         return './assets/models/ruined_trestle.glb';
       case 'wreck_truck':
         return './assets/models/wreck_truck.glb';
+      case 'park_gateway_arch':
+        return './assets/models/park_gateway_arch.glb';
+      case 'stone_arch_bridge':
+        return './assets/models/stone_arch_bridge.glb';
+      case 'pillbox_bunker':
+        return './assets/models/pillbox_bunker.glb';
+      case 'visitor_lodge':
+        return './assets/models/visitor_lodge.glb';
       default:
         return `./assets/models/infantry_${this.state.pose}_${this.state.faction}.glb`;
     }
@@ -3004,7 +3067,7 @@ export class Studio3D {
       if (!droneObj && (obj.name === 'Drone_Body' || nameLow === 'drone_body')) {
         droneObj = obj;
       }
-      if (!bridgeDeckObj && assetId === 'bridge' && (obj.name === 'bridge-deck' || nameLow.includes('bridge-deck') || nameLow.includes('bridge_deck'))) {
+      if (!bridgeDeckObj && (assetId === 'bridge' || assetId === 'stone_arch_bridge') && (obj.name === 'bridge-deck' || nameLow.includes('bridge-deck') || nameLow.includes('bridge_deck'))) {
         bridgeDeckObj = obj;
       }
 
@@ -3028,8 +3091,13 @@ export class Studio3D {
           if ('envMapIntensity' in target) {
             target.envMapIntensity = (target.metalness || 0) > 0.3 ? 0.9 : 0.52;
           }
-          // Keep GLB emissives strictly below the HDR bloom threshold so IFF bands & rings stay crisp
-          if (typeof target.emissiveIntensity === 'number' && target.emissiveIntensity > 0.32) {
+          // Preserve warm amber glow on Laurel Gate visitor lodge windows & gateway lanterns
+          const isAmberGlow = (assetId === 'visitor_lodge' || assetId === 'park_gateway_arch') &&
+            (nameLow.includes('amber') || (target.name || '').toLowerCase().includes('amber') || (target.emissive && target.emissive.r > 0.5));
+          if (isAmberGlow) {
+            target.emissive?.setHex(0xe89a3c);
+            target.emissiveIntensity = assetId === 'visitor_lodge' ? 0.92 : 0.78;
+          } else if (typeof target.emissiveIntensity === 'number' && target.emissiveIntensity > 0.32) {
             target.emissiveIntensity = 0.32;
           }
           return target;

@@ -1,8 +1,8 @@
-import { earthworkAt } from './earthworks.js';
+import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { markObjective } from './objectiveOrders.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
-import { mapId, mapName, isOrchard, isAxle } from './scenario.js';
+import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
 import { assaultSeconds, canAssaultVehicle, hasContact } from './armor.js';
@@ -21,7 +21,13 @@ import { CommandPlan, idleUnits, objectiveNames, orderProblems, situation } from
 import {
   MAP_BOUNDS,
   SETUP_ZONES,
+  CROSSINGS,
+  RIVER_POLYLINE,
+  ROAD_SEGMENTS,
+  INITIAL_FORESTS,
+  INITIAL_BUILDINGS,
   getElevationAt,
+  getSlopeAt,
   isInSetupZone
 } from './mapData.js';
 import {
@@ -110,6 +116,18 @@ function getUnitCatalogEntry(faction, typeId) {
 }
 
 export function initPlayableGame(rootEl) {
+  if (isLaurelGate && typeof document !== 'undefined') {
+    document.title = 'CONTACT FRONT: LAUREL GATE';
+    const footSpans = document.querySelectorAll('.dashboard-footer span');
+    if (footSpans[0]) footSpans[0].textContent = 'Contact Front · Laurel Gate';
+    if (footSpans[1]) footSpans[1].textContent = 'Smoky Mountain Gateway';
+  }
+  const deployPresetChoices = isLaurelGate ? [
+    { id: 'left_flank', label: 'Highline Hook', description: 'Weighted North Bypass mechanized hook toward +22 m Highline Overlook with center overwatch.' },
+    { id: 'center', label: 'Gorge Breach', description: 'Concentrated US-441 armor & thermobaric breach spearhead aligned on Laurel Gate Arch & CCC Stone Bridge.' },
+    { id: 'default', label: 'Double Envelopment', description: 'Balanced 3-lane breakthrough across North Highline Bypass, US-441 Gorge, and Mynatt Ravine.' },
+    { id: 'ambush_line', label: 'Ambush Line', description: 'Concealed defensive line on hold-fire: infantry in cover/buildings and armor hulled back on overwatch.' }
+  ] : DEPLOY_PRESETS;
   let isActive = false;
   let rafId = null;
   let lastFrameMs = 0;
@@ -236,7 +254,7 @@ export function initPlayableGame(rootEl) {
             <span class="deploy-status-pill" id="deploy-status-pill" aria-live="polite">Select a unit to inspect cover &amp; LOS</span>
           </div>
           <div class="deploy-bar-presets" id="deploy-presets" role="group" aria-label="Deployment formations">
-            ${DEPLOY_PRESETS.map(p => `<button type="button" class="deploy-preset-chip" data-deploy-preset="${p.id}" aria-pressed="${p.id === activeDeployPreset}" title="${p.description}">${p.label}</button>`).join('')}
+            ${deployPresetChoices.map(p => `<button type="button" class="deploy-preset-chip" data-deploy-preset="${p.id}" aria-pressed="${p.id === activeDeployPreset}" title="${p.description}">${p.label}</button>`).join('')}
           </div>
           <div class="deploy-actions">
             <button type="button" class="btn btn-primary" id="btn-start-battle-now">▶ START BATTLE</button>
@@ -472,7 +490,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function openPlanner(choice, pauseMenu = false) {
-    if ((!multiplayerEnabled || isOrchard || isAxle) && choice === 'mp') return;
+    if ((!multiplayerEnabled || isOrchard || isAxle || isLaurelGate) && choice === 'mp') return;
     if (mode === 'mp' && mp.ws && hasMatch && !state.done && !briefingOpen) return;
     setTargetingMode(null);
     setMapOpen(false);
@@ -1468,7 +1486,11 @@ export function initPlayableGame(rootEl) {
       const cz = (Math.min(...core.map(u => u.z)) + Math.max(...core.map(u => u.z))) / 2;
       const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16 / 9;
       const height = clamp(138 / aspect, 88, 135);
-      if (isAxle && !checkpoint) {
+      if (isLaurelGate && !checkpoint) {
+        const yaw = south ? -Math.PI * 0.5 + 0.22 : Math.PI * 0.5 - 0.22;
+        if (state.phase === 'deploy') renderer?.framePosition(cx, cz, 190, yaw);
+        else renderer?.framePosition(cx + (south ? 42 : -42), cz, clamp(150 / aspect, 102, 152), yaw);
+      } else if (isAxle && !checkpoint) {
         if (state.phase === 'deploy') renderer?.framePosition(cx, cz, 245, -.13);
         else renderer?.framePosition(-30, 166, 515, -.13);
       } else if (isOrchard && lead.variant === 'scout' && autoStartBattle && !checkpoint) {
@@ -1760,6 +1782,15 @@ export function initPlayableGame(rootEl) {
         if (isAxle && ev.faction==='severia' && !ev.prevOwner && state.tick<10*SIM_TICK_RATE) continue;
         const who = ev.faction === 'orelia' ? 'Orelia (OTF)' : 'Severia (SGA)';
         pushRadio(`${who} secured ${ev.vlName || ev.name || 'Victory Location'}!`, ev.faction === playerFaction ? 'good' : 'danger', ev);
+      } else if (t === 'RESERVE_COMMITTED') {
+        const laneName = ev.lane === 'bypass' ? 'Highline Bypass' : ev.lane === 'ravine' ? 'Mynatt Ravine' : 'US-441 Gorge';
+        pushRadio(
+          playerFaction === 'orelia'
+            ? `Intel: Severian Mobile Reserve counterattacking via ${laneName}!`
+            : `Mobile Reserve committed from Motor Pool toward ${laneName}.`,
+          playerFaction === 'orelia' ? 'danger' : 'good',
+          ev
+        );
       } else if (t === 'UNIT_ROUTED') {
         if (ev.faction === playerFaction) {
           pushRadio(`${ev.unitName || 'Squad'} morale shattered — ROUTED!`, 'danger', ev);
@@ -1964,9 +1995,14 @@ export function initPlayableGame(rootEl) {
       const trend = situation(state,playerFaction);
       const forecast = ticketForecast(state);
       const losing = forecast?.side === 'orelia' ? 'OTF' : 'SGA';
-      territory.textContent = trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
-        ? losing + ' out ~' + formatClock(forecast.seconds)
-        : state.done ? 'Final' : trend.flow);
+      const btHold = isLaurelGate && state.breakthrough?.gateAndCitadelHoldTicks > 0
+        ? Math.max(0, Math.ceil(45 - state.breakthrough.gateAndCitadelHoldTicks / SIM_TICK_RATE))
+        : null;
+      territory.textContent = btHold !== null
+        ? `Breakthrough hold · ${btHold}s`
+        : trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
+          ? losing + ' out ~' + formatClock(forecast.seconds)
+          : state.done ? 'Final' : trend.flow);
       territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
         ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
       territory.dataset.trend = Math.sign(trend.margin);
@@ -2611,12 +2647,190 @@ export function initPlayableGame(rootEl) {
     return [MAP_BOUNDS.minX + u * MAP_BOUNDS.width, MAP_BOUNDS.minZ + v * MAP_BOUNDS.depth];
   }
 
+  const lgMinimapCache = new WeakMap();
+  function drawLaurelGateMinimapTerrain(ctx, st, faction) {
+    const { width, height } = ctx.canvas;
+    const key = [width, height, st.phase, faction, ...(st.buildings || []).map(b => b.state?.[0] || 'i')].join('|');
+    const cached = lgMinimapCache.get(ctx);
+    if (cached?.key === key) {
+      if (cached.canvas) ctx.drawImage(cached.canvas, 0, 0, width, height);
+      else ctx.putImageData(cached.image, 0, 0);
+      return;
+    }
+    const { minX, minZ, width: mw, depth: mh } = MAP_BOUNDS;
+    const off = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) : null;
+    const dst = off?.getContext('2d') || ctx;
+    const sx = x => ((x - minX) / mw) * width;
+    const sy = z => ((z - minZ) / mh) * height;
+    const pxM = width / mw;
+
+    dst.save();
+    // Base Appalachian dawn valley floor
+    dst.fillStyle = '#252f29';
+    dst.fillRect(0, 0, width, height);
+
+    // Elevation relief & Ocoee Granite cliff escarpments (sampled at 8 m grid)
+    const step = 8;
+    const cellW = Math.ceil(step * pxM) + 0.6;
+    const cellH = Math.ceil(step * (height / mh)) + 0.6;
+    for (let wz = minZ; wz < minZ + mh; wz += step) {
+      for (let wx = minX; wx < minX + mw; wx += step) {
+        const slope = getSlopeAt(wx + 4, wz + 4);
+        const elev = getElevationAt(wx + 4, wz + 4);
+        if (slope > 0.45) {
+          dst.fillStyle = slope > 0.72 ? '#59656f' : '#4a555e';
+          dst.fillRect(sx(wx), sy(wz), cellW, cellH);
+        } else if (elev > 14) {
+          dst.fillStyle = '#334039';
+          dst.fillRect(sx(wx), sy(wz), cellW, cellH);
+        } else if (elev > 8.5) {
+          dst.fillStyle = '#2c3730';
+          dst.fillRect(sx(wx), sy(wz), cellW, cellH);
+        }
+      }
+    }
+
+    // Appalachian hemlock & autumn maple groves
+    for (const f of st.forests || INITIAL_FORESTS) {
+      dst.fillStyle = f.foliage === 'maple' ? 'rgba(138, 86, 44, 0.46)' : 'rgba(30, 58, 40, 0.56)';
+      dst.beginPath();
+      dst.arc(sx(f.x), sy(f.z), Math.max(2, f.radius * pxM), 0, Math.PI * 2);
+      dst.fill();
+    }
+
+    // Downhill West Prong River polyline
+    const poly = RIVER_POLYLINE || [];
+    if (poly.length >= 2) {
+      dst.lineCap = 'round';
+      dst.lineJoin = 'round';
+      dst.strokeStyle = '#274a5a';
+      dst.lineWidth = Math.max(3.5, 19 * pxM);
+      dst.beginPath();
+      poly.forEach((p, idx) => idx ? dst.lineTo(sx(p.x), sy(p.z)) : dst.moveTo(sx(p.x), sy(p.z)));
+      dst.stroke();
+      dst.strokeStyle = '#6da0b2';
+      dst.lineWidth = Math.max(1, 3.2 * pxM);
+      dst.setLineDash([Math.max(4, 14 * pxM), Math.max(3, 10 * pxM)]);
+      dst.stroke();
+      dst.setLineDash([]);
+    }
+
+    // Wheeled roads + US-441/Bypass centerlines
+    dst.lineCap = 'round';
+    for (const r of ROAD_SEGMENTS) {
+      dst.strokeStyle = r.kind === 'cobblestone' ? '#6b6a60' : '#4a5056';
+      dst.lineWidth = Math.max(1.8, r.halfWidth * 2 * pxM);
+      dst.beginPath();
+      dst.moveTo(sx(r.x1), sy(r.z1));
+      dst.lineTo(sx(r.x2), sy(r.z2));
+      dst.stroke();
+      if (r.kind === 'asphalt') {
+        dst.strokeStyle = 'rgba(210, 174, 88, 0.55)';
+        dst.lineWidth = Math.max(0.7, 1.3 * pxM);
+        dst.beginPath();
+        dst.moveTo(sx(r.x1), sy(r.z1));
+        dst.lineTo(sx(r.x2), sy(r.z2));
+        dst.stroke();
+      }
+    }
+
+    // All 5 Crossings (stone bridges C1-C3, steel footbridge C4, boulder ford C5)
+    for (const c of CROSSINGS) {
+      dst.save();
+      dst.translate(sx(c.x), sy(c.z));
+      dst.rotate(c.yaw || 0);
+      const cw = Math.max(4, c.length * pxM);
+      const ch = Math.max(2.2, c.width * (height / mh));
+      dst.fillStyle = c.kind === 'bridge' ? '#9e9684' : c.footOnly ? '#798c99' : '#718983';
+      dst.fillRect(-cw * 0.5, -ch * 0.5, cw, ch);
+      dst.strokeStyle = c.kind === 'bridge' ? '#dfd5bc' : '#b7c7cc';
+      dst.lineWidth = Math.max(0.8, 1.4 * pxM);
+      dst.strokeRect(-cw * 0.5, -ch * 0.5, cw, ch);
+      dst.restore();
+    }
+
+    // Zig-zag trenches
+    for (const w of EARTHWORKS) {
+      if (w.kind !== 'trench') continue;
+      dst.save();
+      dst.translate(sx(w.x), sy(w.z));
+      dst.rotate(w.yaw || 0);
+      dst.strokeStyle = '#c8a76e';
+      dst.lineWidth = Math.max(1.2, 2.6 * pxM);
+      dst.beginPath();
+      dst.moveTo(-w.rx * pxM, 0);
+      dst.lineTo(w.rx * pxM, 0);
+      dst.stroke();
+      dst.restore();
+    }
+
+    // Buildings (distinguishing pillbox bunkers, gateway arch, visitor lodge & town chalets)
+    for (const b of st.buildings || INITIAL_BUILDINGS) {
+      dst.save();
+      dst.translate(sx(b.x), sy(b.z));
+      dst.rotate(b.rotY || 0);
+      const bw = Math.max(2.4, b.width * pxM);
+      const bh = Math.max(2.0, b.depth * (height / mh));
+      if (b.state === 'rubbled') {
+        dst.fillStyle = '#534942';
+      } else if (b.kind === 'bunker') {
+        dst.fillStyle = '#c8bca6';
+      } else if (b.kind === 'lodge') {
+        dst.fillStyle = '#d99848';
+      } else if (b.kind === 'gateway') {
+        dst.fillStyle = '#c4a872';
+      } else {
+        dst.fillStyle = b.kind === 'apartment' ? '#9c927d' : '#7f6250';
+      }
+      dst.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+      if (b.kind === 'bunker' && b.state !== 'rubbled') {
+        dst.strokeStyle = '#1b1d1f';
+        dst.lineWidth = Math.max(0.9, 1.2 * pxM);
+        dst.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
+      }
+      dst.restore();
+    }
+
+    // Setup zone overlay during deploy phase (West Orelia / East Severia)
+    if (st.phase === 'deploy') {
+      const zone = SETUP_ZONES[faction];
+      if (zone) {
+        const tint = faction === 'orelia' ? '#ffd568' : '#ff7966';
+        const zx = sx(zone.minX), zy = sy(zone.minZ);
+        const zw = sx(zone.maxX) - zx, zh = sy(zone.maxZ) - zy;
+        const frontX = faction === 'orelia' ? zx + zw : zx;
+        dst.fillStyle = tint + '24';
+        dst.fillRect(zx, zy, zw, zh);
+        dst.setLineDash([6, 4]);
+        dst.lineWidth = 1.6;
+        dst.strokeStyle = tint + 'cc';
+        dst.strokeRect(zx + 0.5, zy + 0.5, zw - 1, zh - 1);
+        dst.setLineDash([]);
+        dst.lineWidth = 3;
+        dst.strokeStyle = tint;
+        dst.beginPath();
+        dst.moveTo(frontX, zy);
+        dst.lineTo(frontX, zy + zh);
+        dst.stroke();
+      }
+    }
+    dst.restore();
+
+    if (off) {
+      ctx.drawImage(off, 0, 0, width, height);
+      lgMinimapCache.set(ctx, { key, canvas: off });
+    } else {
+      lgMinimapCache.set(ctx, { key, image: ctx.getImageData(0, 0, width, height) });
+    }
+  }
+
   function renderMinimap() {
     const ctx = minimapCtx;
     const w = minimapCanvas.width;
 
     if (!state) return;
-    drawOrderTerrain(ctx, state, playerFaction);
+    if (isLaurelGate) drawLaurelGateMinimapTerrain(ctx, state, playerFaction);
+    else drawOrderTerrain(ctx, state, playerFaction);
 
     // Smoke clouds
     ctx.fillStyle = 'rgba(215, 220, 225, 0.45)';
@@ -3575,7 +3789,8 @@ export function initPlayableGame(rootEl) {
   window.addEventListener('keydown', onKeyDown);
 
   function framePreview() {
-    if (isAxle) renderer?.framePosition(0,64,110,-.22);
+    if (isLaurelGate) renderer?.framePosition(12, 6, 94, -1.16);
+    else if (isAxle) renderer?.framePosition(0,64,110,-.22);
     else if (isOrchard) renderer?.framePosition(-46, -6, 74, -.30);
     else renderer?.framePosition(-12, 49, 63, Math.PI / 3.7);
   }
@@ -3593,6 +3808,25 @@ export function initPlayableGame(rootEl) {
     state.phase = 'preview';
     if (isAxle) {
       state.units = state.units.filter(u=>u.faction==='orelia');
+      showTitle();
+      return;
+    }
+    if (isLaurelGate) {
+      const patrol = { tank: [-68, 8], ifv: [-96, 10], btr: [-120, 6], breach: [-52, -2], infantry: [-56, 16] };
+      const kept = new Set();
+      state.units = state.units.filter(u => {
+        if (u.faction !== 'orelia' || u.variant || !patrol[u.modelKey] || kept.has(u.modelKey)) return false;
+        kept.add(u.modelKey);
+        return true;
+      });
+      for (const u of state.units) {
+        const [x, z] = patrol[u.modelKey];
+        for (const [i, soldier] of u.soldiers.entries()) {
+          soldier.worldX = x + Math.floor(i / 2) * 1.8;
+          soldier.worldZ = z + (i % 2 - 0.5) * 1.65;
+        }
+        Object.assign(u, { x, z, y: getElevationAt(x, z), hullYaw: Math.PI * 0.5, turretYaw: Math.PI * 0.5 });
+      }
       showTitle();
       return;
     }

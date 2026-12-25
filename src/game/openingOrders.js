@@ -1,7 +1,11 @@
-import { isAxle, isOrchard } from './scenario.js';
+import { isAxle, isOrchard, isLaurelGate } from './scenario.js';
 // Opening orders are ordinary player commands. Once accepted there is no AI
 // controlling the platoon, and the usual pause, undo and replay rules apply.
-export const openings = isAxle ? [
+export const openings = isLaurelGate ? [
+  { id: 'highline_hook', name: 'Highline Hook', detail: 'Fast mechanized hook up the concealed North Bypass to seize VL-2 Overlook while infantry pin the Riverfront.' },
+  { id: 'gorge_breach', name: 'Gorge Breach', detail: 'Concentrate armor and thermobaric breach teams on US-441 to smoke and crack Laurel Gate Arch.' },
+  { id: 'double_envelopment', name: 'Double Envelopment', detail: 'Synchronized 3-lane push: BTR/Recon on North Bypass, MBT/Breach on Laurel Gate, Scouts/Rifles down Mynatt Ravine.' }
+] : isAxle ? [
   {id:'fork',name:'Secure fork',detail:'Take the church and nearby houses. Watch for patrol reports before choosing a road.'},
   {id:'west',name:'Scout west',detail:'Armor and scouts stop at the mill bend. Infantry hold the Fork. Order the push to West Depot when ready.'},
   {id:'east',name:'Scout east',detail:'Armor and scouts stop near Canal Cottage. Infantry hold the Fork. Order the push to East Silos when ready.'}
@@ -37,7 +41,20 @@ export function openingOrders(state, faction, kind, pending, committed) {
         u.garrisonBuildingId || u.repairingId || u.holdFire || u.firingRevealTicks > 0 ||
         u.suppression > 25 || u.moraleState !== 'Stable' || u.order !== 'IDLE') continue;
     let goal;
-    if (isAxle) {
+    if (isLaurelGate) {
+      const [vl1, vl2, vl3, vl4] = state.vls;
+      if (kind === 'highline_hook') {
+        goal = (u.modelKey === 'atgm' || u.variant === 'scout') ? vl1 : vl2;
+      } else if (kind === 'gorge_breach') {
+        goal = u.variant === 'recon' ? vl2 : vl3;
+      } else {
+        // double_envelopment
+        if (u.variant === 'recon' || u.modelKey === 'btr' || u.modelKey === 'ifv') goal = vl2;
+        else if (u.variant === 'scout') goal = vl4;
+        else if (u.modelKey === 'atgm') goal = vl1;
+        else goal = vl3;
+      }
+    } else if (isAxle) {
       const screen = u.isVehicle || u.variant === 'scout';
       goal = !screen || kind === 'fork' ? span : state.vls.find(v=>v.road===kind) || span;
     } else if (isOrchard) {
@@ -60,8 +77,26 @@ export function openingOrders(state, faction, kind, pending, committed) {
   return [...groups].flatMap(([goal, unitIds]) => {
     const move = {
       cmd: 'ORDER_UNITS', faction, orderType: 'ATTACK_MOVE', unitIds,
-      x: goal.x, z: goal.z, ...(goal.id ? {objectiveId:goal.id} : {}), facingYaw: sign > 0 ? Math.PI : 0
+      x: goal.x, z: goal.z, ...(goal.id ? {objectiveId:goal.id} : {}),
+      facingYaw: isLaurelGate ? (south ? Math.PI * 0.5 : -Math.PI * 0.5) : (sign > 0 ? Math.PI : 0)
     };
+    if (isLaurelGate) {
+      if (goal.id === 'vl2' && south) {
+        return [
+          { ...move, objectiveId: undefined, x: -340, z: -225 },
+          { ...move, objectiveId: undefined, x: -200, z: -242, queue: true },
+          { ...move, queue: true }
+        ];
+      }
+      if (goal.id === 'vl4' && south) {
+        return [
+          { ...move, objectiveId: undefined, x: -110, z: 212 },
+          { ...move, objectiveId: undefined, x: 135, z: 208, queue: true },
+          { ...move, queue: true }
+        ];
+      }
+      return [move];
+    }
     if (isAxle) return [move];
     if (!isOrchard || goal !== far) return [move];
     // The direct diagonal exposes armor to the center road. Pass behind

@@ -13,7 +13,7 @@
     "deploy:solo": "wrangler deploy --cwd solo",
     "cf:build": "cf build",
     "cf:deploy": "cf deploy",
-    "test:controller": "node scripts/controller_smoke.cjs && node scripts/controller_smoke.cjs --orchard && node scripts/controller_smoke.cjs --axle",
+    "test:controller": "node scripts/controller_smoke.cjs && node scripts/controller_smoke.cjs --orchard && node scripts/controller_smoke.cjs --axle && node scripts/controller_smoke.cjs --laurelgate",
     "test": "node --test src/game/*.test.cjs && node src/game/runSimCli.js 5"
   },
   "keywords": [],

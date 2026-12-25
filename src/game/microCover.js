@@ -1,7 +1,8 @@
 import {
-  BRIDGE_BOUNDS, FORD_BOUNDS, clampToMap, getRiverZCenter, getRiverHalfWidth,
-  getTerrainTypeAt, isOnBridge, isOnFord, isWaterAt
+  BRIDGE_BOUNDS, FORD_BOUNDS, clampToMap, getCrossingAt, getRiverSample,
+  getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt, isOnBridge, isOnFord, isWaterAt
 } from './mapData.js';
+import { isLaurelGate } from './scenario.js';
 import { EARTHWORKS, earthworkAt, earthworkSpots } from './earthworks.js';
 import { isInsideBuilding } from './buildingFootprint.js';
 import { windowSlots } from './garrison.js';
@@ -12,7 +13,8 @@ const DIRECTIONAL = new Set(['building_wall', 'sandbag', 'jersey', 'wreck', 'hed
 const LOW_COVER = new Set([...DIRECTIONAL, 'crates', 'trench', 'crater', 'rubble']);
 const workSlots = EARTHWORKS.map(work => ({ work, slots: earthworkSpots(work) }));
 const distanceSq = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
-const crossingAt = (x, z) => isOnBridge(x, z) ? BRIDGE_BOUNDS : isOnFord(x, z) ? FORD_BOUNDS : null;
+const crossingAt = (x, z) => isLaurelGate ? getCrossingAt(x, z)
+  : isOnBridge(x, z) ? BRIDGE_BOUNDS : isOnFord(x, z) ? FORD_BOUNDS : null;
 
 export function coverGrade(cover) {
   return cover >= .52 ? 'high' : cover >= .22 ? 'medium' : 'open';
@@ -82,6 +84,21 @@ function windowSpots(b, yaw, n, unitId) {
 }
 
 function crossingSpots(crossing, cx, cz, yaw, n) {
+  if (isLaurelGate && Number.isFinite(crossing.cos)) {
+    const { cos, sin, halfWidth } = crossing;
+    const dx = cx - crossing.x, dz = cz - crossing.z;
+    const along = dx * cos + dz * sin;
+    const maxLat = Math.max(0.6, halfWidth - 1.5);
+    const across = Math.max(-maxLat, Math.min(maxLat, -dx * sin + dz * cos));
+    const sign = (Math.sin(yaw) * cos + Math.cos(yaw) * sin) >= 0 ? 1 : -1;
+    const rows = Math.ceil(n / 2);
+    const colSpread = Math.min(1.2, maxLat * 0.65);
+    return Array.from({ length: n }, (_, i) => {
+      const a = along + ((rows - 1) / 2 - Math.floor(i / 2)) * 2.1 * sign;
+      const lat = Math.max(-maxLat, Math.min(maxLat, across + (n === 1 ? 0 : (i % 2 ? colSpread : -colSpread) * sign)));
+      return slot(crossing.x + a * cos - lat * sin, crossing.z + a * sin + lat * cos, 'parapet', 'medium');
+    });
+  }
   const sign = Math.cos(yaw) >= 0 ? 1 : -1;
   const rows = Math.ceil(n / 2);
   const centerX = Math.max(crossing.minX + 2.6, Math.min(crossing.maxX - 2.6, cx));
@@ -244,8 +261,14 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
 
   // A preview click can land mid-channel, where no dry formation exists.
   if (isWaterAt(center.x, center.z)) {
-    const river = getRiverZCenter(center.x);
-    center.z = river + (center.z >= river ? 1 : -1)*(getRiverHalfWidth(center.x) + 2.5);
+    if (isLaurelGate) {
+      const r = getRiverSample(center.x, center.z);
+      center.x = r.cx + r.nx * (r.halfWidth + 2.5);
+      center.z = r.cz + r.nz * (r.halfWidth + 2.5);
+    } else {
+      const river = getRiverZCenter(center.x);
+      center.z = river + (center.z >= river ? 1 : -1)*(getRiverHalfWidth(center.x) + 2.5);
+    }
   }
   const dir = direction(center, facingYaw, opts.threatX, opts.threatZ);
   const buildings = nearbyBuildings(state, center);

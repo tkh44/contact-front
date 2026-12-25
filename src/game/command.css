@@ -951,3 +951,46 @@
   [data-focus-vl="4"] { order:1; border-inline-end:1px solid var(--rule) }
 }
 #convoy-panel [data-status=staged] span { color:var(--brass) }
+
+/* Map 04: Laurel Gate topographic reconnaissance backdrop & 4-tab mission bar fit */
+.brief-board[data-map="laurelgate"] {
+  --hdr: clamp(3.85rem, 7.6cqb, 5.1rem);
+  --v: clamp(.48rem, 1.05cqb, 1.0rem);
+}
+.brief-board[data-map="laurelgate"] .brief-copy {
+  padding-block: calc(var(--v) * .7) calc(var(--v) * 1.1);
+}
+.brief-board[data-map="laurelgate"] .brief-copy h1 {
+  margin-block: .22rem calc(var(--v) * .7);
+  font-size: clamp(3.1rem, min(4.8cqi, 8.2cqb), 5.6rem);
+}
+.brief-board[data-map="laurelgate"] .choose-bank {
+  margin-block-end: calc(var(--v) * 1.0);
+}
+.brief-board[data-map="laurelgate"] .task-heading {
+  margin-block: calc(var(--v) * 1.05) .32rem;
+}
+.brief-board[data-map="laurelgate"] .brief-tasks button {
+  padding-block: clamp(.38rem, .95cqb, .68rem);
+}
+.brief-board[data-map="laurelgate"] .brief-intent {
+  padding-block: calc(var(--v) * .78);
+}
+.brief-board[data-map="laurelgate"] .recon-print {
+  background: radial-gradient(ellipse at 52% 46%, #313b35 0%, #1d252b 100%);
+  filter: none;
+}
+.brief-board[data-map="laurelgate"] .recon-print .laurel-topo {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.brief-board[data-map="laurelgate"] .river-label {
+  inset-block-start: 68%;
+  inset-inline-end: auto;
+  inset-inline-start: 22%;
+  rotate: -12deg;
+}
+.brief-head .missions a {
+  padding-inline: clamp(.52rem, 1.15cqi, 1.35rem);
+}

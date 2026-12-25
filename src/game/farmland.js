@@ -1,5 +1,5 @@
 import { INITIAL_FORESTS, getTerrainTypeAt } from './mapData.js';
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 
 // Harvested plots measured in map metres. A winding verge and headland separate
 // each field from its neighbours. Rows run along local Z, shared with farm props.
@@ -77,7 +77,7 @@ const axleParcels = [
   [130,-287,99,48,-.12,3],[275,-295,78,32,.14,0],
   [404,-296,109,35,.03,2]
 ];
-export const parcels = isAxle ? axleParcels : isOrchard ? orchardParcels : siverskParcels;
+export const parcels = isLaurelGate ? [] : isAxle ? axleParcels : isOrchard ? orchardParcels : siverskParcels;
 
 // Use a common planting grid across adjacent circular cover volumes. Assign
 // each tree to a single grove where the volumes overlap, for canopy cutaway.

@@ -1,11 +1,11 @@
-import { isAxle, isOrchard, mapId, mapName } from './scenario.js';
+import { isAxle, isOrchard, isLaurelGate, mapId, mapName } from './scenario.js';
 import { multiplayerEnabled } from './features.js';
-import { missionFor, orchardSites, axleSites } from './mission.js';
-import { INITIAL_VLS } from './mapData.js';
+import { missionFor, orchardSites, axleSites, laurelGateSites } from './mission.js';
+import { INITIAL_VLS, RIVER_POLYLINE, ROAD_SEGMENTS, CROSSINGS, INITIAL_FORESTS } from './mapData.js';
 
 // The reconnaissance illustration is a perspective reference. These anchors
 // are in the artwork's 1600 x 900 space, not the simulation's metre grid.
-const sites = isAxle ? axleSites : isOrchard ? orchardSites : [
+const sites = isLaurelGate ? laurelGateSites : isAxle ? axleSites : isOrchard ? orchardSites : [
   ['Steel span',800,466, 'The only crossing for heavy armor. Smoke breaks sightlines along the highway.'],
   ['North bridgehead',800,281, 'The road junction controls the northern end of the bridge. Cover it from the flats.'],
   ['Town square flats',543,191, 'Garrison the apartments for protection and a clear view of the northern approach.'],
@@ -13,7 +13,22 @@ const sites = isAxle ? axleSites : isOrchard ? orchardSites : [
   ['Pine ridge',1344,241, 'The high ground overlooks the eastern approach. Trees conceal scouts and missile teams.'],
   ['Western ford',184,447, 'A shallow route under the broken trestle. Infantry and amphibious vehicles can cross.']
 ];
-const lanes = isAxle ? {
+const lanes = isLaurelGate ? {
+  orelia: [
+    'M176 508 Q336 534 456 532',
+    'M168 418 Q210 172 480 128 Q670 116 822 172',
+    'M184 462 L778 458 M864 458 L1258 468 Q1344 458 1378 438',
+    'M206 664 Q574 758 876 716 Q960 676 988 634',
+    ''
+  ],
+  severia: [
+    '',
+    'M1382 408 Q1258 292 1178 246 Q1022 204 896 184',
+    'M1370 438 Q1124 468 864 458',
+    'M1382 462 Q1222 558 1036 592',
+    ''
+  ]
+} : isAxle ? {
   orelia:['M798 829Q810 687 798 505','M764 432Q632 358 432 259Q353 218 346 137L304 126','M836 430L1006 355Q1090 276 1196 247Q1288 226 1319 154']
 } : isOrchard ? {
   orelia: ['M800 861V498','M567 834V650','M843 834L1146 741L1052 339'],
@@ -48,6 +63,48 @@ export function factionBadge(side) {
     <path d="M2 2h32v17q0 10-16 18Q2 29 2 19Z" stroke="currentColor" stroke-width="1.6" fill="none"/>${shape}</svg>`;
 }
 
+function laurelGateTopoSvg() {
+  const sx = x => ((x + 480) / 960 * 1600).toFixed(1);
+  const sy = z => ((z + 320) / 640 * 900).toFixed(1);
+  const riverPath = (RIVER_POLYLINE || []).map((p, i) => `${i ? 'L' : 'M'}${sx(p.x)} ${sy(p.z)}`).join(' ');
+  const forestDots = (INITIAL_FORESTS || []).map(f =>
+    `<circle cx="${sx(f.x)}" cy="${sy(f.z)}" r="${(f.radius / 960 * 1600).toFixed(1)}" fill="${f.foliage === 'maple' ? '#7a4b26' : '#1f3628'}" fill-opacity="${f.foliage === 'maple' ? '.42' : '.52'}"/>`
+  ).join('');
+  const roadLines = (ROAD_SEGMENTS || []).map(r =>
+    `<line x1="${sx(r.x1)}" y1="${sy(r.z1)}" x2="${sx(r.x2)}" y2="${sy(r.z2)}" stroke="${r.kind === 'cobblestone' ? '#6d6b62' : '#4a4f55'}" stroke-width="${(r.halfWidth * 2.2).toFixed(1)}" stroke-linecap="round"/>`
+  ).join('');
+  const crossingMarks = (CROSSINGS || []).map(c => {
+    const cx = Number(sx(c.x)), cy = Number(sy(c.z));
+    const len = c.length / 960 * 1600;
+    const wid = Math.max(8, c.width / 640 * 900);
+    const deg = (c.yawDeg || 0).toFixed(1);
+    const fill = c.kind === 'bridge' ? '#a69d8b' : c.footOnly ? '#7c8b96' : '#7b8a84';
+    return `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${deg})"><rect x="${(-len / 2).toFixed(1)}" y="${(-wid / 2).toFixed(1)}" width="${len.toFixed(1)}" height="${wid.toFixed(1)}" fill="${fill}" stroke="#1c2226" stroke-width="2"/></g>`;
+  }).join('');
+  return `<svg class="laurel-topo" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="lg-dawn" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#222d2a"/>
+        <stop offset="52%" stop-color="#2e3932"/>
+        <stop offset="100%" stop-color="#3c3a2f"/>
+      </linearGradient>
+    </defs>
+    <rect width="1600" height="900" fill="url(#lg-dawn)"/>
+    <path d="M0 0 H1600 V88 Q1120 112 780 96 Q420 104 0 84 Z" fill="#46515a" opacity=".68"/>
+    <path d="M0 900 H1600 V804 Q1180 792 780 812 Q360 806 0 794 Z" fill="#46515a" opacity=".62"/>
+    <ellipse cx="620" cy="184" rx="440" ry="74" fill="#59646d" opacity=".46"/>
+    <ellipse cx="858" cy="176" rx="145" ry="44" fill="#707b84" opacity=".42"/>
+    <ellipse cx="997" cy="596" rx="118" ry="76" fill="#5b666e" opacity=".44"/>
+    <rect x="1338" y="370" width="150" height="96" rx="14" fill="#6b685d" opacity=".52"/>
+    ${forestDots}
+    <path d="M460 754 Q780 752 1025 744 Q1170 695 1358 560" fill="none" stroke="#856e4d" stroke-width="5" stroke-dasharray="10 8" opacity=".78"/>
+    ${roadLines}
+    <path d="${riverPath}" fill="none" stroke="#2c4d5b" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${riverPath}" fill="none" stroke="#6d99aa" stroke-width="10" stroke-dasharray="22 18" stroke-linecap="round" opacity=".55"/>
+    ${crossingMarks}
+  </svg>`;
+}
+
 const number = n => isAxle ? ['01','W','E'][n] : String(n+1).padStart(2, '0');
 export function boardMarkup(side, saveLabel, locations = null) {
   const reviewing = locations !== null;
@@ -67,19 +124,20 @@ export function boardMarkup(side, saveLabel, locations = null) {
         ${reviewing ? '<div class="brief-operation">Mission brief</div>' : `<nav class="missions" aria-label="Choose mission">
           <a href="?map=orchard" ${isOrchard ? 'aria-current="page"' : ''}>First Light <small>Intro</small></a>
           <a href="?map=axle" ${isAxle ? 'aria-current="page"' : ''}>Broken Axle <small>Escort</small></a>
-          <a href="?map=siversk" ${!isOrchard && !isAxle ? 'aria-current="page"' : ''}>The Last Span <small>Standard</small></a>
+          <a href="?map=siversk" ${!isOrchard && !isAxle && !isLaurelGate ? 'aria-current="page"' : ''}>The Last Span <small>Standard</small></a>
+          <a href="?map=laurelgate" ${isLaurelGate ? 'aria-current="page"' : ''}>Laurel Gate <small>Breakthrough</small></a>
         </nav>`}
         <nav aria-label="Game modes">
           ${reviewing ? '<button data-return>Back to menu</button>' : `
             ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
-            ${multiplayerEnabled && !isAxle && !isOrchard ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
+            ${multiplayerEnabled && !isAxle && !isOrchard && !isLaurelGate ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
             <button data-choice="replay">${icon('replay')}Replays</button>
             <button data-jump-tab="overview">${icon('book')}Field manual</button>`}
         </nav>
       </header>
       <div class="brief-map" aria-label="${mapName} reconnaissance map">
         <div class="brief-photo">
-          <div class="recon-print"></div>
+          <div class="recon-print">${isLaurelGate ? laurelGateTopoSvg() : ''}</div>
           <svg class="recon-ink" viewBox="0 0 1600 900" preserveAspectRatio="none" fill="none" aria-hidden="true">
             <defs>
               <pattern id="survey-grid" width="100" height="100" patternUnits="userSpaceOnUse">
@@ -100,16 +158,16 @@ export function boardMarkup(side, saveLabel, locations = null) {
               <i>${index>=0?number(index):''}</i><span>${name} ${isAxle ? '' : '<b>'+INITIAL_VLS[vl].points+'</b>'}</span></button>`;
           }).join('')}
           <div class="north-arrow" aria-hidden="true">N<svg viewBox="0 0 32 44"><path fill="currentColor" d="M16 2 30 42 16 31 2 42Z"/><path d="M16 8v22l10 8Z" fill="#263031"/></svg></div>
-          ${isOrchard || isAxle ? '' : '<div class="river-label">Siversk River</div>'}
+          ${isLaurelGate ? '<div class="river-label">West Prong River</div>' : isOrchard || isAxle ? '' : '<div class="river-label">Siversk River</div>'}
         </div>
         <div class="recon-tip" aria-live="polite">${icon('intel')}<div><b>Field intelligence</b><p>${brief.intel}</p></div></div>
-        ${reviewing ? '' : `<button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
+        ${reviewing ? '' : `<button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isLaurelGate ? 'Gateway camera' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
       </div>
       <div class="brief-copy">
         <div class="brief-metadata"><span>${brief.sector}</span><span>${icon('clock')}${brief.time} local</span></div>
         <h1>${brief.operation}</h1>
         ${reviewing || isAxle ? '' : `<div class="choose-bank" role="group" aria-label="Choose a side">
-          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${factionBadge(f)}<span>${f}<small>${f==='orelia'?'South':'North'} ${isOrchard?'road':'bank'}</small></span></button>`).join('')}
+          ${['orelia','severia'].map(f=>`<button type="button" data-side="${f}" aria-pressed="${f===side}" title="${missionFor(f).side}">${factionBadge(f)}<span>${f}<small>${f==='orelia'?(isLaurelGate?'West approach':isOrchard?'South road':'South bank'):(isLaurelGate?'Park garrison':isOrchard?'North road':'North bank')}</small></span></button>`).join('')}
         </div>`}
         <div class="brief-story"><h2>${brief.heading}</h2><p>${brief.situation}</p></div>
         <div class="task-heading"><span>${isAxle ? 'Route briefing' : 'Suggested objectives'}</span><span>${isAxle ? '8 min · 2 deliveries' : reviewing ? held + ' / ' + brief.tasks.length + ' held' : points + ' pts'}</span></div>
@@ -145,7 +203,7 @@ export function connectBoard(root, side, onCameraChange) {
     onCameraChange?.(live);
     board.classList.toggle('bridge-feed', live);
     view.setAttribute('aria-pressed',String(live));
-    view.querySelector('span').textContent = live ? 'Mission map' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera';
+    view.querySelector('span').textContent = live ? 'Mission map' : isLaurelGate ? 'Gateway camera' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera';
     board.querySelector('.brief-photo').inert = live;
   }
   if (view) view.onclick = () => switchView(!board.classList.contains('bridge-feed'));

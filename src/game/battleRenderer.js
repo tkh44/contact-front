@@ -25,7 +25,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
 import { convoyLocation } from './convoyPanel.js';
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
 import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
 import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
@@ -45,6 +45,7 @@ import {
 } from './soldierRig.js';
 
 const hasRiver = !isOrchard && !isAxle;
+const hasSiverskRiver = hasRiver && !isLaurelGate;
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
 
 function getMapBounds() {
@@ -304,8 +305,8 @@ export class BattleRenderer {
 
     // Scene & atmospheric autumn mist
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x181e24);
-    this.scene.fog = new THREE.FogExp2(0xb7b4a6, 0.00041);
+    this.scene.background = new THREE.Color(isLaurelGate ? 0x222c36 : 0x181e24);
+    this.scene.fog = new THREE.FogExp2(isLaurelGate ? 0x7b8fa1 : 0xb7b4a6, isLaurelGate ? 0.00046 : 0.00041);
 
     // RoomEnvironment PBR IBL
     if (this.isWebGL) {
@@ -466,7 +467,8 @@ export class BattleRenderer {
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
-    if (hasRiver) this._buildCentralBridge();
+    if (isLaurelGate) this._buildLaurelGateCrossings();
+    else if (hasRiver) this._buildCentralBridge();
     this._buildTacticalPreviewGizmos();
     this._mountHudOverlayCanvas();
     this._bindInputEvents();
@@ -577,12 +579,27 @@ export class BattleRenderer {
   }
 
   _setupLighting() {
-    this.hemiLight = new THREE.HemisphereLight(0xc4d8ec, 0x3b3529, 0.56);
+    this.hemiLight = new THREE.HemisphereLight(
+      isLaurelGate ? 0x6e849c : 0xc4d8ec,
+      isLaurelGate ? 0x3a3228 : 0x3b3529,
+      isLaurelGate ? 0.66 : 0.56
+    );
     this.scene.add(this.hemiLight);
 
-    // First light catches the south-facing sails and the orchard rows.
-    this._sunDir = (isAxle ? new THREE.Vector3(.71,.81,-.4) : isOrchard ? new THREE.Vector3(.72, .68, .54) : new THREE.Vector3(.79, .73, -.52)).normalize();
-    this.sun = new THREE.DirectionalLight(isAxle ? 0xffe4c1 : isOrchard ? 0xffe5be : 0xffefd5, 2.6);
+    // Laurel Gate: ESE 112 deg, 19 deg elevation low-warm Appalachian autumn dawn sun.
+    // First light on Orchard catches the south-facing sails and the orchard rows.
+    this._sunDir = (isLaurelGate
+      ? new THREE.Vector3(0.877, 0.326, 0.354)
+      : isAxle
+        ? new THREE.Vector3(.71,.81,-.4)
+        : isOrchard
+          ? new THREE.Vector3(.72, .68, .54)
+          : new THREE.Vector3(.79, .73, -.52)
+    ).normalize();
+    this.sun = new THREE.DirectionalLight(
+      isLaurelGate ? 0xf0cca0 : isAxle ? 0xffe4c1 : isOrchard ? 0xffe5be : 0xffefd5,
+      isLaurelGate ? 2.7 : 2.6
+    );
     this.sun.position.copy(this._sunDir).multiplyScalar(240);
     this.sun.castShadow = true;
 
@@ -597,8 +614,8 @@ export class BattleRenderer {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    this.rimLight = new THREE.DirectionalLight(0x7a9ec4, 0.52);
-    this.rimLight.position.set(-140, 95, -120);
+    this.rimLight = new THREE.DirectionalLight(isLaurelGate ? 0x7c9bc0 : 0x7a9ec4, isLaurelGate ? 0.58 : 0.52);
+    this.rimLight.position.set(isLaurelGate ? -160 : -140, isLaurelGate ? 110 : 95, isLaurelGate ? -140 : -120);
     this.scene.add(this.rimLight);
   }
 
@@ -1056,11 +1073,13 @@ export class BattleRenderer {
           const distance = Math.sqrt((px - dx * t) ** 2 + (pz - dz * t) ** 2);
           const i = ((z - minZ) * width + x - minX) * 4 + channels[kind];
           // Smooth union of the distance bands gives trucks a rounded turning
-          // apron at intersections while preserving the straight carriageways.
+          // apron at intersections while keeping centerlines crisp at polyline joints.
           const d = distance / halfWidth;
           const old = data[i] / 127.5;
-          const blend = Math.max(0, 0.78 - Math.abs(d - old));
-          const rounded = Math.min(d, old) - blend * blend / (4 * 0.78);
+          const minD = Math.min(d, old);
+          const smoothWeight = isLaurelGate ? clamp((minD - 0.55) / 0.30, 0, 1) : 1.0;
+          const blend = Math.max(0, 0.78 - Math.abs(d - old)) * smoothWeight;
+          const rounded = minD - blend * blend / (4 * 0.78);
           data[i] = Math.max(0, Math.round(rounded * 127.5));
         }
       }
@@ -1123,7 +1142,7 @@ export class BattleRenderer {
     };
     const { minX, maxX, minZ, maxZ } = getMapBounds();
     for (const side of [-1, 1]) {
-      if (hasRiver) for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
+      if (hasSiverskRiver) for (let at = minX + 3; at < maxX - 3; at += 0.6 + random() * 3.4) {
         if (Math.abs(at) < 15 || Math.abs(at + 312) < 12) continue;
         const rock = random() < 0.64;
         const reach = rock ? random() * 5 - 0.5 : 3.4 + random() * 8;
@@ -1181,17 +1200,18 @@ export class BattleRenderer {
     const burned = isAxle ? blastMask(bounds) : null;
     for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i);
-      // Keep the deck-end sample at 46 m. Interpolate the additional
+      // Keep the deck-end sample at 46 m on Siversk. Interpolate the additional
       // earthwork rows on either side so no triangle folds back on itself.
       const z = pos.getZ(i);
-      const shift = !hasRiver ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
+      const shift = !hasSiverskRiver ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
       const wz = z-Math.sign(z)*shift;
       const wy = MapData.getGroundElevationAt(wx,wz,soil,i*2);
       pos.setXYZ(i, wx, wy, wz);
-      const distance = Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx);
+      const rs = isLaurelGate ? MapData.getRiverSample(wx, wz) : null;
+      const distance = rs ? (rs.dist - rs.halfWidth) : (Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx));
       biomes[i * 4] = MapData.isInForestAt(wx, wz) ? 1 : 0;
-      biomes[i * 4 + 1] = burned ? burned(wx,wz) : !hasRiver ? 0 : clamp((10 - distance) / 12, 0, 1);
-      biomes[i * 4 + 2] = clamp((wy - 5.2) / 15, 0, 0.65);
+      biomes[i * 4 + 1] = burned ? burned(wx,wz) : !hasRiver ? 0 : isLaurelGate ? clamp((7 - distance) / 9, 0, 1) : clamp((10 - distance) / 12, 0, 1);
+      biomes[i * 4 + 2] = isLaurelGate ? clamp((wy - 8.0) / 22.0, 0, 0.85) : clamp((wy - 5.2) / 15, 0, 0.65);
       biomes[i * 4 + 3] = getTerrainKind(wx, wz) === 'urban' ? 1 : 0;
     }
     geo.setAttribute('aSoil', new THREE.BufferAttribute(soil, 2));
@@ -1239,6 +1259,7 @@ export class BattleRenderer {
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
           varying vec3 vViewAxisX;
+          varying float vNormalY;
           `
         )
         .replace(
@@ -1248,6 +1269,7 @@ export class BattleRenderer {
           vSoil = aSoil;
           vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vViewAxisX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
+          vNormalY = normalize(mat3(modelMatrix) * normal).y;
           `
         );
 
@@ -1274,6 +1296,7 @@ export class BattleRenderer {
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
           varying vec3 vViewAxisX;
+          varying float vNormalY;
           ${FBM_GLSL}
           `
         )
@@ -1326,6 +1349,7 @@ export class BattleRenderer {
           float dry = smoothstep(0.30, 0.72, macroN + wear * 0.27);
           vec3 meadow = mix(vec3(0.071, 0.078, 0.029), vec3(0.173, 0.127, 0.062), dry);
           ${isOrchard ? 'meadow = mix(vec3(.063,.113,.031),vec3(.194,.195,.062),dry);' : ''}
+          ${isLaurelGate ? 'meadow = mix(vec3(.052,.072,.040),vec3(.132,.110,.056),dry);' : ''}
           vec3 colField = meadow * grain;
           colField = mix(colField, texMud * 1.15, smoothstep(0.5, 0.84, midN + 0.15 * microN) * 0.47);
           ${harvestShader}
@@ -1339,11 +1363,11 @@ export class BattleRenderer {
           colField = mix(colField,straw,flattened*cereal*.66);
           colField = mix(colField,colField*vec3(.57,.81,.51),missed*tilled*.66);
           colField *= 1.0 + (breakage-.5)*tilled*.22;
-          vec3 colForest = mix(texForest, meadow * grain, 0.26) * vec3(0.95, 0.76, 0.65);
-          vec3 colRidge = mix(texCobble * vec3(0.8, 0.76, 0.63), colForest, 0.49);
-          float isFordBand = 1.0 - smoothstep(9.0, 16.0, abs(wp.x + 312.0));
+          vec3 colForest = mix(texForest, meadow * grain, 0.26) * ${isLaurelGate ? 'vec3(0.76, 0.72, 0.58)' : 'vec3(0.95, 0.76, 0.65)'};
+          vec3 colRidge = ${isLaurelGate ? 'mix(texMud * vec3(0.68, 0.72, 0.76), colForest, 0.56)' : 'mix(texCobble * vec3(0.8, 0.76, 0.63), colForest, 0.49)'};
+          float isFordBand = ${isLaurelGate ? '0.0' : '1.0 - smoothstep(9.0, 16.0, abs(wp.x + 312.0))'};
           vec3 colBank = mix(texMud, vec3(litter * 1.35), 0.35 + 0.28 * isFordBand);
-          colBank *= vec3(1.18, 1.04, 0.88) * (0.68 + 0.71 * smoothstep(0.03, 0.76, vWorldPos.y));
+          colBank *= ${isLaurelGate ? 'vec3(0.86, 0.88, 0.90) * (0.76 + 0.34 * microN)' : 'vec3(1.18, 1.04, 0.88) * (0.68 + 0.71 * smoothstep(0.03, 0.76, vWorldPos.y))'};
 
           // Vary pavement panels, crumbling edges and overgrown gaps around town.
           vec2 panel = wp / 3.6;
@@ -1362,6 +1386,22 @@ export class BattleRenderer {
           base = mix(base, colRidge, vBiomeB.z);
           base = mix(base, colUrban, urban);
           base = mix(base, colBank, bank);
+          ${isLaurelGate ? `
+            // Calibrated Ocoee Granite Cliff splatting on steep Appalachian escarpments
+            // Uses fractured horizontal strata & deep slate crevices with organic rock normals (zero cobble grid).
+            float cliffMask = smoothstep(0.08, 0.22, 1.0 - vNormalY);
+            float strataA = sin(vWorldPos.y * 1.45 + macroN * 4.2 + midN * 1.8);
+            float strataB = sin(vWorldPos.y * 3.85 - midN * 2.5 + microN * 1.25);
+            float ledge = smoothstep(-0.42, 0.58, strataA * 0.66 + strataB * 0.34);
+            float rockNoise = fbm(wp * 0.38 + vec2(vWorldPos.y * 0.32, -vWorldPos.y * 0.21));
+            float crevice = smoothstep(0.22, 0.72, abs(strataA)) * (0.42 + 0.58 * rockNoise);
+            vec3 graniteDark = vec3(0.048, 0.060, 0.076);
+            vec3 graniteLight = vec3(0.228, 0.256, 0.292);
+            vec3 colCliff = mix(graniteDark, graniteLight, clamp(ledge * 0.56 + crevice * 0.44, 0.0, 1.0));
+            colCliff = mix(colCliff, vec3(0.22, 0.19, 0.14), smoothstep(0.60, 0.88, macroN) * 0.24);
+            colCliff *= 0.68 + 0.56 * smoothstep(0.24, 0.80, rockNoise * 0.68 + microN * 0.32);
+            base = mix(base, colCliff, cliffMask * 0.96);
+          ` : ''}
 
           // Intersections inherit the road priority used by mapData. Shoulders
           // remain broken dirt outside town, and become kerbstones in the north.
@@ -1382,7 +1422,7 @@ export class BattleRenderer {
           vec3 colAsphalt = mix(texAsphalt, vec3(0.059, 0.057, 0.055), 0.24);
           colAsphalt *= 1.25 + 0.87 * wear + 0.48 * macroN - 0.20 * roadWear;
           float side = 1.0 - smoothstep(0.005, 0.022, abs(roadDist.x - 0.84));
-          float center = (1.0 - smoothstep(0.07, 0.15, abs(wp.x))) * step(0.52, fract(wp.y / 8.0));
+          float center = ${isLaurelGate ? '(1.0 - smoothstep(0.016, 0.044, roadDist.x)) * (1.0 - 0.42 * (1.0 - smoothstep(0.004, 0.014, roadDist.x)))' : '(1.0 - smoothstep(0.07, 0.15, abs(wp.x))) * step(0.52, fract(wp.y / 8.0))'};
           ${isAxle ? 'center = 0.;' : ''}
           float paint = smoothstep(0.28, 0.73, midN + 0.32 * microN);
           float junction = smoothstep(1.01, 1.35, min(roadDist.y, roadDist.z));
@@ -1403,9 +1443,14 @@ export class BattleRenderer {
           nrBase = mix(nrBase, nrMud, max(bank, trail));
           vec3 nr = mix(mix(nrBase, nrCobble, cobble), nrAsphalt, road);
           vec2 pbrNormalXZ = (nr.xy * 2.0 - 1.0) * mix(0.59, .75, cobble);
-          float wet = max(bank * (1.0 - smoothstep(0.04, 0.5, vWorldPos.y)), rut * trail);
+          float wet = ${isLaurelGate ? 'max(bank * 0.82, rut * trail)' : 'max(bank * (1.0 - smoothstep(0.04, 0.5, vWorldPos.y)), rut * trail)'};
           wet = max(wet, max(road, cobble) * smoothstep(0.64, 0.81, midN + 0.05 * microN) * 0.9);
           float pbrRoughness = mix(0.42 + 0.51 * nr.z, 0.32, wet * 0.78);
+          ${isLaurelGate ? `
+            vec2 rockNormal = (nrMud.xy * 2.0 - 1.0) * 0.76 + (nrForest.xy * 2.0 - 1.0) * 0.48 + vec2((rockNoise - 0.5) * 0.85, strataB * 0.62);
+            pbrNormalXZ = mix(pbrNormalXZ, rockNormal, cliffMask * (1.0 - road));
+            pbrRoughness = mix(pbrRoughness, 0.86 - 0.14 * crevice, cliffMask * (1.0 - road));
+          ` : ''}
 
           // Dark, compacted hollows, broken clay on the shoulders and
           // streaked surface spoil. Reuse the mud and bark normal samples.
@@ -1432,14 +1477,14 @@ export class BattleRenderer {
             vec2 hi = vec2(xMax, zMax) - wp;
             float edge = min(min(lo.x,hi.x),min(lo.y,hi.y));
             if (edge >= 0.0) {
-              float front = south ? lo.y : hi.y;
+              float front = ${isLaurelGate ? 'south ? hi.x : lo.x' : 'south ? lo.y : hi.y'};
               vec3 tint = south ? vec3(.96,.78,.28) : vec3(.92,.36,.32);
               float glow = 1.0 - smoothstep(0.0,6.5,edge);
               blended = mix(blended,tint,.07 + .20*glow);
               blended = mix(blended,tint,.64*(1.0-smoothstep(1.25,1.55,edge)));
               float core = 1.0 - smoothstep(1.15,1.45,front);
               float pinstripe = (1.0 - smoothstep(0.0,0.32,abs(front - 2.35))) * 0.42;
-              float tick = (1.0 - smoothstep(0.18,0.34,abs(mod(lo.x,12.0)-6.0))) *
+              float tick = (1.0 - smoothstep(0.18,0.34,abs(mod(${isLaurelGate ? 'lo.y' : 'lo.x'},12.0)-6.0))) *
                            smoothstep(0.95,1.15,front) * (1.0 - smoothstep(2.15,2.40,front));
               blended = mix(blended,vec3(1.0,.78,.18),.92*core);
               blended = mix(blended,vec3(1.0,.90,.62),max(pinstripe,.62*tick));
@@ -1482,6 +1527,12 @@ export class BattleRenderer {
     this.worldGroup.add(this.terrainMesh);
 
     if (!hasRiver) {
+      if (this.isWebGL) this._scatterVerges();
+      return;
+    }
+
+    if (isLaurelGate) {
+      this._buildLaurelGateRiver(bounds);
       if (this.isWebGL) this._scatterVerges();
       return;
     }
@@ -1661,6 +1712,411 @@ export class BattleRenderer {
     }
   }
 
+  // Downhill West Prong mountain river ribbon following MapData.RIVER_POLYLINE
+  // with elevation-hugging water surface, rapids foam, and zero z-fighting.
+  _buildLaurelGateRiver(bounds) {
+    const poly = MapData.RIVER_POLYLINE;
+    if (!poly || poly.length < 2) return;
+
+    // Smoothly resample polyline via Catmull-Rom interpolation for organic mountain creek bends
+    const samples = [];
+    const subPerSeg = 14;
+    const catmull = (p0, p1, p2, p3, t) => {
+      const t2 = t * t, t3 = t2 * t;
+      return 0.5 * (
+        (2 * p1) +
+        (-p0 + p2) * t +
+        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+      );
+    };
+    let accumDist = 0;
+    for (let i = 0; i < poly.length - 1; i++) {
+      const p0 = poly[Math.max(0, i - 1)];
+      const p1 = poly[i];
+      const p2 = poly[i + 1];
+      const p3 = poly[Math.min(poly.length - 1, i + 2)];
+      const steps = i === poly.length - 2 ? subPerSeg + 1 : subPerSeg;
+      for (let s = 0; s < steps; s++) {
+        const t = s / subPerSeg;
+        const x = catmull(p0.x, p1.x, p2.x, p3.x, t);
+        const z = catmull(p0.z, p1.z, p2.z, p3.z, t);
+        const bedY = p1.bedY + (p2.bedY - p1.bedY) * t;
+        const halfWidth = p1.halfWidth + (p2.halfWidth - p1.halfWidth) * t;
+        if (samples.length) {
+          const prev = samples[samples.length - 1];
+          accumDist += Math.hypot(x - prev.x, z - prev.z);
+        }
+        samples.push({ x, z, bedY, halfWidth, dist: accumDist });
+      }
+    }
+
+    const crossCols = 9;
+    const positions = [];
+    const depths = [];
+    const flowUvs = [];
+    const indices = [];
+    const c5 = (MapData.CROSSINGS || []).find((c) => c.id === 'c5_boulder_ford');
+
+    for (let i = 0; i < samples.length; i++) {
+      const prev = samples[Math.max(0, i - 1)];
+      const next = samples[Math.min(samples.length - 1, i + 1)];
+      const tx = next.x - prev.x;
+      const tz = next.z - prev.z;
+      const len = Math.hypot(tx, tz) || 1;
+      // Right-hand perpendicular normal
+      const nx = -tz / len;
+      const nz = tx / len;
+      const st = samples[i];
+      const reach = st.halfWidth + 2.6;
+
+      for (let c = 0; c < crossCols; c++) {
+        const u = (c / (crossCols - 1)) * 2 - 1; // -1 .. +1
+        const wx = clamp(st.x + nx * u * reach, bounds.minX, bounds.maxX);
+        const wz = clamp(st.z + nz * u * reach, bounds.minZ, bounds.maxZ);
+        // Use natural riverbed elevation (never bridge deck elevation!) so water flows visibly under C1-C4
+        const groundY = MapData.getGroundElevationAt(wx, wz);
+        let waterY = st.bedY + 0.85;
+        let isFord = 0;
+        if (c5) {
+          const dx = wx - c5.x, dz = wz - c5.z;
+          const along = dx * c5.cos + dz * c5.sin;
+          const across = -dx * c5.sin + dz * c5.cos;
+          if (Math.abs(along) <= c5.halfLength + 3 && Math.abs(across) <= c5.halfWidth + 3) {
+            isFord = 1;
+            waterY = Math.max(waterY, groundY + 0.11);
+          }
+        }
+        const underBridge = Boolean(MapData.getCrossingAt(wx, wz, 'bridge', 3, 2) || MapData.isOnFootbridge(wx, wz));
+        const rawDepth = waterY - groundY;
+        const channelFloor = Math.max(0, 1 - Math.abs(u) * 1.12) * 1.15;
+        const depth = isFord ? Math.max(0.16, rawDepth) : underBridge ? Math.max(rawDepth, channelFloor) : rawDepth;
+        positions.push(wx, waterY + (depth > -0.04 ? 0.03 : -0.02), wz);
+        depths.push(depth);
+        flowUvs.push(st.dist * 0.08, u, isFord);
+      }
+    }
+
+    // Wind triangles CCW viewed from +Y so FrontSide faces upward (+Y normals: N x T = +Y)
+    for (let i = 0; i < samples.length - 1; i++) {
+      for (let c = 0; c < crossCols - 1; c++) {
+        const a = i * crossCols + c;
+        const b = a + crossCols;
+        const d = a + 1;
+        const e = b + 1;
+        indices.push(a, d, b, d, e, b);
+      }
+    }
+
+    const waterGeo = new THREE.BufferGeometry();
+    waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    waterGeo.setAttribute('aWaterDepth', new THREE.Float32BufferAttribute(depths, 1));
+    waterGeo.setAttribute('aFlowInfo', new THREE.Float32BufferAttribute(flowUvs, 3));
+    waterGeo.setIndex(indices);
+    waterGeo.computeVertexNormals();
+
+    this._waterUniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: this._sunDir.clone() },
+      uRiverNormal: { value: this._terrainPbr.river.normal },
+      uBlastPos: { value: new THREE.Vector3(0, -100, 0) },
+      uBlastIntensity: { value: 0 },
+      uFowMap: { value: this._fowTexture },
+      uMapMin: { value: new THREE.Vector2(bounds.minX, bounds.minZ) },
+      uMapSize: { value: new THREE.Vector2(bounds.width, bounds.depth) }
+    };
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: this._waterUniforms,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+      vertexShader: `
+        attribute float aWaterDepth;
+        attribute vec3 aFlowInfo;
+        varying float vDepth;
+        varying vec3 vFlow;
+        varying vec3 vWorldPos;
+        void main() {
+          vDepth = aWaterDepth;
+          vFlow = aFlowInfo;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform sampler2D uRiverNormal;
+        uniform vec3 uBlastPos;
+        uniform float uBlastIntensity;
+        uniform sampler2D uFowMap;
+        uniform vec2 uMapMin;
+        uniform vec2 uMapSize;
+        varying float vDepth;
+        varying vec3 vFlow;
+        varying vec3 vWorldPos;
+        ${FBM_GLSL}
+
+        void main() {
+          float isFord = vFlow.z;
+          float bankMask = 1.0 - smoothstep(0.74, 0.99, abs(vFlow.y));
+          if (vDepth < -0.04 || bankMask < 0.01) discard;
+
+          vec2 wp = vWorldPos.xz;
+          // Fast downhill Appalachian current rushing along polyline distance vFlow.x
+          vec2 streamUv = vec2(vFlow.x * 1.45 - uTime * 1.15, vFlow.y * 2.2);
+          float h1 = fbm(streamUv * 1.15);
+          float h2 = vnoise(streamUv * 3.1 + vec2(-uTime * 0.72, h1 * 1.8));
+          float rapids = smoothstep(0.46, 0.84, h1 * 0.56 + h2 * 0.44);
+
+          vec2 ripA = vec2(vFlow.x * 0.35 - uTime * 0.34, vFlow.y * 0.45 + 0.5);
+          vec2 ripB = vec2(vFlow.x * 0.78 - uTime * 0.62, vFlow.y * 0.82 + 0.5);
+          ripA.x = 0.44 + abs(fract(ripA.x) - 0.5);
+          ripB.x = 0.44 + abs(fract(ripB.x) - 0.5);
+          vec2 rnA = texture2D(uRiverNormal, ripA).xy * 2.0 - 1.0;
+          vec2 rnB = texture2D(uRiverNormal, ripB).xy * 2.0 - 1.0;
+          vec2 bakedN = (rnA + rnB) * 0.19;
+          vec3 N = normalize(vec3((h1 - 0.5) * 0.24 + bakedN.x, 1.0, (h2 - 0.5) * 0.28 + bakedN.y));
+          vec3 V = isOrthographic ? vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z) :
+                    normalize(cameraPosition - vWorldPos);
+          float fresnel = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 3.0);
+
+          // Clear cold mountain stream: amber cobble shallows -> deep emerald-slate gorge channel
+          float gravel = vnoise(wp * 0.55);
+          float depthT = smoothstep(0.08, 1.15, vDepth);
+          vec3 shallowCol = vec3(0.155, 0.165, 0.125) * (0.80 + 0.40 * gravel);
+          vec3 deepCol = vec3(0.052, 0.118, 0.138) * (0.88 + 0.24 * h1);
+          vec3 col = mix(shallowCol, deepCol, depthT);
+
+          // Cool Blue Ridge dawn sky reflection + warm sunrise specular glints
+          col = mix(col, vec3(0.38, 0.46, 0.54), clamp(0.10 + 0.56 * fresnel, 0.0, 0.72));
+          vec3 H = normalize(uSunDir + V);
+          float spec = pow(max(0.0, dot(N, H)), 58.0);
+          col += vec3(0.98, 0.88, 0.70) * (0.42 * spec + 0.18 * rapids * spec);
+
+          if (uBlastIntensity > 0.5) {
+            vec3 toBlast = uBlastPos - vWorldPos;
+            float bDist = length(toBlast) + 1.0;
+            vec3 bDir = toBlast / bDist;
+            float bSpec = pow(max(0.0, dot(N, normalize(bDir + V))), 18.0);
+            float bAtt = clamp(uBlastIntensity / (bDist * bDist * 0.22 + 6.0), 0.0, 1.8);
+            col += vec3(1.45, 0.65, 0.18) * bAtt * (0.35 + bSpec * 1.4);
+          }
+
+          // Aerated mountain whitewater rapids along rocky banks, riffles, and boulder ford
+          float bankFoam = smoothstep(0.56, 0.88, abs(vFlow.y)) * smoothstep(0.36, 0.78, h2);
+          float riffleFoam = smoothstep(0.62, 0.90, h1 * 0.5 + h2 * 0.5) * (0.42 + 0.58 * (1.0 - depthT));
+          float fordFoam = isFord * smoothstep(0.30, 0.72, h2) * 0.76;
+          float foam = clamp(bankFoam * 0.65 + riffleFoam * 0.62 + fordFoam, 0.0, 1.0);
+          col = mix(col, vec3(0.80, 0.85, 0.88), foam * 0.84);
+
+          vec2 fowUv = clamp((wp - uMapMin) / uMapSize, 0.002, 0.998);
+          float losVis = texture2D(uFowMap, fowUv).r;
+          col *= mix(0.62, 1.0, smoothstep(0.30, 0.88, losVis));
+
+          float edgeAlpha = smoothstep(-0.02, 0.16, vDepth) * bankMask;
+          float opacity = edgeAlpha * mix(0.68, 0.95, max(depthT, foam * 0.8));
+          gl_FragColor = vec4(col, clamp(opacity, 0.0, 0.96));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `
+    });
+
+    this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    this.waterMesh.renderOrder = 1;
+    this.waterMesh.name = 'west-prong-river-water';
+    this.worldGroup.add(this.waterMesh);
+  }
+
+  // Mount Laurel Gate hero stone arch bridge GLB + remaining 4 mountain crossings (C2-C5)
+  _buildLaurelGateCrossings() {
+    this.bridgeGroup = new THREE.Group();
+    this.bridgeGroup.name = 'laurel-gate-crossings';
+    this.worldGroup.add(this.bridgeGroup);
+    this._ensureSoldierTemplates('orelia');
+
+    const crossings = MapData.CROSSINGS || [];
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a746b, roughness: 0.90, metalness: 0.04 });
+    const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x575652, roughness: 0.92, metalness: 0.05 });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x3a3e44, roughness: 0.86, metalness: 0.06 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc2a355, roughness: 0.92 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x353b40, roughness: 0.56, metalness: 0.62 });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x624d38, roughness: 0.88, metalness: 0.04 });
+
+    for (const c of crossings) {
+      const grp = new THREE.Group();
+      grp.name = 'crossing-' + c.id;
+      grp.position.set(c.x, 0, c.z);
+      // Local +X maps to (cos(c.yaw), 0, sin(c.yaw)) matching laurelGateData.js
+      grp.rotation.y = -c.yaw;
+      this.bridgeGroup.add(grp);
+
+      if (c.id === 'c1_ccc_bridge') {
+        // Immediate procedural double-arch granite fallback while stone_arch_bridge.glb loads
+        const fb = new THREE.Group();
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.72, c.width - 1.2), deckMat);
+        deck.position.set(0, c.deckY - 0.36, 0);
+        deck.receiveShadow = deck.castShadow = true;
+        deck.name = 'bridge-deck';
+        fb.add(deck);
+        for (const sz of [-(c.width * 0.5 - 0.5), c.width * 0.5 - 0.5]) {
+          const para = new THREE.Mesh(new THREE.BoxGeometry(c.length, 1.05, 0.85), stoneMat);
+          para.position.set(0, c.deckY + 0.52, sz);
+          para.castShadow = para.receiveShadow = true;
+          fb.add(para);
+        }
+        for (const px of [-14.5, 0, 14.5]) {
+          const pier = new THREE.Mesh(new THREE.BoxGeometry(px === 0 ? 3.2 : 4.2, c.deckY + 0.4, c.width + 0.4), darkStoneMat);
+          pier.position.set(px, (c.deckY - 0.4) * 0.5, 0);
+          pier.castShadow = pier.receiveShadow = true;
+          fb.add(pier);
+        }
+        grp.add(this._privateModel(fb));
+
+        this._loadGltf('./assets/models/stone_arch_bridge.glb')
+          .then((gltf) => {
+            if (this._disposed) return;
+            this._clearGroup(grp);
+            const clone = SkeletonUtils.clone(gltf.scene);
+            this._preparePbrTree(clone);
+            clone.updateMatrixWorld(true);
+            const deckNode = clone.getObjectByName('bridge-deck');
+            let deckMaxY = 5.2;
+            if (deckNode) {
+              const dBox = new THREE.Box3().setFromObject(deckNode);
+              if (Number.isFinite(dBox.max.y)) deckMaxY = dBox.max.y;
+            }
+            clone.position.y = c.deckY - deckMaxY;
+            grp.add(clone);
+            this._redraw = true;
+          })
+          .catch(() => {});
+      } else if (c.kind === 'bridge') {
+        // C2 Bypass Y-Merge Bridge & C3 Town River Rd Bridge
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.62, c.width - 1.1), deckMat);
+        deck.position.set(0, c.deckY - 0.31, 0);
+        deck.castShadow = deck.receiveShadow = true;
+        deck.name = 'bridge-deck';
+        grp.add(deck);
+
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(c.length - 1.2, 0.02, 0.24), stripeMat);
+        stripe.position.set(0, c.deckY + 0.012, 0);
+        stripe.receiveShadow = true;
+        grp.add(stripe);
+
+        for (const sz of [-(c.width * 0.5 - 0.45), c.width * 0.5 - 0.45]) {
+          const parapet = new THREE.Mesh(new THREE.BoxGeometry(c.length + 0.4, 0.96, 0.78), stoneMat);
+          parapet.position.set(0, c.deckY + 0.48, sz);
+          parapet.castShadow = parapet.receiveShadow = true;
+          grp.add(parapet);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(c.length + 0.6, 0.14, 0.92), darkStoneMat);
+          cap.position.set(0, c.deckY + 1.0, sz);
+          cap.castShadow = cap.receiveShadow = true;
+          grp.add(cap);
+        }
+        for (const px of [-c.halfLength + 1.8, 0, c.halfLength - 1.8]) {
+          const pierH = Math.max(4.5, c.deckY + 1.0);
+          const pier = new THREE.Mesh(new THREE.BoxGeometry(px === 0 ? 2.4 : 3.8, pierH, c.width + 0.3), darkStoneMat);
+          pier.position.set(px, c.deckY - 0.5 - pierH * 0.5, 0);
+          pier.castShadow = pier.receiveShadow = true;
+          grp.add(pier);
+        }
+      } else if (c.footOnly) {
+        // C4 West Prong Steel Truss Arch Footbridge (infantry-only)
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.26, c.width - 0.5), timberMat);
+        deck.position.set(0, c.deckY - 0.13, 0);
+        deck.castShadow = deck.receiveShadow = true;
+        deck.name = 'bridge-deck';
+        grp.add(deck);
+
+        const segs = 10;
+        const span = c.length - 3.0;
+        const archRise = 3.5;
+        for (const sz of [-(c.width * 0.5 - 0.22), c.width * 0.5 - 0.22]) {
+          // Bottom guardrail chord
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.14, 0.14), steelMat);
+          rail.position.set(0, c.deckY + 1.05, sz);
+          rail.castShadow = true;
+          grp.add(rail);
+          // Parabolic steel arch rib + vertical hangers
+          for (let i = 0; i < segs; i++) {
+            const t0 = i / segs - 0.5;
+            const t1 = (i + 1) / segs - 0.5;
+            const x0 = t0 * span, x1 = t1 * span;
+            const y0 = c.deckY + archRise * (1 - 4 * t0 * t0);
+            const y1 = c.deckY + archRise * (1 - 4 * t1 * t1);
+            const dx = x1 - x0, dy = y1 - y0;
+            const segLen = Math.hypot(dx, dy);
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.08, 0.24, 0.22), steelMat);
+            rib.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, sz);
+            rib.rotation.z = Math.atan2(dy, dx);
+            rib.castShadow = true;
+            grp.add(rib);
+            if (i > 0) {
+              const hH = Math.max(1.05, y0 - c.deckY);
+              const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.12, hH, 0.12), steelMat);
+              hanger.position.set(x0, c.deckY + hH * 0.5, sz);
+              hanger.castShadow = true;
+              grp.add(hanger);
+            }
+          }
+        }
+        // Overhead arch cross-struts
+        for (const t of [-0.25, 0, 0.25]) {
+          const yTop = c.deckY + archRise * (1 - 4 * t * t);
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, c.width - 0.3), steelMat);
+          strut.position.set(t * span, yTop, 0);
+          strut.castShadow = true;
+          grp.add(strut);
+        }
+        // Stacked river-cobble abutments
+        for (const ax of [-c.halfLength + 1.2, c.halfLength - 1.2]) {
+          const abut = new THREE.Mesh(new THREE.BoxGeometry(2.8, c.deckY + 1.0, c.width + 0.6), stoneMat);
+          abut.position.set(ax, (c.deckY - 1.0) * 0.5, 0);
+          abut.castShadow = abut.receiveShadow = true;
+          grp.add(abut);
+        }
+      } else {
+        // C5 Gorge Boulder Shoal Ford (stepping river boulders + gravel shoal + bank guide posts)
+        const rockGeo = new THREE.IcosahedronGeometry(1, 2);
+        const fPos = rockGeo.attributes.position;
+        for (let vi = 0; vi < fPos.count; vi++) {
+          const vx = fPos.getX(vi), vy = fPos.getY(vi), vz = fPos.getZ(vi);
+          const crag = 1.0 + 0.14 * Math.sin(vx * 3.1 + vy * 2.4) * Math.cos(vz * 2.7 - vx * 1.3) + 0.08 * Math.sin(vy * 5.5 - vz * 4.1);
+          fPos.setXYZ(vi, vx * crag, vy * crag * 0.9, vz * crag);
+        }
+        rockGeo.computeVertexNormals();
+        const fordBoulders = [
+          [-9.5, -5.8, 1.35], [-4.2, -6.2, 1.15], [3.5, -6.0, 1.4], [9.2, -5.6, 1.2],
+          [-8.8, 5.9, 1.25], [-2.5, 6.4, 1.45], [4.8, 6.1, 1.15], [9.8, 5.7, 1.3],
+          [-6.0, -2.4, 0.62], [-1.2, 1.8, 0.58], [3.4, -1.9, 0.65], [6.4, 2.2, 0.55],
+          [-3.2, -3.5, 0.52], [1.8, 3.4, 0.60]
+        ];
+        for (const [bx, bz, sc] of fordBoulders) {
+          const rock = new THREE.Mesh(rockGeo, sc > 0.9 ? darkStoneMat : stoneMat);
+          rock.position.set(bx, (c.fordY ?? 1.5) - 0.12 + sc * 0.18, bz);
+          rock.scale.set(sc * 1.25, sc * 0.55, sc * 0.95);
+          rock.rotation.set(bx * 0.3, bz * 0.7, bx * 0.15);
+          rock.castShadow = rock.receiveShadow = true;
+          grp.add(rock);
+        }
+        for (const px of [-c.halfLength + 2.5, c.halfLength - 2.5]) {
+          for (const pz of [-c.halfWidth + 0.6, c.halfWidth - 0.6]) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 1.65, 7), timberMat);
+            post.position.set(px, (c.fordY ?? 1.5) + 0.82, pz);
+            post.castShadow = true;
+            grp.add(post);
+          }
+        }
+      }
+    }
+  }
+
   // Builds the 92m Central Steel Span Bridge at X=0, Z in [-46, +46], Deck Y=4.5m
   // Join the three approach/deck sections beneath one continuous riveted Pratt truss.
   _buildCentralBridge() {
@@ -1825,7 +2281,15 @@ export class BattleRenderer {
           if ('envMapIntensity' in target) {
             target.envMapIntensity = (target.metalness || 0) > 0.3 ? 0.88 : 0.52;
           }
-          if (typeof target.emissiveIntensity === 'number' && target.emissiveIntensity > 0.32) {
+          const isAmberGlow = opts.preserveAmberGlow && (
+            low.includes('amber') ||
+            (target.name || '').toLowerCase().includes('amber') ||
+            (target.emissive && target.emissive.r > 0.5)
+          );
+          if (isAmberGlow) {
+            target.emissive?.setHex(0xe89a3c);
+            target.emissiveIntensity = opts.amberIntensity ?? 0.92;
+          } else if (typeof target.emissiveIntensity === 'number' && target.emissiveIntensity > 0.32) {
             target.emissiveIntensity = 0.32;
           }
           return target;
@@ -1882,14 +2346,19 @@ export class BattleRenderer {
 
     if (this.isWebGL && !this._woodlandKit) {
       this._woodlandKit = createWoodlandKit();
-      this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
-      if (hasRiver) {
-        this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
+      if (isLaurelGate) {
+        this._woodlandScreens = this._buildLaurelGateLandscape();
+        dressEarthworks(this.worldGroup);
+      } else {
+        this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
+        if (hasRiver) {
+          this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
+        }
+        if (isAxle) this._parish = addAxleLandscape(this.worldGroup);
+        addFarmProps(THREE, this.worldGroup, MapData);
+        dressEarthworks(this.worldGroup);
+        buildHedgerows(this._woodlandKit, this.worldGroup);
       }
-      if (isAxle) this._parish = addAxleLandscape(this.worldGroup);
-      addFarmProps(THREE, this.worldGroup, MapData);
-      dressEarthworks(this.worldGroup);
-      buildHedgerows(this._woodlandKit, this.worldGroup);
     }
 
     // 1. Buildings (with automatic roof cutaway & rubble hot-swapping!)
@@ -1975,6 +2444,25 @@ export class BattleRenderer {
       const { rotor, ...variants } = buildWindmill();
       this._millRotor = rotor;
       rec.variants = variants;
+    } else if (b.kind === 'bunker') {
+      rec.variants = {
+        intact: this._buildProceduralBuilding('bunker', localW, localH, localD, 'intact'),
+        cutaway2: this._buildBunkerCutaway(b),
+        rubbled: masonryDebris(b, true)
+      };
+    } else if (b.kind === 'lodge') {
+      rec.variants = {
+        intact: this._buildProceduralBuilding('lodge', localW, localH, localD, 'intact'),
+        cutaway2: interior(b),
+        rubbled: masonryDebris(b, true)
+      };
+    } else if (b.kind === 'gateway') {
+      const archFb = this._buildProceduralBuilding('gateway', localW, localH, localD, 'intact');
+      rec.variants = {
+        intact: archFb,
+        cutaway2: archFb.clone(),
+        rubbled: masonryDebris(b, true)
+      };
     } else {
       for (const variant of Object.keys(rec.variants)) {
         rec.variants[variant] = b.kind==='house' && variant==='intact' ? villageHouse(b)
@@ -1989,7 +2477,49 @@ export class BattleRenderer {
     this._buildingRecords.set(b.id, rec);
 
     // Hot-upgrade to real 1K PBR .glb assets
-    if (b.kind === 'apartment') {
+    if (b.kind === 'gateway' || b.kind === 'bunker' || b.kind === 'lodge') {
+      const url =
+        b.kind === 'gateway'
+          ? './assets/models/park_gateway_arch.glb'
+          : b.kind === 'bunker'
+            ? './assets/models/pillbox_bunker.glb'
+            : './assets/models/visitor_lodge.glb';
+      this._loadGltf(url)
+        .then((gltf) => {
+          if (this._disposed) return;
+          const clone = SkeletonUtils.clone(gltf.scene);
+          const preserveAmberGlow = b.kind === 'lodge' || b.kind === 'gateway';
+          this._preparePbrTree(clone, {
+            preserveAmberGlow,
+            amberIntensity: b.kind === 'lodge' ? 0.92 : 0.78,
+            cloneMaterials: preserveAmberGlow
+          });
+          clone.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(clone);
+          if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.005) {
+            clone.position.y -= box.min.y;
+          }
+          const wrap = new THREE.Group();
+          wrap.add(clone);
+          // Subtle buried stone plinth skirt keeps sloped-ridge bunker/lodge bases grounded on steep terrain
+          if (b.kind === 'bunker' || b.kind === 'lodge') {
+            const skirtMat = new THREE.MeshStandardMaterial({ color: 0x5c5852, roughness: 0.94, metalness: 0.04 });
+            const skirt = new THREE.Mesh(new THREE.BoxGeometry(localW * 0.98, 1.3, localD * 0.98), skirtMat);
+            skirt.position.y = -0.62;
+            skirt.receiveShadow = true;
+            wrap.add(skirt);
+          }
+          if (rec.variants.intact) {
+            group.remove(rec.variants.intact);
+            this._disposeTree(rec.variants.intact);
+          }
+          wrap.visible = rec.activeVariant === 'intact';
+          rec.variants.intact = wrap;
+          group.add(wrap);
+          this._redraw = true;
+        })
+        .catch(() => {});
+    } else if (b.kind === 'apartment') {
       // Reference intact dimensions: 12.02m × 10.73m × 8.19m (shared coordinate space across intact/cutaway2/rubbled!)
       const sx = localW / 12.02;
       const sy = localH / 10.73;
@@ -2065,6 +2595,91 @@ export class BattleRenderer {
 
   _buildProceduralBuilding(kind, w, h, d, variant) {
     const g = new THREE.Group();
+    if (kind === 'gateway') {
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x777066, roughness: 0.92, metalness: 0.04 });
+      const timberMat = new THREE.MeshStandardMaterial({ color: 0x463322, roughness: 0.86, metalness: 0.05 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2f, roughness: 0.88 });
+      const signMat = new THREE.MeshStandardMaterial({ color: 0x3b2c1d, roughness: 0.78 });
+      for (const sx of [-9.8, 9.8]) {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(3.2, 7.6, 3.6), stoneMat);
+        pier.position.set(sx, 3.8, 0);
+        pier.castShadow = pier.receiveShadow = true;
+        g.add(pier);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(23.5, 1.35, 1.5), timberMat);
+      beam.position.set(0, 7.65, 0);
+      beam.castShadow = beam.receiveShadow = true;
+      g.add(beam);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(24.2, 1.4, 3.2), roofMat);
+      hood.position.set(0, 9.1, 0);
+      hood.castShadow = true;
+      g.add(hood);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(9.2, 1.1, 0.25), signMat);
+      sign.position.set(0, 7.7, 0.82);
+      g.add(sign);
+      return this._privateModel(g);
+    }
+
+    if (kind === 'bunker') {
+      const concMat = new THREE.MeshStandardMaterial({ color: 0x6f6e68, roughness: 0.92, metalness: 0.05 });
+      const mossMat = new THREE.MeshStandardMaterial({ color: 0x49543a, roughness: 0.95 });
+      const slitMat = new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.98 });
+      const bagMat = new THREE.MeshStandardMaterial({ color: 0x8a7d63, roughness: 0.95 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.76, d * 0.88), concMat);
+      body.position.set(0, h * 0.38, -0.2);
+      body.castShadow = body.receiveShadow = true;
+      g.add(body);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.55, d * 0.98), concMat);
+      brow.position.set(0, h * 0.82, 0.25);
+      brow.castShadow = brow.receiveShadow = true;
+      g.add(brow);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.45, d * 0.82), mossMat);
+      roof.position.set(0, h * 0.96, 0);
+      roof.receiveShadow = true;
+      g.add(roof);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 0.58, 0.45), slitMat);
+      slit.position.set(0, h * 0.54, d * 0.44);
+      g.add(slit);
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.85, 0.95), bagMat);
+      apron.position.set(0, 0.42, d * 0.46);
+      apron.castShadow = apron.receiveShadow = true;
+      g.add(apron);
+      return this._privateModel(g);
+    }
+
+    if (kind === 'lodge') {
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7b7469, roughness: 0.90 });
+      const logMat = new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.86 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x3b342d, roughness: 0.84 });
+      const amberMat = new THREE.MeshStandardMaterial({
+        color: 0xe89a3c, emissive: 0xe89a3c, emissiveIntensity: 0.92, roughness: 0.35
+      });
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(w, 3.6, d), stoneMat);
+      lower.position.y = 1.8;
+      lower.castShadow = lower.receiveShadow = true;
+      g.add(lower);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 3.2, d * 0.94), logMat);
+      upper.position.y = 5.2;
+      upper.castShadow = upper.receiveShadow = true;
+      g.add(upper);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.68, 3.8, 4), roofMat);
+      roof.rotation.y = Math.PI * 0.25;
+      roof.scale.set(1.08, 1, d / w);
+      roof.position.y = 8.7;
+      roof.castShadow = true;
+      g.add(roof);
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(2.6, 11.2, 2.4), stoneMat);
+      chimney.position.set(w * 0.34, 5.6, -d * 0.25);
+      chimney.castShadow = true;
+      g.add(chimney);
+      for (let i = -3; i <= 3; i++) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 0.14), amberMat);
+        win.position.set(i * 2.9, 2.1, d * 0.5 + 0.04);
+        g.add(win);
+      }
+      return this._privateModel(g);
+    }
+
     if (kind === 'trestle') {
       const rustMat = new THREE.MeshStandardMaterial({ color: 0x4b3b32, roughness: 0.78, metalness: 0.45 });
       const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5b55, roughness: 0.92, metalness: 0.05 });
@@ -2273,6 +2888,452 @@ export class BattleRenderer {
     return group;
   }
 
+  // Reinforced concrete casemate cutaway revealing gun room, +Z firing embrasure & rear blast baffle
+  _buildBunkerCutaway(b) {
+    const g = new THREE.Group();
+    const w = b.width || 10;
+    const d = b.depth || 8;
+    const wallH = 1.95;
+    const t = 0.85;
+    const concMat = new THREE.MeshStandardMaterial({ color: 0x6f6e68, roughness: 0.92, metalness: 0.05 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x4c4c47, roughness: 0.94 });
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x8a7d63, roughness: 0.95 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.55, metalness: 0.65 });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x485038, roughness: 0.85 });
+
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.36, d), floorMat);
+    floor.position.y = 0.18;
+    floor.receiveShadow = true;
+    g.add(floor);
+
+    // Side thick blast walls
+    for (const sx of [-(w * 0.5 - t * 0.5), w * 0.5 - t * 0.5]) {
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(t, wallH, d), concMat);
+      sw.position.set(sx, wallH * 0.5, 0);
+      sw.castShadow = sw.receiveShadow = true;
+      g.add(sw);
+    }
+    // Front (+Z) wall with low embrasure sill + flanking cheek piers
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w, 1.05, t), concMat);
+    sill.position.set(0, 0.525, d * 0.5 - t * 0.5);
+    sill.castShadow = sill.receiveShadow = true;
+    g.add(sill);
+    for (const sx of [-(w * 0.36), w * 0.36]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, wallH - 1.05, t), concMat);
+      pier.position.set(sx, 1.05 + (wallH - 1.05) * 0.5, d * 0.5 - t * 0.5);
+      pier.castShadow = pier.receiveShadow = true;
+      g.add(pier);
+    }
+    // Rear (-Z) wall with entry gap & interior L-baffle
+    for (const sx of [-w * 0.31, w * 0.31]) {
+      const rw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.38, wallH, t), concMat);
+      rw.position.set(sx, wallH * 0.5, -(d * 0.5 - t * 0.5));
+      rw.castShadow = rw.receiveShadow = true;
+      g.add(rw);
+    }
+    const baffle = new THREE.Mesh(new THREE.BoxGeometry(2.6, wallH * 0.9, 0.5), concMat);
+    baffle.position.set(0, wallH * 0.45, -(d * 0.24));
+    baffle.castShadow = true;
+    g.add(baffle);
+
+    // Curved sandbag glacis collar in front (+Z) + interior MG mount & ammo boxes
+    const sandbags = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.72, 0.9), bagMat);
+    sandbags.position.set(0, 0.36, d * 0.5 + 0.38);
+    sandbags.castShadow = sandbags.receiveShadow = true;
+    g.add(sandbags);
+
+    const mgMount = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.32, 0.95, 8), steelMat);
+    mgMount.position.set(0, 0.82, d * 0.28);
+    const mgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.45, 8), steelMat);
+    mgBarrel.rotation.x = Math.PI * 0.5;
+    mgBarrel.position.set(0, 1.24, d * 0.38);
+    const ammo = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.48, 0.72), crateMat);
+    ammo.position.set(w * 0.22, 0.58, 0.2);
+    g.add(mgMount, mgBarrel, ammo);
+    return this._privateModel(g);
+  }
+
+  // Appalachian woodland builder for Laurel Gate: deep eastern hemlocks vs desaturated autumn maples
+  _buildLaurelGateForest(group, f, canopy) {
+    const kit = this._woodlandKit;
+    if (!kit) return;
+    let seed = (Math.imul(Math.round(f.x * 13 + 3849), 1664525) + Math.round(f.z * 311 + 1013904223)) >>> 0;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const isMaple = f.foliage === 'maple';
+    const hemlockTints = [0x24382a, 0x1e3326, 0x2a4230, 0x203628, 0x2f4834];
+    const mapleTints = [0xc07b3a, 0xb26832, 0x9e4a26, 0x8b492c, 0xb9843e, 0xa86430];
+    const understoryTints = [0x465436, 0x6f5532, 0x564830, 0x7a5730];
+    const pineChance = isMaple ? 0.28 : 0.82;
+    const trees = [];
+    const maxAttempts = Math.round((f.radius || 34) ** 2 * 0.22);
+    const buildings = MapData.INITIAL_BUILDINGS || [];
+    const props = MapData.INITIAL_PROPS || [];
+
+    for (let i = 0; i < maxAttempts; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = (f.radius || 34) * Math.sqrt(rand());
+      const x = f.x + Math.cos(a) * r;
+      const z = f.z + Math.sin(a) * r;
+      if (Math.abs(x) > 475 || Math.abs(z) > 315) continue;
+      const terr = getTerrainKind(x, z);
+      if (terr !== 'forest' && terr !== 'field') continue;
+      if (buildings.some((b) => Math.abs(x - b.x) < b.width * 0.5 + 3.2 && Math.abs(z - b.z) < b.depth * 0.5 + 3.2)) continue;
+      if (props.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.radius + 2.5) ** 2)) continue;
+      if (trees.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 14.5)) continue;
+
+      const isPine = rand() < pineChance;
+      const h = (isPine ? 0.86 : 0.74) + rand() * 0.56;
+      const palette = isPine ? hemlockTints : isMaple ? mapleTints : understoryTints;
+      const tint = new THREE.Color(palette[Math.floor(rand() * palette.length)]);
+      trees.push({
+        species: isPine ? 'pine' : 'birch',
+        x, z,
+        w: h * (isPine ? 1.38 : 1.24) * (0.9 + 0.3 * rand()),
+        h: h * (isPine ? 1.18 : 1.04),
+        angle: rand() * Math.PI * 2,
+        tint
+      });
+    }
+
+    if (!this._lgBarkMat) {
+      this._lgBarkMat = new THREE.MeshLambertMaterial({ color: 0x4a3f36, vertexColors: true });
+    }
+    const dummy = new THREE.Object3D();
+    for (const species of ['pine', 'birch']) {
+      const list = trees.filter((t) => t.species === species);
+      if (!list.length) continue;
+      const asset = kit[species];
+      const bark = new THREE.InstancedMesh(asset.trunk, this._lgBarkMat, list.length);
+      const leaf = new THREE.MeshLambertMaterial({
+        map: asset.map, vertexColors: true, alphaTest: 0.36, side: THREE.DoubleSide
+      });
+      const crown = new THREE.InstancedMesh(asset.crown, leaf, list.length);
+      crown.name = species === 'pine' ? 'Canopy_hemlock' : 'Canopy_maple';
+      list.forEach(({ x, z, w, h, angle, tint }, idx) => {
+        dummy.position.set(x, getGroundY(x, z) - 0.15, z);
+        dummy.rotation.set(0, angle, 0);
+        dummy.scale.set(w, h, w);
+        dummy.updateMatrix();
+        bark.setMatrixAt(idx, dummy.matrix);
+        crown.setMatrixAt(idx, dummy.matrix);
+        crown.setColorAt(idx, tint);
+      });
+      bark.castShadow = bark.receiveShadow = crown.castShadow = crown.receiveShadow = true;
+      group.add(bark, crown);
+      canopy.push(crown);
+    }
+  }
+
+  // Appalachian mountain gorge dressing: river boulders, stone retaining walls, split-rail fences, cliff outcrops
+  _buildLaurelGateLandscape() {
+    let seed = 0x51a7b39;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const boulders = [];
+    const wallBlocks = [];
+    const fenceRails = [];
+
+    // 1. River-worn granite boulders lining both banks of the downhill West Prong polyline
+    const poly = MapData.RIVER_POLYLINE || [];
+    for (let i = 1; i < poly.length; i++) {
+      const a = poly[i - 1], b = poly[i];
+      const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+      const steps = Math.max(4, Math.floor(segLen / 5.5));
+      const tx = (b.x - a.x) / (segLen || 1);
+      const tz = (b.z - a.z) / (segLen || 1);
+      const nx = -tz, nz = tx;
+      for (let s = 0; s < steps; s++) {
+        const t = (s + rand() * 0.85) / steps;
+        const cx = a.x + (b.x - a.x) * t;
+        const cz = a.z + (b.z - a.z) * t;
+        const hw = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
+        for (const side of [-1, 1]) {
+          const offset = hw + 0.4 + rand() * 3.8;
+          const x = cx + nx * side * offset + (rand() - 0.5) * 2.2;
+          const z = cz + nz * side * offset + (rand() - 0.5) * 2.2;
+          if (Math.abs(x) > 475 || Math.abs(z) > 315) continue;
+          if (MapData.getCrossingAt(x, z, null, 3, 2)) continue;
+          const terr = getTerrainKind(x, z);
+          if (terr === 'asphalt' || terr === 'cobblestone' || terr === 'bridge') continue;
+          const sc = 0.42 + rand() ** 2 * 1.55;
+          boulders.push({ x, y: getGroundY(x, z) + sc * 0.14, z, sx: sc * (0.9 + rand() * 0.5), sy: sc * (0.45 + rand() * 0.35), sz: sc * (0.85 + rand() * 0.45), yaw: rand() * Math.PI * 2, tone: 0 });
+        }
+      }
+    }
+
+    // 2. Ocoee granite scree boulders along Highline Cliff toe & East Knob NW escarpment
+    for (let i = 0; i < 65; i++) {
+      const x = -110 + rand() * 265;
+      const z = -146 + rand() * 18;
+      const terr = getTerrainKind(x, z);
+      if (terr === 'asphalt' || terr === 'water' || terr === 'bridge') continue;
+      const sc = 0.75 + rand() ** 1.7 * 1.85;
+      boulders.push({ x, y: getGroundY(x, z) + sc * 0.2, z, sx: sc * 1.25, sy: sc * 0.65, sz: sc * 0.95, yaw: rand() * Math.PI * 2, tone: 1 });
+    }
+    for (let i = 0; i < 28; i++) {
+      const x = 84 + rand() * 52;
+      const z = 72 + rand() * 20;
+      if (getTerrainKind(x, z) === 'asphalt') continue;
+      const sc = 0.65 + rand() * 1.4;
+      boulders.push({ x, y: getGroundY(x, z) + sc * 0.18, z, sx: sc * 1.2, sy: sc * 0.6, sz: sc, yaw: rand() * Math.PI * 2, tone: 1 });
+    }
+
+    // Shared procedural weathered stone & granite textures for Laurel Gate landscape props
+    const makeStoneTex = (kind) => {
+      if (typeof document === 'undefined') return { map: null, bumpMap: null };
+      const S = 256;
+      const c = document.createElement('canvas');
+      const b = document.createElement('canvas');
+      c.width = c.height = b.width = b.height = S;
+      const ctx = c.getContext('2d');
+      const bctx = b.getContext('2d');
+      if (!ctx || !bctx) return { map: null, bumpMap: null };
+      let ts = kind === 'flagstone' ? 0x9123a : kind === 'wall' ? 0x44f12 : 0x77b01;
+      const tr = () => ((ts = (Math.imul(ts, 1664525) + 1013904223) >>> 0) / 4294967296);
+
+      if (kind === 'rock') {
+        ctx.fillStyle = '#686e72';
+        ctx.fillRect(0, 0, S, S);
+        bctx.fillStyle = '#808080';
+        bctx.fillRect(0, 0, S, S);
+        for (let i = 0; i < 420; i++) {
+          const rx = tr() * S, ry = tr() * S, rw = 6 + tr() * 28, rh = 4 + tr() * 18;
+          const v = Math.floor(72 + tr() * 68);
+          ctx.fillStyle = `rgba(${v - 4},${v},${v + 5},${0.16 + tr() * 0.24})`;
+          ctx.fillRect(rx, ry, rw, rh);
+          const bv = Math.floor(60 + tr() * 140);
+          bctx.fillStyle = `rgba(${bv},${bv},${bv},0.3)`;
+          bctx.fillRect(rx, ry, rw, rh);
+        }
+        // Subtle mossy lichen flecks
+        for (let i = 0; i < 45; i++) {
+          ctx.fillStyle = `rgba(74,88,58,${0.12 + tr() * 0.16})`;
+          ctx.beginPath();
+          ctx.arc(tr() * S, tr() * S, 4 + tr() * 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Coursed flagstone pavers (plaza) or stacked fieldstone ashlar (retaining walls)
+        ctx.fillStyle = '#403c36';
+        ctx.fillRect(0, 0, S, S);
+        bctx.fillStyle = '#242424';
+        bctx.fillRect(0, 0, S, S);
+        const rows = kind === 'flagstone' ? 6 : 8;
+        const rowH = S / rows;
+        const pal = kind === 'flagstone'
+          ? [[124, 118, 108], [110, 107, 100], [134, 125, 112], [100, 104, 106], [118, 112, 102]]
+          : [[118, 112, 104], [102, 99, 94], [132, 122, 108], [92, 96, 100], [110, 104, 96]];
+        const gap = kind === 'flagstone' ? 3 : 2.5;
+        for (let r = 0; r < rows; r++) {
+          const cols = kind === 'flagstone' ? (r % 2 ? 4 : 5) : (r % 2 ? 5 : 6);
+          let x = (r % 2) * -(S / cols) * 0.45;
+          while (x < S) {
+            const w = (S / cols) * (0.78 + tr() * 0.44);
+            const [pr, pg, pb] = pal[Math.floor(tr() * pal.length)];
+            const jitter = (tr() - 0.5) * 18;
+            ctx.fillStyle = `rgb(${Math.round(pr + jitter)},${Math.round(pg + jitter)},${Math.round(pb + jitter)})`;
+            ctx.fillRect(x + gap, r * rowH + gap, Math.max(6, w - gap * 2), rowH - gap * 2);
+            const bv = Math.round(165 + tr() * 65);
+            bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+            bctx.fillRect(x + gap, r * rowH + gap, Math.max(6, w - gap * 2), rowH - gap * 2);
+            // Stone surface grain
+            for (let g = 0; g < 6; g++) {
+              const s = tr() < 0.5 ? 20 : -20;
+              ctx.fillStyle = `rgba(${s > 0 ? 220 : 30},${s > 0 ? 215 : 28},${s > 0 ? 205 : 25},0.12)`;
+              ctx.fillRect(x + gap + tr() * Math.max(4, w - gap * 2), r * rowH + gap + tr() * (rowH - gap * 2), 6, 4);
+            }
+            x += w;
+          }
+        }
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.anisotropy = 4;
+      const bumpMap = new THREE.CanvasTexture(b);
+      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.anisotropy = 4;
+      return { map, bumpMap };
+    };
+
+    if (boulders.length) {
+      // Organically displaced high-detail rock geometry replacing flat dodecahedrons
+      const rockGeo = new THREE.IcosahedronGeometry(1, 2);
+      const rPos = rockGeo.attributes.position;
+      for (let vi = 0; vi < rPos.count; vi++) {
+        const vx = rPos.getX(vi), vy = rPos.getY(vi), vz = rPos.getZ(vi);
+        const crag = 1.0 +
+          0.16 * Math.sin(vx * 3.1 + vy * 2.4) * Math.cos(vz * 2.7 - vx * 1.3) +
+          0.09 * Math.sin(vy * 5.7 - vz * 4.3) +
+          0.06 * Math.cos(vx * 6.5 + vz * 5.1);
+        rPos.setXYZ(vi, vx * crag, vy * crag * 0.92, vz * crag);
+      }
+      rockGeo.computeVertexNormals();
+      const rockTex = makeStoneTex('rock');
+      const rockMat = new THREE.MeshStandardMaterial({
+        map: rockTex.map,
+        bumpMap: rockTex.bumpMap,
+        bumpScale: 0.14,
+        roughness: 0.92,
+        metalness: 0.04
+      });
+      const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, boulders.length);
+      rockMesh.name = 'laurel-gate-boulders';
+      rockMesh.castShadow = rockMesh.receiveShadow = true;
+      const riverPal = [0x8b9094, 0x9c968d, 0x767f85, 0xa29b8f];
+      const cliffPal = [0x78848f, 0x6b7682, 0x86919b, 0x8a867e];
+      boulders.forEach((b, idx) => {
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.rotation.set(rand() * 0.25, b.yaw, rand() * 0.25);
+        dummy.scale.set(b.sx, b.sy, b.sz);
+        dummy.updateMatrix();
+        rockMesh.setMatrixAt(idx, dummy.matrix);
+        const pal = b.tone ? cliffPal : riverPal;
+        rockMesh.setColorAt(idx, color.setHex(pal[Math.floor(rand() * pal.length)]));
+      });
+      this.worldGroup.add(rockMesh);
+    }
+
+    // 3. Creekside & Sugarlands elevated plaza stacked-stone retaining walls
+    const addWallRun = (x1, z1, x2, z2, height = 1.15, thick = 0.78) => {
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const count = Math.max(1, Math.round(len / 4.2));
+      const yaw = -Math.atan2(z2 - z1, x2 - x1);
+      for (let i = 0; i < count; i++) {
+        const t = (i + 0.5) / count;
+        const x = x1 + (x2 - x1) * t;
+        const z = z1 + (z2 - z1) * t;
+        const y = getGroundY(x, z);
+        wallBlocks.push({ x, y: y + height * 0.35, z, len: len / count + 0.06, h: height, thick, yaw });
+      }
+    };
+    // Sugarlands Visitor Lodge +9.5m flagstone plaza south & west stone terrace curb
+    addWallRun(334, 8, 398, 8, 1.35, 0.9);
+    addWallRun(334, -46, 334, 8, 1.15, 0.85);
+    // Gorge creekside stone retaining walls along US-441 shoulders
+    addWallRun(-95, 19, -46, 18, 1.2, 0.82);
+    addWallRun(70, 20, 128, 22, 1.2, 0.82);
+    // Highline Overlook stone scenic wall
+    addWallRun(12, -177, 58, -175, 0.95, 0.75);
+
+    if (wallBlocks.length) {
+      const wallGeo = new THREE.BoxGeometry(1, 1, 1);
+      const wallTex = makeStoneTex('wall');
+      if (wallTex.map) { wallTex.map.repeat.set(1.5, 0.8); wallTex.bumpMap.repeat.set(1.5, 0.8); }
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: wallTex.map,
+        bumpMap: wallTex.bumpMap,
+        bumpScale: 0.12,
+        color: 0xc8c2b8,
+        roughness: 0.90,
+        metalness: 0.04
+      });
+      const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, wallBlocks.length);
+      wallMesh.name = 'laurel-gate-retaining-walls';
+      wallMesh.castShadow = wallMesh.receiveShadow = true;
+      wallBlocks.forEach((w, idx) => {
+        dummy.position.set(w.x, w.y, w.z);
+        dummy.rotation.set(0, w.yaw, 0);
+        dummy.scale.set(w.len, w.h, w.thick);
+        dummy.updateMatrix();
+        wallMesh.setMatrixAt(idx, dummy.matrix);
+        wallMesh.setColorAt(idx, color.setHex([0xd2ccc2, 0xc4beb4, 0xdad4ca][idx % 3]));
+      });
+      this.worldGroup.add(wallMesh);
+    }
+
+    // 4. Rustic split-rail park fencing along Park Gateway approach & Bypass Overlook
+    const addFenceRun = (x1, z1, x2, z2) => {
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const bays = Math.max(1, Math.round(len / 3.4));
+      const yaw = -Math.atan2(z2 - z1, x2 - x1);
+      for (let i = 0; i < bays; i++) {
+        const t = (i + 0.5) / bays;
+        const x = x1 + (x2 - x1) * t;
+        const z = z1 + (z2 - z1) * t;
+        const y = getGroundY(x, z);
+        fenceRails.push({ x, y: y + 0.52, z, sx: len / bays, sy: 0.11, sz: 0.12, yaw });
+        fenceRails.push({ x, y: y + 0.92, z, sx: len / bays, sy: 0.11, sz: 0.12, yaw });
+        const px = x1 + (x2 - x1) * (i / bays);
+        const pz = z1 + (z2 - z1) * (i / bays);
+        fenceRails.push({ x: px, y: getGroundY(px, pz) + 0.55, z: pz, sx: 0.18, sy: 1.15, sz: 0.18, yaw });
+      }
+    };
+    addFenceRun(-76, -8, -44, -7);
+    addFenceRun(-76, 20, -44, 19);
+    addFenceRun(-18, -206, 14, -202);
+    addFenceRun(58, -184, 92, -176);
+
+    if (fenceRails.length) {
+      const railGeo = new THREE.BoxGeometry(1, 1, 1);
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x624d3b, roughness: 0.92 });
+      const railMesh = new THREE.InstancedMesh(railGeo, railMat, fenceRails.length);
+      railMesh.name = 'laurel-gate-split-rail-fences';
+      railMesh.castShadow = railMesh.receiveShadow = true;
+      fenceRails.forEach((r, idx) => {
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(0, r.yaw, 0);
+        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.updateMatrix();
+        railMesh.setMatrixAt(idx, dummy.matrix);
+      });
+      this.worldGroup.add(railMesh);
+    }
+
+    // 5. Elevated textured flagstone entry forecourt & stone curb at Sugarlands Visitor Lodge (+9.5m)
+    const plaza = MapData.LANDMARKS?.visitorLodge;
+    if (plaza) {
+      const plazaGroup = new THREE.Group();
+      plazaGroup.name = 'sugarlands-flagstone-plaza';
+      const py = getGroundY(plaza.x, plaza.z);
+      const pw = 30.0, pd = 20.5;
+      const flagTex = makeStoneTex('flagstone');
+      if (flagTex.map) { flagTex.map.repeat.set(6, 4.2); flagTex.bumpMap.repeat.set(6, 4.2); }
+      const slabMat = new THREE.MeshStandardMaterial({
+        map: flagTex.map,
+        bumpMap: flagTex.bumpMap,
+        bumpScale: 0.11,
+        color: 0xc2b9aa,
+        roughness: 0.88,
+        metalness: 0.04
+      });
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.34, pd), slabMat);
+      slab.position.set(plaza.x, py - 0.14, plaza.z + 2.2);
+      slab.receiveShadow = true;
+      plazaGroup.add(slab);
+
+      const curbMat = new THREE.MeshStandardMaterial({
+        map: flagTex.map,
+        bumpMap: flagTex.bumpMap,
+        bumpScale: 0.10,
+        color: 0x9b9488,
+        roughness: 0.91,
+        metalness: 0.04
+      });
+      for (const [cx, cz, cw, cd] of [
+        [plaza.x, plaza.z + 2.2 + pd * 0.5, pw + 0.7, 0.55],
+        [plaza.x, plaza.z + 2.2 - pd * 0.5, pw + 0.7, 0.55],
+        [plaza.x - pw * 0.5, plaza.z + 2.2, 0.55, pd],
+        [plaza.x + pw * 0.5, plaza.z + 2.2, 0.55, pd]
+      ]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.44, cd), curbMat);
+        curb.position.set(cx, py - 0.05, cz);
+        curb.castShadow = curb.receiveShadow = true;
+        plazaGroup.add(curb);
+      }
+      this.worldGroup.add(plazaGroup);
+    }
+
+    return [];
+  }
+
   _createForestRecord(f) {
     const group = new THREE.Group();
     this.forestsGroup.add(group);
@@ -2287,7 +3348,10 @@ export class BattleRenderer {
       faded: false
     };
 
-    if (this._woodlandKit) buildWoodland(this._woodlandKit, group, f, rec.canopyMeshes);
+    if (this._woodlandKit) {
+      if (isLaurelGate) this._buildLaurelGateForest(group, f, rec.canopyMeshes);
+      else buildWoodland(this._woodlandKit, group, f, rec.canopyMeshes);
+    }
     this._forestRecords.set(f.id, rec);
   }
 
@@ -2607,6 +3671,8 @@ export class BattleRenderer {
       if (isRubbled) {
         desired = 'rubbled';
         this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD);
+      } else if (b.kind === 'gateway') {
+        desired = 'intact';
       } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || this._deployPreview?.buildingId === b.id || b.state === 'cutaway2' ||
           units.some(u=>u.alive && u.garrisonBuildingId===b.id && visibleEnemy(this.playerFaction,u))) {
         desired = 'cutaway2';
@@ -2626,7 +3692,7 @@ export class BattleRenderer {
         if (hasFriendlyGarrison) desired = 'cutaway2';
       }
 
-      if (b.state==='cutaway2' && !rec.damage && (b.kind==='house' || b.kind==='silo')) {
+      if (b.state==='cutaway2' && !rec.damage && (b.kind==='house' || b.kind==='silo' || b.kind==='bunker' || b.kind==='lodge')) {
         rec.damage = masonryDebris(b,false);
         rec.group.add(rec.damage);
       }
@@ -5656,19 +6722,75 @@ export class BattleRenderer {
     this._ndc.set(((clientX - rect.left) / w) * 2 - 1, -((clientY - rect.top) / h) * 2 + 1);
     this._raycaster.setFromCamera(this._ndc, this.activeCamera);
 
-    // Iterative ray-heightfield refinement lands accurately on NE +16m Pine Ridge & +4.5m Bridge Deck!
+    const bounds = getMapBounds();
+    const ray = this._raycaster.ray;
     const hit = new THREE.Vector3();
-    this._groundPlane.constant = -this.camTarget.y;
-    if (!this._raycaster.ray.intersectPlane(this._groundPlane, hit)) {
-      return { x: this.camTarget.x, y: this.camTarget.y, z: this.camTarget.z };
-    }
-    for (let iter = 0; iter < 3; iter++) {
-      const surfY = getSurfaceY(hit.x, hit.z);
-      this._groundPlane.constant = -surfY;
-      this._raycaster.ray.intersectPlane(this._groundPlane, hit);
+
+    // 16-step terrain raymarch + 6-step binary bisection against getSurfaceY(x, z):
+    // pixel-accurate on Laurel Gate +22m/+38m escarpments as well as flat maps & bridge decks.
+    if (ray.direction.y < -1e-4) {
+      const maxH = isLaurelGate ? 46.0 : 22.0;
+      const minH = -4.0;
+      const tTop = (maxH - ray.origin.y) / ray.direction.y;
+      const tBot = (minH - ray.origin.y) / ray.direction.y;
+      const tStart = Math.max(0.5, Math.min(tTop, tBot));
+      const tEnd = Math.max(tStart + 1.0, Math.max(tTop, tBot));
+      const steps = 16;
+      const dt = (tEnd - tStart) / steps;
+      let prevT = tStart;
+      let prevDiff = (ray.origin.y + ray.direction.y * prevT) - getSurfaceY(
+        clamp(ray.origin.x + ray.direction.x * prevT, bounds.minX, bounds.maxX),
+        clamp(ray.origin.z + ray.direction.z * prevT, bounds.minZ, bounds.maxZ)
+      );
+      let found = false;
+      let lo = prevT;
+      let hi = tEnd;
+      if (prevDiff <= 0) {
+        lo = hi = prevT;
+        found = true;
+      } else {
+        for (let i = 1; i <= steps; i++) {
+          const t = tStart + dt * i;
+          const rx = ray.origin.x + ray.direction.x * t;
+          const ry = ray.origin.y + ray.direction.y * t;
+          const rz = ray.origin.z + ray.direction.z * t;
+          const surfY = getSurfaceY(clamp(rx, bounds.minX, bounds.maxX), clamp(rz, bounds.minZ, bounds.maxZ));
+          const diff = ry - surfY;
+          if (diff <= 0) {
+            lo = prevT;
+            hi = t;
+            found = true;
+            break;
+          }
+          prevT = t;
+          prevDiff = diff;
+        }
+      }
+      if (found) {
+        for (let b = 0; b < 6; b++) {
+          const mid = (lo + hi) * 0.5;
+          const rx = ray.origin.x + ray.direction.x * mid;
+          const ry = ray.origin.y + ray.direction.y * mid;
+          const rz = ray.origin.z + ray.direction.z * mid;
+          const surfY = getSurfaceY(clamp(rx, bounds.minX, bounds.maxX), clamp(rz, bounds.minZ, bounds.maxZ));
+          if (ry - surfY <= 0) hi = mid;
+          else lo = mid;
+        }
+        const tHit = (lo + hi) * 0.5;
+        hit.copy(ray.origin).addScaledVector(ray.direction, tHit);
+      } else {
+        this._groundPlane.constant = -this.camTarget.y;
+        if (!ray.intersectPlane(this._groundPlane, hit)) {
+          return { x: this.camTarget.x, y: this.camTarget.y, z: this.camTarget.z };
+        }
+      }
+    } else {
+      this._groundPlane.constant = -this.camTarget.y;
+      if (!ray.intersectPlane(this._groundPlane, hit)) {
+        return { x: this.camTarget.x, y: this.camTarget.y, z: this.camTarget.z };
+      }
     }
 
-    const bounds = getMapBounds();
     const cx = clamp(hit.x, bounds.minX + 4, bounds.maxX - 4);
     const cz = clamp(hit.z, bounds.minZ + 4, bounds.maxZ - 4);
     return { x: cx, y: getSurfaceY(cx, cz), z: cz };
@@ -5792,13 +6914,13 @@ export class BattleRenderer {
     if (this.sun?.shadow) {
       this.sun.shadow.radius = isCC2 ? 1.0 : 1.8;
     }
-    this.sun.intensity = isCC2 ? 2.42 : 2.6;
-    this.hemiLight.intensity = isCC2 ? 0.44 : 0.56;
+    this.sun.intensity = isLaurelGate ? (isCC2 ? 2.48 : 2.7) : (isCC2 ? 2.42 : 2.6);
+    this.hemiLight.intensity = isLaurelGate ? (isCC2 ? 0.52 : 0.66) : (isCC2 ? 0.44 : 0.56);
     if (this.bloomPass) {
       this.bloomPass.strength = isCC2 ? 0.2 : 0.36;
     }
-    this.scene.background.setHex(isCC2 ? 0x1b211d : 0x181e24);
-    if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : 0xb7b4a6);
+    this.scene.background.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x222c36 : 0x181e24);
+    if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x7b8fa1 : 0xb7b4a6);
 
     this._updateCameraTransform();
     this.resize();
@@ -6238,7 +7360,9 @@ export class BattleRenderer {
     // 5. Persistent battle scars, drifting plumes and tactical radio share the simulation clock.
     if (!isAxle && this._latestState?.phase === 'preview' && this.isWebGL &&
         !this._atmosphere?.wrecks.has('preview_wreck')) {
-      this._atmosphere?.registerWreck('preview_wreck', { x: -14.4, y: getSurfaceY(-14.4, 64), z: 64 });
+      const wx = isLaurelGate ? -64 : -14.4;
+      const wz = isLaurelGate ? -10 : 64;
+      this._atmosphere?.registerWreck('preview_wreck', { x: wx, y: getSurfaceY(wx, wz), z: wz });
     }
     this._atmosphere?.update(dt, this.camTarget);
     this._radioChatter?.advance(dt);

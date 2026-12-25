@@ -3,7 +3,7 @@ import { isInsideBuilding } from './buildingFootprint.js';
 import { canEnter, GARRISON_CAPACITY } from './garrison.js';
 import { defaultWindowYaw } from './objectiveDefense.js';
 import { computeMicroCoverSpots } from './microCover.js';
-import { isAxle, isOrchard } from './scenario.js';
+import { isAxle, isOrchard, isLaurelGate } from './scenario.js';
 
 export const DEPLOY_PRESETS = Object.freeze([
   { id: 'default', label: 'Default', description: 'Balanced starting formation across the approach lanes.' },
@@ -57,6 +57,55 @@ export function computeDeployPresetLayout(state, faction, presetId) {
 
   const units = state.units.filter(u => u.alive && !u.isConvoy && u.faction === faction);
   const taken = state.units.filter(u => u.alive && (u.isConvoy || u.faction !== faction));
+  if (isLaurelGate) {
+    // West -> East breakthrough setup zones (Orelia faces +X = +PI/2; Severia faces -X = -PI/2)
+    const dirX = faction === 'orelia' ? 1 : -1;
+    const frontX = dirX > 0 ? zone.maxX : zone.minX;
+    const yaw = dirX > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const ambush = presetId === 'ambush_line';
+    const flankZ = presetId === 'left_flank' ? -115 * dirX : presetId === 'right_flank' ? 135 * dirX : 10;
+    const houses = ambush ? state.buildings.filter(b => b.garrisonable && b.state !== 'rubbled' &&
+      isInSetupZone(faction, b.x, b.z) && !taken.some(u => u.garrisonBuildingId === b.id))
+      .sort((a, b) => dirX * (b.x - a.x)) : [];
+    let housed = 0, armor = 0, infantry = 0;
+    for (const [i, u] of units.entries()) {
+      const b = canEnter(u) && housed < houses.length * GARRISON_CAPACITY
+        ? houses[housed++ % houses.length] : null;
+      let point, facingYaw = yaw;
+      if (b) {
+        point = { x: b.x, z: b.z };
+        facingYaw = defaultWindowYaw(state, b, { faction, x: b.x - dirX, z: b.z });
+      } else {
+        const n = u.isVehicle ? armor++ : infantry++;
+        const file = [0, -1, 1, -2, 2][n % 5];
+        const rank = Math.floor(n / 5);
+        let z, depth;
+        if (ambush) {
+          z = file * 55 + (rank % 2) * 24;
+          depth = u.isVehicle ? 56 : 14;
+        } else if (presetId === 'default') {
+          z = [10, -95, 115][i % 3] + 16 * [0, -1, 1][Math.floor(i / 3) % 3];
+          depth = 18 + Math.floor(i / 6) * 22 + (u.isOfficer ? 32 : u.crewWeapon === 'mortar' ? 95 : u.isVehicle ? 16 : 0);
+        } else if (presetId === 'center') {
+          z = 10 + file * 14;
+          depth = 16 + rank * 18 + (u.crewWeapon === 'mortar' ? 110 : u.isOfficer ? 34 : 0);
+        } else {
+          const screen = u.modelKey === 'atgm' || u.crewWeapon === 'mortar';
+          z = screen ? 10 + file * 12 : flankZ + file * 15;
+          depth = 18 + rank * 18 + (u.crewWeapon === 'mortar' ? 115 : u.isOfficer ? 28 : 0);
+        }
+        point = openSlot(state, u, taken, { x: frontX - dirX * depth, z }, yaw, ambush && !u.isVehicle);
+        if (point) taken.push({ ...point, isVehicle: u.isVehicle });
+      }
+      if (point) {
+        placements.push({
+          unitId: u.id, ...point, facingYaw, garrisonBuildingId: b?.id ?? null, holdFire: ambush,
+          pose: u.modelKey === 'atgm' ? 'atgm' : ambush && !u.isVehicle ? 'prone' : 'standing'
+        });
+      }
+    }
+    return { presetId, placements };
+  }
   const forward = faction === 'orelia' ? -1 : 1;
   const front = forward < 0 ? zone.minZ : zone.maxZ;
   const yaw = forward < 0 ? Math.PI : 0;

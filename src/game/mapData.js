@@ -2,11 +2,13 @@
 // Runs identically in Browser ES Modules, Web Workers, and Node.js CLI.
 
 import { excavation } from './earthworks.js';
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import * as orchard from './orchardData.js';
 import * as axle from './axleData.js';
+import * as laurelGate from './laurelGateData.js';
 
 const inland = isAxle ? axle : isOrchard ? orchard : null;
+const customMap = isLaurelGate ? laurelGate : inland;
 
 export const MAP_BOUNDS = Object.freeze({
   minX: -480,
@@ -17,7 +19,7 @@ export const MAP_BOUNDS = Object.freeze({
   depth: 640
 });
 
-export const SETUP_ZONES = inland ? inland.setupZones : Object.freeze({
+export const SETUP_ZONES = customMap ? customMap.setupZones : Object.freeze({
   severia: Object.freeze({ minX: -456, maxX: 456, minZ: -310, maxZ: -210 }),
   orelia: Object.freeze({ minX: -456, maxX: 456, minZ: 210, maxZ: 310 })
 });
@@ -48,11 +50,14 @@ export const FORD_BOUNDS = Object.freeze({
   southEntryZ: 52
 });
 
-export const CROSSINGS = inland ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS]);
+export const CROSSINGS = isLaurelGate ? laurelGate.crossings : inland ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS]);
+export const RIVER_POLYLINE = isLaurelGate ? laurelGate.riverPolyline : null;
+export const LANDMARKS = isLaurelGate ? laurelGate.landmarks : null;
 
 // Speed multipliers per terrain type for infantry, wheeled (BTR), tracked (MBT), and amphibious (BMP-9)
 export const TERRAIN_SPEED_MULTIPLIERS = Object.freeze({
   bridge: Object.freeze({ infantry: 1.05, wheeled: 1.35, tracked: 1.15, amphibious: 1.15 }),
+  footbridge: Object.freeze({ infantry: 0.98, wheeled: 0.0, tracked: 0.0, amphibious: 0.0 }),
   asphalt: Object.freeze({ infantry: 1.05, wheeled: 1.35, tracked: 1.15, amphibious: 1.15 }),
   cobblestone: Object.freeze({ infantry: 1.02, wheeled: 1.35, tracked: 1.1, amphibious: 1.1 }),
   urban: Object.freeze({ infantry: 0.96, wheeled: 0.95, tracked: 0.9, amphibious: 0.92 }),
@@ -60,11 +65,13 @@ export const TERRAIN_SPEED_MULTIPLIERS = Object.freeze({
   mud_road: Object.freeze({ infantry: 0.86, wheeled: 0.55, tracked: 0.9, amphibious: 0.92 }),
   forest: Object.freeze({ infantry: 0.76, wheeled: 0.0, tracked: 0.54, amphibious: 0.58 }),
   ford: Object.freeze({ infantry: 0.72, wheeled: 0.0, tracked: 0.0, amphibious: 0.78 }),
+  cliff: Object.freeze({ infantry: 0.55, wheeled: 0.0, tracked: 0.0, amphibious: 0.0 }),
   water: Object.freeze({ infantry: 0.0, wheeled: 0.0, tracked: 0.0, amphibious: 0.0 })
 });
 
 export const TERRAIN_COVER = Object.freeze({
   bridge: 0.18,
+  footbridge: 0.22,
   asphalt: 0.04,
   cobblestone: 0.1,
   urban: 0.34,
@@ -72,10 +79,11 @@ export const TERRAIN_COVER = Object.freeze({
   mud_road: 0.08,
   forest: 0.54,
   ford: 0.22,
+  cliff: 0.38,
   water: 0.0
 });
 
-export const INITIAL_VLS = inland ? inland.objectives : Object.freeze([
+export const INITIAL_VLS = customMap ? customMap.objectives : Object.freeze([
   Object.freeze({
     id: 'vl1',
     name: 'Central Steel Span',
@@ -133,7 +141,7 @@ export const INITIAL_VLS = inland ? inland.objectives : Object.freeze([
 ]);
 
 // 14 tactical structures across Map 01
-export const INITIAL_BUILDINGS = inland ? inland.buildings : Object.freeze([
+export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze([
   Object.freeze({
     id: 'bldg_apt_sq_west',
     name: 'Town Square West Flats',
@@ -360,7 +368,7 @@ export const INITIAL_BUILDINGS = inland ? inland.buildings : Object.freeze([
   })
 ]);
 
-export const INITIAL_FORESTS = inland ? inland.forests : Object.freeze([
+export const INITIAL_FORESTS = customMap ? customMap.forests : Object.freeze([
   // Northeast Pine & Birch Ridge
   Object.freeze({ id: 'forest_ne_crest', name: 'NE Pine Ridge Crest', x: 320, z: -162, radius: 46 }),
   Object.freeze({ id: 'forest_ne_west', name: 'NE Ridge West Slope', x: 256, z: -136, radius: 40 }),
@@ -379,7 +387,7 @@ export const INITIAL_FORESTS = inland ? inland.forests : Object.freeze([
   Object.freeze({ id: 'forest_s_silo_copse', name: 'Silo South Copse', x: 80, z: 162, radius: 28 })
 ]);
 
-export const INITIAL_PROPS = inland ? inland.props : Object.freeze([
+export const INITIAL_PROPS = customMap ? customMap.props : Object.freeze([
   // Field checkpoints. Leave both carriageways and deployment slots clear.
   ...[-1, 1].flatMap(side => [
     ['sandbags', -21, 217, .08, .60, 2.2],
@@ -445,7 +453,7 @@ export const INITIAL_PROPS = inland ? inland.props : Object.freeze([
 ]);
 
 // Analytic road polylines for fast deterministic terrain queries & renderer/minimap hints
-export const ROAD_SEGMENTS = inland ? inland.roads : Object.freeze([
+export const ROAD_SEGMENTS = customMap ? customMap.roads : Object.freeze([
   // Main North-South Paved Asphalt Highway (broken across bridge [-46, 46])
   Object.freeze({ kind: 'asphalt', halfWidth: 9.0, x1: 0, z1: -320, x2: 0, z2: -46 }),
   Object.freeze({ kind: 'asphalt', halfWidth: 9.0, x1: 0, z1: 46, x2: 0, z2: 320 }),
@@ -514,16 +522,38 @@ export function clampToSetupZone(faction, x, z) {
 
 // Subtle S-curve centered at Z=0 at both X=0 (Central Bridge) and X=-312 (Western Ford)
 export function getRiverZCenter(x) {
+  if (isLaurelGate) return laurelGate.riverCenterZ(x);
   if (inland) return -2000;
   return Math.sin((x / 312) * Math.PI) * 14.0;
 }
 
 export function getRiverHalfWidth(x) {
+  if (isLaurelGate) return laurelGate.riverHalfWidth(x);
   if (inland) return 0;
   return 35.0 + 2.5 * Math.cos(x * 0.016);
 }
 
+export function getRiverSample(x, z) {
+  if (isLaurelGate) return laurelGate.sampleRiver(x, z);
+  if (inland) return null;
+  const zc = getRiverZCenter(x);
+  const hw = getRiverHalfWidth(x);
+  return {
+    dist: Math.abs(z - zc), halfWidth: hw, bedY: -2.2, waterY: 0,
+    cx: x, cz: zc, tx: 1, tz: 0, nx: 0, nz: z >= zc ? 1 : -1
+  };
+}
+
+export function getCrossingAt(x, z, kind = null, padLen = 0, padWid = 0) {
+  if (isLaurelGate) return laurelGate.crossingAt(x, z, kind, padLen, padWid);
+  if (inland) return null;
+  if ((!kind || kind === 'bridge') && isOnBridge(x, z)) return BRIDGE_BOUNDS;
+  if ((!kind || kind === 'ford') && isOnFord(x, z)) return FORD_BOUNDS;
+  return null;
+}
+
 export function isOnBridge(x, z) {
+  if (isLaurelGate) return Boolean(laurelGate.crossingAt(x, z, 'bridge'));
   if (inland) return false;
   return (
     x >= BRIDGE_BOUNDS.minX &&
@@ -534,6 +564,7 @@ export function isOnBridge(x, z) {
 }
 
 export function isOnFord(x, z) {
+  if (isLaurelGate) return Boolean(laurelGate.crossingAt(x, z, 'ford'));
   if (inland) return false;
   return (
     x >= FORD_BOUNDS.minX &&
@@ -543,7 +574,15 @@ export function isOnFord(x, z) {
   );
 }
 
+export function isOnFootbridge(x, z) {
+  return isLaurelGate && Boolean(laurelGate.crossingAt(x, z)?.footOnly);
+}
+
 export function isRiverChannelAt(x, z) {
+  if (isLaurelGate) {
+    const r = laurelGate.sampleRiver(x, z);
+    return r.dist <= r.halfWidth;
+  }
   if (inland) return false;
   const zc = getRiverZCenter(x);
   const hw = getRiverHalfWidth(x);
@@ -555,12 +594,17 @@ export function isWaterAt(x, z) {
   return isRiverChannelAt(x, z);
 }
 
+export function getSlopeAt(x, z) {
+  return isLaurelGate ? laurelGate.slopeAt(x, z) : 0;
+}
+
 // Ground/riverbed elevation ignoring elevated bridge steel deck (useful for waterbed mesh)
 export function getGroundElevationAt(x, z, soil, offset) {
   return naturalElevation(x,z)+excavation(x,z,soil,offset);
 }
 
 function naturalElevation(x,z) {
+  if (isLaurelGate) return laurelGate.elevation(x, z);
   if (inland) return inland.elevation(x, z);
   const zc = getRiverZCenter(x);
   const hw = getRiverHalfWidth(x);
@@ -619,6 +663,11 @@ function naturalElevation(x,z) {
 }
 
 export function getElevationAt(x, z) {
+  if (isLaurelGate) {
+    const c = laurelGate.crossingAt(x, z);
+    if (c && (c.kind === 'bridge' || c.footOnly)) return c.deckY;
+    return getGroundElevationAt(x, z);
+  }
   if (isOnBridge(x, z)) {
     return BRIDGE_BOUNDS.deckY;
   }
@@ -636,6 +685,10 @@ export function isInForestAt(x, z, forests = INITIAL_FORESTS) {
 }
 
 export function getTerrainTypeAt(x, z) {
+  if (isLaurelGate) {
+    return laurelGate.terrainTypeAt(x, z);
+  }
+
   if (isOnBridge(x, z)) return 'bridge';
 
   const inRiver = isRiverChannelAt(x, z);
@@ -689,18 +742,23 @@ export function getTerrainSpeedMultiplier(terrainType, unitOrMobility = 'infantr
 }
 
 export function getSpeedMultiplierAt(x, z, unitOrMobility = 'infantry') {
-  return getTerrainSpeedMultiplier(getTerrainTypeAt(x, z), unitOrMobility);
+  const terr = getTerrainTypeAt(x, z);
+  if (isLaurelGate && terr === 'cliff' && laurelGate.slopeAt(x, z) > 0.75) return 0;
+  return getTerrainSpeedMultiplier(terr, unitOrMobility);
 }
 
 export function createInitialMapObjects() {
   return {
-    vls: INITIAL_VLS.map((vl) => ({
-      ...vl,
-      owner: null,
-      capture: 0, // -100 (severia) .. +100 (orelia)
-      progress: 0, // 0 .. 100 absolute capture percentage
-      contested: false
-    })),
+    vls: INITIAL_VLS.map((vl) => {
+      const capture = vl.initialCapture ?? 0;
+      return {
+        ...vl,
+        owner: vl.initialOwner ?? null,
+        capture, // -100 (severia) .. +100 (orelia)
+        progress: Math.round(Math.abs(capture)), // 0 .. 100 absolute capture percentage
+        contested: false
+      };
+    }),
     buildings: INITIAL_BUILDINGS.map((b) => ({
       ...b,
       hp: b.state === 'rubbled' ? 0 : b.state === 'cutaway2' ? b.maxHp * .4 : b.maxHp,

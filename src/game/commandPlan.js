@@ -1,5 +1,5 @@
 import { controlsObjective } from './objectiveDefense.js';
-import { isAxle, isOrchard } from './scenario.js';
+import { isAxle, isOrchard, isLaurelGate } from './scenario.js';
 // One click can produce multiple sim commands (infantry garrison, armor cover).
 // Keep the click boundaries out of the replay and multiplayer wire format.
 export class CommandPlan {
@@ -43,7 +43,7 @@ export class CommandPlan {
   }
 }
 
-export const objectiveNames = isAxle ? ['Fork','West Depot','East Silos','Mill Bend','Cottage'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
+export const objectiveNames = isLaurelGate ? ['Bridgehead','Overlook','Laurel Gate','East Knob','Citadel'] : isAxle ? ['Fork','West Depot','East Silos','Mill Bend','Cottage'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
   HALT_FIRST: 'Halt both units before boarding.',
   NO_SEATS: 'Choose one foot squad that fits in the vehicle.',

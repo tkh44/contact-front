@@ -19,8 +19,14 @@ const virtualConsole = new VirtualConsole();
 virtualConsole.on('jsdomError', error => errors.push(error.cause || error));
 const orchard = process.argv.includes('--orchard');
 const axle = process.argv.includes('--axle');
+const laurelgate = process.argv.includes('--laurelgate');
 const { window } = new JSDOM(read('index.html'), {
-  virtualConsole, url: axle ? 'http://localhost/?map=axle#play' : orchard ? 'http://localhost/#play' : 'http://localhost/?map=siversk#play', pretendToBeVisual: true
+  virtualConsole,
+  url: laurelgate ? 'http://localhost/?map=laurelgate#play'
+    : axle ? 'http://localhost/?map=axle#play'
+    : orchard ? 'http://localhost/#play'
+    : 'http://localhost/?map=siversk#play',
+  pretendToBeVisual: true
 });
 const { document } = window;
 const nativeFetch = globalThis.fetch;
@@ -147,6 +153,80 @@ async function run(game) {
   assert.equal(state().phase, 'preview');
   assert.ok(el('#game-battle-canvas').getContext('2d').getImageData(682, 384, 1, 1).data[3],
     'Field map should paint the center of the canvas');
+  if (laurelgate) {
+    assert.equal(state().mapId, 'laurelgate');
+    assert.equal(el('.missions a[aria-current]').getAttribute('href'), '?map=laurelgate');
+    assert.equal(document.querySelectorAll('.missions a').length, 4);
+    assert.equal(state().vls.length, 5);
+    assert.equal(state().vls[0].owner, null);
+    assert.equal(state().vls.slice(1).every(v => v.owner === 'severia'), true);
+    click('[data-site="1"]');
+    assert.match(el('.recon-tip').textContent, /Highline Overlook|Bypass/i);
+    click('.recon-switch');
+    assert.equal(el('.brief-photo').inert, true);
+    assert.equal(renderer.liveCamera, true);
+    key('Escape');
+    assert.equal(renderer.liveCamera, false);
+    click('[data-side="severia"]');
+    frames();
+    assert.match(el('.brief-story').textContent, /Sugarlands|kill-box|Motor Pool/i);
+    click('[data-side="orelia"]');
+    frames();
+    // Tactical Deployment panel & Highline Hook / Gorge Breach / Double Envelopment presets
+    click('#place-battle');
+    frames();
+    assert.equal(state().phase, 'deploy');
+    assert.ok(!el('#game-deploy-bar').hidden);
+    assert.match(el('#deploy-presets').textContent, /Highline Hook/);
+    assert.match(el('#deploy-presets').textContent, /Gorge Breach/);
+    assert.match(el('#deploy-presets').textContent, /Double Envelopment/);
+    click('[data-deploy-preset="left_flank"]');
+    frames();
+    click('[data-deploy-preset="center"]');
+    frames();
+    click('[data-deploy-preset="default"]');
+    frames();
+    // Verify raymarched screenToWorld accuracy on +22 m Highline Overlook ridge
+    const { getElevationAt } = require('../src/game/mapData.js');
+    renderer.framePosition(35, -192, 92, -0.8);
+    const ridgeY = getElevationAt(35, -192);
+    assert.ok(ridgeY >= 21.5, 'Highline Overlook should be >= 21.5m');
+    const ridgeScr = renderer.worldToScreen(35, ridgeY, -192);
+    assert.ok(ridgeScr.visible);
+    const ridgeHit = renderer.screenToWorld(ridgeScr.x, ridgeScr.y);
+    assert.ok(Math.hypot(ridgeHit.x - 35, ridgeHit.z - (-192)) < 2.0,
+      `Raymarched ridge pick drifted: (${ridgeHit.x.toFixed(1)}, ${ridgeHit.z.toFixed(1)})`);
+    // Verify battle launch, opening plans, expanded minimap, and save/resume
+    click('#btn-start-battle-now');
+    frames(6);
+    assert.equal(state().phase, 'battle');
+    assert.ok(el('#game-deploy-bar').hidden);
+    key(' ');
+    click('#opening-toggle');
+    click('[data-opening="highline_hook"]');
+    click('#orders-apply');
+    assert.ok(renderer.plannedOrders.length >= 1, 'Highline Hook opening plan should stage orders');
+    key('Backspace');
+    key('o');
+    assert.equal(el('#map-toggle').getAttribute('aria-expanded'), 'true');
+    assert.ok(el('#game-minimap-canvas').getContext('2d').getImageData(480, 320, 1, 1).data[3],
+      'Laurel Gate expanded minimap should render terrain');
+    key('Escape');
+    key(' ');
+    frames(6);
+    assert.ok(state().tick > 0);
+    click('#btn-hud-briefing');
+    click('#save-battle');
+    assert.equal(state().phase, 'preview');
+    click('#continue-battle');
+    await new Promise(resolve => setTimeout(resolve, 1));
+    frames(4);
+    await Promise.resolve();
+    frames(3);
+    assert.equal(state().phase, 'battle');
+    console.log('PASS  Laurel Gate briefing, presets, +22m raymarch, openings, minimap, save & resume');
+    return;
+  }
   if (axle) {
     assert.equal(state().mapId,'axle');
     assert.equal(el('.missions a[aria-current]').getAttribute('href'),'?map=axle');

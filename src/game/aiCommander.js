@@ -1,6 +1,6 @@
-import { clampToMap, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
+import { clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
-import { isOrchard } from './scenario.js';
+import { isOrchard, isLaurelGate } from './scenario.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Only stepGameState applies orders and updates faction memory.
@@ -91,6 +91,7 @@ const sectors = ['center', 'west', 'east'];
 function legalGround(state, u, {x, z}) {
   const p = clampToMap(x, z, 6);
   return p.x === x && p.z === z && !isWaterAt(x, z) &&
+    (!isLaurelGate || getSpeedMultiplierAt(x, z, u) > 0) &&
     !(u.isVehicle && u.mobility !== 'amphibious' && isOnFord(x, z)) &&
     !(u.mobility === 'wheeled' && getTerrainTypeAt(x, z) === 'forest') &&
     !state.buildings.some(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, x, z, 3.5));
@@ -412,9 +413,641 @@ function reassess(ctx) {
   counterattack(ctx,ranked);
 }
 
+// --- Laurel Gate (Map 04) 3-Chapter Elastic Defense & Combined-Arms Breakthrough AI ---
+
+function lgWaypointsOrder(faction, unitIds, points, orderType = 'ATTACK_MOVE', extra = {}) {
+  return points.map((pt, i) => ({
+    cmd: 'ORDER_UNITS',
+    faction,
+    unitIds,
+    orderType: pt.orderType || orderType,
+    x: pt.x,
+    z: pt.z,
+    ...(pt.buildingId ? { buildingId: pt.buildingId } : {}),
+    ...(pt.objectiveId ? { objectiveId: pt.objectiveId } : {}),
+    ...(i > 0 ? { queue: true } : {}),
+    ...(i === points.length - 1 ? extra : {})
+  }));
+}
+
+function lgRequestSmoke(state, faction, allies, cmds, offmap, point, stateFlags) {
+  if (hasActiveSmokeNear(state, point.x, point.z, 34)) return false;
+  if (allies.some((u) => u.fireOrder && u.fireOrder.orderType === 'SMOKE_FIRE' && dist2D(u.fireOrder.x, u.fireOrder.z, point.x, point.z) <= 34)) {
+    return false;
+  }
+  const mortar = !stateFlags.mortarUsed && allies.find((u) =>
+    u.crewWeapon === 'mortar' && !u.abandoned && u.crewSmoke > 0 &&
+    u.moraleState === 'Stable' && !u.waypoints.length && !u.fireOrder &&
+    !u.reloadTicks && !u.setupTicks &&
+    !fireSolution(state, u, point, 'SMOKE_FIRE').reason
+  );
+  if (mortar) {
+    cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'SMOKE_FIRE', x: point.x, z: point.z });
+    stateFlags.mortarUsed = true;
+    return true;
+  }
+  if (!stateFlags.offmapSmokeUsed && offmap.smoke > 0 && offmap.smokeCooldown <= 0) {
+    cmds.push({ cmd: 'CALL_OFFMAP', faction, strikeKind: 'smoke', x: point.x, z: point.z });
+    stateFlags.offmapSmokeUsed = true;
+    return true;
+  }
+  return false;
+}
+
+function lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, stateFlags, priorityPoints = []) {
+  const cooldownSec = faction === 'severia' ? 30 : 24;
+  const mortar = !stateFlags.mortarUsed && allies.find((u) =>
+    u.crewWeapon === 'mortar' && !u.abandoned && u.ammo > 0 &&
+    u.moraleState === 'Stable' && !u.waypoints.length && !u.fireOrder &&
+    !u.reloadTicks && !u.setupTicks &&
+    state.tick - (u.lastCrewShotTick || -9999) >= cooldownSec * SIM_TICK_RATE
+  );
+  const canOffmap = !stateFlags.offmapHeUsed && offmap.he > 0 && offmap.heCooldown <= 0 && state.timeSec >= 22;
+  if (!mortar && !canOffmap) return;
+
+  let best = null, bestVal = 0;
+  for (const foe of enemies) {
+    if (foe.speed > 4.2 || hasPendingHeNear(state, foe.x, foe.z, 32)) continue;
+    if (allies.some((a) => dist2D(a.x, a.z, foe.x, foe.z) < 28)) continue;
+    let val = foe.garrisonBuildingId ? 105 : foe.crewWeapon === 'gun' ? 110
+      : foe.crewWeapon === 'mortar' ? 108 : foe.modelKey === 'atgm' ? 95
+      : foe.isVehicle ? 52 : 70;
+    for (const other of enemies) {
+      if (other !== foe && dist2D(foe.x, foe.z, other.x, other.z) <= 28) val += 26;
+    }
+    if (val > bestVal) { bestVal = val; best = foe; }
+  }
+  if (!best && priorityPoints.length) {
+    for (const pt of priorityPoints) {
+      if (hasPendingHeNear(state, pt.x, pt.z, 32)) continue;
+      if (allies.some((a) => dist2D(a.x, a.z, pt.x, pt.z) < 28)) continue;
+      best = pt; bestVal = 90; break;
+    }
+  }
+  if (!best || bestVal < 75) return;
+
+  if (mortar && !fireSolution(state, mortar, { x: best.x, z: best.z }, 'FIRE').reason) {
+    cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'FIRE', x: best.x, z: best.z });
+    stateFlags.mortarUsed = true;
+  } else if (canOffmap && bestVal >= 90) {
+    cmds.push({ cmd: 'CALL_OFFMAP', faction, strikeKind: 'he', x: best.x, z: best.z });
+    stateFlags.offmapHeUsed = true;
+  }
+}
+
+function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyIds) {
+  const faction = 'severia';
+  const cmds = [];
+  const flags = { mortarUsed: false, offmapSmokeUsed: false, offmapHeUsed: false };
+  const bt = state.breakthrough || { chapter: 1, reserveTriggered: false, reserveTargetLane: 'center' };
+  const [vl1, vl2, vl3, vl4, vl5] = state.vls;
+
+  // Officer rallies pinned/suppressed Citadel defenders
+  for (const officer of allies.filter((u) => u.isOfficer)) {
+    const { targets, reason } = rallyInfo(state, officer);
+    if (!reason && targets.some((u) => u !== officer && (u.suppression >= 36 || ['Pinned', 'Cowering'].includes(u.moraleState)))) {
+      cmds.push({ cmd: 'RALLY', faction, unitIds: [officer.id] });
+      break;
+    }
+  }
+
+  // Chapter 1: Riverfront forward screen delays attacker, then executes AI_SMOKE_WITHDRAW back behind CCC Bridge!
+  for (const u of myUnits) {
+    if (busyIds.has(u.id) || u.lgRole !== 'screen') continue;
+    if (u.x > 65 || t.withdrawCooldown[u.id] > state.tick) continue;
+    const nearby = enemies.filter((e) => distance(u, e) <= 185).sort((a, b) => distance(u, a) - distance(u, b));
+    const pressured = u.hp < u.maxHp * 0.68 || u.suppression >= 30 || u.moraleState !== 'Stable' ||
+      vl1.contested || vl1.owner === 'orelia' ||
+      (nearby[0] && distance(u, nearby[0]) <= 95) ||
+      (state.timeSec >= 55 && enemies.some((e) => e.x > -210));
+    if (!pressured) continue;
+
+    const threat = nearby[0];
+    const d = threat ? distance(u, threat) : 0;
+    const smokePt = {
+      x: Math.round(u.x + (d ? (threat.x - u.x) * Math.min(18, d * 0.55) / d : -18)),
+      z: Math.round(u.z + (d ? (threat.z - u.z) * Math.min(18, d * 0.55) / d : 0))
+    };
+    let smokeUsed = false;
+    if (u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, u.x, u.z, 26)) {
+      cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], ...smokePt });
+      smokeUsed = true;
+    } else {
+      smokeUsed = lgRequestSmoke(state, faction, allies, cmds, offmap, smokePt, flags);
+    }
+    const rally = u.isVehicle ? { x: 112, z: 14 } : { x: 96, z: 24 };
+    cmds.push({
+      cmd: 'ORDER_UNITS', faction, unitIds: [u.id],
+      orderType: u.isVehicle ? 'REVERSE' : 'FALLBACK',
+      x: rally.x, z: rally.z,
+      aiTag: 'smoke_withdraw', aiReason: 'screen_fallback',
+      ...(smokeUsed ? { aiSmoke: 1 } : {})
+    });
+    busyIds.add(u.id);
+  }
+
+  // Chapter 2 & 3: Elastic fallback under smoke for battered or overrun forward defenders
+  for (const u of myUnits) {
+    if (busyIds.has(u.id) || u.isOfficer || u.isReserve || u.lgRole === 'screen' || u.lgRole === 'citadel') continue;
+    if (t.withdrawCooldown[u.id] > state.tick || (u.waypoints.length && ['FALLBACK', 'REVERSE'].includes(u.order))) continue;
+    const localVl = u.lgRole === 'overlook' ? vl2 : u.lgRole === 'knob' ? vl4 : vl3;
+    const overrun = bt.chapter >= 3 && localVl.owner === 'orelia' && !u.garrisonBuildingId;
+    const battered = !u.isVehicle && u.aliveCount <= Math.ceil(u.maxCount / 2) && (u.suppression >= 36 || u.recentAttackerId);
+    const pinnedOpen = !u.garrisonBuildingId && (u.suppression >= 55 || u.moraleState === 'Pinned');
+    if (!overrun && !battered && !pinnedOpen) continue;
+    if (u.x > 295) continue;
+
+    const threat = enemies.find((e) => e.id === u.recentAttackerId) ||
+      enemies.filter((e) => distance(u, e) <= 210).sort((a, b) => distance(u, a) - distance(u, b))[0];
+    const smokePt = threat
+      ? { x: Math.round(u.x + (threat.x - u.x) * 0.25), z: Math.round(u.z + (threat.z - u.z) * 0.25) }
+      : { x: Math.round(u.x - 16), z: Math.round(u.z) };
+    let smokeUsed = false;
+    if (u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, u.x, u.z, 26)) {
+      cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], ...smokePt });
+      smokeUsed = true;
+    } else if (bt.chapter >= 3) {
+      smokeUsed = lgRequestSmoke(state, faction, allies, cmds, offmap, smokePt, flags);
+    }
+    const citadelPoint = u.lgRole === 'overlook' ? { x: 347, z: -36 } : { x: 348, z: 57 };
+    cmds.push({
+      cmd: 'ORDER_UNITS', faction, unitIds: [u.id],
+      orderType: u.isVehicle ? 'REVERSE' : 'FALLBACK',
+      x: citadelPoint.x, z: citadelPoint.z,
+      aiTag: 'smoke_withdraw', aiReason: overrun ? 'elastic_fallback' : 'casualties',
+      ...(smokeUsed ? { aiSmoke: 1 } : {})
+    });
+    busyIds.add(u.id);
+  }
+
+  // Chapter 3: Triggered seed & 1 Adaptive Mobile Counterattack Reserve
+  if (bt.reserveTriggered) {
+    const reserveUnits = myUnits.filter((u) => u.isReserve && !busyIds.has(u.id) && !u.waypoints.length && u.moraleState === 'Stable');
+    if (reserveUnits.length) {
+      const citadelThreat = vl5.contested || vl5.attacked || enemies.some((e) => e.x > 275);
+      const lane = citadelThreat ? 'citadel'
+        : (vl2.owner === 'orelia' || vl2.contested) && bt.reserveTargetLane === 'bypass' ? 'bypass'
+        : (vl4.owner === 'orelia' || vl4.contested) && bt.reserveTargetLane === 'ravine' ? 'ravine'
+        : vl3.owner === 'orelia' || vl3.contested ? 'center'
+        : bt.reserveTargetLane || 'center';
+
+      const smokeSpot = lane === 'bypass' ? { x: 256, z: -120 }
+        : lane === 'ravine' ? { x: 210, z: 118 }
+        : lane === 'citadel' ? { x: 324, z: 14 }
+        : { x: 118, z: 12 };
+      lgRequestSmoke(state, faction, allies, cmds, offmap, smokeSpot, flags);
+
+      const laneVl = lane === 'citadel' ? vl5 : lane === 'bypass' ? vl2 : lane === 'ravine' ? vl4 : vl3;
+      const laneQuiet = laneVl.owner === faction && !laneVl.contested && !laneVl.attacked;
+      for (const u of reserveUnits) {
+        let route;
+        if (lane === 'citadel') {
+          route = [{ x: 360, z: 14, objectiveId: 'vl5' }];
+        } else if (lane === 'bypass') {
+          route = u.x > 290
+            ? [{ x: 278, z: -92 }, { x: 35, z: -192, objectiveId: 'vl2' }]
+            : [{ x: 35, z: -192, objectiveId: 'vl2' }];
+        } else if (lane === 'ravine') {
+          route = u.mobility === 'wheeled'
+            ? [{ x: 175, z: 24 }]
+            : [{ x: 178, z: 54 }, { x: 135, z: 114, objectiveId: 'vl4' }];
+        } else {
+          route = u.x > 160
+            ? [{ x: 155, z: 12 }, { x: 12, z: 6, objectiveId: 'vl3' }]
+            : [{ x: 12, z: 6, objectiveId: 'vl3' }];
+        }
+        const goal = route.at(-1);
+        const holdDist = laneQuiet ? 58 : 38;
+        if (distance(u, goal) > holdDist && !controlsObjective(state, laneVl, u)) {
+          cmds.push(...lgWaypointsOrder(faction, [u.id], route, 'ATTACK_MOVE', { aiTag: 'regroup_counterattack' }));
+          busyIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  // Re-anchor any displaced garrison troops back into Citadel defense
+  for (const u of myUnits) {
+    if (busyIds.has(u.id) || u.isOfficer || u.isReserve || u.waypoints.length || u.garrisonBuildingId || u.order === 'DEFEND') continue;
+    if (u.x > 280 && distance(u, vl5) > 24 && !controlsObjective(state, vl5, u) && u.moraleState === 'Stable') {
+      defend(state, vl5, u, cmds);
+    }
+  }
+
+  // Defender 82mm Mortar HE fire on spotted attacker concentrations
+  lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, flags);
+  return cmds;
+}
+
+function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyIds, doctrine) {
+  const faction = 'orelia';
+  const cmds = [];
+  const flags = { mortarUsed: false, offmapSmokeUsed: false, offmapHeUsed: false };
+  const [vl1, vl2, vl3, vl4, vl5] = state.vls;
+
+  // 1. Naive Frontal Charge doctrine (validation baseline: no smoke, no HE prep, no flanks)
+  if (doctrine === 'frontal_charge') {
+    for (const u of myUnits) {
+      if (busyIds.has(u.id) || u.waypoints.length || u.moraleState === 'Pinned' || u.moraleState === 'Cowering') continue;
+      const goal = vl3.owner !== faction ? vl3 : vl5;
+      if (distance(u, goal) <= 28) continue;
+      const route = u.x < -40
+        ? [{ x: -28, z: 6 }, { x: 12, z: 6, objectiveId: 'vl3' }, { x: 155, z: 12 }, { x: 368, z: -14, objectiveId: 'vl5' }]
+        : [{ x: goal.x, z: goal.z, objectiveId: goal.id }];
+      cmds.push(...lgWaypointsOrder(faction, [u.id], route, 'ATTACK_MOVE'));
+    }
+    return cmds;
+  }
+
+  // Officer rallies suppressed spearhead squads
+  for (const officer of allies.filter((u) => u.isOfficer)) {
+    const { targets, reason } = rallyInfo(state, officer);
+    if (!reason && targets.some((u) => u !== officer && (u.suppression >= 34 || ['Pinned', 'Cowering'].includes(u.moraleState)))) {
+      cmds.push({ cmd: 'RALLY', faction, unitIds: [officer.id] });
+      break;
+    }
+  }
+
+  // Tactical smoke-withdraw for crippled attacker armor or battered infantry
+  for (const u of myUnits) {
+    if (busyIds.has(u.id) || u.isOfficer || t.withdrawCooldown[u.id] > state.tick) continue;
+    const crippled = u.isVehicle && u.hp < u.maxHp * 0.34 && (u.recentAttackerId || u.suppression >= 14);
+    const pinnedOpen = !u.isVehicle && !u.garrisonBuildingId && u.moraleState === 'Pinned' && u.cover < 0.4;
+    if (!crippled && !pinnedOpen) continue;
+    const rally = { x: Math.max(-440, Math.round(u.x - 48)), z: Math.round(u.z) };
+    if (!legalGround(state, u, rally)) continue;
+    if (u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, u.x, u.z, 26)) {
+      cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: u.x + 14, z: u.z });
+    }
+    cmds.push({
+      cmd: 'ORDER_UNITS', faction, unitIds: [u.id],
+      orderType: u.isVehicle ? 'REVERSE' : 'FALLBACK',
+      x: rally.x, z: rally.z, aiTag: 'smoke_withdraw', aiReason: crippled ? 'damaged' : 'suppression'
+    });
+    busyIds.add(u.id);
+  }
+  for (const u of myUnits) {
+    if (u.moraleState === 'Pinned' || u.moraleState === 'Cowering' || u.order === 'ASSAULT') busyIds.add(u.id);
+  }
+
+  // Smoke Screening Doctrine: blind AT gun + B1/B2 on center push, blind B4 on Y-Merge push!
+  const gateAttacking = myUnits.some((u) => u.x > -240 && u.x < 120 && Math.abs(u.z) < 75);
+  const bypassDescending = myUnits.some((u) => u.x > 60 && u.z < -60);
+  if (doctrine === 'smoke_breach') {
+    if (gateAttacking && vl3.owner !== faction) {
+      // Mortar blinds 100mm AT gun / B2 (+56, +6) fast; off-map smoke blinds Overlook ATGM (-14, -44)!
+      if (!lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 56, z: 6 }, flags)) {
+        lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 10, z: -18 }, flags);
+      }
+      lgRequestSmoke(state, faction, allies, cmds, offmap, { x: -14, z: -44 }, flags);
+    } else if (myUnits.some((u) => u.x > -20 && u.x < 290 && Math.abs(u.z) < 75) && vl5.owner !== faction) {
+      // Keep 100mm AT gun / B4 (+145, 0 / +282, +24) and Overlook ATGM (+24, -62) smoked during the Citadel push!
+      if (!lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 145, z: 0 }, flags)) {
+        lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 282, z: 24 }, flags);
+      }
+      lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 24, z: -62 }, flags);
+    }
+  }
+  if ((doctrine === 'bypass_hook' || doctrine === 'double_envelopment') && bypassDescending && vl5.owner !== faction) {
+    if (!lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 292, z: 22 }, flags)) {
+      lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 282, z: -34 }, flags);
+    }
+  }
+
+  // 82mm Mortar + Off-map HE bunker / AT-gun / trench suppression
+  const knownFortTargets = [];
+  if (doctrine === 'smoke_breach') {
+    if (vl3.owner !== faction) knownFortTargets.push({ x: 30, z: -169 }, { x: 169, z: -10 }, { x: 12, z: -34 }, { x: 82, z: 44 });
+    else if (vl5.owner !== faction) knownFortTargets.push({ x: 169, z: -10 }, { x: 302, z: 46 }, { x: 368, z: -14 });
+  } else {
+    if (vl2.owner !== faction) knownFortTargets.push({ x: 30, z: -169 });
+    else if (vl5.owner !== faction) knownFortTargets.push({ x: 302, z: 46 }, { x: 368, z: -14 });
+    else knownFortTargets.push({ x: 169, z: -10 }, { x: 12, z: -34 });
+  }
+  lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, flags, knownFortTargets);
+  if (!flags.offmapHeUsed && offmap.he > 0 && offmap.heCooldown <= 0 && state.timeSec >= 16 && knownFortTargets.length) {
+    const pt = knownFortTargets.find((p) =>
+      !hasPendingHeNear(state, p.x, p.z, 30) && !allies.some((a) => dist2D(a.x, a.z, p.x, p.z) < 28)
+    );
+    if (pt) {
+      cmds.push({ cmd: 'CALL_OFFMAP', faction, strikeKind: 'he', x: pt.x, z: pt.z });
+      flags.offmapHeUsed = true;
+    }
+  }
+
+  // Displace 82mm mortar forward as objectives fall so it stays within 420 m of B4 & Sugarlands Citadel!
+  const mortar = allies.find((u) => u.crewWeapon === 'mortar' && !u.abandoned);
+  if (mortar && !flags.mortarUsed && !mortar.waypoints.length && !mortar.fireOrder) {
+    if (vl3.owner === faction && mortar.x < -40) {
+      cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: 8, z: 10 });
+    } else if (vl2.owner === faction && (doctrine === 'bypass_hook' || doctrine === 'double_envelopment') && mortar.x < 0) {
+      cmds.push(...lgWaypointsOrder(faction, [mortar.id], [
+        { x: -385, z: -120 }, { x: -340, z: -225 }, { x: -200, z: -242 }, { x: 24, z: -194 }
+      ], 'MOVE'));
+    } else if (vl1.owner === faction && mortar.x < -250) {
+      cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: -215, z: 10 });
+    }
+  }
+
+  // Engineer repair priority
+  const eng = myUnits.find((u) => u.variant === 'engineer' && u.repairParts > 0 && !busyIds.has(u.id));
+  if (eng) {
+    const hurt = myUnits.find((v) => v.isVehicle && v.hp < v.maxHp * 0.8 && v.speed < 0.2 && !v.waypoints.length && distance(eng, v) <= 130);
+    if (hurt) {
+      if (!eng.waypoints.length && distance(eng, hurt) > 12) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [eng.id], orderType: 'MOVE', x: hurt.x - 7, z: hurt.z });
+      }
+      busyIds.add(eng.id);
+    }
+  }
+
+  const breaches = myUnits.filter((u) => u.modelKey === 'breach');
+  const rifles = myUnits.filter((u) => u.modelKey === 'infantry' && !u.variant);
+  const bypassRouteToStaging = [
+    { x: -385, z: -120 }, { x: -340, z: -225 }, { x: -195, z: -242 }
+  ];
+  const bypassRouteToVl2 = [
+    { x: -385, z: -120 }, { x: -340, z: -225 }, { x: -200, z: -242 },
+    { x: -35, z: -214 }, { x: 35, z: -192, objectiveId: 'vl2' }
+  ];
+  // Approach Visitor Lodge from the NORTH flank (+332, -26) to stay clear of B4's southwest embrasure!
+  const bypassRouteToVl5 = [
+    { x: 155, z: -166 }, { x: 255, z: -124 }, { x: 278, z: -92 },
+    { x: 288, z: -36 }, { x: 332, z: -26 }, { x: 368, z: -14, objectiveId: 'vl5' }
+  ];
+  const ravineRouteToVl4 = [
+    { x: -215, z: 216 }, { x: -110, z: 212 }, { x: 20, z: 214 },
+    { x: 135, z: 208 }, { x: 118, z: 104, objectiveId: 'vl4' }
+  ];
+
+  // Wing assignment
+  function wingOf(u) {
+    if (doctrine === 'smoke_breach') {
+      if (u.variant === 'scout') return 'ravine';
+      return 'center';
+    }
+    if (doctrine === 'bypass_hook') {
+      if (u.variant === 'scout') return 'ravine';
+      return 'bypass';
+    }
+    // double_envelopment: North Bypass armored/infantry hammer + South Mynatt Ravine Scout + Riverfront Kite Recon anvil!
+    if (u.variant === 'scout') return 'ravine';
+    if (u.typeId === 'otf_recon') return 'anvil';
+    return 'bypass';
+  }
+
+  // Opportunistic bunker-busting: Breach teams pop smoke & ASSAULT spotted bunkers; stationary MBT shells nearby bunkers cleanly!
+  for (const u of myUnits) {
+    if (busyIds.has(u.id)) continue;
+    if (u.modelKey === 'breach' && u.moraleState === 'Stable' && u.order !== 'ASSAULT') {
+      const targetBldg = state.buildings.find((b) =>
+        (b.kind === 'bunker' || b.kind === 'lodge' || b.id === 'town_river_inn') &&
+        b.state !== 'rubbled' && distance(u, b) <= 135 &&
+        enemies.some((e) => e.garrisonBuildingId === b.id) &&
+        !(u.z < -150 && b.z > -100)
+      );
+      if (targetBldg) {
+        if (u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, targetBldg.x, targetBldg.z, 26) && distance(u, targetBldg) < 95) {
+          cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: Math.round((u.x + targetBldg.x) / 2), z: Math.round((u.z + targetBldg.z) / 2) });
+        }
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ASSAULT', buildingId: targetBldg.id, x: targetBldg.x, z: targetBldg.z });
+        busyIds.add(u.id);
+        continue;
+      }
+    }
+    if (u.modelKey === 'tank' && u.ammo > 4 && !u.fireOrder && !u.waypoints.length && u.moraleState === 'Stable' && (state.tick % 175 < 35)) {
+      const bTarget = state.buildings.find((b) =>
+        (b.kind === 'bunker' || b.kind === 'lodge') && b.state !== 'rubbled' &&
+        enemies.some((e) => e.garrisonBuildingId === b.id) &&
+        distance(u, b) <= 210 && !fireSolution(state, u, { x: b.x, z: b.z }, 'FIRE').reason
+      );
+      if (bTarget) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'FIRE', x: bTarget.x, z: bTarget.z });
+        busyIds.add(u.id);
+      }
+    }
+  }
+
+  // Crisp synchronization so fast recon/BTR strike Overlook & Y-Merge TOGETHER with MBT/IFV/Breach!
+  const bypassUnits = myUnits.filter((u) => !u.isOfficer && u.modelKey !== 'atgm' && wingOf(u) === 'bypass');
+  const bypassStagedCount = bypassUnits.filter((u) => u.z < -175 && u.x > -260).length;
+  const bypassReadyToStrike = state.timeSec >= 52 || bypassStagedCount >= Math.min(3, bypassUnits.length);
+  const bypassAtOverlook = bypassUnits.filter((u) => u.x > -40 && u.z < -140).length;
+  const bypassReadyToExploit = vl2.owner === faction && (state.timeSec >= 110 || bypassAtOverlook >= Math.min(3, bypassUnits.length));
+
+  const smokeActiveGate = hasActiveSmokeNear(state, 56, 6, 54) || hasActiveSmokeNear(state, -14, -44, 54) || hasActiveSmokeNear(state, 10, -18, 54);
+
+  for (const u of myUnits) {
+    if (busyIds.has(u.id) || u.waypoints.length) continue;
+    const wing = wingOf(u);
+
+    // Officer follows its main effort along dry roads (NEVER cuts across the Highline cliff!)
+    if (u.isOfficer) {
+      if (doctrine === 'bypass_hook' || doctrine === 'double_envelopment') {
+        const goal = vl2.owner !== faction ? { x: -35, z: -214 } : vl5.owner !== faction ? { x: 288, z: -32 } : { x: 155, z: 12 };
+        if (distance(u, goal) > 38) {
+          const pts = u.z > -160 && u.x < -120 ? [...bypassRouteToStaging, goal] : [goal];
+          cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        }
+      } else {
+        const goal = vl3.owner !== faction ? { x: -65, z: 6 } : vl5.owner !== faction ? { x: 250, z: 14 } : { x: 340, z: 14 };
+        if (distance(u, goal) > 38) {
+          cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: goal.x, z: goal.z });
+        }
+      }
+      continue;
+    }
+
+    // ATGM climbs IMMEDIATELY up Bypass to Highline Overlook (+30, -169) in Bypass/Double Envelopment
+    // so its 760 mm top-attack missiles ambush Severia's ERA MBT / BMP-9 Reserve at Y-Merge Bridge!
+    if (u.modelKey === 'atgm' && u.atgmAmmo > 0 && state.timeSec < 620) {
+      if (doctrine === 'bypass_hook' || doctrine === 'double_envelopment') {
+        const dest = vl2.owner === faction ? { x: 30, z: -169 } : { x: -45, z: -214 };
+        if (distance(u, dest) > 30) {
+          const pts = u.z > -150 && u.x < -120 ? [...bypassRouteToStaging, dest] : [dest];
+          cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        }
+      } else if (vl3.owner === faction && distance(u, { x: 30, z: -14 }) > 26) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: 30, z: -14, facingYaw: Math.PI * 0.5 });
+      } else if (vl1.owner !== faction && distance(u, { x: -185, z: 54 }) > 20) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: -185, z: 54, objectiveId: 'vl1', facingYaw: Math.PI * 0.5 });
+      }
+      continue;
+    }
+
+    // North Bypass Hook Wing
+    if (wing === 'bypass') {
+      if (vl2.owner !== faction) {
+        if (distance(u, vl2) <= 26) continue;
+        if (!bypassReadyToStrike && u.x < -120) {
+          if (distance(u, { x: -195, z: -242 }) > 30) {
+            const pts = u.z > -160 ? bypassRouteToStaging : [{ x: -195, z: -242 }];
+            cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+          }
+          continue;
+        }
+        const pts = u.z > -160 && u.x < -120 ? bypassRouteToVl2
+          : u.x < -120 ? bypassRouteToVl2.slice(2)
+          : u.x < -25 ? bypassRouteToVl2.slice(3)
+          : [{ x: 35, z: -192, objectiveId: 'vl2' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (!bypassReadyToExploit && distance(u, { x: 35, z: -192 }) > 40) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: 35, z: -192 });
+        continue;
+      }
+      if (!bypassReadyToExploit) continue;
+
+      if (vl5.owner !== faction) {
+        if (distance(u, vl5) <= 26) continue;
+        if (u.x > 210 && u.z < -55 && u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, 294, 18, 34)) {
+          cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: 294, z: 18 });
+        }
+        const pts = u.x < 140 && u.z < -120 ? bypassRouteToVl5
+          : u.x < 245 && u.z < -105 ? bypassRouteToVl5.slice(1)
+          : u.z < -40 ? bypassRouteToVl5.slice(2)
+          : [{ x: 368, z: -14, objectiveId: 'vl5' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (vl3.owner !== faction) {
+        if (distance(u, vl3) <= 26) continue;
+        const pts = u.x > 170
+          ? [{ x: 292, z: 14 }, { x: 155, z: 12 }, { x: 44, z: 6 }, { x: 12, z: 6, objectiveId: 'vl3' }]
+          : [{ x: 12, z: 6, objectiveId: 'vl3' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (u.order !== 'DEFEND' && distance(u, vl5) > 28) defend(state, vl5, u, cmds);
+      continue;
+    }
+
+    // Riverfront Anvil Wing (double_envelopment): Kite Recon claims VL-1 (forcing Severia Chapter 1 smoke withdrawal
+    // & denying ticket bleed), then swings up the North Bypass to reinforce the decisive assault on VL-5 Citadel!
+    if (wing === 'anvil') {
+      if (vl1.owner !== faction && state.timeSec < 65) {
+        if (distance(u, vl1) > 22) {
+          cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: -185, z: 58, objectiveId: 'vl1' });
+        }
+        continue;
+      }
+      if (vl2.owner !== faction) {
+        if (distance(u, vl2) <= 26) continue;
+        const pts = u.z > -160 && u.x < -120 ? bypassRouteToVl2
+          : u.x < -120 ? bypassRouteToVl2.slice(2)
+          : [{ x: 35, z: -192, objectiveId: 'vl2' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (vl5.owner !== faction) {
+        if (distance(u, vl5) <= 26) continue;
+        const pts = u.z > -140 && u.x < 100 ? [...bypassRouteToVl2, ...bypassRouteToVl5]
+          : u.x < 140 && u.z < -120 ? bypassRouteToVl5
+          : u.x < 245 && u.z < -105 ? bypassRouteToVl5.slice(1)
+          : u.z < -40 ? bypassRouteToVl5.slice(2)
+          : [{ x: 368, z: -14, objectiveId: 'vl5' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (vl3.owner !== faction) {
+        if (distance(u, vl3) > 24) {
+          const pts = u.x > 170
+            ? [{ x: 292, z: 14 }, { x: 155, z: 12 }, { x: 44, z: 6 }, { x: 12, z: 6, objectiveId: 'vl3' }]
+            : [{ x: 12, z: 6, objectiveId: 'vl3' }];
+          cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        }
+        continue;
+      }
+      if (u.order !== 'DEFEND' && distance(u, vl5) > 28) defend(state, vl5, u, cmds);
+      continue;
+    }
+
+    // South Mynatt Ravine Wing: claims VL-1 Riverfront (bypass_hook) or drives straight down Mynatt Ravine -> VL-4 -> VL-5!
+    if (wing === 'ravine') {
+      const claimVl1 = vl1.owner !== faction && state.timeSec < 65 && doctrine === 'bypass_hook' && u.variant === 'scout';
+      if (claimVl1) {
+        if (distance(u, vl1) > 24) {
+          cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: -185, z: 58, objectiveId: 'vl1' });
+        }
+        continue;
+      }
+      if (vl4.owner !== faction) {
+        if (distance(u, vl4) <= 24) continue;
+        const pts = u.x < -160 ? ravineRouteToVl4
+          : u.x < 10 ? ravineRouteToVl4.slice(2)
+          : [{ x: 118, z: 104, objectiveId: 'vl4' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (vl5.owner !== faction) {
+        if (distance(u, vl5) <= 26) continue;
+        const pts = u.x < 210
+          ? [{ x: 222, z: 176 }, { x: 285, z: 115 }, { x: 348, z: 57 }, { x: 368, z: -14, objectiveId: 'vl5' }]
+          : [{ x: 348, z: 57 }, { x: 368, z: -14, objectiveId: 'vl5' }];
+        cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
+        continue;
+      }
+      if (vl3.owner !== faction) {
+        if (distance(u, vl3) <= 26) continue;
+        cmds.push(...lgWaypointsOrder(faction, [u.id], [{ x: 12, z: 6, objectiveId: 'vl3' }], 'ATTACK_MOVE'));
+        continue;
+      }
+      if (u.order !== 'DEFEND' && distance(u, vl4) > 28) defend(state, vl4, u, cmds);
+      continue;
+    }
+
+    // Center Wing (smoke_breach: clear VL-1 -> synchronized smoked breach of VL-3 -> VL-5)
+    if (vl1.owner !== faction && state.timeSec < 55 && u === rifles[1]) {
+      if (distance(u, vl1) > 22) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: -185, z: 58, objectiveId: 'vl1' });
+      }
+      continue;
+    }
+    if (vl3.owner !== faction) {
+      if (distance(u, vl3) <= 22) continue;
+      // Hold heavy vehicles until BOTH kill-box smoke screens + initial Overlook HE land & Breach infantry lead in!
+      const holdArmor = u.isVehicle && (state.timeSec < 28 || (state.timeSec < 52 && !smokeActiveGate));
+      if ((holdArmor || (state.timeSec < 24 && !smokeActiveGate)) && u.x < -115) {
+        const stagPt = { x: -135, z: u.isVehicle ? 10 : -16 };
+        if (distance(u, stagPt) > 24) {
+          cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: stagPt.x, z: stagPt.z });
+        }
+        continue;
+      }
+      if (u.x > -115 && u.x < 50 && u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, Math.min(72, u.x + 36), 4, 30)) {
+        cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: Math.min(72, u.x + 36), z: 4 });
+      }
+      const route = u.modelKey === 'breach' && u.x < -20
+        ? [{ x: -34, z: -18 }, { x: 12, z: -24 }, { x: 12, z: 6, objectiveId: 'vl3' }]
+        : u.x < -45
+        ? [{ x: -28, z: 6 }, { x: 12, z: 6, objectiveId: 'vl3' }]
+        : [{ x: 12, z: 6, objectiveId: 'vl3' }];
+      cmds.push(...lgWaypointsOrder(faction, [u.id], route, 'ATTACK_MOVE'));
+      continue;
+    }
+    if (vl5.owner !== faction) {
+      if (distance(u, vl5) <= 22) continue;
+      if (u.x > 60 && u.x < 270 && u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, u.x + 35, 6, 30)) {
+        cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: Math.min(300, u.x + 35), z: 6 });
+      }
+      const route = u.x < 65
+        ? [{ x: 44, z: 6 }, { x: 155, z: 12 }, { x: 292, z: 14 }, { x: 368, z: -14, objectiveId: 'vl5' }]
+        : u.x < 260
+        ? [{ x: 292, z: 14 }, { x: 368, z: -14, objectiveId: 'vl5' }]
+        : [{ x: 368, z: -14, objectiveId: 'vl5' }];
+      cmds.push(...lgWaypointsOrder(faction, [u.id], route, 'ATTACK_MOVE'));
+      continue;
+    }
+    if (u.order !== 'DEFEND' && distance(u, vl5) > 28) defend(state, vl5, u, cmds);
+  }
+
+  return cmds;
+}
+
 // Quantize before execution so the recorded and live orders are identical.
-export function computeAiCommands(state, faction) {
-  const orders = planCommands(state, faction);
+export function computeAiCommands(state, faction, opts = null) {
+  const orders = planCommands(state, faction, opts);
   for (const order of orders) {
     if (Number.isFinite(order.x)) order.x = Math.round(order.x) || 0;
     if (Number.isFinite(order.z)) order.z = Math.round(order.z) || 0;
@@ -423,7 +1056,7 @@ export function computeAiCommands(state, faction) {
   return orders;
 }
 
-function planCommands(state, faction) {
+function planCommands(state, faction, opts = null) {
   if (!state || state.done || state.phase !== 'battle') return [];
   if (faction !== 'orelia' && faction !== 'severia') return [];
 
@@ -444,6 +1077,11 @@ function planCommands(state, faction) {
   const isSouth = faction === 'orelia';
   const busyIds = new Set(myUnits.filter(u => u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
     t.withdrawing[u.id] || ['Routed','Panicked'].includes(u.moraleState)).map(u => u.id));
+  if (isLaurelGate) {
+    return faction === 'severia'
+      ? planLaurelGateSeveria(state, allies, spottedEnemies, myUnits, t, offmap, busyIds)
+      : planLaurelGateOrelia(state, allies, spottedEnemies, myUnits, t, offmap, busyIds, opts?.doctrine || 'double_envelopment');
+  }
   const cmds = [];
   const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap,
     busy:busyIds, home:isSouth ? 1 : -1, retreating:new Set()};

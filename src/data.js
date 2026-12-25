@@ -356,6 +356,22 @@ export const MAPS = [
       'Signature Mechanic: Long-range tank duels (450m+) combined with stealthy hedgerow infantry infiltration',
       'Terrain Trap: Mud fields slow wheeled BTRs by 60% — making road control life-or-death'
     ]
+  },
+  {
+    id: 'laurelgate',
+    code: 'Map 04',
+    name: 'Laurel Gate',
+    subtitle: 'Breakthrough at the Smoky Mountain Gateway',
+    status: 'Playable Scenario',
+    size: '960 × 640 m',
+    weather: 'Appalachian Autumn Dawn — Golden Sunrise & Blue-Ridge Valley Mist',
+    summary:
+      'An asymmetric entrenched breakthrough from a mountain resort town edge through a 140 m granite gorge throat into Sugarlands Visitor Lodge Citadel. Steep Ocoee cliffs and the downhill West Prong boulder river channel forces into three tactical lanes: the concealed +22 m North Highline Bypass, the heavily bunkered US-441 Park Gateway & CCC Stone Arch Bridge kill-box, and the wooded Mynatt Ravine infantry flank.',
+    highlights: [
+      '5 Victory Locations (120 pts): Riverfront Bridgehead (Neutral), Highline Overlook (+22 m), Laurel Gate Arch, East Shoulder Bastion (+16.5 m), Sugarlands Citadel (+9.5 m)',
+      'Asymmetric Breakthrough: Orelia (320 tickets, smoke + thermobaric breachers + 82mm mortar) vs. Severia entrenched garrison (280 tickets, 4 pillboxes B1–B4, 12 trenches, 100mm AT gun, seed-adaptive counterattack reserve)',
+      '3-Chapter Elastic Defense: Forward screen smoke-withdraws from VL-1 → Hold-fire kill-box at Park Gate → Triggered Mobile Reserve counterattack under smoke'
+    ]
   }
 ];
 

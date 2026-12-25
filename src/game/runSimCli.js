@@ -25,8 +25,10 @@ registerHooks({
 async function runHeadlessSuite(battleCount = 100) {
   const dir = __dirname;
   const mapMod = await import(pathToFileURL(path.join(dir, 'mapData.js')).href);
+  const scenMod = await import(pathToFileURL(path.join(dir, 'scenario.js')).href);
   const simMod = await import(pathToFileURL(path.join(dir, 'simCore.js')).href);
   const aiMod = await import(pathToFileURL(path.join(dir, 'aiCommander.js')).href);
+  const isLaurelGate = scenMod.isLaurelGate;
 
   const {
     MAP_BOUNDS,
@@ -63,16 +65,27 @@ async function runHeadlessSuite(battleCount = 100) {
 
   // 1. Static Map & Terrain Contract Assertions
   assert(MAP_BOUNDS.width === 960 && MAP_BOUNDS.depth === 640, 'MAP_BOUNDS must be 960x640');
-  assert(INITIAL_VLS.length === 6, `Expected 6 VLs, got ${INITIAL_VLS.length}`);
-  assert(INITIAL_BUILDINGS.length >= 12, `Expected ~14 buildings, got ${INITIAL_BUILDINGS.length}`);
-  assert(INITIAL_FORESTS.length >= 8, `Expected forest groves, got ${INITIAL_FORESTS.length}`);
-  assert(INITIAL_PROPS.length >= 20, `Expected tactical props, got ${INITIAL_PROPS.length}`);
-  assert(Math.abs(getElevationAt(0, 0) - 4.5) < 0.01, 'Bridge deck elevation at (0,0) must be 4.5m');
-  assert(Math.abs(getElevationAt(-312, 0) - 0.2) < 0.15, 'Western Ford elevation at (-312,0) must be ~0.2m');
-  assert(getElevationAt(320, -165) > 14.0, 'NE Pine Ridge must rise smoothly up to ~+16m');
-  assert(getTerrainTypeAt(0, 0) === 'bridge', 'Central bridge terrain type must be bridge');
-  assert(getTerrainTypeAt(-312, 0) === 'ford', 'Western trestle crossing terrain type must be ford');
-  assert(isWaterAt(100, 0) === true, 'Open river channel at (100,0) must be deep water');
+  if (isLaurelGate) {
+    assert(INITIAL_VLS.length === 5, `Expected 5 VLs on Laurel Gate, got ${INITIAL_VLS.length}`);
+    assert(INITIAL_BUILDINGS.length <= 32 && INITIAL_BUILDINGS.length >= 20, `Expected 20-32 buildings, got ${INITIAL_BUILDINGS.length}`);
+    assert(Math.abs(getElevationAt(44, 6) - 5.2) < 0.05, 'CCC Stone Bridge deck elevation at (44,6) must be 5.2m');
+    assert(getElevationAt(35, -192) >= 21.5, 'Highline Overlook must reach +22m');
+    assert(getTerrainTypeAt(44, 6) === 'bridge', 'CCC Stone Bridge terrain must be bridge');
+    assert(getTerrainTypeAt(-64, 126) === 'ford', 'Boulder Shoal Ford terrain must be ford');
+    assert(getTerrainTypeAt(20, -148) === 'cliff', 'Highline escarpment must be cliff');
+    assert(getTerrainSpeedMultiplier('cliff', 'tracked') === 0, 'Cliff must block tracked vehicles');
+  } else {
+    assert(INITIAL_VLS.length === 6, `Expected 6 VLs, got ${INITIAL_VLS.length}`);
+    assert(INITIAL_BUILDINGS.length >= 12, `Expected ~14 buildings, got ${INITIAL_BUILDINGS.length}`);
+    assert(INITIAL_FORESTS.length >= 8, `Expected forest groves, got ${INITIAL_FORESTS.length}`);
+    assert(INITIAL_PROPS.length >= 20, `Expected tactical props, got ${INITIAL_PROPS.length}`);
+    assert(Math.abs(getElevationAt(0, 0) - 4.5) < 0.01, 'Bridge deck elevation at (0,0) must be 4.5m');
+    assert(Math.abs(getElevationAt(-312, 0) - 0.2) < 0.15, 'Western Ford elevation at (-312,0) must be ~0.2m');
+    assert(getElevationAt(320, -165) > 14.0, 'NE Pine Ridge must rise smoothly up to ~+16m');
+    assert(getTerrainTypeAt(0, 0) === 'bridge', 'Central bridge terrain type must be bridge');
+    assert(getTerrainTypeAt(-312, 0) === 'ford', 'Western trestle crossing terrain type must be ford');
+    assert(isWaterAt(100, 0) === true, 'Open river channel at (100,0) must be deep water');
+  }
   assert(getTerrainSpeedMultiplier('asphalt', 'wheeled') === 1.35, 'Wheeled BTR asphalt multiplier must be 1.35x');
   assert(getTerrainSpeedMultiplier('field', 'wheeled') === 0.55, 'Wheeled BTR field multiplier must be 0.55x');
   assert(getTerrainSpeedMultiplier('forest', 'wheeled') === 0, 'Wheeled BTR forest multiplier must be 0x');
@@ -212,10 +225,12 @@ async function runHeadlessSuite(battleCount = 100) {
 
   // Cover preview spot sanity check
   const sampleState = createGameState({ seed: 2026, autoStartBattle: false });
-  const coverSpots = getCoverPreviewSpots(sampleState, -18, 72, Math.PI, 6);
+  const coverSpots = isLaurelGate
+    ? getCoverPreviewSpots(sampleState, -16, -6, Math.PI * 0.5, 6)
+    : getCoverPreviewSpots(sampleState, -18, 72, Math.PI, 6);
   assert(
     Array.isArray(coverSpots) && coverSpots.length === 6 && coverSpots.some((s) => s.coverQuality === 'high'),
-    'getCoverPreviewSpots failed to snap to sandbag cover at (-18, 72)'
+    'getCoverPreviewSpots failed to snap to sandbag cover'
   );
 
   // 3. Full 100-Battle AI-vs-AI Monte-Carlo Benchmark & Invariant Audit
@@ -269,7 +284,9 @@ async function runHeadlessSuite(battleCount = 100) {
   assert(totalWaterViolations === 0, `Detected ${totalWaterViolations} deep river water violations`);
   assert(totalIllegalFord === 0, `Detected ${totalIllegalFord} illegal tank/BTR western ford violations`);
   assert(totalBridgeCrossers >= battleCount, `Expected active bridge crossings (${totalBridgeCrossers})`);
-  assert(totalFordCrossers >= battleCount, `Expected active western ford crossings (${totalFordCrossers})`);
+  if (!isLaurelGate) {
+    assert(totalFordCrossers >= battleCount, `Expected active western ford crossings (${totalFordCrossers})`);
+  }
   assert(totalExplosions >= battleCount * 5, `Expected combat explosions (${totalExplosions})`);
   assert(totalVlCaptures >= battleCount * 2, `Expected VL captures (${totalVlCaptures})`);
   assert(totalCasualties >= battleCount * 5, `Expected infantry casualties (${totalCasualties})`);

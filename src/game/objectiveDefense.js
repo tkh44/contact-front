@@ -4,7 +4,11 @@
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 import { EARTHWORKS, earthworkAt } from './earthworks.js';
 import { buildingIntel, canEnter, GARRISON_CAPACITY } from './garrison.js';
-import { BRIDGE_BOUNDS, FORD_BOUNDS, getElevationAt, getTerrainTypeAt, isOnBridge, isOnFord, TERRAIN_COVER } from './mapData.js';
+import {
+  BRIDGE_BOUNDS, FORD_BOUNDS, getCrossingAt, getElevationAt, getSpeedMultiplierAt,
+  getTerrainTypeAt, isOnBridge, isOnFord, TERRAIN_COVER
+} from './mapData.js';
+import { isLaurelGate } from './scenario.js';
 import { terrainObstruction } from './terrainSight.js';
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -36,11 +40,16 @@ export function buildingControlsObjective(state,vl,b) {
 // Face across the point toward the enemy approach. The watch sector
 // includes the flag even for houses on the opposite side of the road.
 function watchApproach(vl,x,z,faction) {
+  if (isLaurelGate) {
+    const dirX = faction === 'orelia' ? 1 : -1;
+    return Math.atan2(vl.x - x + dirX * vl.radius * .42, vl.z - z);
+  }
   const direction=faction==='orelia' ? -1 : 1;
   return Math.atan2(vl.x-x,vl.z-z+direction*vl.radius*.42);
 }
 
 export function defaultWindowYaw(state,b,u) {
+  if (b?.kind === 'bunker' && Number.isFinite(b.watchYaw)) return b.watchYaw;
   const vl=state.vls.find(v=>buildingControlsObjective(state,v,b));
   return vl ? watchApproach(vl,b.x,b.z,u.faction) : Math.atan2(b.x-u.x,b.z-u.z);
 }
@@ -62,8 +71,17 @@ export function controlsObjective(state,vl,unit) {
 }
 
 function clearGround(state,x,z,pad) {
-  if (isOnBridge(x,z) && Math.abs(x-BRIDGE_BOUNDS.centerX)>6) return false;
-  if (isOnFord(x,z) && Math.abs(x-FORD_BOUNDS.centerX)>6) return false;
+  if (isLaurelGate) {
+    const c = getCrossingAt(x, z);
+    if (c) {
+      const across = -(x - c.x) * c.sin + (z - c.z) * c.cos;
+      if (Math.abs(across) > Math.max(1, c.halfWidth - 1.5)) return false;
+    }
+    if (getSpeedMultiplierAt(x, z, 'infantry') <= 0) return false;
+  } else {
+    if (isOnBridge(x,z) && Math.abs(x-BRIDGE_BOUNDS.centerX)>6) return false;
+    if (isOnFord(x,z) && Math.abs(x-FORD_BOUNDS.centerX)>6) return false;
+  }
   return getTerrainTypeAt(x,z)!=='water' &&
     !state.buildings.some(b=>!b.passable && b.state!=='rubbled' && isInsideBuilding(b,x,z,pad));
 }
@@ -167,6 +185,7 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
       const home=house && site.buildingId===u.garrisonBuildingId;
       if (house && (house.enemy || (!home && house.count>=GARRISON_CAPACITY))) continue;
       if (u.isVehicle && ((u.mobility==='wheeled' && site.kind==='forest') ||
+          site.kind==='cliff' || site.kind==='footbridge' ||
           (u.mobility!=='amphibious' && isOnFord(site.x,site.z)) || earthworkAt(site.x,site.z))) continue;
       const range=distance(site,u);
       // Prefer protection on the approach side. A distant house on the
@@ -174,7 +193,7 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
       let score=100*site.cover+(house?24:0)-.46*range;
       if (home || range<2) score+=35;
       if (house && !home) score-=house.count*44;
-      if (u.isVehicle) score+=.6*(vl.z-site.z)*direction;
+      if (u.isVehicle) score+=isLaurelGate ? .6*(site.x-vl.x)*direction : .6*(vl.z-site.z)*direction;
       for (const p of reserved) {
         const separation=distance(site,p);
         if (!house && separation<6.5) score-=400;

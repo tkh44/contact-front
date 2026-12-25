@@ -1,6 +1,7 @@
 // Authored, permanently cut into the terrain. The same profile locates the
 // squad, sculpts the ground mesh and positions every plank and bag on its lip.
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { earthworkList as laurelGateEarthworks } from './laurelGateData.js';
 
 const trench=(x,z,rx,yaw)=>({kind:'trench',x,z,rx,rz:1.65,yaw,cover:.78});
 const crater=(x,z,rx,yaw)=>({kind:'crater',x,z,rx,rz:rx*.86,yaw,cover:.60});
@@ -71,7 +72,7 @@ const axle = [
 
 const bins=new Map();
 const key=(x,z)=>Math.floor(x/24)+64*Math.floor(z/24);
-const workList=isAxle ? axle : isOrchard ? vale.flatMap(w=>[w,{...w,x:-w.x,z:-w.z,yaw:w.yaw+Math.PI}]) : span;
+const workList=isLaurelGate ? laurelGateEarthworks : isAxle ? axle : isOrchard ? vale.flatMap(w=>[w,{...w,x:-w.x,z:-w.z,yaw:w.yaw+Math.PI}]) : span;
 export const EARTHWORKS=Object.freeze(workList.map((w,i)=>{
   const c=Math.cos(w.yaw),s=Math.sin(w.yaw);
   // Index the whole slope plus one terrain cell so local subdivision can

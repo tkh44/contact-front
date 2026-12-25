@@ -3,17 +3,17 @@
 function initialMap() {
   if (typeof window === 'undefined') {
     const map = typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP;
-    return map === 'orchard' || map === 'axle' ? map : 'siversk';
+    return map === 'orchard' || map === 'axle' || map === 'laurelgate' ? map : 'siversk';
   }
   const requested = new URLSearchParams(window.location.search).get('map');
   const key = 'contact-front.last-map';
-  if (requested === 'axle' || requested === 'orchard' || requested === 'siversk') {
+  if (requested === 'axle' || requested === 'orchard' || requested === 'siversk' || requested === 'laurelgate') {
     try { window.localStorage.setItem(key,requested); } catch { /* Storage is optional. */ }
     return requested;
   }
   try {
     const previous = window.localStorage.getItem(key);
-    if (previous === 'axle' || previous === 'orchard' || previous === 'siversk') return previous;
+    if (previous === 'axle' || previous === 'orchard' || previous === 'siversk' || previous === 'laurelgate') return previous;
     if (window.localStorage.getItem('contact-front.siversk.solo.1')) return 'siversk';
   } catch { /* Private browsing and local files may deny storage. */ }
   return 'orchard';
@@ -22,4 +22,5 @@ function initialMap() {
 export const mapId = initialMap();
 export const isOrchard = mapId === 'orchard';
 export const isAxle = mapId === 'axle';
-export const mapName = isAxle ? 'Broken Axle' : isOrchard ? 'Orchard Vale' : 'Siversk Steel Bridge';
+export const isLaurelGate = mapId === 'laurelgate';
+export const mapName = isLaurelGate ? 'Laurel Gate' : isAxle ? 'Broken Axle' : isOrchard ? 'Orchard Vale' : 'Siversk Steel Bridge';

@@ -9,8 +9,18 @@ export { isInsideBuilding };
 import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { canEnter, watching, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
-import { isAxle, isOrchard, mapId, mapName } from './scenario.js';
+import { isAxle, isOrchard, isLaurelGate, mapId, mapName } from './scenario.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
+import {
+  LAUREL_GATE_BUDGET,
+  LAUREL_GATE_TICKETS,
+  laurelGateLoadouts,
+  severiaLoadoutForSeed,
+  laurelGateSlot,
+  createBreakthroughState,
+  initLaurelGateDefenders,
+  stepLaurelGateMission
+} from './laurelGateMission.js';
 // 100% Pure Zero-DOM Deterministic Headless State-Machine Core for CONTACT FRONT: THE LAST SPAN
 // Runs identically in browser modules, workers and the Node CLI.
 
@@ -26,6 +36,9 @@ import {
   isInSetupZone,
   getRiverZCenter,
   getRiverHalfWidth,
+  getRiverSample,
+  getCrossingAt,
+  getSlopeAt,
   isOnBridge,
   isOnFord,
   isWaterAt,
@@ -43,7 +56,7 @@ import { strikeProfile } from './strikeProfile.js';
 export const SIM_TICK_RATE = 30;
 export const SIM_DT = 1 / SIM_TICK_RATE;
 export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * (isOrchard || isAxle ? 8 : 15);
-export const START_TICKETS = isOrchard ? 160 : 500;
+export const START_TICKETS = isLaurelGate ? LAUREL_GATE_TICKETS.orelia : isOrchard ? 160 : 500;
 
 export const FORCE_BUDGET = 1650;
 
@@ -545,7 +558,7 @@ export const UNIT_CATALOG = Object.freeze({
 });
 
 // First Light deploys a half platoon. The Last Span uses the full roster.
-export const PRESET_LOADOUTS = isAxle ? escortLoadouts : Object.freeze(isOrchard ? {
+export const PRESET_LOADOUTS = isLaurelGate ? laurelGateLoadouts : isAxle ? escortLoadouts : Object.freeze(isOrchard ? {
   orelia: Object.freeze(['otf_command','otf_rifle','otf_scout','otf_support','otf_tank','otf_mortar_light','otf_mortar_smoke']),
   severia: Object.freeze(['sga_command','sga_rifle','sga_scout','sga_support','sga_tank','sga_mortar_light','sga_mortar_smoke'])
 } : {
@@ -789,6 +802,7 @@ export function seekCoverPoints(state, group, x, z) {
       // Stay inside the pathfinder's dry margin. Cover on a remote bank
       // must never turn a short hop into an order to cross the river.
       if (isOnBridge(px,pz) || isOnFord(px,pz) || !canTraverseRiver(px,pz,true)) continue;
+      if (isLaurelGate && getSpeedMultiplierAt(px, pz, 'infantry') <= 0) continue;
       if (state.buildings.some(b => !b.passable && b.state !== 'rubbled' &&
           isInsideBuilding(b, px, pz, 3.25))) continue;
       const cover = infantryCoverAt(state, px, pz);
@@ -979,14 +993,16 @@ function openDeploySlot(state, faction, def, slot) {
 
 function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) {
   const duplicate = state.units.some(u => u.faction === faction && u.typeId === def.id);
-  const slot = isAxle ? escortSlot(def.id, slotIdx, state.seed) : getDefaultDeploySlot(faction, def, slotIdx, duplicate);
+  const slot = isLaurelGate ? laurelGateSlot(faction, def.id, slotIdx, state.seed)
+    : isAxle ? escortSlot(def.id, slotIdx, state.seed)
+    : getDefaultDeploySlot(faction, def, slotIdx, duplicate);
   // Keep the mechanized detachment's two pickup pairs within boarding reach.
-  if (mobile && def.modelKey==='ifv' && !isOrchard && !isAxle) {
+  if (mobile && def.modelKey==='ifv' && !isOrchard && !isAxle && !isLaurelGate) {
     const team=state.units.find(u=>u.faction===faction && u.modelKey==='infantry' && !u.variant);
     if (team) { slot.x=team.x-11; slot.z=team.z; }
   }
-  // The convoy scenario has pre-positioned patrols outside the free setup zones.
-  const { x: ux, z: uz } = isAxle ? slot : openDeploySlot(state, faction, def, slot);
+  // Convoy patrols and Laurel Gate entrenched defenders occupy pre-authored positions.
+  const { x: ux, z: uz } = (isAxle || (isLaurelGate && faction === 'severia')) ? slot : openDeploySlot(state, faction, def, slot);
 
   const soldiers = [];
   if (!def.isVehicle) {
@@ -1045,7 +1061,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     autoTargetId: null,
     aimReadyTick: 0,
     fireOrder: null,
-    holdFire: isAxle && def.id==='sga_ifv',
+    holdFire: isLaurelGate ? Boolean(slot.holdFire) : (isAxle && def.id==='sga_ifv'),
     garrisonBuildingId: null,
     garrisonedBuildingId: null,
     pose: def.modelKey === 'atgm' ? 'atgm' : 'standing',
@@ -1114,6 +1130,11 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
   if (isAxle) {
     typeIds = escortLoadouts[faction];
     budget = FORCE_BUDGET;
+  } else if (isLaurelGate) {
+    if (faction === 'severia' && typeIds === laurelGateLoadouts.severia) {
+      typeIds = severiaLoadoutForSeed(state.seed);
+    }
+    budget = Math.max(budget, LAUREL_GATE_BUDGET);
   }
 
   // Clear any garrison refs from old units of this faction
@@ -1154,6 +1175,12 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
       const truck = createUnitInstance(state, faction, fuelTruck, seqNum++, number);
       initTruck(truck,number);
       state.units.push(truck);
+    }
+  }
+  if (isLaurelGate && faction === 'severia') {
+    initLaurelGateDefenders(state);
+    for (const u of state.units) {
+      if (u.faction === 'severia') evaluateUnitCover(state, u);
     }
   }
 
@@ -1200,8 +1227,9 @@ export function createGameState(opts = {}) {
 
   const state = {
     version: 1,
-    mapId: isOrchard || isAxle ? mapId : 'map01',
+    mapId: isOrchard || isAxle || isLaurelGate ? mapId : 'map01',
     mapName,
+    ...(isLaurelGate ? { breakthrough: createBreakthroughState(seed) } : {}),
     seed: seed >>> 0,
     rngState: (seed >>> 0) || 2026,
     tick: 0,
@@ -1235,7 +1263,7 @@ export function createGameState(opts = {}) {
         loadout: [],
         offmap: { he: 0, smoke: 0, heCooldown: 0, smokeCooldown: 0 },
         score: 0,
-        tickets: START_TICKETS,
+        tickets: isLaurelGate ? LAUREL_GATE_TICKETS.orelia : START_TICKETS,
         vlsHeld: 0,
         tactics: createFactionTactics(),
         avgMorale: 80,
@@ -1259,9 +1287,9 @@ export function createGameState(opts = {}) {
         spentPoints: 0,
         loadout: [],
         offmap: { he: 0, smoke: 0, heCooldown: 0, smokeCooldown: 0 },
-        score: 0,
-        tickets: START_TICKETS,
-        vlsHeld: 0,
+        score: isLaurelGate ? mapObjs.vls.filter(v => v.owner === 'severia').reduce((a, v) => a + v.points, 0) : 0,
+        tickets: isLaurelGate ? LAUREL_GATE_TICKETS.severia : START_TICKETS,
+        vlsHeld: isLaurelGate ? mapObjs.vls.filter(v => v.owner === 'severia').length : 0,
         tactics: createFactionTactics(),
         avgMorale: 78,
         routed: false,
@@ -1331,13 +1359,52 @@ function getBuildingMask(pad) {
 }
 
 // Leave clearance for the formation along both banks and at the ramps.
-function canTraverseRiver(x, z, canFord) {
+function canTraverseRiver(x, z, canFord, mobility = 'infantry') {
   if (isAxle) return true;
+  if (isLaurelGate) {
+    const c = getCrossingAt(x, z);
+    if (c) {
+      const across = Math.abs(-(x - c.x) * c.sin + (z - c.z) * c.cos);
+      const maxAcross = Math.max(1.2, c.halfWidth - (c.footOnly ? 0.6 : 1.6));
+      if (across > maxAcross) return false;
+      if (c.kind === 'bridge') return true;
+      if (c.footOnly) return mobility === 'infantry';
+      return canFord;
+    }
+    const r = getRiverSample(x, z);
+    return r.dist > r.halfWidth + 1.5;
+  }
   if (!isOrchard && Math.abs(z) < 49 && Math.abs(x) < 14) return Math.abs(x) <= 7;
   if (!isOrchard && Math.abs(z) < 47 && Math.abs(x - FORD_BOUNDS.centerX) < 14) {
     return canFord && Math.abs(x - FORD_BOUNDS.centerX) <= 7;
   }
   return Math.abs(z - getRiverZCenter(x)) > getRiverHalfWidth(x) + 1.5;
+}
+
+const lgPassableCache = new Map();
+function getLgPassableGrid(mobility, canFord) {
+  const key = mobility + ':' + (canFord ? 1 : 0);
+  if (lgPassableCache.has(key)) return lgPassableCache.get(key);
+  const grid = new Uint8Array(NODE_COUNT);
+  const wheeled = mobility === 'wheeled';
+  const vehicle = mobility !== 'infantry';
+  for (let i = 0; i < NODE_COUNT; i++) {
+    const x = gridX(i), z = gridZ(i);
+    if (!canTraverseRiver(x, z, canFord, mobility)) continue;
+    const t = getTerrainTypeAt(x, z);
+    if (t === 'water') continue;
+    if (t === 'cliff' && (vehicle || getSlopeAt(x, z) > 0.75)) continue;
+    if (t === 'footbridge' && vehicle) continue;
+    if (t === 'ford' && !canFord) continue;
+    if (wheeled) {
+      if (t === 'forest') continue;
+      if (getTerrainTypeAt(x - 1, z) === 'forest' || getTerrainTypeAt(x + 1, z) === 'forest' ||
+          getTerrainTypeAt(x, z - 1) === 'forest' || getTerrainTypeAt(x, z + 1) === 'forest') continue;
+    }
+    grid[i] = 1;
+  }
+  lgPassableCache.set(key, grid);
+  return grid;
 }
 
 // A* with a stable neighbor order. Only needed when a direct order would
@@ -1347,6 +1414,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   const mobility = normalizeMobilityType(unit);
   const canFord = mobility === 'infantry' || mobility === 'amphibious';
   const wheeled = mobility === 'wheeled';
+  const vehicle = unit.isVehicle;
   let blocked = 0;
   const solids = state.buildings.filter((b, i) => {
     if (b.passable || b.id === buildingId || b.state === 'rubbled') return false;
@@ -1355,7 +1423,16 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   });
 
   function traversable(x, z) {
-    if (!canTraverseRiver(x, z, canFord)) return false;
+    if (!canTraverseRiver(x, z, canFord, mobility)) return false;
+    if (isLaurelGate) {
+      const t = getTerrainTypeAt(x, z);
+      if (t === 'water') return false;
+      if (t === 'cliff' && (vehicle || getSlopeAt(x, z) > 0.72)) return false;
+      if (t === 'footbridge' && vehicle) return false;
+      if (t === 'ford' && !canFord) return false;
+      if (!vehicle && (getSlopeAt(x - 1.5, z) > 0.72 || getSlopeAt(x + 1.5, z) > 0.72 ||
+          getSlopeAt(x, z - 1.5) > 0.72 || getSlopeAt(x, z + 1.5) > 0.72)) return false;
+    }
     if (!wheeled) return true;
     // The ridge road cuts through woodland. Sample the shoulders too, so a
     // wheel does not snag the treeline as the vehicle rounds a waypoint.
@@ -1377,6 +1454,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
 
   if (clear(start, goal)) return [goal];
   const mask = getBuildingMask(pad);
+  const lgGrid = isLaurelGate ? getLgPassableGrid(mobility, canFord) : null;
   function wheelCanPass(x, z) {
     // Grid nodes and edge midpoints share a half-cell lattice.
     const key = (z / (CELL / 2) + HALF_Z * 2) * COLS * 2 + x / (CELL / 2) + HALF_X * 2;
@@ -1385,6 +1463,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   }
   function passable(i) {
     if ((mask[i] & blocked) !== 0) return false;
+    if (isLaurelGate) return lgGrid[i] === 1;
     const terr = terrainGrid[i];
     if (terr === 'water' || (terr === 'forest' && mobility === 'wheeled')) return false;
     if (wheeled) return wheelCanPass(gridX(i), gridZ(i));
@@ -1491,7 +1570,16 @@ function buildTacticalWaypoints(state, unit, destX, destZ, orderType, facingYaw,
     if (previousBuilding) start = pushOutOfBuilding(previousBuilding, start.x, start.z, 3.25);
   }
   const goal = clampToMap(destX, destZ, 6);
-  if (isWaterAt(goal.x, goal.z) || isOnFord(goal.x, goal.z)) {
+  if (isLaurelGate) {
+    if (isWaterAt(goal.x, goal.z) || getSpeedMultiplierAt(goal.x, goal.z, unit) <= 0) {
+      const r = getRiverSample(goal.x, goal.z);
+      if (r && r.dist <= r.halfWidth + 4) {
+        const push = clampToMap(r.cx + r.nx * (r.halfWidth + 10), r.cz + r.nz * (r.halfWidth + 10), 8);
+        goal.x = push.x;
+        goal.z = push.z;
+      }
+    }
+  } else if (isWaterAt(goal.x, goal.z) || isOnFord(goal.x, goal.z)) {
     const canFord = !unit.isVehicle || unit.mobility === 'amphibious';
     if (Math.abs(goal.x) < 55) goal.x = Math.max(-6, Math.min(6, goal.x));
     else if (canFord && Math.abs(goal.x - FORD_BOUNDS.centerX) < 65) {
@@ -1760,24 +1848,33 @@ function createFactionTactics() {
   };
 }
 
-function sectorAt(x) {
+function sectorAt(x, z = 0) {
+  if (isLaurelGate) {
+    return z < -105 ? 'west' : z > 75 ? 'east' : 'center';
+  }
   const edge = isAxle ? 50 : isOrchard ? 55 : 120;
   return x < -edge ? 'west' : x > edge ? 'east' : 'center';
 }
 
 export function sectorOf(state, point) {
+  if (isLaurelGate) {
+    if (point.id === 'vl2') return 'west';
+    if (point.id === 'vl4') return 'east';
+    if (point.id === 'vl1' || point.id === 'vl3' || point.id === 'vl5') return 'center';
+    return sectorAt(point.x, point.z);
+  }
   // Town and Silo belong to the approach they defend, even though their
   // flag poles fall on the opposite side of the nominal sector boundary.
   if (!state.convoy && !isOrchard) {
     if (point.id === 'vl3' || point.id === 'vl5') return 'east';
     if (point.id === 'vl4') return 'center';
   }
-  return sectorAt(point.x);
+  return sectorAt(point.x, point.z);
 }
 
 function recordCasualties(state, unit, count = 1) {
   const losses = state.factions[unit.faction].tactics.recentCasualties;
-  const sector = sectorAt(unit.x);
+  const sector = sectorAt(unit.x, unit.z);
   losses[sector] = (losses[sector] || 0) + count;
 }
 
@@ -1851,8 +1948,8 @@ function recordTactic(state, cmd, unit) {
       if (d <= nearest) { nearest = d; vl = v; }
     }
   }
-  const fromSector = meta.fromSector ?? t.sectorAssignments[id]?.sector ?? sectorAt(x);
-  const toSector = meta.toSector ?? meta.sector ?? (vl ? sectorOf(state, vl) : sectorAt(cmd.x ?? x));
+  const fromSector = meta.fromSector ?? t.sectorAssignments[id]?.sector ?? sectorAt(x, z);
+  const toSector = meta.toSector ?? meta.sector ?? (vl ? sectorOf(state, vl) : sectorAt(cmd.x ?? x, cmd.z ?? z));
   if (shift) {
     t.sectorAssignments[id] = { sector: toSector, sinceTick: tick };
     t.lastShiftTick = tick;
@@ -2451,11 +2548,19 @@ function processCommands(state, commands) {
           const spread = (i % columns - (count-1) * .5) * 13;
           const depth = ((rows-1) * .5 - row) * 12;
           if (isOnBridge(baseX, baseZ) || isOnFord(baseX, baseZ)) {
-            // Compact two-abreast columns fit on the deck and stay inside the capture zone.
-            const cx = isOnBridge(baseX, baseZ) ? 0 : FORD_BOUNDS.centerX;
-            const rank = Math.floor(i / 2) - (Math.ceil(selected.length / 2) - 1) * 0.5;
-            destX = selected.length === 1 ? baseX : cx + (i % 2 ? 3.3 : -3.3);
-            destZ = baseZ + rank * 8;
+            if (isLaurelGate) {
+              const c = getCrossingAt(baseX, baseZ);
+              const rank = Math.floor(i / 2) - (Math.ceil(selected.length / 2) - 1) * 0.5;
+              const lat = selected.length === 1 ? 0 : (i % 2 ? 1 : -1) * Math.min(3.3, Math.max(0.6, (c?.halfWidth || 5) - 2));
+              destX = baseX + (c ? rank * 8 * c.cos - lat * c.sin : 0);
+              destZ = baseZ + (c ? rank * 8 * c.sin + lat * c.cos : 0);
+            } else {
+              // Compact two-abreast columns fit on the deck and stay inside the capture zone.
+              const cx = isOnBridge(baseX, baseZ) ? 0 : FORD_BOUNDS.centerX;
+              const rank = Math.floor(i / 2) - (Math.ceil(selected.length / 2) - 1) * 0.5;
+              destX = selected.length === 1 ? baseX : cx + (i % 2 ? 3.3 : -3.3);
+              destZ = baseZ + rank * 8;
+            }
           } else {
             destX += rightX * spread - rightZ * depth;
             destZ += rightZ * spread + rightX * depth;
@@ -2863,10 +2968,15 @@ function updateMoraleAndStamina(state, unit) {
         ungarrisonUnit(state, unit);
       }
       if (!unit.garrisonBuildingId) {
-        const homeZ = unit.faction === 'orelia' ? Math.min(295, unit.z + 65) : Math.max(-295, unit.z - 65);
         unit.targetUnitId = null;
         unit.order = unit.isVehicle ? 'REVERSE' : 'FALLBACK';
-        unit.waypoints = buildTacticalWaypoints(state, unit, unit.x, homeZ, unit.order, null, null);
+        if (isLaurelGate) {
+          const homeX = unit.faction === 'orelia' ? Math.max(-465, unit.x - 65) : Math.min(465, unit.x + 65);
+          unit.waypoints = buildTacticalWaypoints(state, unit, homeX, unit.z, unit.order, null, null);
+        } else {
+          const homeZ = unit.faction === 'orelia' ? Math.min(295, unit.z + 65) : Math.max(-295, unit.z - 65);
+          unit.waypoints = buildTacticalWaypoints(state, unit, unit.x, homeZ, unit.order, null, null);
+        }
       }
     }
   }
@@ -2983,10 +3093,13 @@ function brakeUnit(state, unit) {
   const x = unit.x + unit.vx * factor * SIM_DT;
   const z = unit.z + unit.vz * factor * SIM_DT;
   const pad = unit.isVehicle ? 3.6 : 2;
+  const offBridge = isLaurelGate
+    ? (() => { const c = getCrossingAt(x, z, 'bridge'); return c ? Math.abs(-(x - c.x) * c.sin + (z - c.z) * c.cos) > c.halfWidth - 2.0 : false; })()
+    : (isOnBridge(x, z) && Math.abs(x) > BRIDGE_BOUNDS.maxX - 2.4);
   if (remaining === 0 || Math.abs(x) > MAP_BOUNDS.maxX - 5 || Math.abs(z) > MAP_BOUNDS.maxZ - 5 ||
       !getSpeedMultiplierAt(x, z, unit) ||
       (unit.isVehicle && unit.mobility !== 'amphibious' && isOnFord(x, z)) ||
-      (isOnBridge(x, z) && Math.abs(x) > BRIDGE_BOUNDS.maxX - 2.4) ||
+      offBridge ||
       state.buildings.some(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, x, z, pad))) {
     unit.speed = unit.vx = unit.vz = 0;
   } else {
@@ -3027,8 +3140,13 @@ function contestEntrance(state,unit,b,defenders) {
     defender.fireOrder = null;
     defender.targetUnitId = null;
     defender.order = 'FALLBACK';
-    const z = defender.z+(defender.faction==='orelia'?45:-45);
-    defender.waypoints = buildTacticalWaypoints(state,defender,defender.x,z,'FALLBACK',null);
+    if (isLaurelGate) {
+      const fx = defender.x + (defender.faction === 'orelia' ? -45 : 45);
+      defender.waypoints = buildTacticalWaypoints(state,defender,fx,defender.z,'FALLBACK',null);
+    } else {
+      const z = defender.z+(defender.faction==='orelia'?45:-45);
+      defender.waypoints = buildTacticalWaypoints(state,defender,defender.x,z,'FALLBACK',null);
+    }
     for (const wp of defender.waypoints) wp.breakContact = true;
   }
   return true;
@@ -3393,16 +3511,30 @@ function updateUnitMovement(state, unit) {
   let nx = unit.x + stepX;
   let nz = unit.z + stepZ;
 
-  // Crossing guardrails: keep units strictly on bridge deck / western ford while crossing river!
-  const riverHalf = getRiverHalfWidth(nx);
-  const nearRiverBand = Math.abs(nz - getRiverZCenter(nx)) <= riverHalf + 2.0;
-  if (isOnBridge(unit.x, unit.z) && nearRiverBand) {
-    const pad = unit.isVehicle ? 2.4 : 1.5;
-    nx = Math.max(BRIDGE_BOUNDS.minX + pad, Math.min(BRIDGE_BOUNDS.maxX - pad, nx));
-  } else if (isOnFord(unit.x, unit.z) && nearRiverBand) {
-    const mob = normalizeMobilityType(unit);
-    if (mob === 'infantry' || mob === 'amphibious') {
-      nx = Math.max(FORD_BOUNDS.minX + 1.8, Math.min(FORD_BOUNDS.maxX - 1.8, nx));
+  // Crossing guardrails: keep units strictly on bridge deck / ford while crossing river!
+  if (isLaurelGate) {
+    const curCrossing = getCrossingAt(unit.x, unit.z);
+    const rNext = getRiverSample(nx, nz);
+    if (curCrossing && rNext && rNext.dist <= rNext.halfWidth + 2.0) {
+      const pad = curCrossing.footOnly ? 0.6 : unit.isVehicle ? 2.0 : 1.2;
+      const maxAcross = Math.max(0.8, curCrossing.halfWidth - pad);
+      const dxC = nx - curCrossing.x, dzC = nz - curCrossing.z;
+      const along = dxC * curCrossing.cos + dzC * curCrossing.sin;
+      const across = Math.max(-maxAcross, Math.min(maxAcross, -dxC * curCrossing.sin + dzC * curCrossing.cos));
+      nx = curCrossing.x + along * curCrossing.cos - across * curCrossing.sin;
+      nz = curCrossing.z + along * curCrossing.sin + across * curCrossing.cos;
+    }
+  } else {
+    const riverHalf = getRiverHalfWidth(nx);
+    const nearRiverBand = Math.abs(nz - getRiverZCenter(nx)) <= riverHalf + 2.0;
+    if (isOnBridge(unit.x, unit.z) && nearRiverBand) {
+      const pad = unit.isVehicle ? 2.4 : 1.5;
+      nx = Math.max(BRIDGE_BOUNDS.minX + pad, Math.min(BRIDGE_BOUNDS.maxX - pad, nx));
+    } else if (isOnFord(unit.x, unit.z) && nearRiverBand) {
+      const mob = normalizeMobilityType(unit);
+      if (mob === 'infantry' || mob === 'amphibious') {
+        nx = Math.max(FORD_BOUNDS.minX + 1.8, Math.min(FORD_BOUNDS.maxX - 1.8, nx));
+      }
     }
   }
 
@@ -3419,15 +3551,18 @@ function updateUnitMovement(state, unit) {
     }
   }
 
-  // Hard dry-land invariant: NEVER enter deep water or disallowed ford!
+  // Hard dry-land & cliff-impassability invariant: NEVER enter deep water, disallowed ford, or impassable cliff!
   const nextTerr = getTerrainTypeAt(nx, nz);
-  if (isWaterAt(nx, nz) || getTerrainSpeedMultiplierSafe(nextTerr, unit) <= 0 ||
-      (unit.mobility === 'wheeled' && nextTerr === 'forest' && terrType !== 'forest')) {
+  const blockedNext = isWaterAt(nx, nz) || getTerrainSpeedMultiplierSafe(nextTerr, unit) <= 0 ||
+      (isLaurelGate && getSpeedMultiplierAt(nx, nz, unit) <= 0) ||
+      (unit.mobility === 'wheeled' && nextTerr === 'forest' && terrType !== 'forest');
+  if (blockedNext) {
     // Replan only the current leg, preserving queued orders beyond it.
     const leg = unit.waypoints.findIndex(p => p.facingYaw !== null);
     const end = unit.waypoints[leg] || wp;
     const route = buildTacticalWaypoints(state, unit, end.x, end.z, activeOrder, end.facingYaw, end.buildingId);
-    unit.waypoints.splice(0, Math.max(1, leg + 1), ...route);
+    if (route.length) unit.waypoints.splice(0, Math.max(1, leg + 1), ...route);
+    else { unit.waypoints.splice(0, Math.max(1, leg + 1)); unit.order = 'IDLE'; }
     nx = unit.x;
     nz = unit.z;
   }
@@ -3449,6 +3584,8 @@ function getTerrainSpeedMultiplierSafe(terrType, unit) {
   const mob = normalizeMobilityType(unit);
   if (terrType === 'water') return 0;
   if (terrType === 'ford' && (mob === 'wheeled' || mob === 'tracked')) return 0;
+  if (terrType === 'footbridge' && mob !== 'infantry') return 0;
+  if (terrType === 'cliff' && mob !== 'infantry') return 0;
   return 1;
 }
 
@@ -4704,6 +4841,7 @@ function stepVictoryLocationsAndWinConditions(state) {
 
   // The depots are destinations. Clearing the map alone cannot deliver fuel.
   if (state.convoy) return checkConvoy(state,SIM_TICK_RATE);
+  if (isLaurelGate) return stepLaurelGateMission(state, SIM_TICK_RATE);
 
   // Ticket bleed when one faction holds higher VL point total
   if (oreliaScore > severiaScore) {
