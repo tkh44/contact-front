@@ -161,3 +161,21 @@ test('Laurel Gate tactical deployment presets and 3 opening orders produce valid
     assert.ok(orders.length >= 2, `Opening ${op.id} should issue orders`);
   }
 });
+
+test('Laurel Gate keeps the full road width clear and reserves the occupied camp', () => {
+  for (const road of lg.roads) {
+    const { x1, z1, x2, z2, halfWidth } = road;
+    assert.ok(halfWidth >= 6.5, road.roadId);
+    const dx = x2 - x1, dz = z2 - z1;
+    for (const p of [...lg.props, ...lg.forests]) {
+      const t = Math.max(0, Math.min(1, ((p.x-x1)*dx + (p.z-z1)*dz) / (dx*dx + dz*dz)));
+      assert.ok(Math.hypot(p.x-x1-t*dx,p.z-z1-t*dz) >= halfWidth + p.radius, road.roadId + ' intersects ' + p.id);
+    }
+  }
+  for (const site of lg.laurelCampBlockers) {
+    for (const mobility of ['infantry','tracked','wheeled']) {
+      assert.equal(map.getSpeedMultiplierAt(site.x, site.z, mobility), 0, site.id);
+    }
+  }
+  assert.ok(map.getSpeedMultiplierAt(440, 98.4, 'infantry') > 0);
+});

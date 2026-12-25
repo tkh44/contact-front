@@ -1,3 +1,6 @@
+import { buildLaurelCamp } from './laurelCamp.js';
+import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
+import { buildLaurelTown } from './laurelTown.js';
 import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, dressHouse, dressFlats } from './village.js';
 import { drawGarrison } from './garrisonView.js';
@@ -10,6 +13,7 @@ import { loadModel, textureSource } from '../assetSource.js';
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
+import { buildWestProng } from './westProng.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { terrainObstruction } from './terrainSight.js';
@@ -306,7 +310,7 @@ export class BattleRenderer {
     // Scene & atmospheric autumn mist
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(isLaurelGate ? 0x222c36 : 0x181e24);
-    this.scene.fog = new THREE.FogExp2(isLaurelGate ? 0x7b8fa1 : 0xb7b4a6, isLaurelGate ? 0.00046 : 0.00041);
+    this.scene.fog = new THREE.FogExp2(isLaurelGate ? 0x7b8fa1 : 0xb7b4a6, isLaurelGate ? 0.00105 : 0.00041);
 
     // RoomEnvironment PBR IBL
     if (this.isWebGL) {
@@ -580,8 +584,8 @@ export class BattleRenderer {
 
   _setupLighting() {
     this.hemiLight = new THREE.HemisphereLight(
-      isLaurelGate ? 0x6e849c : 0xc4d8ec,
-      isLaurelGate ? 0x3a3228 : 0x3b3529,
+      isLaurelGate ? 0xabbfd1 : 0xc4d8ec,
+      isLaurelGate ? 0x7d6951 : 0x3b3529,
       isLaurelGate ? 0.66 : 0.56
     );
     this.scene.add(this.hemiLight);
@@ -614,7 +618,7 @@ export class BattleRenderer {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    this.rimLight = new THREE.DirectionalLight(isLaurelGate ? 0x7c9bc0 : 0x7a9ec4, isLaurelGate ? 0.58 : 0.52);
+    this.rimLight = new THREE.DirectionalLight(isLaurelGate ? 0xbacde2 : 0x7a9ec4, isLaurelGate ? 0.58 : 0.52);
     this.rimLight.position.set(isLaurelGate ? -160 : -140, isLaurelGate ? 110 : 95, isLaurelGate ? -140 : -120);
     this.scene.add(this.rimLight);
   }
@@ -1193,9 +1197,33 @@ export class BattleRenderer {
     const bounds = getMapBounds();
     const geo = new THREE.PlaneGeometry(bounds.width, bounds.depth, 240, 160);
     geo.rotateX(-Math.PI / 2);
-    refineEarthworks(geo);
+    // Keep the fine cells stitched into the earthwork grid. These grades are
+    // visual only: units and screenToWorld still use the authored heightfield.
+    const spans = [], pads = [];
+    if (isLaurelGate) {
+      spans.push(...MapData.CROSSINGS.filter(c => c.kind === 'bridge' || c.footOnly));
+      const gate = MapData.LANDMARKS.gatewayArch;
+      const gateY = getGroundY(gate.x, gate.z);
+      // Include the wing walls, sandbag cheeks and split-rail feet on each side.
+      for (const side of [-1, 1]) {
+        pads.push({ x: gate.x, z: gate.z + side * 10.3, y: gateY + 0.035,
+          cos: 1, sin: 0, rx: 4.2, rz: 2.65 });
+      }
+      for (const p of MapData.INITIAL_PROPS) {
+        if (p.kind !== 'sandbags' && p.kind !== 'crates') continue;
+        pads.push({ x: p.x, z: p.z, y: getSurfaceY(p.x, p.z) + 0.02,
+          cos: Math.cos(p.rotY), sin: Math.sin(p.rotY), rx: 2.25, rz: 1.25 });
+      }
+    }
+    const refineCell = (x, z) => spans.some(c => {
+      const dx = x - c.x, dz = z - c.z;
+      return Math.abs(dx * c.cos + dz * c.sin) < c.halfLength + 7 &&
+        Math.abs(dz * c.cos - dx * c.sin) < c.halfWidth + 9;
+    }) || pads.some(p => Math.abs(x - p.x) < p.rx + 4 && Math.abs(z - p.z) < p.rx + 4);
+    refineEarthworks(geo, isLaurelGate ? refineCell : undefined);
     const pos = geo.attributes.position;
     const soil = new Float32Array(pos.count * 2);
+    const underpass = isLaurelGate ? new Float32Array(pos.count) : null;
     const biomes = new Float32Array(pos.count * 4);
     const burned = isAxle ? blastMask(bounds) : null;
     for (let i = 0; i < pos.count; i++) {
@@ -1205,9 +1233,46 @@ export class BattleRenderer {
       const z = pos.getZ(i);
       const shift = !hasSiverskRiver ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
       const wz = z-Math.sign(z)*shift;
-      const wy = MapData.getGroundElevationAt(wx,wz,soil,i*2);
-      pos.setXYZ(i, wx, wy, wz);
+      let wy = MapData.getGroundElevationAt(wx,wz,soil,i*2);
       const rs = isLaurelGate ? MapData.getRiverSample(wx, wz) : null;
+      if (isLaurelGate) {
+        for (const c of spans) {
+          const dx = wx - c.x, dz = wz - c.z;
+          const along = Math.abs(dx * c.cos + dz * c.sin);
+          const outside = Math.abs(dz * c.cos - dx * c.sin) - c.halfWidth;
+          const inset = c.halfLength - along;
+          if (inset < -5 || outside > 7) continue;
+
+          // Follow the river through the ramp exclusion strip, straightening
+          // just beneath each span so the two C1 vaults have equal clearance.
+          const flank = smoothstepLocal(1, 6, outside);
+          const d = along + (rs.dist - along) * flank;
+          const bed = rs.bedY - 0.65 * (1 - smoothstepLocal(0, rs.halfWidth - 2, d));
+          const shoal = smoothstepLocal(rs.halfWidth - 2, rs.halfWidth + 2, d);
+          const gravel = bed + shoal * (1.04 + 0.28 * flank);
+          // Rise behind the masonry, finishing just below the deck to avoid
+          // coplanar road paint. Feather back to the graded road past each end.
+          const bankRise = 1 - smoothstepLocal(0.75, 3.65 + flank * 2, inset);
+          const lip = c.deckY - 0.025;
+          const grade = gravel + (lip - gravel) * bankRise;
+          const weight = (1 - smoothstepLocal(4.5, 7, outside)) * smoothstepLocal(-5, -0.5, inset);
+          // Leave the banks at their original height where the landscape
+          // starts placing stones, two metres beyond the parapets.
+          const bank = smoothstepLocal(0, 2, outside) * smoothstepLocal(8, 9.6, along) *
+            smoothstepLocal(rs.halfWidth - 1.1, rs.halfWidth + 1, rs.dist);
+          wy += (grade - wy) * weight * (1 - bank);
+          underpass[i] = weight * smoothstepLocal(0.8, 2.7, inset);
+        }
+        for (const p of pads) {
+          const dx = wx - p.x, dz = wz - p.z;
+          if (Math.abs(dx) > p.rx + 3 || Math.abs(dz) > p.rx + 3) continue;
+          const u = Math.abs(dx * p.cos - dz * p.sin) - p.rx;
+          const v = Math.abs(dx * p.sin + dz * p.cos) - p.rz;
+          const edge = Math.hypot(Math.max(0, u), Math.max(0, v));
+          wy += (p.y - wy) * (1 - smoothstepLocal(0, 2.4, edge)) * (1 - soil[i * 2]);
+        }
+      }
+      pos.setXYZ(i, wx, wy, wz);
       const distance = rs ? (rs.dist - rs.halfWidth) : (Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfW(wx));
       biomes[i * 4] = MapData.isInForestAt(wx, wz) ? 1 : 0;
       biomes[i * 4 + 1] = burned ? burned(wx,wz) : !hasRiver ? 0 : isLaurelGate ? clamp((7 - distance) / 9, 0, 1) : clamp((10 - distance) / 12, 0, 1);
@@ -1215,6 +1280,7 @@ export class BattleRenderer {
       biomes[i * 4 + 3] = getTerrainKind(wx, wz) === 'urban' ? 1 : 0;
     }
     geo.setAttribute('aSoil', new THREE.BufferAttribute(soil, 2));
+    if (underpass) geo.setAttribute('aUnderpass', new THREE.BufferAttribute(underpass, 1));
     geo.setAttribute('aBiomeB', new THREE.BufferAttribute(biomes, 4));
     geo.computeVertexNormals();
 
@@ -1255,6 +1321,7 @@ export class BattleRenderer {
           `#include <common>
           attribute vec4 aBiomeB;
           attribute vec2 aSoil;
+          ${isLaurelGate ? 'attribute float aUnderpass; varying vec2 vGroundDetail;' : ''}
           varying vec2 vSoil;
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
@@ -1270,6 +1337,7 @@ export class BattleRenderer {
           vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vViewAxisX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
           vNormalY = normalize(mat3(modelMatrix) * normal).y;
+          ${isLaurelGate ? 'vGroundDetail = vec2(aUnderpass, normal.x * normal.x / max(0.001, dot(normal.xz, normal.xz)));' : ''}
           `
         );
 
@@ -1292,6 +1360,7 @@ export class BattleRenderer {
           uniform vec2 uMapSize;
           uniform float uDeployPhase;
           uniform float uPlayerIsOrelia;
+          ${isLaurelGate ? 'varying vec2 vGroundDetail;' : ''}
           varying vec2 vSoil;
           varying vec4 vBiomeB;
           varying vec3 vWorldPos;
@@ -1349,7 +1418,15 @@ export class BattleRenderer {
           float dry = smoothstep(0.30, 0.72, macroN + wear * 0.27);
           vec3 meadow = mix(vec3(0.071, 0.078, 0.029), vec3(0.173, 0.127, 0.062), dry);
           ${isOrchard ? 'meadow = mix(vec3(.063,.113,.031),vec3(.194,.195,.062),dry);' : ''}
-          ${isLaurelGate ? 'meadow = mix(vec3(.052,.072,.040),vec3(.132,.110,.056),dry);' : ''}
+          ${isLaurelGate ? `
+            // Matted straw follows shallow swales through olive grass.
+            float swale = vnoise(rotM * wp * vec2(.054,.125) + warp * 1.7);
+            float tuft = vnoise(rotM * wp * vec2(.52,1.36) + warp * 2.1);
+            dry = smoothstep(.26,.73,macroN + .31 * wear + .36 * (swale - .5));
+            meadow = mix(vec3(.043,.074,.034),vec3(.163,.119,.054),dry);
+            meadow = mix(meadow,vec3(.213,.155,.075),.44 * smoothstep(.57,.89,tuft + .48 * wear));
+            meadow *= .83 + .33 * swale;
+          ` : ''}
           vec3 colField = meadow * grain;
           colField = mix(colField, texMud * 1.15, smoothstep(0.5, 0.84, midN + 0.15 * microN) * 0.47);
           ${harvestShader}
@@ -1387,20 +1464,23 @@ export class BattleRenderer {
           base = mix(base, colUrban, urban);
           base = mix(base, colBank, bank);
           ${isLaurelGate ? `
-            // Calibrated Ocoee Granite Cliff splatting on steep Appalachian escarpments
-            // Uses fractured horizontal strata & deep slate crevices with organic rock normals (zero cobble grid).
-            float cliffMask = smoothstep(0.08, 0.22, 1.0 - vNormalY);
-            float strataA = sin(vWorldPos.y * 1.45 + macroN * 4.2 + midN * 1.8);
-            float strataB = sin(vWorldPos.y * 3.85 - midN * 2.5 + microN * 1.25);
-            float ledge = smoothstep(-0.42, 0.58, strataA * 0.66 + strataB * 0.34);
-            float rockNoise = fbm(wp * 0.38 + vec2(vWorldPos.y * 0.32, -vWorldPos.y * 0.21));
-            float crevice = smoothstep(0.22, 0.72, abs(strataA)) * (0.42 + 0.58 * rockNoise);
-            vec3 graniteDark = vec3(0.048, 0.060, 0.076);
-            vec3 graniteLight = vec3(0.228, 0.256, 0.292);
-            vec3 colCliff = mix(graniteDark, graniteLight, clamp(ledge * 0.56 + crevice * 0.44, 0.0, 1.0));
-            colCliff = mix(colCliff, vec3(0.22, 0.19, 0.14), smoothstep(0.60, 0.88, macroN) * 0.24);
-            colCliff *= 0.68 + 0.56 * smoothstep(0.24, 0.80, rockNoise * 0.68 + microN * 0.32);
-            base = mix(base, colCliff, cliffMask * 0.96);
+            // Project bedding onto both vertical planes. Warped, discontinuous
+            // joints break the beds across the face and fray the turf at its rim.
+            float cliffMask = smoothstep(.065,.21,1. - vNormalY + .068 * wear) * (1. - vGroundDetail.x);
+            vec2 rockNormal = vec2(0.);
+            if (cliffMask > 0.) {
+              float height = vWorldPos.y + dot(wp,vec2(.085,-.047)) + 4.8 * macroN + 1.3 * midN;
+              vec2 strike = wp * .17 + vec2(.052,-.037) * height + warp * .53;
+              float beds = mix(fbm(vec2(strike.x,height * .49)),fbm(vec2(strike.y,height * .49)),vGroundDetail.y);
+              float fracture = vnoise(strike * 1.82 + vec2(beds,-beds) * .48);
+              float fissure = 1. - smoothstep(.012,.095,abs(fracture - .49));
+              float seam = 1. - smoothstep(.015,.085,abs(beds - .42));
+              float split = max(fissure * smoothstep(.28,.56,beds),seam * smoothstep(.32,.72,fracture));
+              vec3 stone = mix(vec3(.057,.067,.076),vec3(.194,.188,.169),smoothstep(.19,.78,beds + .21 * wear));
+              stone *= (.83 + .26 * grain + .17 * (fracture - .5)) * (1. - .44 * split);
+              base = mix(base,stone,cliffMask);
+              rockNormal = (nrMud.xy - .5) * .68 + vec2(fracture - .5,beds - .5) * .58;
+            }
           ` : ''}
 
           // Intersections inherit the road priority used by mapData. Shoulders
@@ -1409,7 +1489,12 @@ export class BattleRenderer {
           float cobble = 1.0 - smoothstep(0.94, 1.02, roadDist.y + wear * 0.06);
           float trail = 1.0 - smoothstep(0.64, 1.27, roadDist.z + wear * 0.43);
           float verge = 1.0 - smoothstep(1.01, 1.56, street + wear * 0.42);
-          base = mix(base, texMud * 1.3, verge * (1.0 - urban * 0.87));
+          ${isLaurelGate ? `
+            float chipsMask = smoothstep(.42,.78,.55 * tuft + .45 * microN + .23 * wear);
+            vec3 shoulder = mix(texMud * 1.07,vec3(.165,.137,.098) * grain,.64 * chipsMask);
+            shoulder = mix(shoulder,meadow * grain,smoothstep(1.03,1.58,street + .32 * wear) * swale);
+            base = mix(base,shoulder,verge * (1. - urban * .87));
+          ` : 'base = mix(base, texMud * 1.3, verge * (1.0 - urban * 0.87));'}
           float kerb = 1.0 - smoothstep(0.015, 0.046, abs(street - 1.025));
           base = mix(base, vec3(0.31, 0.28, 0.23) * (1.0 + wear), kerb * urban);
 
@@ -1429,6 +1514,7 @@ export class BattleRenderer {
           vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
           colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);
           vec3 blended = mix(mix(mix(base, colMud, trail), colCobble, cobble), colAsphalt, road);
+          ${isLaurelGate ? 'blended = mix(blended, colBank * (.76 + .31 * chipsMask), vGroundDetail.x);' : ''}
           blended *= mix(0.39, 1.0, smoothstep(0.0, 0.47, network.a));
           ${isAxle ? `
             float blast = vBiomeB.y;
@@ -1447,9 +1533,13 @@ export class BattleRenderer {
           wet = max(wet, max(road, cobble) * smoothstep(0.64, 0.81, midN + 0.05 * microN) * 0.9);
           float pbrRoughness = mix(0.42 + 0.51 * nr.z, 0.32, wet * 0.78);
           ${isLaurelGate ? `
-            vec2 rockNormal = (nrMud.xy * 2.0 - 1.0) * 0.76 + (nrForest.xy * 2.0 - 1.0) * 0.48 + vec2((rockNoise - 0.5) * 0.85, strataB * 0.62);
+            // Keep the dawn reflection broad on dry aggregate and turf.
+            float pavement = max(road,cobble);
+            pbrRoughness = max(pbrRoughness, mix(.81,.69,wet) + .055 * microN);
+            pbrNormalXZ *= 1. - .39 * pavement;
+            pbrNormalXZ = mix(pbrNormalXZ,(nrMud.xy - .5) * 1.22,verge * (1. - pavement) * (1. - urban));
             pbrNormalXZ = mix(pbrNormalXZ, rockNormal, cliffMask * (1.0 - road));
-            pbrRoughness = mix(pbrRoughness, 0.86 - 0.14 * crevice, cliffMask * (1.0 - road));
+            pbrNormalXZ = mix(pbrNormalXZ,(nrMud.xy - .5) * .95,vGroundDetail.x);
           ` : ''}
 
           // Dark, compacted hollows, broken clay on the shoulders and
@@ -1519,6 +1609,13 @@ export class BattleRenderer {
           normal = normalize(pbrT * pbrNormalXZ.x + pbrB * pbrNormalXZ.y + normal * pbrNz);
           `
         );
+      if (isLaurelGate) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          reflectedLight.directSpecular *= mix(.46, .28, pavement);`
+        );
+      }
     };
 
     this.terrainMesh = new THREE.Mesh(geo, terrainMat);
@@ -1715,106 +1812,6 @@ export class BattleRenderer {
   // Downhill West Prong mountain river ribbon following MapData.RIVER_POLYLINE
   // with elevation-hugging water surface, rapids foam, and zero z-fighting.
   _buildLaurelGateRiver(bounds) {
-    const poly = MapData.RIVER_POLYLINE;
-    if (!poly || poly.length < 2) return;
-
-    // Smoothly resample polyline via Catmull-Rom interpolation for organic mountain creek bends
-    const samples = [];
-    const subPerSeg = 14;
-    const catmull = (p0, p1, p2, p3, t) => {
-      const t2 = t * t, t3 = t2 * t;
-      return 0.5 * (
-        (2 * p1) +
-        (-p0 + p2) * t +
-        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-        (-p0 + 3 * p1 - 3 * p2 + p3) * t3
-      );
-    };
-    let accumDist = 0;
-    for (let i = 0; i < poly.length - 1; i++) {
-      const p0 = poly[Math.max(0, i - 1)];
-      const p1 = poly[i];
-      const p2 = poly[i + 1];
-      const p3 = poly[Math.min(poly.length - 1, i + 2)];
-      const steps = i === poly.length - 2 ? subPerSeg + 1 : subPerSeg;
-      for (let s = 0; s < steps; s++) {
-        const t = s / subPerSeg;
-        const x = catmull(p0.x, p1.x, p2.x, p3.x, t);
-        const z = catmull(p0.z, p1.z, p2.z, p3.z, t);
-        const bedY = p1.bedY + (p2.bedY - p1.bedY) * t;
-        const halfWidth = p1.halfWidth + (p2.halfWidth - p1.halfWidth) * t;
-        if (samples.length) {
-          const prev = samples[samples.length - 1];
-          accumDist += Math.hypot(x - prev.x, z - prev.z);
-        }
-        samples.push({ x, z, bedY, halfWidth, dist: accumDist });
-      }
-    }
-
-    const crossCols = 9;
-    const positions = [];
-    const depths = [];
-    const flowUvs = [];
-    const indices = [];
-    const c5 = (MapData.CROSSINGS || []).find((c) => c.id === 'c5_boulder_ford');
-
-    for (let i = 0; i < samples.length; i++) {
-      const prev = samples[Math.max(0, i - 1)];
-      const next = samples[Math.min(samples.length - 1, i + 1)];
-      const tx = next.x - prev.x;
-      const tz = next.z - prev.z;
-      const len = Math.hypot(tx, tz) || 1;
-      // Right-hand perpendicular normal
-      const nx = -tz / len;
-      const nz = tx / len;
-      const st = samples[i];
-      const reach = st.halfWidth + 2.6;
-
-      for (let c = 0; c < crossCols; c++) {
-        const u = (c / (crossCols - 1)) * 2 - 1; // -1 .. +1
-        const wx = clamp(st.x + nx * u * reach, bounds.minX, bounds.maxX);
-        const wz = clamp(st.z + nz * u * reach, bounds.minZ, bounds.maxZ);
-        // Use natural riverbed elevation (never bridge deck elevation!) so water flows visibly under C1-C4
-        const groundY = MapData.getGroundElevationAt(wx, wz);
-        let waterY = st.bedY + 0.85;
-        let isFord = 0;
-        if (c5) {
-          const dx = wx - c5.x, dz = wz - c5.z;
-          const along = dx * c5.cos + dz * c5.sin;
-          const across = -dx * c5.sin + dz * c5.cos;
-          if (Math.abs(along) <= c5.halfLength + 3 && Math.abs(across) <= c5.halfWidth + 3) {
-            isFord = 1;
-            waterY = Math.max(waterY, groundY + 0.11);
-          }
-        }
-        const underBridge = Boolean(MapData.getCrossingAt(wx, wz, 'bridge', 3, 2) || MapData.isOnFootbridge(wx, wz));
-        const rawDepth = waterY - groundY;
-        const channelFloor = Math.max(0, 1 - Math.abs(u) * 1.12) * 1.15;
-        const depth = isFord ? Math.max(0.16, rawDepth) : underBridge ? Math.max(rawDepth, channelFloor) : rawDepth;
-        positions.push(wx, waterY + (depth > -0.04 ? 0.03 : -0.02), wz);
-        depths.push(depth);
-        flowUvs.push(st.dist * 0.08, u, isFord);
-      }
-    }
-
-    // Wind triangles CCW viewed from +Y so FrontSide faces upward (+Y normals: N x T = +Y)
-    for (let i = 0; i < samples.length - 1; i++) {
-      for (let c = 0; c < crossCols - 1; c++) {
-        const a = i * crossCols + c;
-        const b = a + crossCols;
-        const d = a + 1;
-        const e = b + 1;
-        indices.push(a, d, b, d, e, b);
-      }
-    }
-
-    const waterGeo = new THREE.BufferGeometry();
-    waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    waterGeo.setAttribute('aWaterDepth', new THREE.Float32BufferAttribute(depths, 1));
-    waterGeo.setAttribute('aFlowInfo', new THREE.Float32BufferAttribute(flowUvs, 3));
-    waterGeo.setIndex(indices);
-    waterGeo.computeVertexNormals();
-
     this._waterUniforms = {
       uTime: { value: 0 },
       uSunDir: { value: this._sunDir.clone() },
@@ -1826,111 +1823,7 @@ export class BattleRenderer {
       uMapSize: { value: new THREE.Vector2(bounds.width, bounds.depth) }
     };
 
-    const waterMat = new THREE.ShaderMaterial({
-      uniforms: this._waterUniforms,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -2,
-      vertexShader: `
-        attribute float aWaterDepth;
-        attribute vec3 aFlowInfo;
-        varying float vDepth;
-        varying vec3 vFlow;
-        varying vec3 vWorldPos;
-        void main() {
-          vDepth = aWaterDepth;
-          vFlow = aFlowInfo;
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform vec3 uSunDir;
-        uniform sampler2D uRiverNormal;
-        uniform vec3 uBlastPos;
-        uniform float uBlastIntensity;
-        uniform sampler2D uFowMap;
-        uniform vec2 uMapMin;
-        uniform vec2 uMapSize;
-        varying float vDepth;
-        varying vec3 vFlow;
-        varying vec3 vWorldPos;
-        ${FBM_GLSL}
-
-        void main() {
-          float isFord = vFlow.z;
-          float bankMask = 1.0 - smoothstep(0.74, 0.99, abs(vFlow.y));
-          if (vDepth < -0.04 || bankMask < 0.01) discard;
-
-          vec2 wp = vWorldPos.xz;
-          // Fast downhill Appalachian current rushing along polyline distance vFlow.x
-          vec2 streamUv = vec2(vFlow.x * 1.45 - uTime * 1.15, vFlow.y * 2.2);
-          float h1 = fbm(streamUv * 1.15);
-          float h2 = vnoise(streamUv * 3.1 + vec2(-uTime * 0.72, h1 * 1.8));
-          float rapids = smoothstep(0.46, 0.84, h1 * 0.56 + h2 * 0.44);
-
-          vec2 ripA = vec2(vFlow.x * 0.35 - uTime * 0.34, vFlow.y * 0.45 + 0.5);
-          vec2 ripB = vec2(vFlow.x * 0.78 - uTime * 0.62, vFlow.y * 0.82 + 0.5);
-          ripA.x = 0.44 + abs(fract(ripA.x) - 0.5);
-          ripB.x = 0.44 + abs(fract(ripB.x) - 0.5);
-          vec2 rnA = texture2D(uRiverNormal, ripA).xy * 2.0 - 1.0;
-          vec2 rnB = texture2D(uRiverNormal, ripB).xy * 2.0 - 1.0;
-          vec2 bakedN = (rnA + rnB) * 0.19;
-          vec3 N = normalize(vec3((h1 - 0.5) * 0.24 + bakedN.x, 1.0, (h2 - 0.5) * 0.28 + bakedN.y));
-          vec3 V = isOrthographic ? vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z) :
-                    normalize(cameraPosition - vWorldPos);
-          float fresnel = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 3.0);
-
-          // Clear cold mountain stream: amber cobble shallows -> deep emerald-slate gorge channel
-          float gravel = vnoise(wp * 0.55);
-          float depthT = smoothstep(0.08, 1.15, vDepth);
-          vec3 shallowCol = vec3(0.155, 0.165, 0.125) * (0.80 + 0.40 * gravel);
-          vec3 deepCol = vec3(0.052, 0.118, 0.138) * (0.88 + 0.24 * h1);
-          vec3 col = mix(shallowCol, deepCol, depthT);
-
-          // Cool Blue Ridge dawn sky reflection + warm sunrise specular glints
-          col = mix(col, vec3(0.38, 0.46, 0.54), clamp(0.10 + 0.56 * fresnel, 0.0, 0.72));
-          vec3 H = normalize(uSunDir + V);
-          float spec = pow(max(0.0, dot(N, H)), 58.0);
-          col += vec3(0.98, 0.88, 0.70) * (0.42 * spec + 0.18 * rapids * spec);
-
-          if (uBlastIntensity > 0.5) {
-            vec3 toBlast = uBlastPos - vWorldPos;
-            float bDist = length(toBlast) + 1.0;
-            vec3 bDir = toBlast / bDist;
-            float bSpec = pow(max(0.0, dot(N, normalize(bDir + V))), 18.0);
-            float bAtt = clamp(uBlastIntensity / (bDist * bDist * 0.22 + 6.0), 0.0, 1.8);
-            col += vec3(1.45, 0.65, 0.18) * bAtt * (0.35 + bSpec * 1.4);
-          }
-
-          // Aerated mountain whitewater rapids along rocky banks, riffles, and boulder ford
-          float bankFoam = smoothstep(0.56, 0.88, abs(vFlow.y)) * smoothstep(0.36, 0.78, h2);
-          float riffleFoam = smoothstep(0.62, 0.90, h1 * 0.5 + h2 * 0.5) * (0.42 + 0.58 * (1.0 - depthT));
-          float fordFoam = isFord * smoothstep(0.30, 0.72, h2) * 0.76;
-          float foam = clamp(bankFoam * 0.65 + riffleFoam * 0.62 + fordFoam, 0.0, 1.0);
-          col = mix(col, vec3(0.80, 0.85, 0.88), foam * 0.84);
-
-          vec2 fowUv = clamp((wp - uMapMin) / uMapSize, 0.002, 0.998);
-          float losVis = texture2D(uFowMap, fowUv).r;
-          col *= mix(0.62, 1.0, smoothstep(0.30, 0.88, losVis));
-
-          float edgeAlpha = smoothstep(-0.02, 0.16, vDepth) * bankMask;
-          float opacity = edgeAlpha * mix(0.68, 0.95, max(depthT, foam * 0.8));
-          gl_FragColor = vec4(col, clamp(opacity, 0.0, 0.96));
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `
-    });
-
-    this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    this.waterMesh.renderOrder = 1;
-    this.waterMesh.name = 'west-prong-river-water';
-    this.worldGroup.add(this.waterMesh);
+    this.waterMesh = buildWestProng(MapData, bounds, this.worldGroup, this._waterUniforms, this.terrainMesh.geometry);
   }
 
   // Mount Laurel Gate hero stone arch bridge GLB + remaining 4 mountain crossings (C2-C5)
@@ -2348,6 +2241,9 @@ export class BattleRenderer {
       this._woodlandKit = createWoodlandKit();
       if (isLaurelGate) {
         this._woodlandScreens = this._buildLaurelGateLandscape();
+        buildLaurelTown(this.worldGroup, getSurfaceY);
+        buildLaurelCamp(this.worldGroup, getSurfaceY);
+        buildLaurelCheckpoint(this.worldGroup, getSurfaceY);
         dressEarthworks(this.worldGroup);
       } else {
         this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
@@ -2476,19 +2372,22 @@ export class BattleRenderer {
     group.add(rec.variants.intact, rec.variants.cutaway2, rec.variants.rubbled);
     this._buildingRecords.set(b.id, rec);
 
-    // Hot-upgrade to real 1K PBR .glb assets
-    if (b.kind === 'gateway' || b.kind === 'bunker' || b.kind === 'lodge') {
-      const url =
-        b.kind === 'gateway'
-          ? './assets/models/park_gateway_arch.glb'
-          : b.kind === 'bunker'
-            ? './assets/models/pillbox_bunker.glb'
-            : './assets/models/visitor_lodge.glb';
+    // Keep the standard house cutaway and rubble states for both Mynatt buildings.
+    const homestead = isLaurelGate && (
+      b.id === 'mynatt_pavilion_w' ? 'mynatt_cantilever_barn' :
+      b.id === 'mynatt_cabin_e' ? 'mynatt_log_cabin' : null
+    );
+    const landmark = homestead ||
+      (b.kind === 'gateway' ? 'park_gateway_arch' :
+       b.kind === 'bunker' ? 'pillbox_bunker' :
+       b.kind === 'lodge' ? 'visitor_lodge' : null);
+    if (landmark) {
+      const url = `./assets/models/${landmark}.glb`;
       this._loadGltf(url)
         .then((gltf) => {
           if (this._disposed) return;
           const clone = SkeletonUtils.clone(gltf.scene);
-          const preserveAmberGlow = b.kind === 'lodge' || b.kind === 'gateway';
+          const preserveAmberGlow = b.kind === 'lodge' || b.kind === 'gateway' || homestead === 'mynatt_log_cabin';
           this._preparePbrTree(clone, {
             preserveAmberGlow,
             amberIntensity: b.kind === 'lodge' ? 0.92 : 0.78,
@@ -2499,6 +2398,8 @@ export class BattleRenderer {
           if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.005) {
             clone.position.y -= box.min.y;
           }
+          // Seat the stone piers just below the lowest corner of these gently sloping plots.
+          if (homestead) clone.position.y -= 0.065;
           const wrap = new THREE.Group();
           wrap.add(clone);
           // Subtle buried stone plinth skirt keeps sloped-ridge bunker/lodge bases grounded on steep terrain
@@ -2963,12 +2864,12 @@ export class BattleRenderer {
       return seed / 4294967296;
     };
     const isMaple = f.foliage === 'maple';
-    const hemlockTints = [0x24382a, 0x1e3326, 0x2a4230, 0x203628, 0x2f4834];
-    const mapleTints = [0xc07b3a, 0xb26832, 0x9e4a26, 0x8b492c, 0xb9843e, 0xa86430];
-    const understoryTints = [0x465436, 0x6f5532, 0x564830, 0x7a5730];
-    const pineChance = isMaple ? 0.28 : 0.82;
+    const hemlockTints = [0xc5d5a6, 0xbad0bb, 0xebdfad, 0xb6c9ac, 0xefe7bf];
+    const mapleTints = [0xffba5d, 0xff9450, 0xe17247, 0xf2ba6a, 0xffdb68, 0xd99765];
+    const understoryTints = [0xc0c385, 0xdbad7e, 0xd7b874, 0xe7c37a];
+    const pineChance = isMaple ? 0.22 : 0.72;
     const trees = [];
-    const maxAttempts = Math.round((f.radius || 34) ** 2 * 0.22);
+    const maxAttempts = Math.round(f.radius ** 2 * (f.fringe ? .068 : .185));
     const buildings = MapData.INITIAL_BUILDINGS || [];
     const props = MapData.INITIAL_PROPS || [];
 
@@ -2980,12 +2881,20 @@ export class BattleRenderer {
       if (Math.abs(x) > 475 || Math.abs(z) > 315) continue;
       const terr = getTerrainKind(x, z);
       if (terr !== 'forest' && terr !== 'field') continue;
+      // Keep the log cabin's porch visible across the spur.
+      if (x > -224 && x < -196 && z > 198 && z < 223) continue;
       if (buildings.some((b) => Math.abs(x - b.x) < b.width * 0.5 + 3.2 && Math.abs(z - b.z) < b.depth * 0.5 + 3.2)) continue;
       if (props.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.radius + 2.5) ** 2)) continue;
       if (trees.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 14.5)) continue;
 
-      const isPine = rand() < pineChance;
-      const h = (isPine ? 0.86 : 0.74) + rand() * 0.56;
+      // Feather outer trees and vary age in patches. The crown already has
+      // baked needle/leaf colours, so the instance tint is only a light stain.
+      const patch = Math.sin(x * .18 + z * .11) * Math.cos(z * .16 - x * .1);
+      const isPine = rand() < pineChance + patch * .21;
+      const edge = THREE.MathUtils.smoothstep(r / f.radius, .67, 1);
+      if (edge > .4 && rand() < edge * .46) continue;
+      const h = ((isPine ? .81 : .72) + rand() * .61 + patch * .18) *
+        (1 - edge * .36) * (f.fringe ? .76 : 1);
       const palette = isPine ? hemlockTints : isMaple ? mapleTints : understoryTints;
       const tint = new THREE.Color(palette[Math.floor(rand() * palette.length)]);
       trees.push({
@@ -2999,7 +2908,7 @@ export class BattleRenderer {
     }
 
     if (!this._lgBarkMat) {
-      this._lgBarkMat = new THREE.MeshLambertMaterial({ color: 0x4a3f36, vertexColors: true });
+      this._lgBarkMat = new THREE.MeshLambertMaterial({ color: 0xb6a491, vertexColors: true });
     }
     const dummy = new THREE.Object3D();
     for (const species of ['pine', 'birch']) {
@@ -3025,6 +2934,7 @@ export class BattleRenderer {
       group.add(bark, crown);
       canopy.push(crown);
     }
+    return trees;
   }
 
   // Appalachian mountain gorge dressing: river boulders, stone retaining walls, split-rail fences, cliff outcrops
@@ -3187,8 +3097,8 @@ export class BattleRenderer {
       const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, boulders.length);
       rockMesh.name = 'laurel-gate-boulders';
       rockMesh.castShadow = rockMesh.receiveShadow = true;
-      const riverPal = [0x8b9094, 0x9c968d, 0x767f85, 0xa29b8f];
-      const cliffPal = [0x78848f, 0x6b7682, 0x86919b, 0x8a867e];
+      const riverPal = [0xb4bbc0, 0xe7d5b8, 0xc3c0b9, 0xddd2bf];
+      const cliffPal = [0xd4d3cc, 0xbfc0ba, 0xffefde, 0xe0d4be];
       boulders.forEach((b, idx) => {
         dummy.position.set(b.x, b.y, b.z);
         dummy.rotation.set(rand() * 0.25, b.yaw, rand() * 0.25);
@@ -3268,8 +3178,8 @@ export class BattleRenderer {
     };
     addFenceRun(-76, -8, -44, -7);
     addFenceRun(-76, 20, -44, 19);
-    addFenceRun(-18, -206, 14, -202);
-    addFenceRun(58, -184, 92, -176);
+    addFenceRun(-20, -221, 15, -210);
+    addFenceRun(60, -200, 95, -192);
 
     if (fenceRails.length) {
       const railGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -3331,7 +3241,23 @@ export class BattleRenderer {
       this.worldGroup.add(plazaGroup);
     }
 
-    return [];
+    // Short ornamental stands link the footbridge, ranger office and lodge.
+    // They fade near troops just like other dressing outside simulated woods.
+    const screens = [];
+    for (const [x,z,radius,foliage] of [
+      [-206,131,11,'maple'], [-153,135,9,'hemlock'], [-189,173,9,'maple'],
+      [-340,141,10,'maple'], [-320,182,8,'hemlock'], [-236,186,6,'maple'],
+      [-233,34,8,'maple'], [-335,67,10,'hemlock'], [-295,-28,11,'maple'],
+      [-264,-54,10,'hemlock'], [-128,87,11,'maple'], [-53,-25,11,'maple'],
+      [-16,-33,10,'hemlock'], [7,-54,12,'maple'], [70,-29,10,'maple'],
+      [90,65,9,'hemlock'], [313,-60,13,'hemlock'], [390,-34,10,'maple'],
+      [335,-59,12,'maple'], [375,-54,13,'hemlock'], [411,113,11,'maple']
+    ]) {
+      const canopyMeshes = [];
+      const trees = this._buildLaurelGateForest(this.worldGroup, {x,z,radius,foliage,fringe:true}, canopyMeshes);
+      screens.push({trees,canopyMeshes,faded:false});
+    }
+    return screens;
   }
 
   _createForestRecord(f) {
@@ -6726,16 +6652,16 @@ export class BattleRenderer {
     const ray = this._raycaster.ray;
     const hit = new THREE.Vector3();
 
-    // 16-step terrain raymarch + 6-step binary bisection against getSurfaceY(x, z):
+    // Terrain raymarch + 6-step binary bisection against getSurfaceY(x, z):
     // pixel-accurate on Laurel Gate +22m/+38m escarpments as well as flat maps & bridge decks.
     if (ray.direction.y < -1e-4) {
-      const maxH = isLaurelGate ? 46.0 : 22.0;
+      const maxH = isLaurelGate ? 54.0 : 22.0;
       const minH = -4.0;
       const tTop = (maxH - ray.origin.y) / ray.direction.y;
       const tBot = (minH - ray.origin.y) / ray.direction.y;
       const tStart = Math.max(0.5, Math.min(tTop, tBot));
       const tEnd = Math.max(tStart + 1.0, Math.max(tTop, tBot));
-      const steps = 16;
+      const steps = isLaurelGate ? 40 : 16;
       const dt = (tEnd - tStart) / steps;
       let prevT = tStart;
       let prevDiff = (ray.origin.y + ray.direction.y * prevT) - getSurfaceY(
@@ -7120,7 +7046,20 @@ export class BattleRenderer {
   }
 
   _updateCameraTransform() {
-    const pitch = this._cameraPitch(this.camHeight);
+    // Shift only the briefing camera. The gate stays centered in the area
+    // beside the orders, and normal aiming keeps a symmetric frustum.
+    const gateway = isLaurelGate && this.liveCamera && this.inMenu && this._latestState?.phase === 'preview';
+    const pitch = gateway ? THREE.MathUtils.degToRad(23) : this._cameraPitch(this.camHeight);
+    if (gateway) {
+      const w = this._viewW || 1920, h = this._viewH || 1080;
+      const offset = -Math.min(w * .23, clamp(w * .35, 448, 640) / 2);
+      if (this.perspCamera.view?.offsetX !== offset || !this.perspCamera.view.enabled ||
+          this.perspCamera.view.fullWidth !== w || this.perspCamera.view.fullHeight !== h) {
+        this.perspCamera.setViewOffset(w, h, offset, 0, w, h);
+      }
+    } else if (isLaurelGate && this.perspCamera.view?.enabled) {
+      this.perspCamera.clearViewOffset();
+    }
     const horizBack = this.camHeight / Math.tan(pitch);
 
     const camX = this.camTarget.x + Math.sin(this.camYaw) * horizBack;

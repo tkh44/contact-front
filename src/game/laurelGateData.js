@@ -10,6 +10,23 @@ export const setupZones = Object.freeze({
   severia: Object.freeze({ minX: -35, maxX: 455, minZ: -225, maxZ: 225 })
 });
 
+// World-space rectangles, full dimensions including stakes, before unit padding.
+// Keep the east-west vehicle lane and both gaps beside the mess open.
+export const laurelCampBlockers = Object.freeze([
+  { id: 'billets', x: 440, z: 93.7, width: 16, depth: 7 },
+  { id: 'kitchen', x: 434.8, z: 102.6, width: 5.4, depth: 6 },
+  { id: 'mess', x: 440, z: 102.6, width: 3.6, depth: 4 },
+  { id: 'signals', x: 445.2, z: 102.6, width: 5.5, depth: 6.6 },
+  { id: 'dispatch', x: 386.6, z: -6, width: 5.5, depth: 5.4 }
+].map(Object.freeze));
+
+// Keep the river road usable while reserving the physical fabric, tables and stakes.
+export function campBlocked(x, z, clearance) {
+  return laurelCampBlockers.some(site =>
+    Math.abs(x - site.x) < site.width * .5 + clearance &&
+    Math.abs(z - site.z) < site.depth * .5 + clearance);
+}
+
 // 5 Victory Locations (120 pts total): VL-1 neutral town lodgment; VL-2..5 pre-owned Severia
 export const objectives = freezeRows([
   { id: 'vl1', name: 'Riverfront Bridgehead', x: -185, z: 58, radius: 34, points: 15, value: 15, initialOwner: null, initialCapture: 0 },
@@ -134,8 +151,8 @@ export const roads = freezeRows([
   ...polylineToSegments('asphalt', 8.0, roadPolylines.us441, 'us441'),
   ...polylineToSegments('asphalt', 6.5, roadPolylines.bypass, 'bypass'),
   ...polylineToSegments('asphalt', 6.5, roadPolylines.parkwayConnector, 'parkwayConnector'),
-  ...polylineToSegments('cobblestone', 6.0, roadPolylines.riverfrontLoop, 'riverfrontLoop'),
-  ...polylineToSegments('asphalt', 6.0, roadPolylines.mynattSpur, 'mynattSpur')
+  ...polylineToSegments('cobblestone', 6.5, roadPolylines.riverfrontLoop, 'riverfrontLoop'),
+  ...polylineToSegments('asphalt', 6.5, roadPolylines.mynattSpur, 'mynattSpur')
 ]);
 
 export const trails = freezeRows([
@@ -180,8 +197,8 @@ export const buildings = freezeRows([
   makeHouse('town_cabin_e1', 'Bridgehead Chalet', -215, 54, 13, 9, 0.06, 0.74, 220, 'lodge'),
   makeHouse('town_outfitter_e2', 'Gateway Outfitter', -182, -26, 14, 9, -0.04, 0.74, 220, 'station'),
   makeHouse('town_river_inn', 'West Prong River Inn', -158, 88, 16, 10, 0.14, 0.74, 220, 'lodge'),
-  makeHouse('mynatt_pavilion_w', 'Mynatt Park Pavilion', -285, 204, 13, 9, -0.08, 0.74, 220, 'lodge'),
-  makeHouse('mynatt_cabin_e', 'Mynatt Trailhead Cabin', -215, 198, 12, 8, 0.05, 0.74, 220, 'lodge'),
+  makeHouse('mynatt_pavilion_w', 'Mynatt Cantilever Barn', -285, 204, 13, 9, -0.08, 0.74, 220, 'lodge'),
+  makeHouse('mynatt_cabin_e', 'Mynatt Log Cabin', -215, 198, 12, 8, 0.05, 0.74, 220, 'lodge'),
   // 13-14: Park Gateway Arch (Hero #1, passable 16.4 m roadway span; GLB spans X so rotY = PI/2 straddles E-W US-441)
   {
     id: 'park_gateway_arch', name: 'Laurel Gate Stone Arch', kind: 'gateway',
@@ -221,7 +238,7 @@ export const landmarks = Object.freeze({
   ])
 });
 
-// 28 Appalachian Eastern Hemlock & Autumn Maple groves.
+// 29 Appalachian Eastern Hemlock & Autumn Maple groves.
 // Strictly clear of all 5 wheeled roads (while carpeting Mynatt Ravine Trail & gorge walls).
 export const forests = freezeRows([
   // NW Reverse-Slope Spur woods (conceals Bypass climb; stays south of Bypass road)
@@ -242,7 +259,7 @@ export const forests = freezeRows([
   ['Gorge Riverbank Hemlocks', 184, -68, 30, 'hemlock'],
   ['Gorge Inner North Woods', 234, -50, 28, 'maple'],
   // East Shoulder Knob south saddle & Mynatt Ravine infantry corridor (0.0x wheeled!)
-  ['Mynatt Trailhead Woods', -182, 218, 34, 'hemlock'],
+  ['Mynatt Trailhead Woods', -174, 218, 34, 'hemlock'],
   ['Mynatt Ravine West', -110, 214, 34, 'hemlock'],
   ['Mynatt Ravine Mid-West', -45, 212, 34, 'maple'],
   ['Mynatt Ravine Center', 20, 214, 36, 'hemlock'],
@@ -293,7 +310,7 @@ export const props = freezeRows([
   ['sandbags', 186, -4, 1.50], ['sandbags', 186, 28, 1.60],
   // Highline Bypass Overlook & Y-Merge defenses (8)
   ['sandbags', 22, -176, 0.08], ['sandbags', 48, -174, -0.10],
-  ['jersey', 18, -206, 0.25], ['jersey', 124, -158, 0.20],
+  ['jersey', 18, -207, 0.25], ['jersey', 124, -158, 0.20],
   ['jersey', 274, -36, 1.42], ['jersey', 304, -36, 1.72],
   ['hedgehog', 268, -42, 0.30], ['sandbags', 310, 2, 1.55],
   // East Knob & Mynatt Trailhead bollards (6)
@@ -302,10 +319,10 @@ export const props = freezeRows([
   ['hedgehog', -204, 208, 0.20], ['hedgehog', -204, 224, 0.65],
   // Sugarlands Citadel flagstone plaza barricades (4)
   ['sandbags', 342, -16, 1.57], ['sandbags', 346, 2, 1.45],
-  ['jersey', 348, 14, 0.10], ['sandbags', 390, 8, 1.55],
+  ['jersey', 348, 12, 0.10], ['sandbags', 390, 8, 1.55],
   // 6 Resupply Ammo Crates (distributed across Town, Overlook, Gorge, Knob, Citadel)
   ['crates', -340, -14, 0.12],
-  ['crates', -196, 48, -0.18],
+  ['crates', -199, 48, -0.18],
   ['crates', 26, -182, 0.05],
   ['crates', 148, 28, 0.22],
   ['crates', 134, 114, -0.15],

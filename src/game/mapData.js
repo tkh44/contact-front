@@ -743,7 +743,10 @@ export function getTerrainSpeedMultiplier(terrainType, unitOrMobility = 'infantr
 
 export function getSpeedMultiplierAt(x, z, unitOrMobility = 'infantry') {
   const terr = getTerrainTypeAt(x, z);
-  if (isLaurelGate && terr === 'cliff' && laurelGate.slopeAt(x, z) > 0.75) return 0;
+  if (isLaurelGate) {
+    if (terr === 'cliff' && laurelGate.slopeAt(x, z) > 0.75) return 0;
+    if (x > 380 && laurelGate.campBlocked(x, z, normalizeMobilityType(unitOrMobility) === 'infantry' ? .42 : 2.5)) return 0;
+  }
   return getTerrainSpeedMultiplier(terr, unitOrMobility);
 }
 

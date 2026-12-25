@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { EARTHWORKS, nearEarthwork, earthworkPoint, traverse } from './earthworks.js';
 import { getGroundElevationAt as ground } from './mapData.js';
 
-export function refineEarthworks(geo) {
+export function refineEarthworks(geo, refineCell) {
   const {widthSegments:nx,heightSegments:nz}=geo.parameters;
   const base=geo.attributes.position;
   const xz=Array.from(base.array);
@@ -14,7 +14,8 @@ export function refineEarthworks(geo) {
   const fine=new Uint8Array(nx*nz);
   for (let j=0;j<nz;j++) for(let i=0;i<nx;i++) {
     const n=i+j*(nx+1);
-    fine[i+j*nx]=nearEarthwork(base.getX(n)+2,base.getZ(n)+2,2.9);
+    const x=base.getX(n)+2,z=base.getZ(n)+2;
+    fine[i+j*nx]=nearEarthwork(x,z,2.9) || refineCell?.(x,z);
   }
   function point(x,z) {
     if (x%steps===0 && z%steps===0) return (x+z*(nx+1))/steps;
