@@ -7,7 +7,7 @@ import { ambushOrders } from './convoy.js';
 // Only stepGameState applies orders and updates faction memory.
 
 import { canAssaultVehicle } from './armor.js';
-import { SIM_TICK_RATE, sectorOf, isInsideBuilding, rallyInfo, boardingProblem, fireSolution, screenedVehicle, hasClearShot } from './simCore.js';
+import { SIM_TICK_RATE, sectorOf, isInsideBuilding, rallyInfo, boardingProblem, fireSolution, screenedVehicle, hasClearShot, canEngage } from './simCore.js';
 
 function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
@@ -1073,6 +1073,32 @@ export function computeAiCommands(state, faction, opts = null) {
   return orders;
 }
 
+// Convert a local contact into one paired entry order. The same simulation
+// that handles a player's X order picks the covering shooter each tick.
+function stormNearbyGarrison(state, faction, troops, contacts, busy) {
+  for (const foe of contacts) {
+    if (!foe.garrisonBuildingId) continue;
+    const b = state.buildings.find(site => site.id === foe.garrisonBuildingId);
+    if (!b?.garrisonable || b.state === 'rubbled' || hasPendingHeNear(state,b.x,b.z) ||
+        troops.some(u => u.waypoints.some(w => w.buildingId === b.id))) continue;
+    const close = troops.filter(u => !busy.has(u.id) && !u.isVehicle && !u.isOfficer &&
+      !u.garrisonBuildingId && u.guardYaw == null && !u.holdFire && !u.fireOrder && !u.targetUnitId &&
+      !u.stunnedTicks && u.moraleState === 'Stable' && u.ammo && u.aliveCount >= 2 &&
+      ['IDLE','MOVE','ATTACK_MOVE'].includes(u.order) && distance(u,b) <= 68 &&
+      (!u.waypoints.length || distance(u.waypoints.at(-1),b) < 70) && canEngage(state,u,foe))
+      .sort((a,b2) => distance(a,b)-distance(b2,b));
+    const lead = close.find(u => u.modelKey === 'infantry' || u.modelKey === 'breach' || u.variant === 'scout');
+    if (!lead || distance(lead,b) > 48) continue;
+    const covers = close.filter(u => u !== lead && distance(u,lead) < 42);
+    const support = covers.find(u => u.crewWeapon === 'mg') || covers[0];
+    if (!support) continue;
+    const unitIds = [lead.id, support.id];
+    for (const id of unitIds) busy.add(id);
+    return [{cmd:'ORDER_UNITS', faction, unitIds, orderType:'ASSAULT', buildingId:b.id, x:b.x, z:b.z}];
+  }
+  return [];
+}
+
 function planCommands(state, faction, opts = null) {
   if (!state || state.done || state.phase !== 'battle') return [];
   if (faction !== 'orelia' && faction !== 'severia') return [];
@@ -1092,14 +1118,16 @@ function planCommands(state, faction, opts = null) {
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
   const {tactics:t, offmap} = state.factions[faction];
   const isSouth = faction === 'orelia';
-  const busyIds = new Set(myUnits.filter(u => u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
+  const busyIds = new Set(myUnits.filter(u => u.order === 'ASSAULT' || u.boardTargetId || u.pickupTeamId || u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
     t.withdrawing[u.id] || ['Routed','Panicked'].includes(u.moraleState)).map(u => u.id));
+  const cmds = opts?.doctrine === 'frontal_charge' || (isOrchard && state.timeSec < 42)
+    ? [] : stormNearbyGarrison(state, faction, myUnits, spottedEnemies, busyIds);
   if (isLaurelGate) {
-    return faction === 'severia'
+    const strategic = faction === 'severia'
       ? planLaurelGateSeveria(state, allies, spottedEnemies, myUnits, t, offmap, busyIds)
       : planLaurelGateOrelia(state, allies, spottedEnemies, myUnits, t, offmap, busyIds, opts?.doctrine || 'double_envelopment');
+    return cmds.concat(strategic);
   }
-  const cmds = [];
   const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap,
     busy:busyIds, home:isSouth ? 1 : -1, retreating:new Set()};
   if (myUnits.length && (!isOrchard || state.timeSec >= 20)) breakContact(ctx);
@@ -1107,20 +1135,26 @@ function planCommands(state, faction, opts = null) {
     if (u.moraleState === 'Pinned' || u.moraleState === 'Cowering') busyIds.add(u.id);
   }
 
-  // The patrol leaves first. Carriers pick up their squads on the
-  // main column's first planning tick. Preserve First Light's slower opening.
+  // The patrol leaves first. Stage the main column's infantry while the
+  // scouts move out, so loaded carriers can depart on the next signal.
   const columnTick=14*SIM_TICK_RATE;
-  if (!isOrchard && !state.convoy && (state.tick===1 || (state.tick>=columnTick && state.tick<columnTick+35))) {
+  const assembling = state.tick>=3*SIM_TICK_RATE && state.tick<3*SIM_TICK_RATE+35;
+  if (!isOrchard && !state.convoy && (state.tick===1 || assembling || (state.tick>=columnTick && state.tick<columnTick+35))) {
     const near=state.vls.filter(v=>v.z*(faction==='orelia'?1:-1)>0);
     for (const car of myUnits) {
-      if (!car.seats || car.passengerId || busyIds.has(car.id) ||
-          (car.variant==='cavalry')!==(state.tick===1)) continue;
-      const team=myUnits.filter(t=>!t.isOfficer && !busyIds.has(t.id) && !boardingProblem(state,t,car))
-        .sort((a,b)=>b.aliveCount-a.aliveCount)[0];
+      if (!car.seats || busyIds.has(car.id) || (car.variant==='cavalry') !== (state.tick===1)) continue;
+      if (assembling && car.passengerId) continue;
+      const team = car.passengerId ? state.units.find(t => t.id === car.passengerId) :
+        myUnits.filter(t=>!t.isOfficer && !busyIds.has(t.id) && (!assembling || t.variant !== 'scout') &&
+          !boardingProblem(state,t,car)).sort((a,b)=>b.aliveCount-a.aliveCount)[0];
       const goal=near.filter(v=>distance(v,car)>40).sort((a,b)=>distance(a,car)-distance(b,car))[0];
       if (!team || !goal) continue;
       busyIds.add(car.id);
       busyIds.add(team.id);
+      if (assembling) {
+        cmds.push({cmd:'BOARD', faction, teamId:team.id, vehicleId:car.id, unitIds:[team.id,car.id]});
+        continue;
+      }
       // Scouts finish the ford crossing on foot. Wheeled vehicles need a
       // dry ramp position and cannot route directly onto the ford flag.
       // If the near-bank objective already has a team inbound, deliver
@@ -1129,7 +1163,7 @@ function planCommands(state, faction, opts = null) {
         distance(a.waypoints.at(-1) || a, goal) <= goal.radius);
       const x = covered ? 12 : goal.x;
       const z = covered ? ctx.home*66 : isOnFord(goal.x,goal.z) ? goal.z+ctx.home*52 : goal.z;
-      cmds.push({cmd:'ORDER_UNITS',faction,unitIds:[car.id,team.id],orderType:'RIDE',x,z});
+      cmds.push({cmd:'ORDER_UNITS',faction,unitIds:car.passengerId ? [car.id] : [car.id,team.id],orderType:'RIDE',x,z});
     }
   }
   for (const tank of spottedEnemies) {

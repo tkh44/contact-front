@@ -1,10 +1,18 @@
 // Map 04 scenery only. Local +X follows the frontage, +Z points out into the lot.
+import { dressFieldPosts } from './laurelFieldPostModels.js';
 import * as THREE from 'three';
-import { buildings, crossings } from './laurelGateData.js';
+import { buildings, crossings, ridgeTrails } from './laurelGateData.js';
 
 // Dirt tracks are wear, not new roads. They use the existing terrain material,
 // without granting wheeled vehicles passage through the woods or changing grade.
 const trackRuns = [
+  // Foot traffic fans out into the field-post entrances. Keep the uphill
+  // tracks on the shelf instead of drawing paths through the cliff face.
+  [1.75, [-343,-117],[-331,-116],[-320,-117],[-307,-119],[-297,-122],[-284,-127],[-275,-126]],
+  [1.35, [-34,-92],[-27,-97],[-18,-98],[-10,-95],[-4,-94],[2,-90]],
+  [1.7, [162,-167],[170,-174],[174,-187],[170,-194],[181,-197],[194,-203],[209,-202]],
+  [1.55, [20,214],[15,191],[20,171],[23,152],[28,142],[34,144],[48,151],[62,155]],
+  [1.8, [337,-52],[340,-60],[347,-63],[355,-67],[368,-73],[391,-70],[405,-57]],
   [3, [-381,-40],[-361,-43],[-346,-39],[-326,-36],[-310,-35],[-289,-33],[-280,-22],[-277,10]],
   [2.6, [-349,-25],[-348,-11],[-356,8]],
   [2.4, [-306,-18],[-307,-7],[-298,9]],
@@ -486,6 +494,25 @@ export function buildLaurelTown(parent, getSurfaceY) {
     board(at(0,y,0),yaw,width,[caption,sub,'#28463e','#8e4028']);
   }
   placeSign(-210,-231,.04,3.6,'Highline','TIMBER CO.');
+  placeSign(-163,-5,.45,3.6,'Highline','TIMBER GRADE');
+  // Trail blazes alternate at the bends. Seat posts on the visible triangles,
+  // especially where the uphill and downhill shoulders differ by several metres.
+  const blaze = { loggersTrace: 0xe8ad3a, gateSteps: 0xe37247, riverCut: 0x6eb5bb };
+  for (const seg of ridgeTrails) {
+    const dx = seg.x2 - seg.x1, dz = seg.z2 - seg.z1;
+    const len = Math.hypot(dx, dz);
+    const offset = (seg.halfWidth + .76) / len;
+    for (const side of [-1,1]) {
+      const x = (seg.x1 + seg.x2) / 2 - side*dz*offset;
+      const z = (seg.z1 + seg.z2) / 2 + side*dx*offset;
+      // Leave the paved junctions open.
+      if (z < -212 || (x > 70 && z < -165) || (x < -150 && z > -105)) continue;
+      const y = terrain(x,z), yaw = Math.atan2(dz,dx);
+      box(V(x,y+.41,z),.22,1.45,.22,0x59422e,yaw);
+      box(V(x,y+.86,z),.234,.28,.234,cream,yaw);
+      box(V(x,y+.86,z),.24,.17,.24,blaze[seg.roadId],yaw);
+    }
+  }
   placeSign(265,-151,.38,3.2,'FIRE WATCH','RANGER  04');
   placeSign(-137,188,-.22,3.4,'West Prong','GRIST MILL');
   placeSign(215,112,.12,3.6,'Sugarlands','APPLE HOUSE');
@@ -562,6 +589,7 @@ export function buildLaurelTown(parent, getSurfaceY) {
     box(V(x,y+16,z),.31,.46,.31,0xd65728);
   }
 
+  dressFieldPosts({frame, ground, beam, box, post, random});
   cube.dispose();
   limb.dispose();
   crown.dispose();

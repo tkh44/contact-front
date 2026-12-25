@@ -25,6 +25,7 @@ import {
   CROSSINGS,
   RIVER_POLYLINE,
   ROAD_SEGMENTS,
+  RIDGE_TRAILS,
   INITIAL_FORESTS,
   INITIAL_BUILDINGS,
   getElevationAt,
@@ -34,7 +35,7 @@ import {
 import {
   DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, getUnitDefinition,
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, rallyInfo, seekCoverPoints,
-  UNIT_CATALOG, isInsideBuilding, lowAmmo,
+  UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
   PRESET_LOADOUTS,
@@ -107,6 +108,7 @@ function formatCatalogSummary(u) {
   if (u.breachCharges) bits.push(`${u.breachCharges} Thermo`);
   if (u.hasReconDrone) bits.push('Recon Drone');
   if (u.isOfficer) bits.push('Officer Aura');
+  if (carriesFrag(u)) bits.push('1 Frag');
   if (u.smokeCharges) bits.push(`${u.smokeCharges} Smoke`);
   return bits.join(' · ');
 }
@@ -293,7 +295,7 @@ export function initPlayableGame(rootEl) {
             <button type="button" class="cmd-btn" data-cmd="FIRE" title="Fire from here [F] · Click an enemy to focus or terrain to suppress for ${AREA_FIRE_SECONDS} seconds">
               <span class="cmd-key">F</span><span>Fire</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Assault [X] · Enter a building or plant a charge on a spotted vehicle">
+            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Assault [X] · Two teams alternate movement and covering fire at an occupied building. Target a spotted vehicle to plant a charge.">
               <span class="cmd-key">X</span><span>Assault</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="HOLD_FIRE" title="Toggle Hold-Fire Ambush [Shift+F]">
@@ -894,7 +896,7 @@ export function initPlayableGame(rootEl) {
       RIDE: 'Ride & deploy · Click a destination · Infantry dismount on contact or arrival · Esc cancels',
       ATTACK_MOVE: selection.some(u=>u.passengerId) ? 'Advance · Click ground to dismount on contact or arrival · Esc cancels'
         : 'Advance · Click ground or an enemy to move and engage · Esc cancels',
-      ASSAULT: 'ASSAULT — Click a building or spotted vehicle · Pin escorts first [Esc to cancel]',
+      ASSAULT: 'ASSAULT — Click a building or spotted vehicle · Two teams can cover each other on entry [Esc to cancel]',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'OFF-MAP SMOKE BARRAGE — Click a drop zone [ESC to cancel]',
       OFFMAP_HE: 'OFF-MAP HE MORTAR — Click target coordinates for salvo [ESC to cancel]'
@@ -1749,6 +1751,11 @@ export function initPlayableGame(rootEl) {
           const hit = ev.source==='charge' ? 'Tracks out' : ev.source==='rocket' ? 'AT · '+ev.arc : ev.arc==='direct' ? 'Direct HE hit' : 'HE splash';
           pushRadio(unitLabel(target)+' · '+hit+' · −'+ev.amount+' hull',ours?'danger':'good',ev,ours?ev.unitId:null);
         }
+      } else if (t === 'GRENADE_THROW') {
+        const ours = ev.faction === playerFaction;
+        const team = state.units.find(u => u.id === (ours ? ev.unitId : ev.targetUnitId));
+        const call = ours ? (ev.buildingId ? 'Grenade through the window' : 'Grenade out') : 'Incoming grenade!';
+        if (team) pushRadio(unitLabel(team)+' · '+call,ours?'info':'danger',ev,team.id);
       } else if (t === 'CLOSE_ASSAULT') {
         const ours = ev.faction===playerFaction;
         pushRadio(ours ? 'Planting charge · H to cancel' : 'Close assault on our armor!',ours?'info':'danger',ev,ours?ev.unitId:ev.targetUnitId);
@@ -2343,6 +2350,7 @@ export function initPlayableGame(rootEl) {
         ${primary.maxRockets && primary.faction===playerFaction ? `<span>AT <b>${primary.rockets}/${primary.maxRockets}</b></span>` : ''}
         ${canEnter(primary) && primary.faction===playerFaction ? `<span title="X · Assault a vehicle">Charge <b>${primary.assaultCharges}</b></span>` : ''}
         ${primary.maxAtgmAmmo ? `<span>Missiles <b>${primary.atgmAmmo}/${primary.maxAtgmAmmo}</b></span>` : ''}
+        ${carriesFrag(primary) && primary.faction===playerFaction ? `<span title="Automatic at close range against a spotted position when safe">Frag <b>${primary.grenades}</b></span>` : ''}
         <span>Smoke <b>${primary.smokeCharges}</b></span>
         <span>${primary.modelKey === 'tank' ? 'Shells' : 'Ammo'} <b>${primary.ammo}/${primary.maxAmmo}</b></span>
         ${primary.modelKey === 'tank' ? `<span>MG <b>${primary.coaxAmmo}</b></span>` : ''}
@@ -2769,6 +2777,18 @@ export function initPlayableGame(rootEl) {
       dst.stroke();
       dst.setLineDash([]);
     }
+
+    // Carry the actual graded switchbacks through to the command map.
+    dst.strokeStyle = '#c3ac7e';
+    dst.lineWidth = Math.max(1.2, 3 * pxM);
+    dst.setLineDash([Math.max(2, 7 * pxM), Math.max(2, 6 * pxM)]);
+    dst.beginPath();
+    for (const r of RIDGE_TRAILS) {
+      dst.moveTo(sx(r.x1), sy(r.z1));
+      dst.lineTo(sx(r.x2), sy(r.z2));
+    }
+    dst.stroke();
+    dst.setLineDash([]);
 
     // Wheeled roads + US-441/Bypass centerlines
     dst.lineCap = 'round';
@@ -3773,6 +3793,11 @@ export function initPlayableGame(rootEl) {
         paused = !paused;
         updateTopHud();
       }
+      return;
+    }
+    if (k === 'l' && e.shiftKey && renderer && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      renderer.quietLabels = !renderer.quietLabels;
+      pushRadio(renderer.quietLabels ? 'Fewer friendly labels · Shift+L to restore' : 'All unit labels visible');
       return;
     }
     if (k === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey) {

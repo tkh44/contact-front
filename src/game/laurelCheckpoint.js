@@ -135,10 +135,17 @@ export function buildLaurelCheckpoint(parent, ground) {
       prior=here;
     }
   }
+  // Timber grade, on the exposed shoulder between the two tree lines.
+  guardrail([-181,-99],[-210,-115],10);
+  guardrail([-210,-115],[-230,-137],9);
+  guardrail([-230,-137],[-233,-162],8);
+  guardrail([-216,-168],[-219,-192],8);
   guardrail([-36,-204],[-3,-194],11);
   guardrail([5,-191],[30,-183],8);
   guardrail([62,-194],[111,-183],16);
-  guardrail([68,-176],[103,-168.8],12);
+  // Leave the river-side trail landing open on the downhill shoulder.
+  guardrail([68,-176],[80,-173.5],4);
+  guardrail([92,-171],[103,-168.8],4);
   for(const [geometry,list] of batch){
     const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.84}),list.length);
     const tint=new THREE.Color();

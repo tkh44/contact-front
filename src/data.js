@@ -7,12 +7,12 @@ export const GAME_CONCEPT = {
       code: 'RECON',
       title: 'Read the ground',
       summary: 'Right-click a house to occupy it. Right-drag to face the windows. Two teams fit regardless of floor count.',
-      specs: ['O · Command map', 'V · Change view', 'T · Follow', 'C · Cutaway', 'N · North up']
+      specs: ['O · Command map', 'V · Change view', 'T · Follow', 'C · Cutaway', 'N · North up', 'Shift+L · Fewer friendly labels']
     },
     {
       code: 'MOVEMENT',
       title: 'Leave room to turn',
-      summary: 'Right-click to move. Sneak keeps infantry low and quiet until arrival. Assault a defended house to clear it.',
+      summary: 'Right-click to move. Sneak behind a gun team and stop 9–18 m away. Scouts hold fire until arrival, then can throw their one frag. Select two teams and press X on a defended house. One fires as the other advances. A lone team can call on an idle squad nearby.',
       specs: ['U · Sneak', 'K · Seek cover', 'Q · Advance', 'J · Rush', 'X · Assault', 'H · Halt', 'R · Fall back']
     },
     {

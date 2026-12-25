@@ -1,0 +1,160 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('./runSimCli.js');
+const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash } = require('./simCore.js');
+const { getElevationAt } = require('./mapData.js');
+
+function place(u,x,z,yaw=0) {
+  Object.assign(u,{x,z,y:getElevationAt(x,z),hullYaw:yaw,targetFacingYaw:yaw});
+}
+
+function skirmish(side='orelia',role='scout',extra=false) {
+  const loadout = (f,prefix) => f===side ? [prefix+role,...(extra ? [prefix+'rifle'] : [])] : [prefix+'support'];
+  const s=createGameState({autoStartBattle:true,oreliaLoadout:loadout('orelia','otf_'),severiaLoadout:loadout('severia','sga_')});
+  const [u,ally]=s.units.filter(a=>a.faction===side);
+  const gun=s.units.find(a=>a.faction!==side);
+  place(u,0,190,Math.PI);
+  place(gun,0,175,Math.PI);
+  if(ally) place(ally,1,174);
+  return {s,u,gun,ally};
+}
+
+function run(s,seconds,until='') {
+  const events=[];
+  for(let i=0;i<seconds*SIM_TICK_RATE;i++) {
+    stepGameState(s);
+    events.push(...s.events);
+    if(s.events.some(e=>e.type===until)) break;
+  }
+  return events;
+}
+
+const order=(u,orderType,x,z,buildingId=null)=>({cmd:'ORDER_UNITS',faction:u.faction,unitIds:[u.id],orderType,x,z,buildingId});
+
+for (const side of ['orelia','severia']) {
+  test(side+' scouts crawling behind a gun sneak into frag range and suppress it before return fire',()=>{
+    const {s,u,gun}=skirmish(side);
+    stepGameState(s,[order(u,'SNEAK',0,188)]);
+    const spotted=side==='orelia'?'spottedBySeveria':'spottedByOrelia';
+    assert.equal(u[spotted],false);
+    assert.equal(u.grenades,1);
+    assert.equal(gun.grenades,0);
+    const events=run(s,6,'EXPLOSION');
+    assert.deepEqual(events.filter(e=>e.type==='GRENADE_THROW').map(e=>e.unitId),[u.id]);
+    assert.equal(events.at(-1).kind,'grenade');
+    assert.equal(gun.ammo,gun.maxAmmo);
+    assert.ok(gun.suppression>55 && gun.hp<gun.maxHp);
+    assert.equal(u.grenades,0);
+    assert.equal(run(s,10).filter(e=>e.type==='GRENADE_THROW').length,0);
+  });
+
+  test(side+' assaults a defended house from outside, waits for the blast and resumes the breach',()=>{
+    const {s,u,gun}=skirmish(side,'rifle');
+    const b=s.buildings.find(b=>b.id==='bldg_house_sb_west');
+    place(gun,b.x,b.z-7,Math.PI);
+    place(u,b.x,b.z+21,Math.PI);
+    gun.holdFire=u.holdFire=true;
+    stepGameState(s,[{...order(gun,'GARRISON',b.x,b.z,b.id),facingYaw:Math.PI}]);
+    assert.equal(gun.garrisonBuildingId,b.id);
+    stepGameState(s,[order(u,'ASSAULT',b.x,b.z,b.id)]);
+    run(s,2,'GRENADE_THROW');
+    const p=s.projectiles.find(p=>p.kind==='grenade');
+    assert.equal(p?.buildingId,b.id);
+    assert.ok(p.aimZ>b.z && p.aimZ<b.z+b.depth/2);
+    const start=u.z, replay=structuredClone(s);
+    assert.ok(run(s,2,'EXPLOSION').some(e=>e.kind==='grenade'));
+    run(replay,2,'EXPLOSION');
+    assert.equal(computeStateHash(replay),computeStateHash(s));
+    assert.equal(u.z,start);
+    assert.ok(gun.suppression>55 && u.suppression===0);
+    assert.equal(s.craters.length,0);
+    assert.equal(gun.garrisonBuildingId,b.id);
+    assert.ok(run(s,11).some(e=>e.type==='BUILDING_CLEARED'));
+    assert.equal(u.garrisonBuildingId,b.id);
+  });
+}
+
+test('a watching gun catches a frontal crawl and a rear sentry hears movement at the door',()=>{
+  const {s,u,gun}=skirmish();
+  place(gun,0,175);
+  stepGameState(s,[order(u,'SNEAK',0,186)]);
+  assert.equal(u.spottedBySeveria,true);
+  assert.ok(run(s,1).some(e=>e.type==='TRACER'&&e.unitId===gun.id));
+  place(gun,0,182,Math.PI);
+  stepGameState(s);
+  assert.equal(u.spottedBySeveria,true);
+});
+
+test('a live grenade lands at the original position if the crew moves and does not create craters',()=>{
+  const {s,u,gun}=skirmish();
+  run(s,2,'GRENADE_THROW');
+  assert.equal(u.grenades,0);
+  const p=s.projectiles[0];
+  place(gun,0,145);
+  u.holdFire=true;
+  const ev=run(s,2,'EXPLOSION').find(e=>e.kind==='grenade');
+  assert.deepEqual([ev.x,ev.z],[p.aimX,p.aimZ]);
+  assert.equal(gun.hp,gun.maxHp);
+  assert.equal(gun.suppression,0);
+  assert.equal(s.craters.length,0);
+});
+
+test('no automatic throw near friendlies, during hold fire or while pinned',()=>{
+  for(const reason of ['ally','hold','pinned','smoke']) {
+    const {s,u,gun,ally}=skirmish('orelia','scout',reason==='ally');
+    gun.holdFire=true;
+    if(ally) ally.holdFire=true;
+    if(reason==='hold') u.holdFire=true;
+    if(reason==='pinned') u.suppression=75;
+    if(reason==='smoke') s.smokes.push({x:0,z:182,radius:5,maxRadius:5,density:1,ttl:300,maxTtl:300});
+    assert.ok(!run(s,2).some(e=>e.type==='GRENADE_THROW'),reason);
+    assert.equal(u.grenades,1);
+  }
+});
+
+test('a paired assault covers a single throw and both teams enter after detonation',()=>{
+  const {s,u,gun,ally}=skirmish('orelia','scout',true);
+  const b=s.buildings.find(b=>b.id==='bldg_house_sb_west');
+  place(gun,b.x,b.z-7,Math.PI);
+  place(u,b.x-3,b.z+20,Math.PI);
+  place(ally,b.x+3,b.z+22,Math.PI);
+  gun.holdFire=u.holdFire=ally.holdFire=true;
+  stepGameState(s,[{...order(gun,'GARRISON',b.x,b.z,b.id),facingYaw:Math.PI}]);
+  stepGameState(s,[{...order(u,'ASSAULT',b.x,b.z,b.id),unitIds:[u.id,ally.id]}]);
+  let covering=false, detonated=false, throws=0;
+  for(let i=0;i<15*SIM_TICK_RATE;i++) {
+    stepGameState(s);
+    covering ||= [u,ally].some(a=>a.assaultSupport?.hold);
+    throws += s.events.filter(e=>e.type==='GRENADE_THROW').length;
+    if(s.events.some(e=>e.kind==='grenade' && e.type==='EXPLOSION')) detonated=true;
+    if(!detonated) assert.ok(!u.garrisonBuildingId && !ally.garrisonBuildingId);
+    if(u.garrisonBuildingId && ally.garrisonBuildingId) break;
+  }
+  assert.ok(covering && detonated);
+  assert.equal(throws,1);
+  assert.equal(u.grenades+ally.grenades,1);
+  assert.deepEqual(b.garrisonIds.sort(),[u.id,ally.id].sort());
+  assert.equal(u.hp,u.maxHp);
+  assert.equal(ally.hp,ally.maxHp);
+});
+
+test('the grenade arc follows the visible thrower without revealing unseen squads or trailing smoke',async()=>{
+  const { BattleRenderer }=require('./battleRenderer.js');
+  const { Group }=await import('three');
+  const {s,u}=skirmish();
+  run(s,2,'GRENADE_THROW');
+  const r=Object.assign(Object.create(BattleRenderer.prototype),{
+    vfxGroup:new Group(), _unitRecords:new Map([[u.id,{root:{visible:true}}]]), _projectileRecords:new Map()
+  });
+  r._initVfxShaders();
+  r._spawnContrailPuff=()=>assert.fail('grenade emitted a missile contrail');
+  const p=s.projectiles[0];
+  for(let i=0;i<10;i++) {
+    r._syncLiveProjectiles({projectiles:[p,{...p,attackerId:'hidden',id:'hidden'}]});
+    assert.equal(r._projectileRecords.size,1);
+    assert.deepEqual(r._projectileRecords.get(p.id).group.position.toArray(),[p.x,p.y,p.z]);
+    stepGameState(s);
+  }
+  r._syncLiveProjectiles({projectiles:[]});
+  assert.equal(r.vfxGroup.children.length,0);
+});

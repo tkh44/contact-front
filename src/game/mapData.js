@@ -52,11 +52,13 @@ export const FORD_BOUNDS = Object.freeze({
 
 export const CROSSINGS = isLaurelGate ? laurelGate.crossings : inland ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS]);
 export const RIVER_POLYLINE = isLaurelGate ? laurelGate.riverPolyline : null;
+export const RIDGE_TRAILS = isLaurelGate ? laurelGate.ridgeTrails : Object.freeze([]);
 export const LANDMARKS = isLaurelGate ? laurelGate.landmarks : null;
 
 // Speed multipliers per terrain type for infantry, wheeled (BTR), tracked (MBT), and amphibious (BMP-9)
 export const TERRAIN_SPEED_MULTIPLIERS = Object.freeze({
   bridge: Object.freeze({ infantry: 1.05, wheeled: 1.35, tracked: 1.15, amphibious: 1.15 }),
+  trail: Object.freeze({ infantry: 1.0, wheeled: 0.55, tracked: 0.6, amphibious: 0.58 }),
   footbridge: Object.freeze({ infantry: 0.98, wheeled: 0.0, tracked: 0.0, amphibious: 0.0 }),
   asphalt: Object.freeze({ infantry: 1.05, wheeled: 1.35, tracked: 1.15, amphibious: 1.15 }),
   cobblestone: Object.freeze({ infantry: 1.02, wheeled: 1.35, tracked: 1.1, amphibious: 1.1 }),
@@ -72,6 +74,7 @@ export const TERRAIN_SPEED_MULTIPLIERS = Object.freeze({
 export const TERRAIN_COVER = Object.freeze({
   bridge: 0.18,
   footbridge: 0.22,
+  trail: 0.18,
   asphalt: 0.04,
   cobblestone: 0.1,
   urban: 0.34,
@@ -745,6 +748,8 @@ export function getSpeedMultiplierAt(x, z, unitOrMobility = 'infantry') {
   const terr = getTerrainTypeAt(x, z);
   if (isLaurelGate) {
     if (terr === 'cliff' && laurelGate.slopeAt(x, z) > 0.75) return 0;
+    // Wheels can cross the level dirt approaches, but not the steep cuts.
+    if (terr === 'trail' && normalizeMobilityType(unitOrMobility) === 'wheeled' && laurelGate.slopeAt(x, z) > .13) return 0;
     if (x > 380 && laurelGate.campBlocked(x, z, normalizeMobilityType(unitOrMobility) === 'infantry' ? .42 : 2.5)) return 0;
   }
   return getTerrainSpeedMultiplier(terr, unitOrMobility);

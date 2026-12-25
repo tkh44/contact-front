@@ -2,6 +2,8 @@
 // Breakthrough at the Smoky Mountain Gateway (960 x 640 m, West -> East)
 // Shared by simCore, terrainSight, mapData, earthworks, microCover, and battleRenderer.
 
+import { postCover, fightingLines, barrage } from './laurelFieldworks.js';
+
 const freezeRows = (rows) => Object.freeze(rows.map((r) => Object.freeze(r)));
 const DEG = Math.PI / 180;
 
@@ -104,6 +106,20 @@ export const roadPolylines = Object.freeze({
     { x: 282, z: -72, y: 6.5 },
     { x: 292, z: 14, y: 6.0 }
   ]),
+  // Timber-haul climb between the two spur woods. Unlike the parkway it
+  // starts at the forward edge of town and meets the bypass by the timber yard.
+  timberGrade: freezeRows([
+    { x: -152, z: 9.062, y: 3.5173 },
+    { x: -152, z: -49, y: 4.1 },
+    { x: -157, z: -84, y: 4.6 },
+    { x: -172, z: -103, y: 5.9 },
+    { x: -207, z: -123, y: 9.2 },
+    { x: -222, z: -140, y: 11.4 },
+    { x: -225, z: -166, y: 14.0 },
+    { x: -228, z: -191, y: 16.4 },
+    { x: -240, z: -213, y: 16.8 },
+    { x: -240, z: -237.143, y: 16.143 }
+  ]),
   parkwayConnector: freezeRows([
     { x: -375, z: 10, y: 3.1 },
     { x: -385, z: -120, y: 4.2 }
@@ -146,20 +162,59 @@ function polylineToSegments(kind, halfWidth, pts, roadId) {
   return out;
 }
 
-// All wheeled roads + forest trail (Mynatt Ravine is kind:'forest' -> 0.0x wheeled, infantry-only)
+// Switchbacks follow the rock face instead of flattening the entire ridge.
+// Keep them separate from wheeled routes in the tactical map and road mask.
+export const ridgeTrails = freezeRows([
+  ...polylineToSegments('trail', 3.5, [
+    { x: -162, z: -90.33, y: 5.033 },
+    { x: -151, z: -110, y: 5.2 },
+    { x: -141, z: -127, y: 6.1 },
+    { x: -117, z: -140, y: 10.5 },
+    { x: -110, z: -148, y: 12.6 },
+    { x: -111, z: -155, y: 14.2 },
+    { x: -132, z: -173, y: 20.3 },
+    { x: -139, z: -194, y: 22.0 },
+    { x: -136, z: -231.14, y: 19.674 }
+  ], 'loggersTrace'),
+  ...polylineToSegments('trail', 3.5, [
+    { x: -35, z: -45, y: 5.37 },
+    { x: -34, z: -86, y: 5.4 },
+    { x: -44, z: -118, y: 5.6 },
+    { x: -68, z: -134, y: 9.7 },
+    { x: -75, z: -143, y: 11.8 },
+    { x: -74, z: -150, y: 13.2 },
+    { x: -53, z: -172, y: 19.2 },
+    { x: -49, z: -190, y: 22.1 },
+    { x: -55, z: -217.394, y: 21.539 }
+  ], 'gateSteps'),
+  ...polylineToSegments('trail', 3.5, [
+    { x: 53, z: -65, y: 5.92 },
+    { x: 39, z: -95, y: 5.9 },
+    { x: 44, z: -118, y: 6.2 },
+    { x: 72, z: -133, y: 10.3 },
+    { x: 88, z: -144, y: 13.35 },
+    { x: 92, z: -155, y: 15.6 },
+    { x: 86, z: -173, y: 18.15 },
+    { x: 85, z: -181.167, y: 19.0 }
+  ], 'riverCut')
+]);
+
+// Only continuous, full-width wheeled routes belong here.
 export const roads = freezeRows([
   ...polylineToSegments('asphalt', 8.0, roadPolylines.us441, 'us441'),
   ...polylineToSegments('asphalt', 6.5, roadPolylines.bypass, 'bypass'),
+  ...polylineToSegments('asphalt', 6.5, roadPolylines.timberGrade, 'timberGrade'),
   ...polylineToSegments('asphalt', 6.5, roadPolylines.parkwayConnector, 'parkwayConnector'),
   ...polylineToSegments('cobblestone', 6.5, roadPolylines.riverfrontLoop, 'riverfrontLoop'),
   ...polylineToSegments('asphalt', 6.5, roadPolylines.mynattSpur, 'mynattSpur')
 ]);
 
 export const trails = freezeRows([
+  ...ridgeTrails,
   ...polylineToSegments('forest', 3.5, roadPolylines.mynattTrail, 'mynattTrail')
 ]);
 
-// Paved road segments used for elevation corridor grading
+// Grade paved lanes before trails so the asphalt controls each junction.
 const gradedSegments = [...roads, ...trails];
 
 // 31 / 32 Buildings (Uint32Array safe, zero road/river/trench overlaps, verified atan2(dx, dz) bunker watch arcs)
@@ -248,11 +303,11 @@ export const landmarks = Object.freeze({
 });
 
 // Appalachian Eastern Hemlock & Autumn Maple groves.
-// Strictly clear of all 5 wheeled roads (while carpeting Mynatt Ravine Trail & gorge walls).
+// Strictly clear of all wheeled roads (while carpeting Mynatt Ravine Trail & gorge walls).
 export const forests = freezeRows([
   // NW Reverse-Slope Spur woods (conceals Bypass climb; stays south of Bypass road)
-  ['NW Spur Hemlocks West', -255, -162, 34, 'hemlock'],
-  ['NW Spur Crest Maples', -185, -166, 32, 'maple'],
+  ['NW Spur Hemlocks West', -266, -162, 31, 'hemlock'],
+  ['NW Spur Crest Maples', -181, -166, 31, 'maple'],
   ['NW Gorge Rim Woods', -115, -112, 30, 'hemlock'],
   // Outer North Canyon Rim (north of Bypass road)
   ['North Rim Hemlocks West', -430, -268, 38, 'hemlock'],
@@ -296,6 +351,7 @@ export const forests = freezeRows([
 })));
 
 const propStats = {
+  gabion: { cover: 0.72, radius: 2.55 },
   sandbags: { cover: 0.60, radius: 2.2 },
   jersey: { cover: 0.62, radius: 2.2 },
   crates: { cover: 0.45, radius: 2.4 },
@@ -347,12 +403,13 @@ export const props = freezeRows([
   ['sandbags', 235, -165, .32], ['sandbags', 245, -163, .14],
   ['sandbags', -156, 177, -.24], ['jersey', -134, 181, 1.39],
   ['sandbags', 222, 139, -.41], ['sandbags', 227, 134, -.75],
-  ['wreck_truck', 311, 134, .58], ['sandbags', 322, 135, .43]
+  ['wreck_truck', 311, 134, .58], ['sandbags', 322, 135, .43],
+  ...postCover
 ].map(([kind, x, z, rotY], i) => ({
   id: 'prop_lg_' + i, kind, x, z, rotY, ...propStats[kind]
 })));
 
-// 12 Zig-Zag Trenches + 14 Shell Craters (zero road/building/river overlap)
+// Preserve original IDs. The new fighting lines and shell strings follow the gate defenses.
 export const earthworkList = freezeRows([
   // 12 Zig-Zag Trenches (cover 0.78, rz 1.65)
   { kind: 'trench', name: 'T1 North Gate Berm', x: 5, z: -19.5, rx: 13.0, rz: 1.65, yaw: -0.04, cover: 0.78 },
@@ -381,7 +438,8 @@ export const earthworkList = freezeRows([
   { kind: 'crater', x: 256, z: 42, rx: 3.5, rz: 3.0, yaw: 0.19, cover: 0.60 },
   { kind: 'crater', x: 112, z: 152, rx: 3.6, rz: 3.1, yaw: -0.48, cover: 0.60 },
   { kind: 'crater', x: 326, z: 4, rx: 3.8, rz: 3.3, yaw: 0.54, cover: 0.60 },
-  { kind: 'crater', x: 382, z: 54, rx: 3.9, rz: 3.4, yaw: -0.17, cover: 0.60 }
+  { kind: 'crater', x: 382, z: 54, rx: 3.9, rz: 3.4, yaw: -0.17, cover: 0.60 },
+  ...fightingLines, ...barrage
 ]);
 
 // --- Geometry Helpers ---
@@ -579,6 +637,7 @@ function blendGradedRoads(x, z, h) {
   let wSum = 0;
   let ySum = 0;
   let maxW = 0;
+  let onPavement = false;
   for (let i = 0; i < gradedSegments.length; i++) {
     const s = gradedSegments[i];
     const vx = s.x2 - s.x1, vz = s.z2 - s.z1;
@@ -589,9 +648,15 @@ function blendGradedRoads(x, z, h) {
     const dx = x - (s.x1 + vx * t);
     const dz = z - (s.z1 + vz * t);
     const dist = Math.sqrt(dx * dx + dz * dz);
-    const skirt = s.kind === 'forest' ? 6.0 : s.halfWidth + 5.5;
+    // A road cut needs a wider shoulder to blend the crest and toes.
+    const skirt = s.roadId === 'timberGrade' ? 24 : s.kind === 'trail' ? 15 :
+      s.kind === 'forest' ? 6.0 : s.halfWidth + 5.5;
     if (dist >= skirt) continue;
+    // At the junction the paved crown sets the grade, ending the
+    // switchback flush with the shoulder instead of dimpling the asphalt.
+    if (s.kind === 'trail' && onPavement) continue;
     const w = 1 - smoothstep(s.halfWidth + 0.4, skirt, dist);
+    if (i < roads.length && w === 1) onPavement = true;
     const segY = s.y1 + (s.y2 - s.y1) * t;
     const weight = (w * w) / (dist * dist + 0.5);
     if (weight > 0) {
@@ -644,7 +709,7 @@ let slopeGrid = null;
 let terrainGrid = null;
 
 const TERRAIN_NAMES = Object.freeze([
-  'field', 'asphalt', 'cobblestone', 'urban', 'forest', 'bridge', 'footbridge', 'ford', 'cliff', 'water'
+  'field', 'asphalt', 'cobblestone', 'urban', 'forest', 'bridge', 'footbridge', 'ford', 'cliff', 'water', 'trail'
 ]);
 
 function distToSegSq(px, pz, x1, z1, x2, z2) {
@@ -672,6 +737,9 @@ function computeTerrainCode(x, z, slope) {
     }
   }
   if (slope > 0.45) return 8;
+  for (const seg of ridgeTrails) {
+    if (distToSegSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2) <= seg.halfWidth ** 2) return 10;
+  }
   if (isCourtyard(x, z)) return 3;
   for (let i = 0; i < forests.length; i++) {
     const f = forests[i];

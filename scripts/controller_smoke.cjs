@@ -725,6 +725,10 @@ async function run(game) {
   contact.spottedBySeveria = true;
   frames(8);
   const group = [...renderer.selectedUnitIds];
+  key('L', { shiftKey:true });
+  assert.equal(renderer.quietLabels, true);
+  key('L', { shiftKey:true });
+  assert.equal(renderer.quietLabels, false);
   key('o');
   key('l');
   assert.equal(el('#map-toggle').getAttribute('aria-expanded'), 'false');

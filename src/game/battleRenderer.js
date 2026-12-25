@@ -1061,8 +1061,8 @@ export class BattleRenderer {
   _buildRoadMask(bounds) {
     const { width, depth, minX, minZ } = bounds;
     const data = new Uint8Array(width * depth * 4).fill(255);
-    const channels = { asphalt: 0, cobblestone: 1, mud_road: 2 };
-    const segments = isLaurelGate ? [...MapData.ROAD_SEGMENTS, ...wornTracks] : MapData.ROAD_SEGMENTS;
+    const channels = { asphalt: 0, cobblestone: 1, mud_road: 2, trail: 2 };
+    const segments = isLaurelGate ? [...MapData.ROAD_SEGMENTS, ...MapData.RIDGE_TRAILS, ...wornTracks] : MapData.ROAD_SEGMENTS;
     for (const { kind, x1, z1, x2, z2, halfWidth } of segments) {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -2988,7 +2988,7 @@ export class BattleRenderer {
       const x = -110 + rand() * 265;
       const z = -146 + rand() * 18;
       const terr = getTerrainKind(x, z);
-      if (terr === 'asphalt' || terr === 'water' || terr === 'bridge') continue;
+      if (terr === 'asphalt' || terr === 'water' || terr === 'bridge' || terr === 'trail') continue;
       const sc = 0.75 + rand() ** 1.7 * 1.85;
       boulders.push({ x, y: getGroundY(x, z) + sc * 0.2, z, sx: sc * 1.25, sy: sc * 0.65, sz: sc * 0.95, yaw: rand() * Math.PI * 2, tone: 1 });
     }
@@ -3304,6 +3304,8 @@ export class BattleRenderer {
   }
 
   _createPropRecord(p) {
+    // The field-post baskets are already baked into the shared town batch.
+    if (isLaurelGate && p.kind === 'gabion') return;
     const group = new THREE.Group();
     const y = getSurfaceY(p.x, p.z);
     group.position.set(p.x, y, p.z);
@@ -4380,7 +4382,7 @@ export class BattleRenderer {
       const slot = rec.soldierSlots[s];
       const data = soldiers?.[s];
       const alive = !rec.isDead && data?.alive !== false;
-      slot.visible = !rec.isDead && (rec.useSkeletalRig || alive);
+      slot.visible = !rec.isDead && !(alive && data?.embarking) && (rec.useSkeletalRig || alive);
       if (!slot.visible) continue;
       let x, z;
       // The simulation distributes both squads between the actual windows.
@@ -4595,7 +4597,8 @@ export class BattleRenderer {
     for (let i = 0; i < projs.length; i++) {
       const pr = projs[i];
       const kind = String(pr.kind || pr.type || '').toLowerCase();
-      const shell = kind === 'mortar' || kind === 'gun';
+      const grenade = kind === 'grenade';
+      const shell = kind === 'mortar' || kind === 'gun' || grenade;
       if (!shell && !kind.includes('atgm') && !kind.includes('missile')) continue;
       const source = shell && this._unitRecords.get(pr.attackerId);
       // A ballistic arc must not give away an unspotted gun.
@@ -4628,9 +4631,17 @@ export class BattleRenderer {
           body.scale.set(1.16,direct ? 1.42 : .67,1.16);
           flare.scale.set(direct ? 1.38 : .94,direct ? 1.38 : .94,direct ? 15 : 3.2);
           flare.position.z = direct ? -1.51 : -.42;
+          if (grenade) {
+            body.scale.set(1.5,.24,1.5);
+            flare.position.z = -.12;
+            flare.scale.set(.85,.85,1.3);
+          }
           if (pr.smoke) flareMat.color.setRGB(1.35,1.93,2.37);
-          rec.origin = source.piece ? muzzleWorld(source.piece) : rec.lastPos.clone();
-          rec.origin.sub(new THREE.Vector3(pr.startX,pr.startY,pr.startZ));
+          // Only crew-served pieces need a muzzle offset. Hand throws
+          // already start at the squad's simulated position.
+          rec.origin = source.piece
+            ? muzzleWorld(source.piece).sub(new THREE.Vector3(pr.startX,pr.startY,pr.startZ))
+            : new THREE.Vector3();
         }
         this._projectileRecords.set(id, rec);
       }

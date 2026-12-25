@@ -95,6 +95,11 @@ function ease(a,b,n) {
 
 // A broken traverse with two short return walls, measured in local metres.
 export function traverse(w,x) {
+  if (w.bays) {
+    // Alternate bays at 9 m intervals with a 4 m return wall.
+    const t=(x+w.rx)%18;
+    return 1.48*(ease(2,6,t)-ease(11,15,t))-.74;
+  }
   const t=x/w.rx;
   return 1.55*(ease(-.68,-.46,t)-1)+1.35*ease(.18,.38,t)-1.05*ease(.72,.96,t);
 }
@@ -136,6 +141,13 @@ export function nearEarthwork(x,z,margin=0) {
 }
 
 export function earthworkSpots(w) {
+  if (w.bays) {
+    const count=Math.floor((w.rx-1.7)/1.62);
+    return Array.from({length:count*2+1},(_,i)=>{
+      const x=(i-count)*1.62;
+      return earthworkPoint(w,x,traverse(w,x));
+    });
+  }
   if (w.kind==='trench') return [0,-.26,.26,-.52,.52,-.78,.78,.91].map(t=>{
     const x=t*w.rx;
     return earthworkPoint(w,x,traverse(w,x));

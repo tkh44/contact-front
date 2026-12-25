@@ -1,4 +1,4 @@
-import { isAxle, isOrchard, mapName } from './game/scenario.js';
+import { isAxle, isOrchard, isLaurelGate, mapName } from './game/scenario.js';
 import { UNIT_CATALOG, PRESET_LOADOUTS, FORCE_BUDGET as BUDGET_CAP } from './game/simCore.js';
 import { GAME_CONCEPT, FACTIONS } from './data.js';
 import { STUDIO_ASSETS, INFANTRY_POSES, CAMERA_PRESETS, Studio3D } from './studio3d.js';
@@ -6,7 +6,11 @@ import { TERRAIN_MATERIALS, renderMaterialCanvas } from './textures.js';
 import { initMapPlanner } from './mapPlanner.js';
 import { runHeadlessBatch } from './headlessSim.js';
 
-if (isAxle) {
+if (isLaurelGate) {
+  document.title = 'CONTACT FRONT: LAUREL GATE';
+  document.querySelector('.dashboard-footer span').textContent = 'Contact Front · Laurel Gate';
+  document.querySelector('.dashboard-footer span:last-child').textContent = 'Sugarlands';
+} else if (isAxle) {
   document.title = 'CONTACT FRONT: BROKEN AXLE';
   document.querySelector('.dashboard-footer span').textContent = 'Contact Front · Broken Axle';
   document.querySelector('.dashboard-footer span:last-child').textContent = 'Saint Anne';
@@ -16,7 +20,10 @@ if (isAxle) {
   document.querySelector('.dashboard-footer span:last-child').textContent = mapName;
 }
 
-const FIELD_VIEWS = isAxle ? [{
+const FIELD_VIEWS = isLaurelGate ? [{
+  id:'laurelgate', src:'./assets/previews/laurel-gate.webp', tag:'Mission art', title:'Laurel Gate',
+  notes:'Use the Highline trails to get above the roadblock. Cover the approach from the ridge, then send two teams with X to clear a defended house. They can take turns covering the advance.'
+}] : isAxle ? [{
   id:'axle', src:'./assets/previews/broken-axle.webp', tag:'Mission art', title:'Saint Anne',
   notes:'P plans the opening. Take the Fork, then Mill Bend or Cottage. Right-click the matching depot to secure it. Send two loads in eight minutes. Each pump takes 18 seconds per truck and stops under attack. Switch routes before the Fork.'
 }] : isOrchard ? [
@@ -286,8 +293,8 @@ function initOverviewTab() {
   root.innerHTML = `
     <section class="field-spread" aria-labelledby="guide-title">
       <div class="field-copy">
-        <p class="eyebrow">Field manual &nbsp; / &nbsp; ${isOrchard || isAxle ? mapName : 'Siversk'}</p>
-        <h1 id="guide-title">${isAxle ? 'Escort the<br>convoy' : isOrchard ? 'Take the<br>Junction' : 'Your first<br>crossing'}</h1>
+        <p class="eyebrow">Field manual &nbsp; / &nbsp; ${isOrchard || isAxle || isLaurelGate ? mapName : 'Siversk'}</p>
+        <h1 id="guide-title">${isLaurelGate ? 'Break through<br>the gate' : isAxle ? 'Escort the<br>convoy' : isOrchard ? 'Take the<br>Junction' : 'Your first<br>crossing'}</h1>
         <p id="field-note" aria-live="polite">${FIELD_VIEWS[0].notes}</p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="field-build">${isAxle ? 'Back to escort' : 'Build a platoon'}</button>

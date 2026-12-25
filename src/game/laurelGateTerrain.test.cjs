@@ -32,8 +32,8 @@ test('Laurel Gate meets map budgets, pre-owned VLs, and non-overlapping setup zo
     assert.ok(b?.garrisonable && !b.passable, id + ' must offer real shelter');
   }
   assert.equal(map.CROSSINGS.length, 5);
-  assert.equal(ew.EARTHWORKS.filter((w) => w.kind === 'trench').length, 12);
-  assert.equal(ew.EARTHWORKS.filter((w) => w.kind === 'crater').length, 14);
+  assert.equal(ew.EARTHWORKS.filter((w) => w.kind === 'trench').length, 25);
+  assert.equal(ew.EARTHWORKS.filter((w) => w.kind === 'crater').length, 113);
   assert.ok(map.SETUP_ZONES.orelia.maxX < map.SETUP_ZONES.severia.minX, 'Setup zones must not overlap');
 });
 
@@ -182,4 +182,40 @@ test('Laurel Gate keeps the full road width clear and reserves the occupied camp
     }
   }
   assert.ok(map.getSpeedMultiplierAt(440, 98.4, 'infantry') > 0);
+});
+
+test('each long traverse seats a squad at the commanded bay, including both ends', () => {
+  const state = map.createInitialMapObjects();
+  const lines = ew.EARTHWORKS.filter(w => w.bays);
+  assert.equal(lines.length, 13);
+  for (const line of lines) {
+    for (const u of [-line.rx + 2, 0, line.rx - 2]) {
+      const aim = ew.earthworkPoint(line,u,ew.traverse(line,u));
+      const squad = sim.getCoverPreviewSpots(state,aim.x,aim.z,0,7);
+      assert.equal(new Set(squad.map(s => s.x + '/' + s.z)).size,7);
+      for (const s of squad) {
+        assert.equal(ew.earthworkAt(s.x,s.z),line,line.name);
+        assert.ok(Math.hypot(s.x-aim.x,s.z-aim.z)<12,line.name);
+        assert.equal(s.coverQuality,'high');
+        assert.equal(s.coverKind,'trench');
+      }
+    }
+  }
+});
+
+test('open field posts have accessible supply cases and directional cover at the baskets', () => {
+  const {fieldPosts} = require('./laurelFieldworks.js');
+  const state = map.createInitialMapObjects();
+  assert.equal(fieldPosts.length,5);
+  for(const site of fieldPosts) {
+    const nearby = state.props.filter(p => Math.hypot(p.x-site.x,p.z-site.z)<13);
+    const crate = nearby.find(p => p.kind==='crates');
+    assert.ok(crate?.ammoRemaining > 0 && map.getSpeedMultiplierAt(crate.x,crate.z,'infantry') > 0,site.name);
+    const baskets = nearby.filter(p => p.kind==='gabion');
+    assert.ok(baskets.length >= 4);
+    for (const p of baskets) {
+      assert.ok(sim.getCoverPreviewSpots(state,p.x,p.z).some(s => s.coverKind==='sandbag' && s.coverQuality==='high'));
+      assert.ok(!ew.earthworkAt(p.x,p.z));
+    }
+  }
 });

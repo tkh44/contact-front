@@ -6,9 +6,9 @@ import { SIM_TICK_RATE } from './simCore.js';
 const ink = '#101718';
 const paper = '#fff9e7';
 const font = '700 12px system-ui, sans-serif';
-const widths = new Map();
+const compactFont = '700 11px system-ui, sans-serif';
 const badgeFont = '700 10.5px system-ui, sans-serif';
-const badgeWidths = new Map();
+const widths = new Map();
 const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 const intersects = (a,b) => a.x < b.x+b.w+3 && a.x+a.w+3 > b.x && a.y < b.y+b.h+3 && a.y+a.h+3 > b.y;
 const roleNames = {
@@ -19,7 +19,7 @@ const roleNames = {
 
 const codes = {
   mortar_light: 'LM', mortar_medium: 'MM', at_gun: 'ATG', field_gun: 'FG',
-  officer_drone: 'HQ', infantry: 'RFL', breach: 'CQB', atgm: 'AT', btr: 'APC',
+  officer_drone: 'HQ', infantry: 'RFL', breach: 'CQB', atgm: 'ATGM', btr: 'APC',
   cavalry:'CAV', ifv: 'IFV', tank: 'MBT', scout: 'SCT', support: 'MG', recon: 'REC', engineer: 'ENG'
 };
 
@@ -41,20 +41,26 @@ export function describeTransportBadge(view, u, own) {
   return {loaded:true, seats, occupied, passengerId, passengerName, text:`${occupied}/${seats} · ${passengerName}`};
 }
 
-function measureBadge(ctx, {text, seats}) {
-  if (!badgeWidths.has(text)) {
-    ctx.font = badgeFont;
-    badgeWidths.set(text, Math.ceil(ctx.measureText(text).width));
-    ctx.font = font;
+function textWidth(ctx, face, text) {
+  let cache = widths.get(face);
+  if (!cache) widths.set(face, cache = new Map());
+  if (!cache.has(text)) {
+    ctx.font = face;
+    cache.set(text, Math.ceil(ctx.measureText(text).width));
   }
-  // Allow at least four pixels per pip, two between seats and six on either end.
-  return Math.max(badgeWidths.get(text), seats*6-2) + 12;
+  return cache.get(text);
 }
 
-function drawTransportBadge(ctx, x, y, w, {loaded, seats, occupied, text}, hot) {
+function badgeLabel(badge, compact) {
+  return compact ? badge.occupied+'/'+badge.seats : badge.text;
+}
+
+function drawTransportBadge(ctx, x, y, w, badge, hot, compact) {
+  const {loaded, seats, occupied} = badge;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x+.5,y+1.5,w-1,20,6);
+  if (compact) ctx.roundRect(x+.5,y+.5,w-1,15,2);
+  else ctx.roundRect(x+.5,y+1.5,w-1,20,6);
   ctx.fillStyle = loaded ? (hot ? '#10523c' : '#113a2f') : (hot ? '#d7e3e4' : '#192427');
   ctx.fill();
   ctx.lineWidth = 1;
@@ -63,15 +69,16 @@ function drawTransportBadge(ctx, x, y, w, {loaded, seats, occupied, text}, hot) 
   ctx.font = badgeFont;
   ctx.textAlign = 'center';
   ctx.fillStyle = loaded ? (hot ? '#ffffff' : '#eafff6') : (hot ? ink : '#b8d0d4');
-  ctx.fillText(text,x+w/2,y+8.3);
+  ctx.fillText(badgeLabel(badge,compact),x+w/2,y+(compact ? 6 : 8.3));
 
-  const step = Math.min(10,Math.floor((w-12+2)/seats));
-  const start = x + Math.round((w-(step*seats-2))/2);
+  const gap = compact ? 1 : 2;
+  const step = Math.min(10,Math.floor((w-(compact ? 4 : 12)+gap)/seats));
+  const start = x + Math.round((w-(step*seats-gap))/2);
   for (let i=0; i<seats; i++) {
     const px = start + i*step;
-    ctx.fillStyle = i<occupied ? (hot ? '#9cffd4' : '#67f5ba') : '#0a161aaa';
-    ctx.fillRect(px,y+15.8,step-2,3.2);
-    if (i>=occupied) {
+    ctx.fillStyle = i<occupied ? (hot ? '#9cffd4' : '#67f5ba') : compact ? '#648086' : '#0a161aaa';
+    ctx.fillRect(px,y+(compact ? 12 : 15.8),step-gap,compact ? 2 : 3.2);
+    if (!compact && i>=occupied) {
       ctx.strokeStyle = '#b8d0d480';
       ctx.strokeRect(px+.5,y+16.3,step-3,2.2);
     }
@@ -81,7 +88,7 @@ function drawTransportBadge(ctx, x, y, w, {loaded, seats, occupied, text}, hot) 
 
 // Search nearest to the unit first. If all nearby positions are busy, prefer
 // a free position further out to an overlapping or unclickable marker.
-export function placePlate(point, w, h, gap, screen, blocked, centers) {
+export function placePlate(point, w, h, gap, screen, blocked, centers, sideGap = gap) {
   if (w+6 > screen.w || h+6 > screen.h) return;
   const box = { x: 0, y: 0, w, h };
   let fallback;
@@ -103,8 +110,18 @@ export function placePlate(point, w, h, gap, screen, blocked, centers) {
       if (fit(point.x-w/2,y)) return box;
       for (const sign of [-1,1]) {
         if (fit(point.x-w/2+sign*w*.72,y)) return box;
-        const x = point.x + sign*gap - (sign < 0 ? w : 0);
+        const x = point.x + sign*sideGap - (sign < 0 ? w : 0);
         if ((i || side < 0) && fit(x,point.y-h/2+side*offset)) return box;
+      }
+    }
+    // A .72-width shift cannot clear another card on the same row.
+    // Fill adjacent columns before growing a long stack over the fight.
+    if (centers.length) {
+      for (const side of [-1,1]) {
+        const y = point.y + side * (gap + offset) - (side < 0 ? h : 0);
+        for (const sign of [-1,1]) {
+          if (fit(point.x-w/2+sign*(w+4),y)) return box;
+        }
       }
     }
   }
@@ -112,7 +129,7 @@ export function placePlate(point, w, h, gap, screen, blocked, centers) {
   // sacrificing a model centre or dropping a clickable unit altogether.
   for (let col=1; col<=4; col++) {
     for (const sign of [-1,1]) {
-      const x = point.x + sign*(gap+col*(w+4)) - (sign < 0 ? w : 0);
+      const x = point.x + sign*(sideGap+col*(w+4)) - (sign < 0 ? w : 0);
       for (let j=0; j<15; j++) {
         const dy = Math.ceil(j/2)*(j%2 ? -1 : 1)*(h+4);
         if (fit(x,point.y-h/2+dy)) return box;
@@ -120,6 +137,68 @@ export function placePlate(point, w, h, gap, screen, blocked, centers) {
     }
   }
   return fallback;
+}
+
+// Count neighbors on screen, including enemies. Even three squads at a
+// doorway can crowd one another when the rest of the map is out of view.
+function crowded(point, entries) {
+  let neighbors = 0;
+  for (const other of entries) {
+    if (other.point === point) continue;
+    if (Math.abs(other.point.x-point.x)<110 && Math.abs(other.point.y-point.y)<75 && ++neighbors===2) return true;
+  }
+  return false;
+}
+
+function drawLeader(ctx, point, radius, {x,y,w,h}, color, quiet) {
+  const tx = clamp(point.x,x,x+w);
+  const ty = clamp(point.y,y,y+h);
+  const distance = Math.max(1,Math.hypot(tx-point.x,ty-point.y));
+  const inset = Math.min(radius * .66,distance-1)/distance;
+  ctx.beginPath();
+  ctx.moveTo(point.x+(tx-point.x)*inset,point.y+(ty-point.y)*inset);
+  ctx.lineTo(tx,ty);
+  ctx.lineWidth = quiet ? 2 : 3;
+  ctx.strokeStyle = quiet ? '#10131388' : '#101313be';
+  ctx.stroke();
+  ctx.strokeStyle = quiet ? color+'ac' : color;
+  ctx.lineWidth = quiet ? 1 : 1.4;
+  ctx.stroke();
+}
+
+// The compact face sits inside a taller, collision-tested pointer target.
+// Keep leaders attached to the visible edge, including on side placements.
+function drawCard(ctx, {face,rec,label,callsign,color,hot,compact,threat,transportBadge,badgeWidth}) {
+  const {x,y,w,h} = face;
+  const u = rec.unitData;
+  const bar = compact ? 2 : 3;
+  const body = h-bar;
+  const chip = compact ? 20 : 26;
+  ctx.font = compact ? compactFont : font;
+  ctx.fillStyle = compact && threat && !hot ? color : '#05080890';
+  if (compact) ctx.fillRect(x-1,y-1,w+2,h+2);
+  else ctx.fillRect(x-2,y-1,w+4,h+4);
+  ctx.fillStyle = hot ? paper : compact ? '#101718e8' : ink;
+  ctx.fillRect(x,y,w,h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x+1,y+1,chip,body-2);
+  ctx.fillStyle = ink;
+  ctx.textAlign = 'center';
+  ctx.fillText(callsign,x+1+chip/2,y+body/2);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = hot ? ink : paper;
+  ctx.fillText(label,x+(compact ? 24 : 33),y+body/2);
+  if (transportBadge) drawTransportBadge(ctx,x+w-badgeWidth-2,y,badgeWidth,transportBadge,hot,compact);
+  const health = u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount;
+  ctx.fillStyle = '#384040';
+  ctx.fillRect(x,y+body,w,bar);
+  ctx.fillStyle = u.suppression > 55 || health < .3 ? '#ff603d' : color;
+  ctx.fillRect(x,y+body,Math.round(w*clamp(health,0,1)),bar);
+  if (rec.selected) {
+    ctx.strokeStyle = paper;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x-1,y-1,w+2,h+2);
+  }
 }
 
 export function drawUnitPlates(view, ctx, blocked, w, h) {
@@ -131,6 +210,12 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
   for (const rec of view._unitRecords.values()) {
     if (!rec.root.visible || rec.isDead || !rec.unitData || rec.unitData.carrierId) continue;
     const u = rec.unitData;
+    // Keep all enemy, convoy and warning cards. A quiet map still lets
+    // players inspect any friendly by pointing at its model or roster row.
+    if (view.quietLabels && u.faction === view.playerFaction && !rec.selected &&
+        u.id !== hovered && !u.isConvoy && u.moraleState === 'Stable' &&
+        !u.immobilized && !u.stunnedTicks && !u.assaultTicks && !u.breach &&
+        !u.boardTargetId && !u.abandoned && !(u.suppression > 55)) continue;
     const p = rec.displayCenter || rec.root.position;
     const point = view.worldToScreen(p.x,p.y+1,p.z);
     if (!point.visible || point.x < -6 || point.x > w+6 || point.y < -6 || point.y > h+6) continue;
@@ -143,34 +228,27 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
   }
   // Keep draw order stable across mouse movement. A hover must never move
   // or resize the button under the pointer.
-  entries.sort((a,b) => Number(b.rec.selected)-Number(a.rec.selected));
+  entries.sort((a,b) => Number(!!b.rec.selected)-Number(!!a.rec.selected));
   const plates = view._plateHits;
   plates.length = 0;
+  let reveal;
   ctx.save();
-  ctx.font = font;
   ctx.textBaseline = 'middle';
   for (const {rec, u, point, radius} of entries) {
     const own = u.faction === view.playerFaction;
     const color = u.isConvoy ? '#94f4d1' : u.faction === 'orelia' ? '#ffce4a' : '#ff7769';
     const callsign = u.isConvoy ? 'T'+u.truckNumber : own ? u.id.split('_').pop().padStart(2,'0') : 'EN';
-    let compact = view.camHeight >= 175 && !rec.selected;
-    if (!compact && !rec.selected && entries.length >= 9) {
-      let nearby = 0;
-      for (const entry of entries) {
-        if (Math.abs(entry.point.x-point.x)<105 && Math.abs(entry.point.y-point.y)<75 && ++nearby >= 4) {
-          compact = true;
-          break;
-        }
-      }
-    }
+    const compact = !rec.selected && (view.camHeight >= 175 || crowded(point,entries));
     // The useful moment to move is when the opposing squad is pinned.
     // Keep that visible at tactical zoom, without revealing hidden orders.
     const pressure = { Cowering:'Suppressed', Pinned:'Pinned', Panicked:'Panicked', Routed:'Routed' }[u.moraleState];
     const action = u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
       : u.immobilized ? 'Tracks out' + (u.stunnedTicks ? ' · Stun '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '') : u.stunnedTicks ? 'Stunned '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '';
-    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.boardTargetId ? 'Boarding' : u.holdFire ? 'Ambush' : '');
-    const tracked = !own && view._unitRecords.get(view.followId)?.unitData.autoTargetId === u.id;
-    const name = compact && !tracked ? (codes[u.variant || u.modelKey] || u.shortName) : unitLabel(u);
+    const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.assaultSupport?.hold || (u.assaultSupport && u.order==='IDLE') ? 'Covering' : u.abandoned ? 'Crew' : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.boardTargetId ? 'Boarding' : u.holdFire ? 'Ambush' : '');
+    const tracked = !own && view._unitRecords.get(view.followId)?.unitData?.autoTargetId === u.id;
+    const threat = !own && !u.isConvoy && (tracked || u.assaultTicks > 0 || u.firingRevealTicks > 0);
+    const role = unitLabel(u);
+    const name = compact && !tracked ? (codes[u.variant || u.modelKey] || role) : role;
     let label = name + (alert && (!compact || pressure || action || alert === 'Boarding') ? ' · ' + alert : '');
     if (u.isConvoy) {
       const {status,route,planned} = projectedDriver(u,view.plannedOrders || []);
@@ -178,56 +256,53 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
         route==='west' ? 'West' : route==='east' ? 'East' : 'Ready';
       label = (!planned && pumpLabel(u)) || (planned ? 'Plan · ' : 'Fuel · ')+driver;
     }
-    if (!widths.has(label)) widths.set(label, Math.ceil(ctx.measureText(label).width));
     const transportBadge = describeTransportBadge(view, u, own);
-    const badgeWidth = transportBadge ? measureBadge(ctx,transportBadge) : 0;
-    const plateWidth = widths.get(label) + 42 + (transportBadge ? badgeWidth + 2 : 0);
-    const box = placePlate(point, plateWidth, 26, radius + 7, screen, blocked, centers);
+    let badgeWidth = 0;
+    if (transportBadge) {
+      const text = textWidth(ctx,badgeFont,badgeLabel(transportBadge,compact));
+      // Minimum pitch for the row of seats, even on an empty eight-seater.
+      badgeWidth = compact ? Math.max(text+6,transportBadge.seats*3+3)
+        : Math.max(text+12,transportBadge.seats*6+10);
+    }
+    const plateWidth = textWidth(ctx,compact ? compactFont : font,label) +
+      (compact ? 28 : 42) + (badgeWidth ? badgeWidth+2 : 0);
+    const box = placePlate(point,plateWidth,compact ? 24 : 26,radius+(compact ? 4 : 7),screen,blocked,centers);
     if (!box) continue;
     blocked.push(box);
-    const {x,y,w:width,h:height} = box;
     const hot = rec.selected || hovered === u.id;
-    const tx = clamp(point.x,x,x+width);
-    const ty = clamp(point.y,y,y+height);
-    const distance = Math.max(1,Math.hypot(tx-point.x,ty-point.y));
-    const inset = Math.min(radius * .66,distance-1)/distance;
-    ctx.beginPath();
-    ctx.moveTo(point.x+(tx-point.x)*inset,point.y+(ty-point.y)*inset);
-    ctx.lineTo(tx,ty);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#101313be';
-    ctx.stroke();
-    ctx.strokeStyle = hot ? paper : color;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    plates.push({...box, rec, label, callsign, color, hot, transportBadge, badgeWidth});
-  }
+    const face = compact ? {...box,y:box.y+3,h:18} : box;
+    plates.push({...box, face, rec, label, callsign, color, hot, compact, threat, transportBadge, badgeWidth});
+    drawLeader(ctx,point,radius,face,hot ? paper : color,compact && !hot && !threat);
 
-  for (const {x,y,w,rec,label,callsign,color,hot,transportBadge,badgeWidth} of plates) {
-    const u = rec.unitData;
-    ctx.fillStyle = '#05080890';
-    ctx.fillRect(x-2,y-1,w+4,30);
-    ctx.fillStyle = hot ? paper : ink;
-    ctx.fillRect(x,y,w,26);
-    ctx.fillStyle = color;
-    ctx.fillRect(x+1,y+1,26,21);
-    ctx.fillStyle = ink;
-    ctx.textAlign = 'center';
-    ctx.fillText(callsign,x+14,y+11.5);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = hot ? ink : paper;
-    ctx.fillText(label,x+33,y+11.5);
-    if (transportBadge) drawTransportBadge(ctx,x+w-badgeWidth-2,y,badgeWidth,transportBadge,hot);
-    const health = u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount;
-    ctx.fillStyle = '#384040';
-    ctx.fillRect(x,y+23,w,3);
-    ctx.fillStyle = u.suppression > 55 || health < .3 ? '#ff603d' : color;
-    ctx.fillRect(x,y+23,Math.round(w*clamp(health,0,1)),3);
-    if (rec.selected) {
-      ctx.strokeStyle = paper;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x-1,y-1,w+2,28);
+    if (compact && hot) {
+      // Types such as IFV already use their full abbreviation at overview.
+      const fullName = name === role && u.shortName ? u.shortName : role;
+      const detail = u.isConvoy ? role+' · '+label : fullName+(alert ? ' · '+alert : '');
+      if (detail !== label || transportBadge?.loaded) {
+        const text = callsign+'  '+detail+(transportBadge?.loaded ? ' · '+transportBadge.text : '');
+        reveal = {text,color,anchor:{x:box.x+box.w/2,y:box.y+box.h/2},sideGap:box.w/2+4};
+      }
     }
   }
+
+  // Reserve the readout only after every button is placed. Map and roster
+  // hover share the same detail without moving any click or drag targets.
+  if (reveal) {
+    const {text,color,anchor} = reveal;
+    const box = placePlate(anchor,textWidth(ctx,font,text)+16,22,15,screen,blocked,centers,reveal.sideGap);
+    if (box) {
+      blocked.push(box);
+      drawLeader(ctx,anchor,0,box,paper,false);
+      ctx.fillStyle = ink;
+      ctx.fillRect(box.x,box.y,box.w,box.h);
+      ctx.fillStyle = color;
+      ctx.fillRect(box.x,box.y,3,box.h);
+      ctx.font = font;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = paper;
+      ctx.fillText(text,box.x+9,box.y+11);
+    }
+  }
+  for (const plate of plates) drawCard(ctx,plate);
   ctx.restore();
 }

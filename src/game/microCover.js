@@ -8,7 +8,7 @@ import { isInsideBuilding } from './buildingFootprint.js';
 import { windowSlots } from './garrison.js';
 import { parcels } from './farmland.js';
 
-const PROP_KIND = { sandbags: 'sandbag', jersey: 'jersey', wreck_truck: 'wreck', crates: 'crates' };
+const PROP_KIND = { gabion: 'sandbag', sandbags: 'sandbag', jersey: 'jersey', wreck_truck: 'wreck', crates: 'crates' };
 const DIRECTIONAL = new Set(['building_wall', 'sandbag', 'jersey', 'wreck', 'hedgerow']);
 const LOW_COVER = new Set([...DIRECTIONAL, 'crates', 'trench', 'crater', 'rubble']);
 const workSlots = EARTHWORKS.map(work => ({ work, slots: earthworkSpots(work) }));
@@ -249,6 +249,8 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
   const work = earthworkAt(center.x, center.z);
   if (work) {
     const positions = earthworkSpots(work);
+    // A long line can fit several teams. Fill the bays at the clicked end.
+    if (work.bays) positions.sort((a,b) => distanceSq(a,center)-distanceSq(b,center));
     return Array.from({ length: n }, (_, i) => {
       const p = positions[i % positions.length];
       return slot(p.x, p.z, work.kind, coverGrade(work.cover));
