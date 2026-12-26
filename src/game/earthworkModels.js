@@ -100,6 +100,26 @@ export function dressEarthworks(group) {
     batch.push({x:p.x,y,z:p.z,color,w,h,d,yaw,pitch,roll});
   };
   for (const w of EARTHWORKS) {
+    if (w.kind==='ditch') {
+      // Gravel in the wash and clumps of dry rushes on the damp banks.
+      // Reuse the spoil and timber batches. No extra scene nodes per plant.
+      for (let i=0;i<8*w.rx;i++) {
+        const u=(rand()-.5)*2*(w.rx-1), side=rand()<.5?-1:1;
+        const p=earthworkPoint(w,u,traverse(w,u)+side*rand()*.94);
+        const size=.05+rand()**2*.29;
+        part(rubble,p,choose([0x433e32,0x555045,0x3d4139,0x6b624a]),
+          size*1.56,size*.63,size,ground(p.x,p.z)+.015,rand()*3);
+        if (i%3) continue;
+        const bank=traverse(w,u)+side*(1.26+.58*rand());
+        for(let j=0;j<6;j++) {
+          const q=earthworkPoint(w,u+rand()*.42,bank+rand()*.2);
+          const h=.21+rand()*.49;
+          part(timber,q,choose([0x97804a,0x726c32,0xb59e61,0x807342]),
+            .052,h,.045,ground(q.x,q.z)+h*.34,rand()*3,(rand()-.5)*1.1);
+        }
+      }
+      continue;
+    }
     const cut=w.kind==='trench';
     if (cut) {
       const half=w.rx-1.8;

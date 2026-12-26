@@ -751,7 +751,7 @@ function naturalElevation(x,z) {
   return elev;
 }
 
-export function getElevationAt(x, z) {
+export function getElevationAt(x, z, state) {
   if (isLaurelGate) {
     const c = laurelGate.crossingAt(x, z);
     if (c && (c.kind === 'bridge' || c.footOnly)) return c.deckY;
@@ -760,6 +760,7 @@ export function getElevationAt(x, z) {
   if (isOnBridge(x, z)) {
     return getCrossingAt(x, z).deckY;
   }
+  if (state?.combatVersion===1) return naturalElevation(x,z)+excavation(x,z,null,0,state);
   return getGroundElevationAt(x, z);
 }
 

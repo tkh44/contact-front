@@ -21,7 +21,7 @@ function smokeAtKnob() {
   place(other,b.x+14,b.z);
   stepGameState(s,[order(d,'GARRISON')]);
   assert.equal(d.garrisonBuildingId,b.id);
-  s.smokes.push({x:b.x,z:b.z,radius:24,maxRadius:24,density:1,ttl:900,maxTtl:900});
+  s.smokes.push({x:b.x,z:b.z,radius:24,maxRadius:24,density:1,ttl:420,maxTtl:420});
   place(a,b.x,b.z+6);
   stepGameState(s);
   assert.ok(!a.entranceContact && !d.entranceContact);
@@ -83,8 +83,14 @@ test('contact survives the B3 ownership swap and expires even if smoke persists'
   assert.ok(!a.entranceContact && !d.entranceContact && !d.entranceExit);
   assert.equal(d.lastKnownPos.orelia?.tick,remembered);
   assert.ok(!d.spottedByOrelia);
-  s.smokes=[];
-  stepGameState(s);
+  // Let the cloud disperse on its own. The occupants must not regain a
+  // selectable contact until a real sight line opens again.
+  for(let i=0;i<900 && s.smokes.length;i++) {
+    stepGameState(s);
+    assert.ok(!d.entranceContact && !a.entranceContact);
+    if (d.spottedByOrelia) assert.ok(hasClearShot(s,a,d));
+  }
+  assert.equal(s.smokes.length,0);
   assert.ok(d.spottedByOrelia);
 });
 

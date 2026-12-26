@@ -1,11 +1,11 @@
 import { mapId } from './scenario.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { flagAt } from './objectiveOrders.js';
-import { earthworkAt, earthworkPoint, traverse } from './earthworks.js';
+import { EARTHWORKS, workAvailable, earthworkAt, earthworkPoint, traverse } from './earthworks.js';
 import { objectiveNames } from './commandPlan.js';
 import { garrisonSite, canEnter } from './garrison.js';
 import * as SimCore from './simCore.js';
-import { SETUP_ZONES, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
+import { BRIDGE_BOUNDS, PONTOON_BOUNDS, SETUP_ZONES, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
 
 // The plan arrays are mutated by undo. Cache a snapshot of the order
 // identities rather than the arrays, and keep tentative openings separate.
@@ -65,11 +65,75 @@ export function rallyOfficer(state, group, pending) {
     state.units.find(u=>u.isOfficer && group.includes(u));
 }
 
+// Show only the surveyed deck where a screen covers it. The overlay never
+// samples units or visibility, and stays quiet outside the cloud.
+export function drawSmokedDeck(ctx,smokes,project) {
+  if (mapId!=='siversk' || !smokes?.length) return;
+  for (const span of [BRIDGE_BOUNDS,PONTOON_BOUNDS]) {
+    const runs=[];
+    for (const smoke of smokes) {
+      const radius=smoke.radius||18;
+      const dx=Math.max(0,span.minX-smoke.x,smoke.x-span.maxX);
+      if (dx>=radius) continue;
+      const reach=Math.sqrt(radius*radius-dx*dx)+3;
+      const start=Math.max(span.minZ,smoke.z-reach),end=Math.min(span.maxZ,smoke.z+reach);
+      if (end>start) runs.push([start,end]);
+    }
+    if (!runs.length) continue;
+    runs.sort((a,b)=>a[0]-b[0]);
+    ctx.save();
+    ctx.beginPath();
+    let last=-Infinity;
+    for (const [start,end] of runs) {
+      if (end<=last) continue;
+      for (const x of [span.minX+.8,span.maxX-.8]) {
+        const a=project(x,Math.max(last,start),span.deckY);
+        const b=project(x,end,span.deckY);
+        if (a.visible===false && b.visible===false) continue;
+        ctx.moveTo(a.x,a.y);
+        ctx.lineTo(b.x,b.y);
+      }
+      last=end;
+    }
+    ctx.setLineDash([6,6]);
+    ctx.lineWidth=3;
+    ctx.strokeStyle='#17242bd0';
+    ctx.stroke();
+    ctx.lineWidth=1.25;
+    ctx.strokeStyle='#d2ece7e0';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function outlineWork(ctx,work,project,color,selected) {
+  ctx.save();
+  ctx.beginPath();
+  for (let i=0;i<=48;i++) {
+    const t=i/48, a=t*Math.PI*2;
+    const cut=work.kind!=='crater';
+    const x=work.rx*(cut ? 1-Math.abs(4*t-2) : Math.cos(a));
+    const z=cut ? traverse(work,x)+(t<=.5?1:-1)*work.rz : work.rz*Math.sin(a);
+    const p=earthworkPoint(work,x,z), v=project(p.x,p.z);
+    if (!i) ctx.moveTo(v.x,v.y); else ctx.lineTo(v.x,v.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle=color+(selected?'36':'1b');
+  ctx.fill();
+  ctx.lineWidth=selected?3.7:2.5;
+  ctx.strokeStyle='#112724bc';
+  ctx.stroke();
+  ctx.strokeStyle=color;
+  ctx.lineWidth=selected?1.8:1.1;
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
   if (state.phase !== 'battle' || !group.length) return;
   if (aim && (!mode || mode==='ATTACK_MOVE') && !aim.hoverUnitId && !aim.buildingId) {
     const flag=flagAt(state,aim.x,aim.z);
-    const work=earthworkAt(aim.x,aim.z);
+    const work=earthworkAt(aim.x,aim.z,state);
     const color='#9ceaca';
     if (flag && group.some(canEnter)) {
       const orders=planObjectiveDefense(state,flag,group.filter(u=>canEnter(u)||u.isVehicle),pending);
@@ -88,22 +152,10 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     }
     if (work && group.some(canEnter)) {
       const index=state.vls.findIndex(v=>controlsObjective(state,v,work));
-      const label=(work.kind==='trench'?'Trench':'Crater')+' · High cover'+
+      const label=(work.kind==='ditch'?'Drainage ditch · Medium cover':
+        work.kind==='trench'?'Trench · High cover':'Crater · High cover')+
         (index>=0 ? ' · Holds '+objectiveNames[index] : '');
-      ctx.save();
-      ctx.beginPath();
-      for (let i=0;i<=48;i++) {
-        const t=i/48, a=t*Math.PI*2;
-        const x=work.rx*(work.kind==='trench' ? 1-Math.abs(4*t-2) : Math.cos(a));
-        const z=work.kind==='trench' ? traverse(work,x)+(t<=.5?1:-1)*work.rz : work.rz*Math.sin(a);
-        const p=earthworkPoint(work,x,z), v=project(p.x,p.z);
-        if (i) ctx.lineTo(v.x,v.y); else ctx.moveTo(v.x,v.y);
-      }
-      ctx.closePath();
-      ctx.strokeStyle=color;
-      ctx.lineWidth=1.4;
-      ctx.stroke();
-      ctx.restore();
+      outlineWork(ctx,work,project,color,true);
       tag(project(work.x,work.z),label,color,false,33);
       return;
     }
@@ -116,6 +168,15 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     const color = protectedCount ? '#8cf4c4' : '#ffb273';
     ctx.save();
     const ford=mapId==='siversk' && state.fordVersion!==1 && isOnFord(aim.x,aim.z);
+    // Aiming Seek Cover reveals nearby positions without persistent icons.
+    const chosen=new Set(list.map(p=>earthworkAt(p.x,p.z,state)));
+    for (const work of EARTHWORKS) {
+      if (!workAvailable(work,state)) continue;
+      const selected=chosen.has(work);
+      if (!selected && (work.x-aim.x)**2+(work.z-aim.z)**2>(work.rx+65)**2) continue;
+      if (project(work.x,work.z).visible===false) continue;
+      outlineWork(ctx,work,project,selected?'#fcf3ae':work.kind==='ditch'?'#9fc7ed':'#8cf4c4',selected);
+    }
     if (!ford) perimeter(ctx,project,aim,SimCore.SEEK_COVER_RADIUS,color);
     const origin = project(aim.x,aim.z);
     let gap = 28;
@@ -136,7 +197,8 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     const text = !list.length ? (ford || isWaterAt(aim.x,aim.z) ? 'NO COVER IN WATER · CHOOSE BANK' : 'NO POSITION') :
       ford && protectedCount ? 'FORD · BANK COVER' : !protectedCount ? 'OPEN GROUND' :
       list.length > 1 ? protectedCount + ' / ' + list.length + ' IN COVER' :
-      (earthworkAt(list[0].x,list[0].z)?.kind.toUpperCase() || list[0].coverQuality.toUpperCase()) + ' COVER';
+      earthworkAt(list[0].x,list[0].z,state)?.kind==='ditch' ? 'DITCH · MEDIUM COVER' :
+      (earthworkAt(list[0].x,list[0].z,state)?.kind.toUpperCase() || list[0].coverQuality.toUpperCase()) + ' COVER';
     tag(origin,text,color,!protectedCount,ford ? 18 : gap);
     ctx.restore();
   } else if (!mode && officer) {

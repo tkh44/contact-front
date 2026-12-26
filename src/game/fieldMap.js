@@ -234,7 +234,8 @@ function drawTerrain(ctx, owner, project, W, H) {
         const p=earthworkPoint(w,x,traverse(w,x)+side*w.rz);
         return [p.x,p.z];
       });
-      path([...edge(-1),...edge(1).reverse()],'#342d24','#f4ce8d',1.5);
+      const ditch=w.kind==='ditch';
+      path([...edge(-1),...edge(1).reverse()],ditch?'#25372e':'#342d24',ditch?'#9ec7aa':'#f4ce8d',1.5);
     }
   }
   for (const b of state?.buildings || INITIAL_BUILDINGS) {

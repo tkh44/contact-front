@@ -874,3 +874,30 @@ test('dismounts spread from the friendly ramp without tracing an unseen enemy ca
   assert.ok(own.motion.every(m=>!m.leaving && Math.hypot(m.tx-m.x,m.tz-m.z)<.001));
   r._syncUnits({units:[]});
 });
+
+test('both working boats ground in the Siversk shoal and leave every crossing open',async()=>{
+  const {Group,Vector3}=await import('three');
+  const {getGroundElevationAt,getTerrainTypeAt}=require('./mapData.js');
+  const {addRiverCraft}=require('./riverCraft.js');
+  const group=new Group();
+  const dispose=addRiverCraft(group);
+  group.updateMatrixWorld(true);
+  assert.equal(group.children.length,2);
+  assert.equal(group.children[0].material,group.children[1].material);
+  const v=new Vector3();
+  for(const mesh of group.children) {
+    const {geometry}=mesh;
+    assert.ok(geometry.index.count<4000*3);
+    for(const attribute of Object.values(geometry.attributes))assert.ok(attribute.array.every(Number.isFinite));
+    let submerged=false,visible=false;
+    const p=geometry.attributes.position;
+    for(let i=0;i<p.count;i++){
+      v.fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);
+      assert.equal(getTerrainTypeAt(v.x,v.z),'water');
+      if(v.y<getGroundElevationAt(v.x,v.z))submerged=true;
+      if(v.y>.5)visible=true;
+    }
+    assert.ok(submerged && visible);
+  }
+  dispose();
+});

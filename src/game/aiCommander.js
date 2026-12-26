@@ -1,7 +1,7 @@
 import { PONTOON_BOUNDS, FORD_BOUNDS, clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { garrisonSite } from './garrison.js';
-import { isOrchard, isLaurelGate } from './scenario.js';
+import { isOrchard, isLaurelGate, mapId } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
@@ -274,6 +274,11 @@ function approach(state, group, goal) {
 function shift(ctx, from, to, reason, goal, candidates, limit = 2) {
   const {state, faction, cmds, busy, t} = ctx;
   const group = candidates.filter(u => available(ctx,u) && sectorOf(state,u) === from &&
+    // Finish an open pontoon crossing before recalling the scout car.
+    // The far bank is much closer than the centre once the car is on deck.
+    !(mapId === 'siversk' && ctx.reinforceFord && from === 'east' && u.variant === 'recon' &&
+      u.x > 215 && u.z * ctx.home < 60 && state.timeSec < 115 &&
+      ctx.front.east.flags.some(v => v.owner !== faction)) &&
     // The two crossings are a long march apart. Leave the far-bank
     // assault in place and redirect reserves from the near bank.
     !(to === 'west' && !isOrchard && !state.convoy && u.z * ctx.home < 0) &&
@@ -1175,6 +1180,9 @@ function planCommands(state, faction, opts = null) {
 
   // The patrol leaves first. Stage the main column's infantry while the
   // scouts move out, so loaded carriers can depart on the next signal.
+  // With a second team going west, commit the scout car to the far
+  // eastern objective. Otherwise keep it available for the main span.
+  const reinforceFord = ctx.reinforceFord = (state.seed & 1) === 0;
   const columnTick=14*SIM_TICK_RATE;
   const assembling = state.tick>=3*SIM_TICK_RATE && state.tick<3*SIM_TICK_RATE+35;
   if (!isOrchard && !state.convoy && (state.tick===1 || assembling || (state.tick>=columnTick && state.tick<columnTick+35))) {
@@ -1201,7 +1209,10 @@ function planCommands(state, faction, opts = null) {
       const covered = !isOnFord(goal.x,goal.z) && allies.some(a => a !== team && !a.isVehicle &&
         distance(a.waypoints.at(-1) || a, goal) <= goal.radius);
       const x = covered ? 12 : goal.x;
-      const z = covered ? ctx.home*66 : isOnFord(goal.x,goal.z) ? ctx.home*64 : goal.z;
+      // A supported assault unloads close to the water. A screening patrol
+      // uses the second line behind the bank, clear of the return lane.
+      const fordDrop = ctx.home * (reinforceFord ? 64 : 72);
+      const z = covered ? ctx.home*66 : isOnFord(goal.x,goal.z) ? fordDrop : goal.z;
       cmds.push({cmd:'ORDER_UNITS',faction,unitIds:car.passengerId ? [car.id] : [car.id,team.id],orderType:'RIDE',x,z});
     }
   }
@@ -1365,10 +1376,6 @@ function planCommands(state, faction, opts = null) {
   const birch = state.vls.find(v => v.id === 'vl7');
   const farmGuard = myUnits.find(u => u.variant === 'support') ||
     myUnits.find(u => u.modelKey === 'breach') || wing;
-  // Vary the opening without rerolling orders at every planning tick.
-  // One plan sends a second team west, the other commits the recon car
-  // to the highway rather than doubling up on the silo.
-  const reinforceFord = (state.seed & 1) === 0;
   const hasScout = allies.some(v => v.variant === 'scout');
   // Leave an independent east detail. Recon exploits the empty landing.
   // A second tank can follow if the highway still has its lead vehicle.
@@ -1456,6 +1463,19 @@ function planCommands(state, faction, opts = null) {
       continue;
     }
 
+    // On a split advance the point patrol reaches the near bank at a
+    // run. Screen the opposite bank as it slows to cross without the rifle
+    // wing. The smoke and the foot advance are ordinary, separate orders.
+    if (!reinforceFord && probeEast && u.variant === 'scout' &&
+        !t.sectorAssignments[u.id] && trestle && !trestle.owner && state.timeSec < 50) {
+      if (state.tick === 1 && !u.waypoints.length && u.z * ctx.home > 90 && Math.abs(u.x-trestle.x)<95) {
+        cmds.push({cmd:'ORDER_UNITS',faction,unitIds:[u.id],orderType:'FAST_MOVE',
+          x:trestle.x,z:ctx.home*48});
+        continue;
+      }
+      if (distance(u,trestle) < 55 && !cmds.some(c => c.strikeKind === 'smoke'))
+        supportSmoke(ctx,{x:trestle.x,z:-ctx.home*60});
+    }
     // Secure the open landing first, then turn in on the far objective.
     // Cross on the low bridge rather than taking the shorter path via the
     // highway. A spotted raiding party changes the first stop to our bank.

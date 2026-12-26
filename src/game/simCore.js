@@ -1,3 +1,4 @@
+import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
 import { planAssaultSupport } from './assaultSupport.js';
@@ -760,7 +761,7 @@ function evaluateUnitCover(state, unit) {
 // Temporary pose bonuses are applied separately after arrival.
 function infantryCoverAt(state, x, z) {
   const terr = getTerrainTypeAt(x, z);
-  let cov = Math.max(TERRAIN_COVER[terr] ?? 0.12, earthworkAt(x,z)?.cover ?? 0);
+  let cov = Math.max(TERRAIN_COVER[terr] ?? 0.12, earthworkAt(x,z,state)?.cover ?? 0);
 
   // Check nearby cover props, craters, or rubbled buildings
   for (let i = 0; i < state.props.length; i++) {
@@ -832,7 +833,7 @@ export function seekCoverPoints(state, group, x, z) {
       const found = coverQuality !== 'open';
       // In an empty field preserve the exact click instead of wandering
       // off in search of a marginally better patch of open terrain.
-      const work=earthworkAt(px,pz);
+      const work=earthworkAt(px,pz,state);
       // Prefer the floor of the position over its exposed lip.
       const score = (found ? cover : 0) - distance * .008 - (work ? Math.hypot(px-work.x,pz-work.z)*.004 : 0);
       sites.push({ score, point:{x:px, z:pz, cover, coverQuality, found} });
@@ -841,9 +842,9 @@ export function seekCoverPoints(state, group, x, z) {
   sites.sort((a,b) => b.score - a.score);
   for (const unit of squads) {
     const site = sites.find(({point}) => {
-      const work=earthworkAt(point.x,point.z);
+      const work=earthworkAt(point.x,point.z,state);
       return ![...result.values()].some(p=>dist2D(point.x,point.z,p.x,p.z)<6 ||
-        (work && earthworkAt(p.x,p.z)===work));
+        (work && earthworkAt(p.x,p.z,state)===work));
     });
     if (site) result.set(unit.id, site.point);
   }
@@ -1075,7 +1076,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     mobility: def.mobility,
     cost: def.cost,
     x: ux,
-    y: getElevationAt(ux, uz),
+    y: getElevationAt(ux, uz,state),
     z: uz,
     vx: 0,
     vz: 0,
@@ -1258,6 +1259,12 @@ function fordRules(opts) {
   return {fordVersion:legacy || opts.fordVersion===1 ? 1 : 2};
 }
 
+// Earlier ruleset 3 tapes record the same F order with lower pressure against
+// earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
+function combatRules(opts) {
+  return {combatVersion: opts.combatVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2)};
+}
+
 export function createGameState(opts = {}) {
   const {
     seed = 2026,
@@ -1273,6 +1280,7 @@ export function createGameState(opts = {}) {
   const state = {
     version: 1,
     ...fordRules(opts),
+    ...combatRules(opts),
     mapId: isOrchard || isAxle || isLaurelGate ? mapId : 'map01',
     mapName,
     ...(isLaurelGate ? { breakthrough: createBreakthroughState(seed) } : {}),
@@ -1526,7 +1534,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
 
   // Flat moves retain the fast direct route. On a significant climb or
   // descent compare travel costs even if a straight line is technically legal.
-  const gradeRoute = isLaurelGate && Math.abs(getElevationAt(start.x, start.z) - getElevationAt(goal.x, goal.z)) > 6;
+  const gradeRoute = isLaurelGate && Math.abs(getElevationAt(start.x, start.z,state) - getElevationAt(goal.x, goal.z,state)) > 6;
   if (!gradeRoute && clear(start, goal)) return [goal];
   const mask = getBuildingMask(pad);
   const lgGrid = isLaurelGate ? getLgPassableGrid(mobility, traversable) : null;
@@ -1754,7 +1762,7 @@ function ungarrisonUnit(state, unit) {
   }
   unit.garrisonBuildingId = unit.garrisonedBuildingId = null;
   unit.windowYaw = null;
-  unit.y = getElevationAt(unit.x, unit.z);
+  unit.y = getElevationAt(unit.x, unit.z,state);
 }
 
 function rejectOrder(state, unit, reason, targetUnitId = null, buildingId = null, details = {}) {
@@ -2074,7 +2082,7 @@ function unloadTeams(state,vehicle,emergency,teamId=null) {
     team.carrierId=null;
     team.boardTargetId = null;
     vehicle.autoDeploy=false;
-    team.x=x; team.z=z; team.y=getElevationAt(x,z);
+    team.x=x; team.z=z; team.y=getElevationAt(x,z,state);
     team.hullYaw=team.targetFacingYaw=vehicle.hullYaw;
     if (emergency) team.suppression=Math.max(70,team.suppression);
     evaluateUnitCover(state, team);
@@ -2419,7 +2427,7 @@ function placeUnitInDeploy(state, unit, x, z, facingYaw, opts = {}) {
     unit.garrisonBuildingId = unit.garrisonedBuildingId = b.id;
     unit.x = b.x;
     unit.z = b.z;
-    unit.y = getElevationAt(b.x, b.z) + Math.min(7.5, b.stories * 2.1);
+    unit.y = getElevationAt(b.x, b.z,state) + Math.min(7.5, b.stories * 2.1);
     unit.windowYaw = unit.hullYaw = unit.turretYaw = unit.targetFacingYaw = yaw;
     if (!sameRoom) {
       unit.deployProne = false;
@@ -2433,7 +2441,7 @@ function placeUnitInDeploy(state, unit, x, z, facingYaw, opts = {}) {
   } else {
     unit.x = x;
     unit.z = z;
-    unit.y = getElevationAt(x, z);
+    unit.y = getElevationAt(x, z,state);
     if (Number.isFinite(facingYaw)) {
       unit.hullYaw = unit.turretYaw = unit.targetFacingYaw = normalizeAngle(facingYaw);
       if (unit.crewWeapon) unit.weaponYaw = unit.hullYaw;
@@ -2476,7 +2484,7 @@ export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
   return {
     valid, reason, reasonText: DEPLOY_REASONS[reason] ?? null, inSetupZone, clamped,
     clampedX: clamped.x, clampedZ: clamped.z,
-    x: valid ? copy.x : x, y: valid ? copy.y : getElevationAt(x, z), z: valid ? copy.z : z,
+    x: valid ? copy.x : x, y: valid ? copy.y : getElevationAt(x, z,state), z: valid ? copy.z : z,
     facingYaw: valid ? copy.hullYaw : facingYaw,
     buildingId, garrisonBuildingId: buildingId, coverSpots,
     cover: valid ? copy.cover : 0, coverQuality: valid ? copy.coverQuality : 'open',
@@ -2679,7 +2687,7 @@ function processCommands(state, commands) {
         strikeKind,
         caliberMm,
         x: pos.x,
-        y: getElevationAt(pos.x, pos.z),
+        y: getElevationAt(pos.x, pos.z,state),
         z: pos.z,
         impactDelaySec: delaySec + delayTicks / SIM_TICK_RATE
       });
@@ -3069,7 +3077,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
   let target = point;
   if (!direct) {
     const building = state.buildings.find(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, point.x, point.z));
-    target = { x:point.x, z:point.z, y:getElevationAt(point.x,point.z),
+    target = { x:point.x, z:point.z, y:getElevationAt(point.x,point.z,state),
       garrisonBuildingId:building?.id, area:true, isVehicle:false };
     if (building?.kind==='bunker') target.bunker=true;
   }
@@ -3114,7 +3122,7 @@ function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
     smokeId,
     faction,
     x,
-    y: getElevationAt(x, z),
+    y: getElevationAt(x, z,state),
     z,
     radius,
     durationSec
@@ -3188,7 +3196,7 @@ export function sampleDeployLosArc(state, originX, originZ, centerYaw, range = 2
   const half = Math.max(.02, Math.min(Math.PI, Number(halfAngleRad) || Math.PI * .35));
   const b = opts.garrisonBuildingId && state.buildings.find(item => item.id === opts.garrisonBuildingId);
   const originY = Number.isFinite(opts.originY) ? opts.originY :
-    b ? getElevationAt(b.x, b.z) + Math.min(7.5, b.stories * 2.1) : getElevationAt(originX, originZ);
+    b ? getElevationAt(b.x, b.z,state) + Math.min(7.5, b.stories * 2.1) : getElevationAt(originX, originZ,state);
   const viewer = { x: originX, z: originZ, y: originY, garrisonBuildingId: opts.garrisonBuildingId || null };
   const result = [];
   // Clip the ray parameter, keeping both coordinates on the chosen bearing.
@@ -3205,7 +3213,7 @@ export function sampleDeployLosArc(state, originX, originZ, centerYaw, range = 2
       edgeDistance(originX, dx, MAP_BOUNDS.minX, MAP_BOUNDS.maxX),
       edgeDistance(originZ, dz, MAP_BOUNDS.minZ, MAP_BOUNDS.maxZ)));
     const endX = originX + dx * rayRange, endZ = originZ + dz * rayRange;
-    const target = { x: endX, z: endZ, y: getElevationAt(endX, endZ), garrisonBuildingId: null };
+    const target = { x: endX, z: endZ, y: getElevationAt(endX, endZ,state), garrisonBuildingId: null };
     const block = shotBlockPoint(state, viewer, target);
     const hitX = block?.x ?? endX, hitZ = block?.z ?? endZ;
     result.push({ yaw, endX, endZ, hitX, hitZ, rayRange, clearDist: dist2D(originX, originZ, hitX, hitZ),
@@ -3229,14 +3237,14 @@ function shotObstruction(state, viewer, target, hit = null) {
     hit.t = Math.min(hit.t,Math.max(0,projected-delta));
   }
 
-  const viewerElev = (viewer.y ?? getElevationAt(viewer.x,viewer.z)) + 2.2;
-  const targetElev = (target.y ?? getElevationAt(target.x,target.z)) + 2.0;
+  const viewerElev = (viewer.y ?? getElevationAt(viewer.x,viewer.z,state)) + 2.2;
+  const targetElev = (target.y ?? getElevationAt(target.x,target.z,state)) + 2.0;
   for (const b of state.buildings) {
     if (b.passable || b.state === 'rubbled') continue;
     if (viewer.garrisonBuildingId === b.id || target.garrisonBuildingId === b.id) continue;
     if (!segmentIntersectsBox2D(viewer.x,viewer.z,target.x,target.z,b,0,sample)) continue;
     const t = Math.max(0, Math.min(1, ((b.x - viewer.x) * dx + (b.z - viewer.z) * dz) / rayLengthSq));
-    if (b.height + getElevationAt(b.x, b.z) < viewerElev + t * (targetElev - viewerElev)) continue;
+    if (b.height + getElevationAt(b.x, b.z,state) < viewerElev + t * (targetElev - viewerElev)) continue;
     if (!hit) return 'BLOCKED';
     hit.t = Math.min(hit.t,sample.t);
   }
@@ -3559,7 +3567,7 @@ function brakeUnit(state, unit) {
     unit.vz *= factor;
     unit.x = x;
     unit.z = z;
-    unit.y = getElevationAt(x, z);
+    unit.y = getElevationAt(x, z,state);
   }
 }
 
@@ -3683,7 +3691,7 @@ function updateUnitMovement(state, unit) {
       unit.z = b.z;
       if (!unit.autoTargetId && Number.isFinite(unit.windowYaw))
         unit.hullYaw = rotateToward(unit.hullYaw,unit.windowYaw,4.5*SIM_DT);
-      unit.y = getElevationAt(b.x, b.z) + Math.min(7.5, b.stories * 2.1);
+      unit.y = getElevationAt(b.x, b.z,state) + Math.min(7.5, b.stories * 2.1);
       unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
       return;
     }
@@ -3843,7 +3851,7 @@ function updateUnitMovement(state, unit) {
         unit.speed = 0;
         unit.x = bTarget.x;
         unit.z = bTarget.z;
-        unit.y = getElevationAt(bTarget.x, bTarget.z) + Math.min(7.5, bTarget.stories * 2.1);
+        unit.y = getElevationAt(bTarget.x, bTarget.z,state) + Math.min(7.5, bTarget.stories * 2.1);
         return;
       }
       // Full or hostile garrison. Hold outside, never walk through the wall.
@@ -3863,7 +3871,7 @@ function updateUnitMovement(state, unit) {
     if (coverStop) {
       unit.x = wp.x;
       unit.z = wp.z;
-      unit.y = getElevationAt(wp.x, wp.z);
+      unit.y = getElevationAt(wp.x, wp.z,state);
     }
     if (typeof wp.facingYaw === 'number' && Number.isFinite(wp.facingYaw)) {
       unit.targetFacingYaw = wp.facingYaw;
@@ -4051,7 +4059,7 @@ function updateUnitMovement(state, unit) {
   unit.speed = Math.hypot(unit.vx, unit.vz);
   unit.x = clamped.x;
   unit.z = clamped.z;
-  unit.y = getElevationAt(unit.x, unit.z);
+  unit.y = getElevationAt(unit.x, unit.z,state);
 
   if (!unit.isVehicle) {
     unit.pose = unit.moraleState === 'Pinned' || activeOrder === 'SNEAK' ? 'prone' : isSprint && unit.speed > 2.6 ? 'sprint' : terrType === 'ford' ? 'crouched' : 'standing';
@@ -4114,7 +4122,7 @@ function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacke
       faction: target.faction,
       soldierId: victim.id,
       x: victim.worldX,
-      y: getElevationAt(victim.worldX, victim.worldZ),
+      y: getElevationAt(victim.worldX, victim.worldZ,state),
       z: victim.worldZ,
       remainingAlive: target.aliveCount
     });
@@ -4313,7 +4321,7 @@ function damageBuilding(state,b,amount) {
   else if (stage>=2) b.state='cutaway2';
   state.events.push({
     type:stage===4 ? 'BUILDING_RUBBLED' : 'BUILDING_DAMAGED',
-    buildingId:b.id, name:b.name, x:b.x, y:getElevationAt(b.x,b.z), z:b.z,
+    buildingId:b.id, name:b.name, x:b.x, y:getElevationAt(b.x,b.z,state), z:b.z,
     width:b.width, depth:b.depth, prevState, state:b.state, stage, condition:buildingCondition(b)
   });
 }
@@ -4349,14 +4357,14 @@ function evacuateBuilding(state,u,hit) {
   hit.exit=exit;
   u.x=exit?.x ?? b.x;
   u.z=exit?.z ?? b.z;
-  u.y=getElevationAt(u.x,u.z);
+  u.y=getElevationAt(u.x,u.z,state);
   u.fireOrder=u.targetUnitId=u.autoTargetId=null;
   // Direct fire can arrive after this tick's formation pass.
   evaluateUnitCover(state,u);
 }
 
 function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind, attacker = null) {
-  const y = getElevationAt(x, z);
+  const y = getElevationAt(x, z,state);
   state.factions[faction].stats.explosionsCaused += 1;
 
   state.events.push({
@@ -4509,7 +4517,12 @@ function suppressArea(state, unit, point, damage, suppression) {
     const weight = 1 - .7 * d / 12;
     // A full rifle squad can keep heads down with deliberate area fire.
     // A braced gun team already delivers stronger, more frequent bursts.
-    const pressure = unit.modelKey === 'infantry' && !unit.variant ? 1.65 : 1.2;
+    const rifle = unit.modelKey === 'infantry' && !unit.variant;
+    // Concentrate deliberate fire on the occupied parapet or windows until
+    // heads go down. Keep ordinary cover, casualty and recovery rules intact.
+    const parapet = rifle && state.combatVersion >= 2 && other.suppression < 64 &&
+      (other.garrisonBuildingId || earthworkAt(other.x,other.z,state)?.kind === 'trench');
+    const pressure = parapet ? 2.45 : rifle ? 1.65 : 1.2;
     applyInfantryDamage(state,other,damage * .28 * weight,suppression * pressure * weight,unit);
   }
 }
@@ -4581,7 +4594,7 @@ function updatePiece(state, u, def) {
   state.projectiles.push({
     id, faction:u.faction, kind:u.crewWeapon, smoke, attackerId:u.id, typeId:u.typeId,
     x:u.x, y:startY, z:u.z, startX:u.x, startY, startZ:u.z, vx:0, vy:0, vz:0,
-    aimX:dest.x, aimZ:dest.z, endY:getElevationAt(dest.x,dest.z) + (mortar ? 0 : 1.2),
+    aimX:dest.x, aimZ:dest.z, endY:getElevationAt(dest.x,dest.z,state) + (mortar ? 0 : 1.2),
     ttl:durationTicks, durationTicks, arc:mortar ? 14 + solution.flightSeconds * 6 : .65,
     armorPiercing:u.variant === 'at_gun' && point.isVehicle, radius:solution.radius
   });
@@ -4655,7 +4668,7 @@ function updateCrewGuard(state,u) {
   u.guardYaw=Math.atan2(target.x-x,target.z-z);
   u.firingRevealTicks=Math.max(u.firingRevealTicks,2*SIM_TICK_RATE);
   recordShots(state,u,target,2);
-  const y=getElevationAt(x,z)+1, hit=nextRand(state)<.44;
+  const y=getElevationAt(x,z,state)+1, hit=nextRand(state)<.44;
   state.events.push({type:'MUZZLE_FLASH',unitId:u.id,faction:u.faction,weaponKind:'rifle',
     soldierIndex:guard.index,x,y,z,yaw:u.guardYaw,intensity:.35},
     {type:'TRACER',unitId:u.id,faction:u.faction,weaponKind:'rifle',fromX:x,fromY:y,fromZ:z,
@@ -4734,7 +4747,7 @@ function throwGrenade(state, unit, target, dist) {
   state.projectiles.push({
     id:'proj_'+state.nextEntityId++, kind:'grenade', faction:unit.faction, attackerId:unit.id,
     x:unit.x, y:startY, z:unit.z, startX:unit.x, startY, startZ:unit.z, vx:0, vy:0, vz:0,
-    aimX:x, aimZ:z, endY:getElevationAt(x,z)+(house ? 1.45 : .15), buildingId:house?.id,
+    aimX:x, aimZ:z, endY:getElevationAt(x,z,state)+(house ? 1.45 : .15), buildingId:house?.id,
     ttl:durationTicks, durationTicks, arc:house ? 1.25 : 2.2, radius
   });
   unit.grenades--;
@@ -5095,7 +5108,7 @@ function updateUnitCombat(state, unit) {
         kind: 'tank_ap',
         faction: unit.faction,
         x: ix,
-        y: hit ? targetY : getElevationAt(ix,iz),
+        y: hit ? targetY : getElevationAt(ix,iz,state),
         z: iz,
         radius: hit ? 3 : 1.5,
         intensity: hit ? .65 : .35,
@@ -5258,7 +5271,7 @@ function updateUnitCombat(state, unit) {
     soldierIndex: shooter.index,
     weaponKind: shooter.role === 'mg' ? 'mg' : 'rifle',
     x: sx,
-    y: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz)) + 1.2,
+    y: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz,state)) + 1.2,
     z: sz,
     yaw: aimYaw,
     intensity: 0.45
@@ -5269,7 +5282,7 @@ function updateUnitCombat(state, unit) {
     unitId: unit.id,
     weaponKind: 'rifle',
     fromX: sx,
-    fromY: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz)) + 1.2,
+    fromY: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz,state)) + 1.2,
     fromZ: sz,
     toX: tx,
     toY: targetY,
@@ -5344,7 +5357,7 @@ function stepProjectiles(state) {
     p.y += p.vy * SIM_DT;
     p.z += p.vz * SIM_DT;
 
-    const groundY = getElevationAt(p.x, p.z);
+    const groundY = getElevationAt(p.x, p.z,state);
     if (p.ttl <= 0 || p.y <= groundY) {
       state.events.push({
         type: 'EXPLOSION',
@@ -5433,7 +5446,7 @@ function stepVictoryLocationsAndWinConditions(state) {
         // A settled team covering the approach can edge out equal numbers
         // in the road. Pinning it or forcing it to turn removes that edge.
         const defending = !u.isVehicle && u.speed<=.35 && !u.waypoints.length &&
-          u.moraleState==='Stable' && (u.garrisonBuildingId || earthworkAt(u.x,u.z)) && watching(u,vl);
+          u.moraleState==='Stable' && (u.garrisonBuildingId || earthworkAt(u.x,u.z,state)) && watching(u,vl);
         const weight = u.isVehicle ? 1.4 : 1.0 + u.aliveCount * .18 + (defending ? .45 : 0);
         if (u.faction === 'orelia') oPresence += weight;
         else sPresence += weight;
@@ -5682,6 +5695,7 @@ export function stepGameState(state, commands = []) {
   }
 
   stepProjectiles(state);
+  updateFences(state);
   if (state.tick % SIM_TICK_RATE === 0) stepFactionTactics(state);
   stepVictoryLocationsAndWinConditions(state);
 
@@ -5850,6 +5864,7 @@ export function createReplayRecorder(initialOpts = {}) {
   const cleanOpts = {
     mapId, ruleset: RULESET_VERSION,
     ...fordRules(initialOpts),
+    ...combatRules(initialOpts),
     ...(isAxle ? {axleVersion:2} : {}),
     seed: (initialOpts.seed ?? 2026) >>> 0,
     playerFaction: initialOpts.playerFaction || 'orelia',

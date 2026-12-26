@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { finishEquipment } from './equipmentFinish.js';
 import { sensorParts, chassisParts, bustleParts } from './vehicleKits.js';
+import { buildPaddocks } from './fenceModels.js';
 import { orchardRows } from './farmland.js';
 import { clearPlantingSite, hedgeAt, hedgePlants } from './hedges.js';
 import { nearEarthwork } from './earthworks.js';
@@ -294,6 +295,32 @@ function leafTexture(pine) {
         pine ? 1.17 + rand() * 1.65 : 1.5 + rand() * 2.7, 2.4 + rand() * 3.2, value);
     }
   }
+  // Maples carry broad, lobed leaves on forked shoots. Hemlock needles
+  // taper in pairs. Keep small holes between sprigs so the dark interior
+  // of the crown reads through its sunlit edge when the camera is close.
+  if(isLaurelGate) {
+    for(let i=0;i<26;i++) {
+      const side=i%2?1:-1,base=10+i*8.3;
+      const extent=(pine?109-base*.37:104*sin(Math.PI*(base+18)/272))*(.56+.49*rand());
+      const rise=24+rand()*31;
+      for(let j=0;j<23;j++) {
+        const t=j/23,dx=extent*t*side,dz=rise*t;
+        const x=128+dx,y=base+dz,dir=j%2?1:-1;
+        const value=121+rand()*125;
+        if(pine) {
+          for(let k=0;k<6;k++)dab(x+side*k*1.17,y+k*dir*1.35,.99,1.22,value);
+        } else {
+          const tx=x+side*(4+rand()*6),ty=y+dir*(3+rand()*8);
+          const w=2+rand()*2.2;
+          dab(tx,ty,w*1.11,w,value);
+          dab(tx+w*.93*side,ty+dir*w*.85,w*.51,w*.91,value*.95);
+          dab(tx+w*side,ty-dir*w*.24,w*.85,w*.51,value*.82);
+          dab(tx-w*.22*side,ty+dir*w,w*.64,w*.83,value*.89);
+          dab(tx-w*.2,ty,w*.34,.72,value*.52);
+        }
+      }
+    }
+  }
   const map = new THREE.DataTexture(bytes, size, size);
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
@@ -356,7 +383,7 @@ function mountainTree(evergreen, map) {
         if (cos(angle) < -.3 && rand() < .4) continue;
         const base = leader(.19 + .81 * t + .04 * rand());
         const reach = (2.8 - 2.32 * t) * (.74 + .43 * rand()) * (1 + .18 * sin(5 * tier));
-        const shade = new THREE.Color(siversk ? 0x64735a : 0x557768).multiplyScalar(.52 + .65 * t + .35 * rand());
+        const shade = new THREE.Color(siversk ? 0x64735a : isLaurelGate ? 0x677a62 : 0x557768).multiplyScalar(.52 + .65 * t + .35 * rand());
         crown.spray(base, angle, reach, .45 * reach, -.92 * reach + .95 * t,
           -.57 * reach, shade, rand() * .72 - .36);
       }
@@ -374,7 +401,7 @@ function mountainTree(evergreen, map) {
         const angle = a + side * .77;
         const tip = fork.clone().add(new THREE.Vector3(cos(angle) * reach * .72, .45 + rand(), sin(angle) * reach * .72));
         trunk.stem(fork, tip, .082, .018, bark, 3);
-        const shade = new THREE.Color(isOrchard ? 0x9fb969 : siversk ? 0x9e945f : 0xb69968).multiplyScalar(.54 + .6 * t + .45 * rand());
+        const shade = new THREE.Color(isOrchard ? 0x9fb969 : siversk ? 0x9e945f : isLaurelGate ? 0xaf9f78 : 0xb69968).multiplyScalar(.54 + .6 * t + .45 * rand());
         for (let j = 0; j < 4; j++) {
           const length = 1.24 + rand() * .86;
           crown.spray(tip, angle + j * 1.59, length, .79 + .42 * rand(), 1.58 + rand(),
@@ -800,25 +827,7 @@ export function buildWorldDressing(kit, group) {
     }
   }
 
-  // Damaged waist-high timber fences delineate paddocks on the open approaches.
-  for (const sign of [-1, 1]) {
-    const paddocks = isAxle
-      ? [[-32,114,14],[38,178,10],[133,74,8],[-159,111,15],[215,66,11]] : isOrchard
-      ? [[-49,11,14],[58,12,15],[-99,119,19],[131,32,10],[-197,58,23],[162,175,8]]
-      : [[-34,179,15],[33,249,14],[-57,251,9],[53,174,13],[-122,190,15]];
-    for (const [x, start, bays] of paddocks) {
-      for (let i = 0; i < bays; i++) {
-        const z = sign * (start + i * 2.65);
-        if (rand() < .13 || !clearPlantingSite(x, z, 1)) continue;
-        const y = ground(x, z);
-        piece(x, y + .52, z, .17, 1.22, .16, 0x634e39, 0, (rand() - .5) * .16);
-        if (i === bays - 1) continue;
-        for (const h of [.43, .88]) {
-          if (rand() > .16) piece(x + .1, y + h, z + sign * 1.325, .06, .16, 2.66, 0x958165, 0, rand() < .1 ? -.21 : .01);
-        }
-      }
-    }
-  }
+  kit.syncPaddocks=buildPaddocks(group,rand);
 
   // Broken masonry, splintered planks, oily wheel stops and spent tread pads
   // gather around actual sim cover. Keep the road centre clear for vehicles.

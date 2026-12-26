@@ -478,6 +478,24 @@ export function addSettlement(THREE, worldGroup, map, kit) {
     }
   }
 
+  // Rows of pollarded trees along the town boundary. Use underplanting
+  // and groups of three beside the back lanes, with breaks at every gate.
+  // Keep the market forecourt and the road silhouettes open at a distance.
+  for(const [left,right,top,bottom,use] of yards) {
+    if(top>0 || use==='market') continue;
+    for(const side of [-1,1]) {
+      for(let x=left+5; x<right-3; x+=5.3+random()*4) {
+        const z=(side<0?top+3.4:bottom-3.4)+random()-.5;
+        const w=.72+random()*.29;
+        if(!nearRoad(map,x,z,3.9*w,3.9*w,.35))plant(x,z,.62+random()*.35,w);
+        for(let i=0;i<4;i++) plant(x-3+i*1.66,z+side*(.7+random()*.9),.12+random()*.08,.35+random()*.18);
+      }
+    }
+    for(let j=0;j<9;j++) {
+      const x=left+5+random()*(right-left-10),z=top+7+random()*(bottom-top-14);
+      if(!nearRoad(map,x,z,3.8,3.8,.4))plant(x,z,.58+random()*.37,.76+random()*.23);
+    }
+  }
   function batch(name, geometry, material, entries) {
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     const tint = new THREE.Color();

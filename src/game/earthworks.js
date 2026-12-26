@@ -19,6 +19,9 @@ const vale = [
   crater(-23,122,4.1,.45), crater(-71,144,3.2,-.9),
   crater(-181,19,5.1,-.23), crater(74,138,4.4,.54)
 ];
+// Shallow cuts alongside the farm tracks. Unlike fighting trenches these
+// have a gradual grass bank, no timber lining and only partial protection.
+const ditch=(x,z,rx,yaw)=>({kind:'ditch',x,z,rx,rz:1.56,yaw,cover:.38});
 const span = [
   trench(-25,-106,10,.09), trench(36,-55,11.2,.18),
   trench(31,88,12,-.16), trench(-61,61,12,.21),
@@ -45,7 +48,9 @@ const span = [
   crater(-325,60,3.65,.34), crater(-296,98,4.8,-.25),
   crater(-328,-61,3.7,.41), crater(-253,-77,4.3,.3),
   crater(181,-114,4.6,-.52), crater(292,-88,4,.17),
-  crater(-168,118,5,.42), crater(-139,94,3.8,-.71)
+  crater(-168,118,5,.42), crater(-139,94,3.8,-.71),
+  ditch(-299,144,16,1.54), ditch(-299,-196,11.5,1.60),
+  ditch(290,-113,11.5,1.56), ditch(293,202,13,1.48)
 ];
 
 // Broken Axle. Broken defensive lines cover the road shoulders and the
@@ -87,7 +92,7 @@ export const EARTHWORKS=Object.freeze(workList.map((w,i)=>{
   const c=Math.cos(w.yaw),s=Math.sin(w.yaw);
   // Index the whole slope plus one terrain cell so local subdivision can
   // run before fine vertices exist. Most map queries never enter a bin.
-  const extent=w.kind==='trench'?w.rx+13:w.rx*2+8;
+  const extent=w.kind!=='crater'?w.rx+13:w.rx*2+8;
   const work=Object.freeze({...w,c,s,id:'earthwork_'+i});
   for(let ix=Math.floor((w.x-extent)/24);ix<=Math.floor((w.x+extent)/24);ix++)
     for(let iz=Math.floor((w.z-extent)/24);iz<=Math.floor((w.z+extent)/24);iz++){
@@ -105,6 +110,7 @@ function ease(a,b,n) {
 
 // A broken traverse with two short return walls, measured in local metres.
 export function traverse(w,x) {
+  if (w.kind==='ditch') return .24*Math.sin(x*.26)+.11*Math.sin(x*.63);
   if (w.bays) {
     // Alternate bays at 9 m intervals with a 4 m return wall.
     const t=(x+w.rx)%18;
@@ -121,7 +127,7 @@ export function earthworkPoint(w,x,z) {
 function profile(w,x,z) {
   const dx=x-w.x,dz=z-w.z;
   const along=dx*w.c+dz*w.s, across=dz*w.c-dx*w.s;
-  if (w.kind==='trench') {
+  if (w.kind!=='crater') {
     const end=Math.max(0,Math.abs(along)-w.rx+w.rz);
     const side=across-traverse(w,along);
     return Math.sqrt(end*end+side*side)/w.rz;
@@ -132,9 +138,15 @@ function profile(w,x,z) {
   return Math.sqrt(d)*(1+.052*Math.sin(3*angle+.6)+.035*Math.cos(7*angle)+.021*Math.sin(11*angle));
 }
 
-export function earthworkAt(x,z) {
+// Replays before the drainage pass must sample the old ground, even when
+// played alongside a new match. No process-wide terrain version switch.
+export function workAvailable(w,state) {
+  return w.kind!=='ditch' || state?.combatVersion!==1;
+}
+
+export function earthworkAt(x,z,state) {
   const nearby=bins.get(key(x,z));
-  if (nearby) for(const w of nearby) if (profile(w,x,z)<=1) return w;
+  if (nearby) for(const w of nearby) if (workAvailable(w,state) && profile(w,x,z)<=1) return w;
   return null;
 }
 
@@ -144,7 +156,7 @@ export function nearEarthwork(x,z,margin=0) {
   if (nearby) for(const w of nearby) {
     const along=Math.abs((x-w.x)*w.c+(z-w.z)*w.s);
     const across=Math.abs((z-w.z)*w.c-(x-w.x)*w.s);
-    if (w.kind==='trench' ? along<=w.rx+3+margin && across<=6+margin :
+    if (w.kind!=='crater' ? along<=w.rx+3+margin && across<=6+margin :
         along<=w.rx*1.95+margin && across<=w.rz*1.95+margin) return true;
   }
   return false;
@@ -159,7 +171,7 @@ export function earthworkSpots(w, size=8) {
     });
   }
   if (size>8) {
-    if (w.kind==='trench') return Array.from({length:size},(_,i)=>{
+    if (w.kind!=='crater') return Array.from({length:size},(_,i)=>{
       const x=(i/(size-1)-.5)*1.72*w.rx;
       return earthworkPoint(w,x,traverse(w,x)+(i%2?.13:-.13));
     });
@@ -169,7 +181,7 @@ export function earthworkSpots(w, size=8) {
       return earthworkPoint(w,w.rx*r*Math.cos(a),w.rz*r*Math.sin(a));
     });
   }
-  if (w.kind==='trench') return [0,-.26,.26,-.52,.52,-.78,.78,.91].map(t=>{
+  if (w.kind!=='crater') return [0,-.26,.26,-.52,.52,-.78,.78,.91].map(t=>{
     const x=t*w.rx;
     return earthworkPoint(w,x,traverse(w,x));
   });
@@ -181,12 +193,13 @@ export function earthworkSpots(w, size=8) {
 
 // Optional channels are written only while constructing the terrain. Live
 // movement, projectile and camera queries need just the signed displacement.
-export function excavation(x,z,channels,offset=0) {
+export function excavation(x,z,channels,offset=0,state) {
   const nearby=bins.get(key(x,z));
   if (!nearby) return 0;
   let height=0,weight=0;
   for(const w of nearby) {
-    const d=profile(w,x,z),cut=w.kind==='trench';
+    if (!workAvailable(w,state)) continue;
+    const d=profile(w,x,z),cut=w.kind!=='crater';
     if (d>=(cut?2.54:1.77)) continue;
     const soil=1-ease(cut?1.54:1.12,cut?2.54:1.77,d);
     if (soil<=weight) continue;
@@ -197,9 +210,12 @@ export function excavation(x,z,channels,offset=0) {
     const rim=crest*slope;
     height=-(1-deck)*(cut?.88:Math.min(1.08,w.rx*.222)) +
       rim*((cut?.43:.36)+.13*rough) + .034*rough*soil;
+    if (w.kind==='ditch') {
+      height=-.61*(1-ease(.29,1.48,d))+.098*rim+.024*rough*soil;
+    }
     weight=soil;
     if (channels) {
-      channels[offset]=soil;
+      channels[offset]=w.kind==='ditch'?soil*(1-.71*deck):soil;
       channels[offset+1]=deck*.67+rim*.33;
     }
   }

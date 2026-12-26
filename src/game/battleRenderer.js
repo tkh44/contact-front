@@ -18,7 +18,7 @@ import { dressProp, updatePropDetail } from './propVariants.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
 import { bunkerInterior, syncBunkerDamage, BUNKER_FLOOR } from './bunkerInterior.js';
-import { tacticalPreview, plannedRoutes, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
+import { drawSmokedDeck, tacticalPreview, plannedRoutes, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
 // Owns 960m × 640m Siversk Steel Bridge 3D terrain, animated river water, async 1K PBR .glb pool,
@@ -352,7 +352,7 @@ export class BattleRenderer {
     // Scene & atmospheric autumn mist
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(isLaurelGate ? 0x222c36 : 0x181e24);
-    this.scene.fog = new THREE.FogExp2(isLaurelGate ? 0x7b8fa1 : 0xb7b4a6, isLaurelGate ? 0.00105 : 0.00041);
+    this.scene.fog = new THREE.FogExp2(isLaurelGate ? 0x7b8fa1 : 0xb7b4a6, isLaurelGate ? 0.00084 : hasSiverskRiver ? 0.00033 : 0.00041);
 
     // RoomEnvironment PBR IBL
     if (this.isWebGL) {
@@ -1198,6 +1198,14 @@ export class BattleRenderer {
                   x * (r + 0.35) + 0.1, h, z * (r + 0.35));
       colors.push(0.23, 0.21, 0.18, 0.32, 0.30, 0.24, 1.0, 0.97, 0.78);
     }
+    // Dry stems and the split panicles of late-season grass. They share
+    // the verge instances with the green blade fan and need no extra draw.
+    for (let i=0; i<3; i++) {
+      const x=Math.cos(i*2.39)*.23,z=Math.sin(i*2.39)*.28,h=1.04+i*.12;
+      blades.push(x-.04,-.07,z,x+.04,-.07,z,x+.16,h,z+.07,
+        x+.09,h*.76,z+.06,x+.21,h*.82,z+.03,x+.22,h+.16,z+.11);
+      colors.push(.34,.27,.17,.38,.31,.24,.79,.72,.52,1.25,1.07,.82,1.6,1.34,.78,1.97,1.73,1.23);
+    }
     const grass = new THREE.BufferGeometry();
     grass.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
     grass.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -1253,7 +1261,14 @@ export class BattleRenderer {
         dummy.scale.set(size, rock ? size * (0.36 + random() * 0.48) : size, size * (0.55 + random() * 0.54));
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
-        mesh.setColorAt(i, tint.setHex(palette[Math.floor(random() * palette.length)]));
+        tint.setHex(palette[Math.floor(random() * palette.length)]);
+        if(!rock) {
+          // Cool low pockets, ripening hay and rust-red dock in dry strips.
+          const patch=Math.sin(x*.14-z*.21)+.64*Math.sin(z*.71+x*.17);
+          if(patch<-.39)tint.setHex(isLaurelGate?0x869058:0x758243);
+          if(patch>.82)tint.setHex(isLaurelGate?0xbd6c38:0xb67848);
+        }
+        mesh.setColorAt(i,tint);
       });
       this.worldGroup.add(mesh);
     }
@@ -1570,10 +1585,11 @@ export class BattleRenderer {
               float square = 1.-smoothstep(.78,1.05,length((wp-vec2(-126.,-112.))/vec2(54.,26.)));
               square *= 1.-smoothstep(-118.,-111.,wp.x)*smoothstep(-108.,-99.,wp.y);
               colUrban = mix(colUrban,texCobble*vec3(1.27,1.17,1.02),square*.65);
-              float margin = smoothstep(1.26,1.71,street+.24*wear) *
-                smoothstep(.12,.56,network.a+.1*wear) * (1.-square);
-              vec3 yardGrass = mix(vec3(.046,.067,.024),vec3(.135,.113,.048),pasture)*grain;
-              colUrban = mix(colUrban,yardGrass,margin*(.42+.54*smoothstep(.26,.65,midN+.34*wear)));
+              float margin = smoothstep(1.08,1.39,street+.15*wear) *
+                smoothstep(.04,.35,network.a+.13*wear) * (1.-square);
+              vec3 yardGrass = mix(vec3(.049,.079,.027),vec3(.155,.130,.061),pasture)*grain;
+              float strawEdge = smoothstep(.37,.69,midN+.24*wear+.19*macroN);
+              colUrban = mix(colUrban,yardGrass,margin*(.61+.38*strawEdge));
             }
           ` : ''}
           ${isAxle ? 'bank = 0.;' : ''}
@@ -2965,8 +2981,8 @@ export class BattleRenderer {
       return seed / 4294967296;
     };
     const isMaple = f.foliage === 'maple';
-    const hemlockTints = [0xc5d5a6, 0xbad0bb, 0xebdfad, 0xb6c9ac, 0xefe7bf];
-    const mapleTints = [0xffba5d, 0xff9450, 0xe17247, 0xf2ba6a, 0xffdb68, 0xd99765];
+    const hemlockTints = [0xc9d8bd, 0xc1caba, 0xefe4ba, 0xb6c9ac, 0xeee2bb];
+    const mapleTints = [0xe8bd79, 0xe69762, 0xc87c59, 0xe6b77c, 0xe4db84, 0xc7936f, 0xbac27a, 0xdeb490];
     const understoryTints = [0xc0c385, 0xdbad7e, 0xd7b874, 0xe7c37a];
     const pineChance = isMaple ? 0.22 : 0.72;
     const trees = [];
@@ -3568,6 +3584,7 @@ export class BattleRenderer {
 
     this._ensureStaticMapEntities(state);
     this._syncBuildingsAndForests(state);
+    this._woodlandKit?.syncPaddocks?.(state.brokenRails?.[this.playerFaction],state.tick);
     this._syncCraters(state);
     this._syncVls(state);
     this._syncUnits(state);
@@ -6162,6 +6179,7 @@ export class BattleRenderer {
       ctx.stroke();
       if (end.visible && label) tag(end, label, color);
     };
+    drawSmokedDeck(ctx,state.smokes,(x,z,y)=>this.worldToScreen(x,y+.14,z));
     const paths = plannedRoutes(state, this.plannedOrders);
     for (const rec of selected) {
       const u = rec.unitData;

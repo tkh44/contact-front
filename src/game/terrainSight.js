@@ -7,13 +7,18 @@ const WOOD_DEPTH = 22;
 const { minX, minZ, width, depth } = MAP_BOUNDS;
 const cols = width / CELL + 1;
 const rows = depth / CELL + 1;
-const heights = new Float32Array(rows * cols);
-for (let j = 0; j < rows; j++) {
-  for (let i = 0; i < cols; i++) {
-    heights[j * cols + i] = getElevationAt(minX + i * CELL, minZ + j * CELL);
+function sampleHeights(state) {
+  const grid = new Float32Array(rows * cols);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      grid[j * cols + i] = getElevationAt(minX + i * CELL, minZ + j * CELL,state);
+    }
   }
-}
 
+  return grid;
+}
+const currentHeights=sampleHeights();
+let previousHeights;
 function rasterize(groves) {
   const mask = new Uint8Array(rows * cols);
   for (const { x, z, radius } of groves) {
@@ -57,8 +62,10 @@ export function terrainObstruction(state, viewer, target, hit = null) {
   const dx = target.x - viewer.x, dz = target.z - viewer.z;
   const length = Math.sqrt(dx * dx + dz * dz);
   if (length <= CELL) return null;
-  const fromY = (viewer.y ?? getElevationAt(viewer.x, viewer.z)) + 2.1;
-  const toY = (target.y ?? getElevationAt(target.x, target.z)) + 2.1;
+  const fromY = (viewer.y ?? getElevationAt(viewer.x, viewer.z,state)) + 2.1;
+  const toY = (target.y ?? getElevationAt(target.x, target.z,state)) + 2.1;
+  const heights=state?.combatVersion===1 && state.mapId==='map01'
+    ? (previousHeights??=sampleHeights(state)) : currentHeights;
   const woods = length >= WOOD_DEPTH && woodsFor(state?.forests ?? INITIAL_FORESTS);
   const steps = Math.ceil(length / CELL);
   const spacing = length / steps;

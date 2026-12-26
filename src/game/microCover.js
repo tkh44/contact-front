@@ -3,14 +3,14 @@ import {
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt, isWaterAt
 } from './mapData.js';
 import { isLaurelGate } from './scenario.js';
-import { EARTHWORKS, earthworkAt, earthworkSpots } from './earthworks.js';
+import { EARTHWORKS, workAvailable, earthworkAt, earthworkSpots } from './earthworks.js';
 import { isInsideBuilding } from './buildingFootprint.js';
 import { garrisonSite, windowSlots } from './garrison.js';
 import { nearbyHedges } from './hedges.js';
 
 const PROP_KIND = { gabion: 'sandbag', sandbags: 'sandbag', jersey: 'jersey', wreck_truck: 'wreck', crates: 'crates' };
 const DIRECTIONAL = new Set(['building_wall', 'sandbag', 'jersey', 'wreck', 'hedgerow']);
-const LOW_COVER = new Set([...DIRECTIONAL, 'crates', 'trench', 'crater', 'rubble']);
+const LOW_COVER = new Set([...DIRECTIONAL, 'crates', 'trench', 'ditch', 'crater', 'rubble']);
 const workSlots = EARTHWORKS.map(work => ({ work, slots: earthworkSpots(work) }));
 const distanceSq = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 const crossingAt = getCrossingAt;
@@ -155,6 +155,7 @@ function coverCandidates(state, center, buildings, dir, radius, hasThreat) {
   }
 
   for (const { work, slots } of workSlots) {
+    if (!workAvailable(work,state)) continue;
     if (distanceSq(work, center) > (work.rx + 10)**2) continue;
     for (const p of slots) {
       const lip = ((p.x-work.x)*dir.x + (p.z-work.z)*dir.z) / work.rx;
@@ -237,7 +238,7 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
   const crossing = crossingAt(center.x, center.z);
   if (crossing) return crossingSpots(crossing, center.x, center.z, facingYaw, n);
 
-  const work = earthworkAt(center.x, center.z);
+  const work = earthworkAt(center.x, center.z,state);
   if (work) {
     const positions = earthworkSpots(work,n);
     // A long line can fit several teams. Fill the bays at the clicked end.
@@ -332,7 +333,7 @@ function placeCrew(state, unit, alive, pinned, helpers) {
   let kind = 'none';
   if (covered) {
     const prop = state.props?.find(p => PROP_KIND[p.kind] && distanceSq(p, unit) <= (p.radius+4.5)**2);
-    kind = earthworkAt(unit.x, unit.z)?.kind || PROP_KIND[prop?.kind] ||
+    kind = earthworkAt(unit.x, unit.z,state)?.kind || PROP_KIND[prop?.kind] ||
       (crossingAt(unit.x, unit.z) ? 'parapet' :
         state.buildings?.some(b => b.state === 'rubbled' && isInsideBuilding(b, unit.x, unit.z, 3)) ? 'rubble' :
         state.craters?.some(c => distanceSq(c, unit) <= (c.radius+2.5)**2) ? 'crater' :
@@ -382,7 +383,7 @@ function rankSpot(unit, buildings, taken, axis, side, front) {
 // A trailing rank can already be inside broad cover even when the sampled
 // lip or forward treeline is several metres ahead of it.
 function overwatchSpot(state, p, yaw) {
-  const work = earthworkAt(p.x, p.z);
+  const work = earthworkAt(p.x, p.z,state);
   if (work) return slot(p.x, p.z, work.kind, coverGrade(work.cover), yaw);
   for (const c of state.craters || []) {
     if (distanceSq(p, c) <= c.radius**2) return slot(p.x, p.z, 'crater', 'medium', yaw);
@@ -536,7 +537,7 @@ function matchStationarySpots(state, unit, alive, spots, yaw, flip) {
 function stationarySpots(state, unit, alive, threat, dir) {
   const { x, z, hullYaw } = unit;
   const n = alive.length;
-  if (earthworkAt(x, z)) {
+  if (earthworkAt(x, z,state)) {
     unit.microCoverCache = null;
     // Authored places are indexed by roster. A casualty leaves a gap
     // rather than shifting every survivor into the next trench bay.

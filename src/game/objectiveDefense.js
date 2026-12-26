@@ -3,7 +3,7 @@ import { buildingProtection, buildingDamageStage } from './buildingDamage.js';
 // This is a map rule: smoke or the presence of hidden enemies must never
 // change which sites count, and rubble loses any reach beyond the ring.
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
-import { EARTHWORKS, earthworkAt } from './earthworks.js';
+import { EARTHWORKS, workAvailable, earthworkAt } from './earthworks.js';
 import { garrisonSites, garrisonSite, buildingIntel, canEnter, GARRISON_CAPACITY } from './garrison.js';
 import {
   FORD_BOUNDS, getCrossingAt, getElevationAt, getSpeedMultiplierAt,
@@ -25,7 +25,7 @@ function overlooks(state,vl,site) {
     if (b!==site && !b.passable && b.state!=='rubbled' &&
         segmentIntersectsBox2D(site.x,site.z,x,z,b)) return false;
   }
-  const y=getElevationAt(site.x,site.z)+Math.min(7.5,(site.stories||0)*2.1);
+  const y=getElevationAt(site.x,site.z,state)+Math.min(7.5,(site.stories||0)*2.1);
   return !terrainObstruction(state,{x:site.x,z:site.z,y},{x,z});
 }
 
@@ -65,7 +65,7 @@ function railFord(state,vl) {
 function workControls(state,vl,work) {
   // Long fortifications can screen an approach from just outside the flag.
   const margin=railFord(state,vl) ? 38 : work?.kind==='trench' ? 23 : 12;
-  return work && distance(work,vl)<=vl.radius+margin && overlooks(state,vl,work);
+  return work && workAvailable(work,state) && distance(work,vl)<=vl.radius+margin && overlooks(state,vl,work);
 }
 
 export function controlsObjective(state,vl,unit) {
@@ -79,7 +79,7 @@ export function controlsObjective(state,vl,unit) {
   // Passing through a bank on the way to the opposite side is not a
   // defense. Require the team to finish its approach before claiming it.
   if (railFord(state,vl) && (unit.waypoints?.length || unit.speed>.35)) return false;
-  return !!workControls(state,vl,earthworkAt(unit.x,unit.z));
+  return !!workControls(state,vl,earthworkAt(unit.x,unit.z,state));
 }
 
 function clearGround(state,x,z,pad) {
@@ -167,7 +167,7 @@ export function planObjectiveDefense(state,vl,units,planned=[],crossFord=false) 
     const projected=planned.findLast(c=>c.faction===faction && c.cmd==='ORDER_UNITS' && c.unitIds.includes(u.id));
     const goal=projected && Number.isFinite(projected.x) ? projected : u.waypoints.at(-1);
     reserved.push(goal || u);
-    if (goal && earthworkAt(u.x,u.z)) reserved.push(u);
+    if (goal && earthworkAt(u.x,u.z,state)) reserved.push(u);
   }
   const options=objectiveSites(state,vl);
   const houses=new Map();
@@ -185,11 +185,11 @@ export function planObjectiveDefense(state,vl,units,planned=[],crossFord=false) 
   // an unoccupied trench opposite it.
   const banks=new Map();
   if (!crossFord && railFord(state,vl)) for (const side of [-1,1]) {
-    const line=options.filter(p=>p.z*side>0 && earthworkAt(p.x,p.z));
+    const line=options.filter(p=>p.z*side>0 && earthworkAt(p.x,p.z,state));
     const entry=side>0 ? FORD_BOUNDS.southEntryZ : FORD_BOUNDS.northEntryZ;
     for (const dx of [-60,-48,-36,-24,-12,0,12,24,36,48,60]) {
       const x=vl.x+dx,z=entry+side*26;
-      if (!clearGround(state,x,z,4.8) || earthworkAt(x,z)) continue;
+      if (!clearGround(state,x,z,4.8) || earthworkAt(x,z,state)) continue;
       const kind=getTerrainTypeAt(x,z);
       line.push({x,z,kind,cover:TERRAIN_COVER[kind]||0,staging:true});
     }
@@ -215,7 +215,7 @@ export function planObjectiveDefense(state,vl,units,planned=[],crossFord=false) 
       if (house && (house.enemy || (!home && house.count>=GARRISON_CAPACITY))) continue;
       if (u.isVehicle && ((u.mobility==='wheeled' && site.kind==='forest') ||
           site.kind==='cliff' || site.kind==='footbridge' ||
-          (u.mobility!=='amphibious' && isOnFord(site.x,site.z)) || earthworkAt(site.x,site.z))) continue;
+          (u.mobility!=='amphibious' && isOnFord(site.x,site.z)) || earthworkAt(site.x,site.z,state))) continue;
       const range=distance(site,u);
       // Prefer protection on the approach side. A distant house on the
       // enemy side should lose to a trench on this side of the crossroads.

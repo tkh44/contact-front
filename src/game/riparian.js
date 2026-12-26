@@ -1,3 +1,6 @@
+import { addRiverCraft } from './riverCraft.js';
+import { createRubbleMaterial } from './rubbleSurface.js';
+
 // The full approach is wider than the deck. Leave room for vehicles to turn
 // on both banks, including the new eastern field bridge.
 function approach(x) {
@@ -47,13 +50,40 @@ export function addRiparianDetails(THREE, group, map, roadMask) {
         Math.abs(b.z - z) < b.depth / 2 + 4);
   };
   clearBanks(THREE, group, open);
+  const disposeBoats=addRiverCraft(group);
   let seed = 0x6f412b9;
   const random = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
   const gravel = new THREE.IcosahedronGeometry(1, 0);
-  const stoneMat = new THREE.MeshLambertMaterial();
+  // Flatten and weather the larger shale fragments. Smooth the strongest
+  // facets and darken buried faces without increasing the rock count.
+  const {position,normal}=gravel.attributes;
+  const tones=[],p=new THREE.Vector3(),n=new THREE.Vector3();
+  for(let i=0;i<position.count;i++){
+    p.fromBufferAttribute(position,i);
+    const vein=Math.sin(19*p.x+7*p.z+21*p.y);
+    const tone=(1.06+.16*vein)*(.87+.13*p.y);
+    tones.push(tone,tone,tone*.96);
+    n.fromBufferAttribute(normal,i).lerp(p,.63).normalize();
+    normal.setXYZ(i,n.x,n.y,n.z);
+    position.setXYZ(i,p.x*(1+.16*vein),p.y*(.89+.17*vein),p.z*(.96-.11*vein));
+  }
+  gravel.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
+  const stoneMat = createRubbleMaterial();
+  stoneMat.side = THREE.FrontSide;
+  // The small stones in the original verge pass use the same texture and
+  // normals. Their initial shared buffers have not reached the GPU yet.
+  for(const mesh of group.children)if(mesh.name==='river-gravel'){
+    mesh.geometry=gravel;
+    mesh.material=stoneMat;
+  }
+  roadMask?.addEventListener?.('dispose',()=>{
+    disposeBoats();
+    stoneMat.dispose();
+    gravel.dispose();
+  });
   const reedMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true });
   const positions = [], colors = [];
   // Splayed outer leaves surround taller, upright rushes. Narrow brown

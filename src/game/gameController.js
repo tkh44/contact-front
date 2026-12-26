@@ -2340,7 +2340,7 @@ export function initPlayableGame(rootEl) {
     }
     const building = garrisonSite(state,primary.breach?.buildingId || primary.garrisonBuildingId);
     const inHouse = building && primary.faction === playerFaction;
-    const position = !primary.isVehicle && !inHouse && earthworkAt(primary.x,primary.z);
+    const position = !primary.isVehicle && !inHouse && earthworkAt(primary.x,primary.z,state);
     const flagIndex = primary.faction===playerFaction && !primary.carrierId && primary.moraleState!=='Routed'
       ? state.vls.findIndex(v=>controlsObjective(state,v,primary)) : -1;
     const moraleName = primary.moraleState || 'Stable';

@@ -54,7 +54,7 @@ Halt engineers within 14 m of a stopped friendly vehicle. They prioritize disabl
 
 Try **Hold close** for a slower approach. Leave the scouts on the first flag and move the rest to the Junction once the road clears. **Wide flank** sends a rifle squad and the tank around the trees toward the far flag. The [map study](./docs/MAP_STUDY.md) compares these maneuvers with attacks on Siversk across 816 scripted battles and 150 route probes.
 
-**Fire and movement.** Keep a gun team in cover, press **F**, and click the ground where you last saw the enemy. When the enemy marker says **Pinned**, send another squad forward. If your own squad is pinned, **R** lets it withdraw slowly under fire. A tank fires explosive rounds that can hit friendlies. **H** cancels the order and restores automatic targeting. A squad with a direct fire order stops tracking when it loses sight and stays put. Smoke, buildings, deep woods and ridges block fire even when another squad can see the enemy.
+**Fire and movement.** Keep a rifle squad or gun team in cover, press **F**, and click the ground where you last saw the enemy. A deliberate 12-second rifle mission can pin defenders in trenches and buildings. Aim at the position and keep a clear line of fire. When the enemy marker says **Pinned**, send another squad forward. If your own squad is pinned, **R** lets it withdraw slowly under fire. A tank fires explosive rounds that can hit friendlies. **H** cancels the order and restores automatic targeting. A squad with a direct fire order stops tracking when it loses sight and stays put. Smoke, buildings, deep woods and ridges block fire even when another squad can see the enemy.
 
 **Recovery.** Press **K** and point near the road. The circles show where each infantry squad will stop within 18 m of your click. Orange means open ground. Vehicles keep their orders. Select a command squad to see its 55 m reach. **Y** rallies nearby shaken infantry once per minute for your whole side. It reduces suppression and restores morale. Casualties are permanent.
 
@@ -95,6 +95,8 @@ Choose a bank to see its three suggested objectives and routes. Select a map mar
 New to the controls? **Guided battle** starts a real match on either side, paused. Plan a smoke screen, advance the tank and bring up supporting units. The guide runs at half speed. Finish it whenever you like to continue at normal speed.
 
 Choose **Deploy platoon** to start with a tank selected. Press **Space** to pause. Cover the road with infantry before committing the tank. As Orelia, send your missile team to the silo and watch the ford with scouts. As Severia, send rifles to the flats and use the amphibious vehicle to threaten the ford.
+
+Press **K** with infantry selected to survey nearby trenches, shell holes and drainage ditches. The yellow outline marks the chosen position. Ditches offer medium cover. A direct order lets you take one even when **K** prefers nearby woods. Vehicles and blasts can flatten paddock rails. Those fences provide no ballistic protection.
 
 At the **western ford**, right-click the flag with infantry to hold it from your bank. **K** on the shallows finds a nearby fighting position. To wade in deliberately, right-drag in the water. Tanks can cover the crossing from shore.
 
@@ -245,6 +247,7 @@ After deployment, check the URL printed by Wrangler. The mission board and deplo
 npm test
 npm run test:laurel
 node scripts/field_trials.cjs 12 siversk
+node scripts/combat_trials.cjs 16 --fixed
 node src/game/runSimCli.js 100
 node scripts/render_audio.cjs /tmp/battlefield.wav
 npm run build:dist
@@ -258,6 +261,8 @@ NODE_PATH=/tmp/cf-qa/node_modules npm run test:controller
 ```
 
 The audio command renders a 16-second stereo fixture using the game’s sound generator and event routing, before browser compression. Add `--stress` to check overlapping fire.
+
+The combat trials compare four ways to spend 340 points in an Orelian force on Siversk. The `--fixed` flag keeps the other units in their original deployment slots. The same script measures time to suppression from both sides and tests a temporary optics penalty offline. Live tanks retain their current sight rules.
 
 The simulation audit checks seeded replay determinism, illegal crossings and numerical errors. It reports outcomes and match lengths. The distribution build writes static assets to `dist/` without publishing them.
 
