@@ -56,6 +56,14 @@ Try **Hold close** for a slower approach. Leave the scouts on the first flag and
 
 See the [27 playtest changes](./docs/PLAYTEST_27.md) for the battle report, model close-ups and a 16-second stereo sound sample.
 
+## Laurel Gate · Field posts
+
+[Play Laurel Gate](https://contact-front-solo.tkh.workers.dev/?map=laurelgate). Select infantry and right-click a field post to occupy it. Each FOB holds two teams. Right-drag to choose the direction to watch. Order a move outside to leave. Try Timber Relay during Orelia’s Tactical Deployment.
+
+Hover over a bunker to check its remaining structure. Press **F** with a breach team and aim at the concrete within range. A **Thermobaric ×1** preview means the team will spend one charge. Check for friendlies inside the blast ring. Heavy hits weaken the cover inside, so a squad can clear a damaged position with **X** before it collapses. A dashed **In contact** report identifies a fight at the entrance even when smoke blocks a clear shot.
+
+At an enemy-held position, press **X** and click the site to assault it. A dashed **In contact** report shows a fight at the entrance through smoke. **Last seen** marks the last confirmed position for up to four seconds. Neither report grants a direct shot through smoke. Defenders who lose the position can withdraw and fight again.
+
 ## Convoy escort · Broken Axle
 
 [Play Broken Axle](https://contact-front-solo.tkh.workers.dev/?map=axle) · Orelia, single player. Get two of three fuel trucks through to the West Depot or East Silos in eight minutes. The playable sector is a low-lying 960 × 640 m slice of the [regional concept](docs/MAP_ROOM.md). The stronger ambush can switch roads between battles.

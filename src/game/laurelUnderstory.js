@@ -1,9 +1,27 @@
 import * as THREE from 'three';
-import { forests, roads, trails, sampleRiver, earthworkList, props, buildings, crossingAt, objectives } from './laurelGateData.js';
+import { forests, roads, trails, sampleRiver, props, buildings, crossingAt, objectives } from './laurelGateData.js';
+import { nearEarthwork } from './earthworks.js';
 
 const { sin, cos, PI } = Math;
 const TAU = PI * 2;
 const paths = [...roads, ...trails];
+
+function clearPath(x, z, margin) {
+  for (const p of paths) {
+    const dx = p.x2 - p.x1, dz = p.z2 - p.z1;
+    const t = THREE.MathUtils.clamp(((x - p.x1) * dx + (z - p.z1) * dz) / (dx * dx + dz * dz), 0, 1);
+    if ((x - p.x1 - t * dx) ** 2 + (z - p.z1 - t * dz) ** 2 < (p.halfWidth + margin) ** 2) return false;
+  }
+  return true;
+}
+
+// The terrain lookup is rasterized at 2 m. Test exact shoulders, including
+// the trail through Mynatt Ravine whose terrain type is itself forest.
+export function clearLaurelTree(x, z) {
+  if (nearEarthwork(x, z, 1) || !clearPath(x, z, .85)) return false;
+  const river = sampleRiver(x, z);
+  return river.dist > river.halfWidth + 1.3 && !crossingAt(x, z, null, 2, 1);
+}
 
 // This is dressing only. Keep all foliage off the road shoulders, the
 // infantry trail, water, prepared positions and garrison entrances.
@@ -13,19 +31,12 @@ function clear(x, z, radius) {
   if (x > 363 && z > -14 && z < 120) return false;
   const river = sampleRiver(x, z);
   if (river.dist < river.halfWidth + 4.8 + radius || crossingAt(x, z, null, 5, 5)) return false;
-  for (const p of paths) {
-    const dx = p.x2 - p.x1, dz = p.z2 - p.z1;
-    const t = THREE.MathUtils.clamp(((x - p.x1) * dx + (z - p.z1) * dz) / (dx * dx + dz * dz), 0, 1);
-    if ((x - p.x1 - t * dx) ** 2 + (z - p.z1 - t * dz) ** 2 < (p.halfWidth + 1.9 + radius) ** 2) return false;
-  }
+  if (!clearPath(x, z, 1.9 + radius)) return false;
   for (const b of buildings) {
     if (Math.hypot(x - b.x, z - b.z) < Math.hypot(b.width, b.depth) / 2 + 5 + radius) return false;
   }
   for (const p of props) if ((x - p.x) ** 2 + (z - p.z) ** 2 < (p.radius + 2 + radius) ** 2) return false;
-  for (const e of earthworkList) {
-    const dx = x - e.x, dz = z - e.z, c = cos(e.yaw), s = sin(e.yaw);
-    if (Math.abs(dx * c + dz * s) < e.rx + 3 + radius && Math.abs(dz * c - dx * s) < e.rz + 3 + radius) return false;
-  }
+  if (nearEarthwork(x, z, radius)) return false;
   return !objectives.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (14 + radius) ** 2);
 }
 

@@ -152,7 +152,6 @@ export function buildLaurelTown(parent, getSurfaceY) {
   const pick = list => list[Math.floor(random()*list.length)];
   const solid = batch(), gravel = batch(), paint = batch();
   const cube = new THREE.BoxGeometry(), limb = new THREE.CylinderGeometry(.32, .5, 1, 6);
-  const crown = new THREE.IcosahedronGeometry(1);
   const color = new THREE.Color(), temp = V(0,0,0), rotation = new THREE.Quaternion();
   const angles = new THREE.Euler(), up = V(0,1,0);
   const ground = p => getSurfaceY(p.x, p.z);
@@ -405,8 +404,7 @@ export function buildLaurelTown(parent, getSurfaceY) {
     }
   }
 
-  // Mynatt's old orchard: riven chestnut rails, missing bays, pollarded
-  // apple trunks and sparse bronze leaf clusters on the surviving leaders.
+  // Riven chestnut rails around the surviving rows of Mynatt apple trees.
   function fence(x,z,ex,ez) {
     const yaw = Math.atan2(ez-z,ex-x), n = Math.round(Math.hypot(ex-x,ez-z)/3.25);
     let prev;
@@ -429,47 +427,6 @@ export function buildLaurelTown(parent, getSurfaceY) {
   fence(-267,194,-243,190);
   fence(-235,189,-224,188);
   fence(-224,188,-225,201);
-  const leaves = [0x96602b,0x996b2d,0x80502a,0xaf7330,0x787332,0x9b451e];
-  const oldRows = [
-    [-268,201],[-259,199],[-250,198,true],[-241,196],[-232,195],
-    [-263,207,true],[-254,205],[-245,204],[-229,202],[-299,204]
-  ];
-  function appleTree(x,z,bare) {
-    const y = getSurfaceY(x,z), phase = random()*6.28;
-    const fork = V(x+random()*.4,y+1.25+random()*.4,z-.14);
-    beam(V(x,y-.29,z),fork,.5,0x54402e,true);
-    const tint = pick(leaves);
-    for (let j=0; j<5; j++) {
-      const a = phase+j*2.4, dx = Math.cos(a), dz = Math.sin(a);
-      const bend = fork.clone().add(V(dx,.45+random()*.65,dz));
-      beam(fork,bend,.23,0x5e4834,true);
-      for (const k of [-1,1]) {
-        const tip = bend.clone().add(V(dx*.56-dz*k*.46,.45+random(),dz*.56+dx*k*.46));
-        beam(bend,tip,.113,0x71543c,true);
-        if (bare || random()<.16) {
-          beam(tip,tip.clone().add(V(dx*.55,.5,dz*.55)),.048,0x644e3c,true);
-          continue;
-        }
-        for (let m=0; m<4; m++) {
-          const p = tip.clone().addScaledVector(V(random()-.5,random()*.63-.2,random()-.5),m ? 1 : .2);
-          rotation.setFromEuler(angles.set(random()*.5,a,random()*.4));
-          bake(crown,p,.58+random()*.4,.42+random()*.33,.65+random()*.3,
-            m===0 ? pick(leaves) : tint,.76+random()*.41);
-        }
-      }
-    }
-  }
-
-  for (const row of oldRows) appleTree(...row);
-  // Trace the old apple rows with gaps where the ravine footpath and the
-  // approach to the barn pass through. Keep crowns low under the unit plates.
-  for (const [x,z,cols,rows] of [[166,81,4,3], [177,125,4,4], [302,147,6,3]]) {
-    for (let i=0;i<cols;i++) for (let j=0;j<rows;j++) {
-      const px=x+7*i+1.2*j+random(), pz=z+7*j-1.1*i+random();
-      if (random()<.1 || (x===166 && pz>92 && px>182)) continue;
-      appleTree(px,pz,random()<.11);
-    }
-  }
   fence(159,79,186,75);
   fence(161,125,169,146);
   fence(171,150,200,145);
@@ -592,7 +549,6 @@ export function buildLaurelTown(parent, getSurfaceY) {
   dressFieldPosts({frame, ground, beam, box, post, random});
   cube.dispose();
   limb.dispose();
-  crown.dispose();
   const map = grit(random);
   solid.finish(parent,'laurel-town-timber-and-stone',{map},true);
   gravel.finish(parent,'laurel-town-gravel',{

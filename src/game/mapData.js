@@ -1,6 +1,7 @@
 // Pure Zero-DOM Map & Terrain Data for IRON CROSSING
 // Runs identically in Browser ES Modules, Web Workers, and Node.js CLI.
 
+import { createFieldPosts } from './laurelFieldworks.js';
 import { excavation } from './earthworks.js';
 import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import * as orchard from './orchardData.js';
@@ -767,6 +768,7 @@ export function createInitialMapObjects() {
         contested: false
       };
     }),
+    fieldPosts: isLaurelGate ? createFieldPosts() : [],
     buildings: INITIAL_BUILDINGS.map((b) => ({
       ...b,
       hp: b.state === 'rubbled' ? 0 : b.state === 'cutaway2' ? b.maxHp * .4 : b.maxHp,

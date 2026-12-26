@@ -1,12 +1,17 @@
 import { buildLaurelCamp } from './laurelCamp.js';
+import { buildRoadSpan } from './laurelBridges.js';
+import { buildAppleRows } from './laurelOrchard.js';
 import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
 import { buildLaurelTown, wornTracks } from './laurelTown.js';
-import { buildLaurelUnderstory } from './laurelUnderstory.js';
+import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { previewOrders } from './objectiveOrders.js';
-import { villageHouse, dressHouse, dressFlats } from './village.js';
+import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
+import { garrisonSite, isPostId } from './garrison.js';
+import { dressProp, updatePropDetail } from './propVariants.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
+import { bunkerInterior, syncBunkerDamage, BUNKER_FLOOR } from './bunkerInterior.js';
 import { tacticalPreview, plannedPoint, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
@@ -42,8 +47,8 @@ import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
-import { engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
-import { buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
+import { isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
+import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
@@ -112,7 +117,27 @@ function soldierPinned(u, motion) {
   return u.moraleState === 'Pinned' || u.moraleState === 'Panicked' || motion.animStance === 'pinned';
 }
 
+// A station owns its own watch cycle. Keep boots on the simulation's slot
+// and let the head and shoulders search a small part of its assigned arc.
+// A muzzle event belongs to one member, not the squad's reveal timer.
+function stationStance(u, m) {
+  if (m.firePulse > 0) return 'crouch_aim';
+  if (m.afterBurst > 0) return m.afterBurst > .72 ? 'crouch_aim' : 'crouch_idle';
+  const t = (m.watchTime + 9*m.watchPhase) % 9;
+  const pressure = u.suppression || 0;
+  if (pressure > 14 && t < Math.min(2.8,pressure*.055)) return 'duck';
+  if (m.station === 0 && pressure < 20 && t < 7.7) return 'idle';
+  if (m.station === 1 || (m.station === 2 && t > 5.5)) return 'crouch_aim';
+  if (m.station === 3 && pressure < 12 && t > 4.3) return 'idle';
+  return 'crouch_idle';
+}
+
 function soldierStance(rec, motion, speed) {
+  if (motion.station != null && !soldierPinned(rec.unitData,motion)) {
+    if (speed > .35) return 'walk';
+    return stationStance(rec.unitData,motion);
+  }
+  if (motion.serving && speed < .35 && !soldierPinned(rec.unitData,motion)) return 'crew';
   const stance = motion.animStance;
   if (stance) {
     if ((stance === 'idle' || stance === 'crouch') && speed > .35) return speed >= 2.75 ? 'sprint' : 'walk';
@@ -135,11 +160,13 @@ function syncSoldierPose(rig, rec, m, alive, initial, paused) {
   // Repeated paused syncs must preserve the current stride, aim and recoil.
   if (!initial && !(paused && changed)) return;
   const previous = rig.currentClip;
-  updateSoldierRig(rig, { stance, speed: 0, firing: false, pinned, alive, aimYaw: 0, dt: 0 });
+  updateSoldierRig(rig, { stance, speed: 0, firing: false, pinned, alive, aimYaw: 0, dt: 0, inBuilding:rec.inBuilding });
   // A zero-delta mixer cannot advance a fade. Sample the requested first frame.
-  if (alive && previous !== rig.currentClip) {
+  if (alive && (previous !== rig.currentClip || (initial && m.station != null))) {
     rig.mixer.stopAllAction();
-    rig.actions.get(rig.currentClip).play();
+    const action = rig.actions.get(rig.currentClip);
+    if (m.station != null) action.time = m.watchPhase * action.getClip().duration;
+    action.play();
     rig.mixer.update(0);
   }
 }
@@ -147,6 +174,12 @@ function syncSoldierPose(rig, rec, m, alive, initial, paused) {
 function placeFallenSoldier(slot, m, root) {
   // Counter the moving parent so the casualty stays where it fell.
   slot.position.set(m.wx - root.x, m.wy - root.y, m.wz - root.z);
+}
+
+function launcherMuzzle(shooter) {
+  if (!shooter?.root.visible) return null;
+  const gunner = shooter.soldierRigs?.find(r=>r.launcher?.visible && r.root.visible);
+  return gunner?.launchTip.getWorldPosition(new THREE.Vector3());
 }
 
 function firingSoldierIndex(rec, event, x, z) {
@@ -157,6 +190,7 @@ function firingSoldierIndex(rec, event, x, z) {
     const rig = rec.soldierRigs[i];
     if (soldier?.alive === false || !rig.root.visible) continue;
     if (i === event.soldierIndex) return i;
+    if (rig.launcher?.visible || rig.visualRole === 'crew') continue;
     const mg = event.weaponKind === 'mg' && rig.role === 'mg';
     if (foundMG && !mg) continue;
     const wx = soldier?.worldX ?? rec.root.position.x + rig.root.position.x;
@@ -1840,7 +1874,6 @@ export class BattleRenderer {
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a746b, roughness: 0.90, metalness: 0.04 });
     const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x575652, roughness: 0.92, metalness: 0.05 });
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x3a3e44, roughness: 0.86, metalness: 0.06 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc2a355, roughness: 0.92 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x353b40, roughness: 0.56, metalness: 0.62 });
     const timberMat = new THREE.MeshStandardMaterial({ color: 0x624d38, roughness: 0.88, metalness: 0.04 });
 
@@ -1893,35 +1926,7 @@ export class BattleRenderer {
           })
           .catch(() => {});
       } else if (c.kind === 'bridge') {
-        // C2 Bypass Y-Merge Bridge & C3 Town River Rd Bridge
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.62, c.width - 1.1), deckMat);
-        deck.position.set(0, c.deckY - 0.31, 0);
-        deck.castShadow = deck.receiveShadow = true;
-        deck.name = 'bridge-deck';
-        grp.add(deck);
-
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(c.length - 1.2, 0.02, 0.24), stripeMat);
-        stripe.position.set(0, c.deckY + 0.012, 0);
-        stripe.receiveShadow = true;
-        grp.add(stripe);
-
-        for (const sz of [-(c.width * 0.5 - 0.45), c.width * 0.5 - 0.45]) {
-          const parapet = new THREE.Mesh(new THREE.BoxGeometry(c.length + 0.4, 0.96, 0.78), stoneMat);
-          parapet.position.set(0, c.deckY + 0.48, sz);
-          parapet.castShadow = parapet.receiveShadow = true;
-          grp.add(parapet);
-          const cap = new THREE.Mesh(new THREE.BoxGeometry(c.length + 0.6, 0.14, 0.92), darkStoneMat);
-          cap.position.set(0, c.deckY + 1.0, sz);
-          cap.castShadow = cap.receiveShadow = true;
-          grp.add(cap);
-        }
-        for (const px of [-c.halfLength + 1.8, 0, c.halfLength - 1.8]) {
-          const pierH = Math.max(4.5, c.deckY + 1.0);
-          const pier = new THREE.Mesh(new THREE.BoxGeometry(px === 0 ? 2.4 : 3.8, pierH, c.width + 0.3), darkStoneMat);
-          pier.position.set(px, c.deckY - 0.5 - pierH * 0.5, 0);
-          pier.castShadow = pier.receiveShadow = true;
-          grp.add(pier);
-        }
+        buildRoadSpan(grp, c);
       } else if (c.footOnly) {
         // C4 West Prong Steel Truss Arch Footbridge (infantry-only)
         const deck = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.26, c.width - 0.5), timberMat);
@@ -2245,6 +2250,7 @@ export class BattleRenderer {
       if (isLaurelGate) {
         this._woodlandScreens = this._buildLaurelGateLandscape();
         buildLaurelTown(this.worldGroup, getSurfaceY);
+        this._woodlandScreens.push(...buildAppleRows(this.worldGroup, this._woodlandKit, getSurfaceY));
         buildLaurelUnderstory(this.worldGroup, getGroundY);
         buildLaurelMotorCourt(this.worldGroup, getSurfaceY);
         buildLaurelCamp(this.worldGroup, getSurfaceY);
@@ -2331,6 +2337,7 @@ export class BattleRenderer {
       localW,
       localD,
       localH,
+      motel: b.kind === 'apartment' && b.style === 'motel',
       rotY: b.rotY || 0,
       group,
       rubbleApron,
@@ -2339,7 +2346,9 @@ export class BattleRenderer {
       simState: b.state || 'intact'
     };
 
-    if (b.kind === 'church') {
+    if (rec.motel) {
+      rec.variants = { intact:motelHouse(b), cutaway2:interior(b), rubbled:masonryDebris(b,true) };
+    } else if (b.kind === 'church') {
       rec.variants = { intact:churchExterior(), cutaway2:interior(b), rubbled:masonryDebris(b,true) };
     } else if (b.kind === 'windmill') {
       const { rotor, ...variants } = buildWindmill();
@@ -2348,7 +2357,7 @@ export class BattleRenderer {
     } else if (b.kind === 'bunker') {
       rec.variants = {
         intact: this._buildProceduralBuilding('bunker', localW, localH, localD, 'intact'),
-        cutaway2: this._buildBunkerCutaway(b),
+        cutaway2: bunkerInterior(b),
         rubbled: masonryDebris(b, true)
       };
     } else if (b.kind === 'lodge') {
@@ -2425,7 +2434,7 @@ export class BattleRenderer {
           this._redraw = true;
         })
         .catch(() => {});
-    } else if (b.kind === 'apartment') {
+    } else if (b.kind === 'apartment' && !rec.motel) {
       // Reference intact dimensions: 12.02m × 10.73m × 8.19m (shared coordinate space across intact/cutaway2/rubbled!)
       const sx = localW / 12.02;
       const sy = localH / 10.73;
@@ -2452,7 +2461,7 @@ export class BattleRenderer {
           .catch(() => requested.delete(stateKey));
       };
       rec.loadVariant('intact');
-    } else if (b.kind === 'silo' || b.kind === 'house' || b.kind === 'trestle') {
+    } else if (rec.motel || b.kind === 'silo' || b.kind === 'house' || b.kind === 'trestle') {
       const url =
         b.kind === 'silo'
           ? './assets/models/grain_silo.glb'
@@ -2462,7 +2471,7 @@ export class BattleRenderer {
       this._loadGltf(url)
         .then((gltf) => {
           if (this._disposed) return;
-          if (b.kind === 'house') {
+          if (rec.motel || b.kind === 'house') {
             dressHouse(rec.variants.intact,gltf.scene);
             this._preparePbrTree(rec.variants.intact);
             this._redraw = true;
@@ -2794,71 +2803,6 @@ export class BattleRenderer {
     return group;
   }
 
-  // Reinforced concrete casemate cutaway revealing gun room, +Z firing embrasure & rear blast baffle
-  _buildBunkerCutaway(b) {
-    const g = new THREE.Group();
-    const w = b.width || 10;
-    const d = b.depth || 8;
-    const wallH = 1.95;
-    const t = 0.85;
-    const concMat = new THREE.MeshStandardMaterial({ color: 0x6f6e68, roughness: 0.92, metalness: 0.05 });
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x4c4c47, roughness: 0.94 });
-    const bagMat = new THREE.MeshStandardMaterial({ color: 0x8a7d63, roughness: 0.95 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.55, metalness: 0.65 });
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x485038, roughness: 0.85 });
-
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.36, d), floorMat);
-    floor.position.y = 0.18;
-    floor.receiveShadow = true;
-    g.add(floor);
-
-    // Side thick blast walls
-    for (const sx of [-(w * 0.5 - t * 0.5), w * 0.5 - t * 0.5]) {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(t, wallH, d), concMat);
-      sw.position.set(sx, wallH * 0.5, 0);
-      sw.castShadow = sw.receiveShadow = true;
-      g.add(sw);
-    }
-    // Front (+Z) wall with low embrasure sill + flanking cheek piers
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(w, 1.05, t), concMat);
-    sill.position.set(0, 0.525, d * 0.5 - t * 0.5);
-    sill.castShadow = sill.receiveShadow = true;
-    g.add(sill);
-    for (const sx of [-(w * 0.36), w * 0.36]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, wallH - 1.05, t), concMat);
-      pier.position.set(sx, 1.05 + (wallH - 1.05) * 0.5, d * 0.5 - t * 0.5);
-      pier.castShadow = pier.receiveShadow = true;
-      g.add(pier);
-    }
-    // Rear (-Z) wall with entry gap & interior L-baffle
-    for (const sx of [-w * 0.31, w * 0.31]) {
-      const rw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.38, wallH, t), concMat);
-      rw.position.set(sx, wallH * 0.5, -(d * 0.5 - t * 0.5));
-      rw.castShadow = rw.receiveShadow = true;
-      g.add(rw);
-    }
-    const baffle = new THREE.Mesh(new THREE.BoxGeometry(2.6, wallH * 0.9, 0.5), concMat);
-    baffle.position.set(0, wallH * 0.45, -(d * 0.24));
-    baffle.castShadow = true;
-    g.add(baffle);
-
-    // Curved sandbag glacis collar in front (+Z) + interior MG mount & ammo boxes
-    const sandbags = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.72, 0.9), bagMat);
-    sandbags.position.set(0, 0.36, d * 0.5 + 0.38);
-    sandbags.castShadow = sandbags.receiveShadow = true;
-    g.add(sandbags);
-
-    const mgMount = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.32, 0.95, 8), steelMat);
-    mgMount.position.set(0, 0.82, d * 0.28);
-    const mgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.45, 8), steelMat);
-    mgBarrel.rotation.x = Math.PI * 0.5;
-    mgBarrel.position.set(0, 1.24, d * 0.38);
-    const ammo = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.48, 0.72), crateMat);
-    ammo.position.set(w * 0.22, 0.58, 0.2);
-    g.add(mgMount, mgBarrel, ammo);
-    return this._privateModel(g);
-  }
-
   // Appalachian woodland builder for Laurel Gate: deep eastern hemlocks vs desaturated autumn maples
   _buildLaurelGateForest(group, f, canopy) {
     const kit = this._woodlandKit;
@@ -2885,7 +2829,7 @@ export class BattleRenderer {
       const z = f.z + Math.sin(a) * r;
       if (Math.abs(x) > 475 || Math.abs(z) > 315) continue;
       const terr = getTerrainKind(x, z);
-      if (terr !== 'forest' && terr !== 'field') continue;
+      if ((terr !== 'forest' && terr !== 'field') || !clearLaurelTree(x, z)) continue;
       // Keep the log cabin's porch visible across the spur.
       if (x > -224 && x < -196 && z > 198 && z < 223) continue;
       if (buildings.some((b) => Math.abs(x - b.x) < b.width * 0.5 + 3.2 && Math.abs(z - b.z) < b.depth * 0.5 + 3.2)) continue;
@@ -2912,33 +2856,7 @@ export class BattleRenderer {
       });
     }
 
-    if (!this._lgBarkMat) {
-      this._lgBarkMat = new THREE.MeshLambertMaterial({ color: 0xb6a491, vertexColors: true });
-    }
-    const dummy = new THREE.Object3D();
-    for (const species of ['pine', 'birch']) {
-      const list = trees.filter((t) => t.species === species);
-      if (!list.length) continue;
-      const asset = kit[species];
-      const bark = new THREE.InstancedMesh(asset.trunk, this._lgBarkMat, list.length);
-      const leaf = new THREE.MeshLambertMaterial({
-        map: asset.map, vertexColors: true, alphaTest: 0.36, side: THREE.DoubleSide
-      });
-      const crown = new THREE.InstancedMesh(asset.crown, leaf, list.length);
-      crown.name = species === 'pine' ? 'Canopy_hemlock' : 'Canopy_maple';
-      list.forEach(({ x, z, w, h, angle, tint }, idx) => {
-        dummy.position.set(x, getGroundY(x, z) - 0.15, z);
-        dummy.rotation.set(0, angle, 0);
-        dummy.scale.set(w, h, w);
-        dummy.updateMatrix();
-        bark.setMatrixAt(idx, dummy.matrix);
-        crown.setMatrixAt(idx, dummy.matrix);
-        crown.setColorAt(idx, tint);
-      });
-      bark.castShadow = bark.receiveShadow = crown.castShadow = crown.receiveShadow = true;
-      group.add(bark, crown);
-      canopy.push(crown);
-    }
+    placeTrees(kit, group, trees, canopy, f);
     return trees;
   }
 
@@ -3337,6 +3255,11 @@ export class BattleRenderer {
             clone.position.y -= box.min.y;
           }
           group.add(clone);
+          dressProp(group,clone,p,this._propVariants ??= new Map());
+          if (p.kind==='crates') {
+            (this._supplyStacks ??= []).push(group);
+            updatePropDetail(group,this.camHeight);
+          }
         })
         .catch(() => {});
     }
@@ -3625,7 +3548,9 @@ export class BattleRenderer {
         if (hasFriendlyGarrison) desired = 'cutaway2';
       }
 
-      if (b.state==='cutaway2' && !rec.damage && (b.kind==='house' || b.kind==='silo' || b.kind==='bunker' || b.kind==='lodge')) {
+      if (b.kind==='bunker') {
+        if (!isRubbled) syncBunkerDamage(rec.variants.cutaway2,b);
+      } else if (b.state==='cutaway2' && !rec.damage && (rec.motel || b.kind==='house' || b.kind==='silo' || b.kind==='lodge')) {
         rec.damage = masonryDebris(b,false);
         rec.group.add(rec.damage);
       }
@@ -3706,6 +3631,9 @@ export class BattleRenderer {
     if (isDead && (u.isVehicle || u.category === 'vehicle')) {
       return this.playerFaction === 'orelia' ? u.spottedByOrelia !== false : u.spottedBySeveria !== false;
     }
+    // Doorway contact keeps the two participants visible in smoke without
+    // changing the shared spotting test used for aiming and selection.
+    if (!isDead && u.entranceContact) return true;
     if (this.playerFaction === 'orelia' && u.spottedByOrelia === false) return false;
     if (this.playerFaction === 'severia' && u.spottedBySeveria === false) return false;
     return true;
@@ -3759,7 +3687,7 @@ export class BattleRenderer {
       const garrisonId = u.garrisonBuildingId || u.buildingId || null;
       const garrisonBldg = garrisonId ? this._buildingRecords.get(garrisonId) : null;
       const baseElev = garrisonBldg && garrisonBldg.activeVariant !== 'rubbled'
-        ? garrisonBldg.y + (garrisonBldg.kind === 'apartment' ? garrisonBldg.localH * 2.78 / 10.73 : garrisonBldg.kind==='windmill' ? .2 : .64)
+        ? garrisonBldg.y + (garrisonBldg.kind === 'apartment' && !garrisonBldg.motel ? garrisonBldg.localH * 2.78 / 10.73 : garrisonBldg.kind==='windmill' ? .2 : garrisonBldg.kind==='bunker' ? BUNKER_FLOOR : .64)
         : surfaceY;
 
       // Smooth visual position & yaw target
@@ -3907,7 +3835,9 @@ export class BattleRenderer {
     } else {
       this._ensureSoldierTemplates(u.faction);
       if (u.crewWeapon === 'gun' || u.crewWeapon === 'mortar') {
-        const setup = getUnitDefinition(u.typeId).setupSeconds * SIM_TICK_RATE;
+        const def = getUnitDefinition(u.typeId);
+        const setup = def.setupSeconds * SIM_TICK_RATE;
+        rec.reloadTime = def.reloadSeconds * SIM_TICK_RATE;
         rec.piece = makeCrewWeapon(u,setup);
         root.add(rec.piece.root);
       }
@@ -4055,11 +3985,9 @@ export class BattleRenderer {
           rec.riders.forEach((mesh,i)=>{mesh.visible=i<riders;});
         }
         this._vehicleStores ??= new Map();
-        if (key!=='cavalry') fitVehicleStores(this._vehicleStores, clone, key, rec.faction, rec.variant === 'recon');
+        fitVehicleStores(this._vehicleStores, clone, key, rec.faction, rec.variant === 'recon');
         if (rec.variant === 'recon') {
           this._specialistKits ??= new Map();
-          const pods = clone.getObjectByName('ATGM_Pods');
-          if (pods) pods.visible = false;
           fitSpecialistKit(this._specialistKits, clone, rec.variant, null, rec.faction);
         }
         rec.bodyGroup.add(clone);
@@ -4308,7 +4236,12 @@ export class BattleRenderer {
     const serving = rec.piece && !u.abandoned && desiredPose === 'crouched';
     const crew = rec.piece && !u.abandoned ? u.soldiers.map((_,i)=>crewStation(u,i,rec.crewScale ?? scale)) : null;
     if (crew) rec.crewScale ??= scale;
-    const roles = rec.piece && soldiers ? soldiers.map((_,i)=>crewRole(u,i)) : null;
+    let roles = rec.piece && soldiers ? soldiers.map((_,i)=>crewRole(u,i)) : null;
+    // The team retains the launcher after losing its original operator.
+    if (soldiers && rec.modelKey === 'atgm') {
+      const operator = soldiers.findIndex(s => s.alive !== false);
+      roles = soldiers.map((s,i) => i === operator ? 'gunner' : s.role === 'gunner' ? 'rifle' : s.role);
+    }
     const crewRoleKey = roles?.join('/') ?? '';
     const crewKey = roles ? (serving?'work':'travel') + crewRoleKey : '';
     const rebuild = rec.needsRebuild || rec.soldierSlots.length !== desiredCount ||
@@ -4410,6 +4343,17 @@ export class BattleRenderer {
       m.tx = x;
       m.tz = z;
       m.serving = Boolean(serving && crew[s].serving);
+      if (rec.inBuilding && u.garrisonBuildingId && !isPostId(u.garrisonBuildingId) && alive) {
+        if (m.station == null) {
+          m.station = s % 5;
+          m.watchPhase = (m.seed*.123 + s*.618034) % 1;
+          m.watchTime = 0;
+          m.bursts = 0;
+        }
+      } else if (m.station != null) {
+        m.station = null;
+        m.afterBurst = 0;
+      }
       m.inMicroCover = Boolean(data?.inMicroCover);
       m.coverKind = data?.coverKind || 'none';
       m.boundRole = data?.boundRole || 'idle';
@@ -4438,6 +4382,17 @@ export class BattleRenderer {
     const crawling = rec.activePose === 'prone' && rec.unitData.order === 'SNEAK' && rec.unitData.speed > .05;
     const sprint = rec.unitData.pose === 'sprint';
     const rigs = rec.useSkeletalRig && rec.soldierRigs?.length ? rec.soldierRigs : null;
+    const u = rec.unitData;
+    // Use the simulation's remaining cycle so slow motion and pause agree.
+    // Remember its observed peak in case a casualty extended the cycle.
+    let reloadProgress = 0;
+    if (rec.piece) {
+      if (!u.reloadTicks) rec.reloadPeak = 0;
+      else if (!u.setupTicks && !u.handoffTicks && (u.ammo || u.crewSmoke)) {
+        rec.reloadPeak = Math.max(rec.reloadPeak || rec.reloadTime, u.reloadTicks);
+        reloadProgress = 1 - u.reloadTicks/rec.reloadPeak;
+      }
+    }
     let sumX = 0, sumZ = 0, count = 0;
     for (let i = 0; i < rec.soldierSlots.length; i++) {
       const slot = rec.soldierSlots[i];
@@ -4481,15 +4436,39 @@ export class BattleRenderer {
       m.wy = rec.inBuilding ? root.y : getSurfaceY(wx, wz);
       slot.position.set(m.x, m.wy - root.y, m.z);
       if (rig) {
+        const atStation = m.station != null && !inStep;
+        if (m.station != null) {
+          m.watchTime += dt;
+          m.afterBurst = Math.max(0,(m.afterBurst || 0)-dt);
+        }
+        m.firePulse = Math.max(0, (m.firePulse || 0) - dt);
         const stance = soldierStance(rec, m, speed);
         const pinned = soldierPinned(rec.unitData, m);
-        m.firePulse = Math.max(0, (m.firePulse || 0) - dt);
-        const firing = m.firePulse > 0 || (rec.unitData.firingRevealTicks > 0 && speed < .25 && m.boundRole !== 'bound');
+        // A reveal timer can last five seconds. Only the marked shooter
+        // recoils. Other members keep their weapons trained on the target.
+        const firing = m.firePulse > 0;
+        const covering = !rec.piece && u.firingRevealTicks > 0 && speed < .25 && stance === 'crouch';
         // The rig smooths this relative target across spine, chest and head.
-        const aimYaw = scanning && !inStep
+        let aimYaw = scanning && !inStep
           ? .38 * Math.sin((this._elapsed || 0) * .62 + m.seed + i * 2.4)
           : clamp(lerpAngle(m.yaw, m.facing, 1) - m.yaw, -.78, .78);
-        updateSoldierRig(rig, { stance, speed, firing, pinned, alive: true, aimYaw, dt });
+        let weaponCheck = 0, lean = 0;
+        if (atStation && !pinned) {
+          const phase = m.watchTime*(.84+.39*m.watchPhase) + m.watchPhase*2*Math.PI;
+          if (m.afterBurst > .72 && Number.isFinite(m.shotYaw)) {
+            aimYaw = clamp(lerpAngle(m.yaw,m.shotYaw,1)-m.yaw,-.45,.45);
+          } else {
+            aimYaw += (stance==='idle' ? .23 : .103)*Math.sin(phase);
+            lean = (i%2 ? -.06 : .06) + .048*Math.sin(phase*.68);
+          }
+          // After repeated bursts, briefly lower the muzzle and bring the
+          // support hand to the magazine. An incoming shot interrupts it.
+          if (m.checkWeapon && m.afterBurst>0 && m.afterBurst<.72)
+            weaponCheck = Math.sin(Math.PI*m.afterBurst/.72);
+        }
+        updateSoldierRig(rig, { stance:covering ? 'crouch_aim' : stance, speed, firing, pinned, alive:true,
+          aimYaw, dt, reloadProgress, pieceKick:u.weaponRecoil, inBuilding:rec.inBuilding,
+          watchPhase:atStation ? m.watchPhase : null, lean, weaponCheck });
         continue;
       }
       // Advance with visible travel, including the interpolated frames between
@@ -4600,7 +4579,7 @@ export class BattleRenderer {
       const grenade = kind === 'grenade';
       const shell = kind === 'mortar' || kind === 'gun' || grenade;
       if (!shell && !kind.includes('atgm') && !kind.includes('missile')) continue;
-      const source = shell && this._unitRecords.get(pr.attackerId);
+      const source = this._unitRecords.get(pr.attackerId);
       // A ballistic arc must not give away an unspotted gun.
       if (shell && !source?.root.visible) continue;
       const id = pr.id || `proj_${i}`;
@@ -4637,11 +4616,20 @@ export class BattleRenderer {
             flare.scale.set(.85,.85,1.3);
           }
           if (pr.smoke) flareMat.color.setRGB(1.35,1.93,2.37);
-          // Only crew-served pieces need a muzzle offset. Hand throws
-          // already start at the squad's simulated position.
-          rec.origin = source.piece
-            ? muzzleWorld(source.piece).sub(new THREE.Vector3(pr.startX,pr.startY,pr.startZ))
-            : new THREE.Vector3();
+          let tip = source.piece ? muzzleWorld(source.piece) : null;
+          if (grenade && source.useSkeletalRig) {
+            const index = firingSoldierIndex(source,pr,pr.aimX,pr.aimZ);
+            tip = source.soldierRigs[index]?.bones.handR?.getWorldPosition(new THREE.Vector3());
+          }
+          rec.origin = tip ? tip.sub(new THREE.Vector3(pr.startX,pr.startY,pr.startZ)) : new THREE.Vector3();
+        } else if (source?.root.visible && source.modelKey === 'atgm') {
+          // Do not restart a missile already in flight when entering a replay.
+          const tip = launcherMuzzle(source);
+          if (tip && rec.lastPos.distanceToSquared(tip) < 81) {
+            rec.origin = tip.clone().sub(rec.lastPos);
+            rec.launchTtl = pr.ttl;
+            rec.lastPos.copy(tip);
+          }
         }
         this._projectileRecords.set(id, rec);
       }
@@ -4661,6 +4649,7 @@ export class BattleRenderer {
         rec.group.position.addScaledVector(rec.origin,Math.max(0,1-progress*5));
         continue;
       }
+      if (rec.origin) rec.group.position.addScaledVector(rec.origin,Math.max(0,1-(rec.launchTtl-pr.ttl)/5));
       // Emit trailing ATGM contrail smoke ribbon puffs
       if (rec.lastPos.distanceToSquared(rec.group.position) > 3.5) {
         this._spawnContrailPuff(rec.group.position);
@@ -4853,7 +4842,7 @@ export class BattleRenderer {
     const col = mode === 'SMOKE' ? 0xd8e4f0 : mode === 'FAST_MOVE' ? 0x8aeaca : 0xffa834;
     const target = this._unitRecords.get(this._hoverWorld.hoverUnitId);
     const snap = (mode === 'ATTACK_MOVE' || mode === 'ASSAULT') &&
-      target?.root.visible && !target.isDead && target.faction !== this.playerFaction;
+      target?.root.visible && !target.isDead && visibleEnemy(this.playerFaction,target.unitData);
     const { x, z } = snap ? target.unitData : this._hoverWorld;
     this._targetRingMat.color.setHex(col);
     this._targetRingFillMat.color.setHex(col);
@@ -5635,10 +5624,18 @@ export class BattleRenderer {
         case 'RICOCHET':
           this.spawnRicochet(x, z);
           break;
+        case 'GRENADE_THROW': {
+          const shooter = this._unitRecords.get(ev.unitId);
+          if (!shooter?.root.visible || !shooter.useSkeletalRig) break;
+          const i = firingSoldierIndex(shooter, ev, ev.x, ev.z);
+          if (i >= 0) shooter.soldierRigs[i].throwTime = .54;
+          break;
+        }
         case 'ATGM_LAUNCH': {
-          const lx = ev.fromX ?? x;
-          const lz = ev.fromZ ?? z;
-          const ly = ev.fromY ?? getSurfaceY(lx, lz) + 1.45;
+          const tip = launcherMuzzle(this._unitRecords.get(ev.unitId));
+          const lx = tip?.x ?? ev.fromX ?? x;
+          const lz = tip?.z ?? ev.fromZ ?? z;
+          const ly = tip?.y ?? ev.fromY ?? getSurfaceY(lx, lz) + 1.45;
           this._spawnMuzzleStarburst(lx, ly, lz, 2.8, 65);
           this._spawnContrailPuff(new THREE.Vector3(lx, ly, lz), 3.6);
           if (!ev.projectileId && Number.isFinite(ev.fromX) && Number.isFinite(ev.toX)) {
@@ -5668,7 +5665,15 @@ export class BattleRenderer {
           if (shooter?.root.visible && !shooter.isVehicle && shooter.useSkeletalRig && shooter.soldierRigs?.length) {
             const idx = firingSoldierIndex(shooter, ev, x, z);
             if (idx >= 0) {
-              if (shooter.motion?.[idx]) shooter.motion[idx].firePulse = .25;
+              const m=shooter.motion?.[idx];
+              if (m) {
+                m.firePulse = .25;
+                if (m.station != null) {
+                  m.afterBurst = 1.11;
+                  m.shotYaw = ev.yaw;
+                  m.checkWeapon = ++m.bursts % (ev.weaponKind==='mg' ? 2 : 3) === 0;
+                }
+              }
               muzzle = getMuzzleWorldPosition(shooter.soldierRigs[idx], new THREE.Vector3());
             }
           } else if (shooter?.piece && ev.soldierIndex!=null) {
@@ -5748,7 +5753,7 @@ export class BattleRenderer {
     const observers = [];
     for (const u of state.units) {
       if (!u || u.alive === false || u.faction !== this.playerFaction || u.category === 'support') continue;
-      const range = (u.sightRange || 190) + (u.garrisonBuildingId ? 35 : 0);
+      const range = (u.sightRange || 190) + (u.garrisonBuildingId && !isPostId(u.garrisonBuildingId) ? 35 : 0);
       observers.push({ x: u.x, z: u.z, rSq: range * range, innerSq: (range * 0.72) ** 2 });
     }
 
@@ -6187,7 +6192,7 @@ export class BattleRenderer {
         const medCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'medium').length;
         const deg = Math.round(((THREE.MathUtils.radToDeg(rd.facingYaw) % 360) + 360) % 360);
         const txt = rd.buildingId
-          ? 'WATCH WINDOWS · ' + deg + '°'
+          ? (isPostId(rd.buildingId) ? 'WATCH PERIMETER · ' : 'WATCH WINDOWS · ') + deg + '°'
           : highCount > 0
             ? `COVER: HIGH (${highCount}) · HDG ${deg}°`
             : medCount > 0
@@ -6287,7 +6292,7 @@ export class BattleRenderer {
           const pickedUnit = attack ? this._pickUnitAtScreen(lx, ly, true) : null;
           if (this.targetingMode.startsWith('OFFMAP_')) Object.assign(hit,MapData.clampToMap(hit.x,hit.z));
           const pickedBldg = this.targetingMode === 'ASSAULT' && pickedUnit?.unitData.garrisonBuildingId ?
-            this._latestState.buildings.find(b=>b.id===pickedUnit.unitData.garrisonBuildingId) :
+            garrisonSite(this._latestState,pickedUnit.unitData.garrisonBuildingId) :
             this.targetingMode !== 'FIRE' && this._pickBuildingAtWorld(hit.x,hit.z);
           this.callbacks.onWorldClick?.({
             x: pickedUnit?.unitData.x ?? hit.x,
@@ -6760,18 +6765,21 @@ export class BattleRenderer {
   }
 
   _pickUnitAtScreen(localX, localY, enemiesOnly = false, ignoreId = null) {
+    // A contact without a sightline is not an inspectable enemy squad.
+    const canPick = rec => (!enemiesOnly && (!rec.unitData?.entranceContact || rec.faction===this.playerFaction)) ||
+      visibleEnemy(this.playerFaction,rec.unitData);
     let best = null;
     for (const plate of this._plateHits) {
       const {rec, x, y, w, h} = plate;
       if (rec.id === ignoreId) continue;
-      if (rec.root.visible && !rec.isDead && (!enemiesOnly || visibleEnemy(this.playerFaction, rec.unitData)) &&
+      if (rec.root.visible && !rec.isDead && canPick(rec) &&
           localX >= x && localX <= x + w && localY >= y && localY <= y + h) return rec;
     }
     let bestDistSq = 24 * 24;
 
     for (const rec of this._unitRecords.values()) {
       if (rec.id === ignoreId || !rec.root.visible || rec.isDead || !rec.unitData) continue;
-      if (enemiesOnly && !visibleEnemy(this.playerFaction, rec.unitData)) continue;
+      if (!canPick(rec)) continue;
       const bias = !enemiesOnly && rec.faction === this.playerFaction ? .85 : 1;
       this._unitTouches(rec, (x,y) => {
         const score = ((x-localX)**2 + (y-localY)**2) * bias;
@@ -6783,6 +6791,8 @@ export class BattleRenderer {
   }
 
   _pickBuildingAtWorld(wx, wz) {
+    const post=this._latestState?.fieldPosts?.find(p=>isInsideBuilding(p,wx,wz,.3));
+    if (post) return post;
     const buildings = this._latestState?.buildings || MapData.INITIAL_BUILDINGS || [];
     // screenToWorld has already established the pointer ray. Test the actual
     // envelope as well as the footprint, especially at low camera angles.
@@ -7267,6 +7277,11 @@ export class BattleRenderer {
       this._updateFogOfWarTexture();
     }
 
+    if (this._supplyStacks && this.camHeight!==this._lastDetailHeight) {
+      for (const stack of this._supplyStacks) updatePropDetail(stack,this.camHeight);
+      this._lastDetailHeight=this.camHeight;
+    }
+
     // 4. Smoothly interpolate unit hull positions, turret traverse & drone spin
     const unitLerp = 1 - Math.exp(-15 * dt);
     const turretLerp = 1 - Math.exp(-12 * dt);
@@ -7696,7 +7711,7 @@ export class BattleRenderer {
     this._atmosphere?.dispose();
     this._radioChatter?.reset();
     this._parish?.dispose();
-    for (const cache of [this._specialistKits,this._vehicleStores]) {
+    for (const cache of [this._specialistKits,this._vehicleStores,this._propVariants]) {
       if (cache) for (const kit of cache.values()) if (kit) this._disposeTree(kit,false);
       cache?.clear();
     }

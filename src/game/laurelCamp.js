@@ -29,7 +29,7 @@ function clothTexture(random, net = false) {
 }
 
 // Bake indexed primitives and custom cloth panels directly into static batches.
-class Batch {
+export class Batch {
   positions = [];
   colors = [];
   uv = [];

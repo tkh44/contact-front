@@ -1,5 +1,6 @@
 import { clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
+import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
 import { ambushOrders } from './convoy.js';
@@ -1078,7 +1079,7 @@ export function computeAiCommands(state, faction, opts = null) {
 function stormNearbyGarrison(state, faction, troops, contacts, busy) {
   for (const foe of contacts) {
     if (!foe.garrisonBuildingId) continue;
-    const b = state.buildings.find(site => site.id === foe.garrisonBuildingId);
+    const b = garrisonSite(state,foe.garrisonBuildingId);
     if (!b?.garrisonable || b.state === 'rubbled' || hasPendingHeNear(state,b.x,b.z) ||
         troops.some(u => u.waypoints.some(w => w.buildingId === b.id))) continue;
     const close = troops.filter(u => !busy.has(u.id) && !u.isVehicle && !u.isOfficer &&

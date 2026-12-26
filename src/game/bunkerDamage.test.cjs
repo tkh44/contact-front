@@ -1,0 +1,110 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+process.env.CONTACT_FRONT_MAP='laurelgate';
+require('./runSimCli.js');
+const {createGameState,stepGameState,fireSolution}=require('./simCore.js');
+const {getElevationAt}=require('./mapData.js');
+
+// Actual game orders and ballistics, including the reload, scatter and setup.
+// B3 is the same rotated plot seen in the player's East Knob screenshot.
+function exercise(type,occupied=true) {
+  const s=createGameState({autoStartBattle:true,seed:2026,
+    oreliaLoadout:['otf_'+type],severiaLoadout:['sga_support']});
+  const [a,d]=s.units,b=s.buildings.find(site=>site.id==='bunker_east_knob');
+  function at(u,x,z) {
+    Object.assign(u,{x,z,y:getElevationAt(x,z),holdFire:true,waypoints:[],
+      hullYaw:Math.PI,turretYaw:Math.PI,weaponYaw:Math.PI});
+  }
+  at(a,b.x,b.z+(type.includes('mortar')?90:35));
+  at(d,b.x+(occupied?0:130),b.z);
+  const cmd=(u,orderType)=>({cmd:'ORDER_UNITS',unitIds:[u.id],faction:u.faction,
+    x:b.x,z:b.z,orderType,buildingId:b.id});
+  stepGameState(s,occupied?[cmd(d,'GARRISON')]:[]);
+  if(occupied) assert.equal(d.garrisonBuildingId,b.id);
+  const fire=cmd(a,'FIRE');
+  assert.equal(fireSolution(s,a,{x:b.x,z:b.z}).reason,null);
+  const impacts=[];
+  function run(ticks,order=fire) {
+    for(let i=0;i<ticks && b.hp>0;i++) {
+      stepGameState(s,i%360===0?[order]:[]);
+      for(const e of s.events)if(e.type==='EXPLOSION')impacts.push({
+        kind:e.kind,hp:b.hp,state:b.state,cover:d.cover,shock:d.suppression,health:d.hp
+      });
+    }
+    return impacts;
+  }
+  return {s,a,d,b,fire,run};
+}
+
+test('East Knob tank HE progressively opens the bunker and dislodges the MG team',()=>{
+  const {run,d,b}=exercise('tank');
+  const impacts=run(500);
+  // Previously six direct impacts still left 170 HP and a garrison on 396 HP.
+  assert.deepEqual(impacts.map(i=>i.hp),[365,230,95,0]);
+  assert.deepEqual(impacts.map(i=>i.state),['intact','cutaway2','cutaway2','rubbled']);
+  assert.ok(impacts[0].cover<.8 && impacts[1].cover<impacts[0].cover && impacts[2].cover<impacts[1].cover);
+  assert.ok(impacts[0].shock>=30 && impacts[2].shock>=58);
+  assert.equal(d.garrisonBuildingId,null);
+  assert.deepEqual(b.garrisonIds,[]);
+  assert.ok(d.hp>0 && d.hp<350);
+});
+
+test('100 mm and 122 mm direct-fire guns can break a bunker with HE',()=>{
+  for(const [type,rounds] of [['at_gun',6],['field_gun',3]]){
+    const {run,b}=exercise(type);
+    const hits=run(700);
+    assert.equal(hits.length,rounds);
+    assert.equal(b.hp,0);
+    assert.ok(hits.every(e=>e.kind==='gun_he'));
+  }
+});
+
+test('mortars chip concrete, smoke leaves it intact and 82 mm does more damage than 60 mm',()=>{
+  const light=exercise('mortar_light'),medium=exercise('mortar_medium'),smoke=exercise('mortar_medium');
+  light.run(330);medium.run(330);smoke.run(330,{...smoke.fire,orderType:'SMOKE_FIRE'});
+  assert.equal(smoke.b.hp,500);
+  assert.ok(medium.b.hp<light.b.hp && light.b.hp<500 && medium.b.hp>350);
+});
+
+test('a breach team can fire directly at the structure without using hidden occupancy',()=>{
+  for(const occupied of [true,false]){
+    const {run,a,b}=exercise('breach',occupied);
+    const hits=run(1);
+    assert.equal(hits[0].kind,'thermobaric');
+    assert.equal(a.breachCharges,2);
+    assert.equal(b.hp,380);
+  }
+  const blocked=exercise('breach');
+  blocked.s.smokes.push({x:blocked.b.x,z:blocked.b.z,radius:20,maxRadius:20,density:1,ttl:900,maxTtl:900});
+  blocked.run(10);
+  assert.equal(blocked.a.breachCharges,3);
+  assert.equal(blocked.b.hp,500);
+});
+
+test('rifles cannot demolish and autocannon bursts cannot heal a badly damaged bunker',()=>{
+  const rifle=exercise('rifle'),ifv=exercise('ifv');
+  rifle.run(145);ifv.run(145);
+  assert.equal(rifle.b.hp,500);
+  assert.ok(ifv.b.hp<500);
+  ifv.b.hp=95;
+  ifv.b.state='cutaway2';
+  ifv.run(145);
+  assert.equal(ifv.b.hp,95);
+});
+
+test('fire preview reports remaining concrete, charge use and nearby friendlies without exposing occupants',()=>{
+  const {drawFireLanes}=require('./fieldMap.js');
+  const {buildingLabel,buildingIntel}=require('./garrison.js');
+  const ctx=new Proxy({}, {get:()=>()=>{}});
+  for(const occupied of [true,false]){
+    const {s,a,b}=exercise('breach',occupied);
+    b.hp=230;
+    b.state='cutaway2';
+    s.units.push({...a,id:'friendly',x:b.x,z:b.z+10});
+    const labels=[];
+    drawFireLanes(ctx,s,[a],[],{x:b.x,z:b.z},(x,z)=>({x,y:z,visible:true}),
+      (_,label)=>labels.push(label),a.faction);
+    assert.match(labels.at(-1),/THERMOBARIC ×1.*STRUCTURE 46%.*FRIENDLIES/);
+    assert.match(buildingLabel(b,buildingIntel(s,b,a.faction)),/Structure 46%/);
+  }
+});

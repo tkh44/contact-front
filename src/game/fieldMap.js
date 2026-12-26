@@ -540,9 +540,9 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') solution.reason = 'RETREATING';
     const planned = !preview && order.cmd === 'ORDER_UNITS';
     const ordnance = u.crewWeapon === 'mortar' || u.crewWeapon === 'gun';
-    const danger = !smoke && !solution.reason && (ordnance || (u.modelKey === 'tank' && u.ammo > 0 && !point.isVehicle)) &&
+    const danger = !smoke && !solution.reason && (ordnance || solution.breachShot || (u.modelKey === 'tank' && u.ammo > 0 && !point.isVehicle)) &&
       state.units.some(ally => ally.faction === u.faction && ally.alive &&
-        Math.hypot(ally.x-point.x,ally.z-point.z) <= (ordnance ? solution.radius + solution.scatter : 13.5));
+        Math.hypot(ally.x-point.x,ally.z-point.z) <= (ordnance ? solution.radius + solution.scatter : solution.breachShot ? solution.radius : 13.5));
     lanes.push({u,point,solution,planned,danger,smoke,ordnance});
   }
   if (!lanes.length) return;
@@ -644,6 +644,9 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     const salvo = ordnance && (!focused || u.crewWeapon === 'mortar');
     const rounds = !aim && !planned ? u.fireOrder.roundsLeft : Math.min(u.ammo,2);
     let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : u.coaxAmmo && !u.ammo ? 'COAX MG' : focused ? 'FOCUS FIRE' : 'AREA FIRE';
+    const siteId=solution.target?.garrisonBuildingId;
+    const bunker=siteId && state.buildings.find(b=>b.id===siteId && b.kind==='bunker');
+    if (solution.breachShot) label='THERMOBARIC ×1';
     if (point.isVehicle && u.maxRockets) label = 'AT ×' + u.rockets + ' · ' + armorArc(point,u.x,u.z).toUpperCase();
     if (point.isVehicle && salvo && point.speed>.7) label += ' · MOVING';
     if (aim) {
@@ -651,11 +654,12 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
       if (problem) label = problem;
       else if (units.length > 1) label += '  ' + ready.length + '/' + units.length;
       else if (ordnance) label += '  ·  ' + solution.flightSeconds.toFixed(1) + ' s flight';
-      else if (!focused) label += '  ' + AREA_FIRE_SECONDS + ' s';
+      else if (!focused && !solution.breachShot) label += '  ' + AREA_FIRE_SECONDS + ' s';
       label += '  ·  ' + meters + ' m' + (range ? ' / ' + (solution.minRange ? solution.minRange+'–' : '') + Math.round(range) + ' m' : '');
     } else if (planned) label = 'PLANNED  ·  ' + (problem || label);
     else if (problem) label = problem;
-    else if (!focused && !ordnance) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
+    else if (!focused && !ordnance && !solution.breachShot) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
+    if (bunker && !smoke && !problem) label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
     if (risk) label += '  ·  FRIENDLIES';
     tag(end,label,color,Boolean(risk),gap > 112 ? 19 : gap);
   }

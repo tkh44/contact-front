@@ -1,6 +1,7 @@
 // Two-storey exteriors dimensioned to the garrison footprint. Bake surfaces
 // by material, sharing the six physical texture sets of the original cottage.
 import * as THREE from 'three';
+import { motorCourt } from './motorCourt.js';
 
 const types = {
   post_office:'post', bakery:'baker', mill_house:'mill', depot:'depot',
@@ -47,49 +48,20 @@ export function dressHouse(group, library) {
 
 export function villageHouse(b) {
   const id=b.id.replace(/^bldg_/,''), type=b.style || types[id] || 'croft';
-  const [roof,hip,paint,lime,dormers]=styles[type];
+  const shopfront={
+    town_chalet_n2:[copper,2.2,green,[1.07,.96,.78],1],
+    town_outfitter_e2:[blue,0,navy,chalk,2],
+    riverfront_boathouse:[sienna,0,green,cream,1],
+    parkway_diner:[zinc,2.1,red,chalk,0],
+    town_shop_w1:[tile,0,oak,[1.12,.89,.58],1]
+  }[id];
+  const [roof,hip,paint,lime,dormers]=shopfront || styles[type];
   const tiled=roof===tile || roof===sienna || roof===honey;
   const timber=['mill','lodge','croft','garden','dovecote'].includes(type);
   const masonry=['post','depot','station','baker','cider'].includes(type);
   const W=b.width/2, D=b.depth/2, eave=5.35, high=b.height-.12, peak=high-eave;
-  const group=new THREE.Group(), batches={};
-  group.name=b.name;
-  group.userData.architecture=type;
-  let seed=Array.from(b.id).reduce((s,c)=>Math.imul(s,31)+c.charCodeAt(0),37);
-  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const batch=k=>batches[k]??={p:[],uv:[],n:[],c:[],i:[]};
-  const point=v(), n=v(), rot=new THREE.Quaternion(), euler=new THREE.Euler();
-  function box(k,color,x,y,z,w,h,d,yaw=0,pitch=0,roll=0) {
-    const g=batch(k), start=g.p.length/3, size=repeat[k];
-    rot.setFromEuler(euler.set(pitch,yaw,roll,'YXZ'));
-    for (let j=0;j<24;j++) {
-      point.fromBufferAttribute(position,j);
-      point.set(point.x*w,point.y*h,point.z*d).applyQuaternion(rot);
-      n.fromBufferAttribute(normal,j).applyQuaternion(rot);
-      g.p.push(point.x+x,point.y+y,point.z+z);
-      g.n.push(n.x,n.y,n.z);
-      g.uv.push((uv.getX(j)*(j<8?d:w)+x+z)/size,(uv.getY(j)*(j>=8&&j<16?d:h)-y)/size);
-      const ao=n.y<-.5 ? .52:n.y>.5?1:position.getY(j)<0 ? .79:.95;
-      g.c.push(color[0]*ao,color[1]*ao,color[2]*ao);
-    }
-    for (const i of unit.index.array) g.i.push(start+i);
-  }
-  // A single quadrilateral also covers triangles at the ends of a hip.
-  function face(k,c,a,b,c1,d) {
-    const g=batch(k),i=g.p.length/3;
-    const normal=b.clone().sub(a).cross(d.clone().sub(a)).normalize();
-    const u=b.clone().sub(a).normalize(), t=normal.clone().cross(u);
-    for (const p of [a,b,c1,d]) {
-      g.p.push(...p); g.c.push(...c); g.n.push(...normal);
-      g.uv.push(p.dot(u)/repeat[k],-p.dot(t)/repeat[k]);
-    }
-    g.i.push(i,i+1,i+2);
-    if (!c1.equals(d)) g.i.push(i,i+2,i+3);
-  }
-  function rail(k,c,a,b,w,h=w) {
-    const dir=b.clone().sub(a), mid=a.clone().lerp(b,.5);
-    box(k,c,...mid,w,h,dir.length()+.02,Math.atan2(dir.x,dir.z),-Math.asin(dir.y/dir.length()));
-  }
+  const kit=houseKit(b,type);
+  const {box,face,rail,rand}=kit;
   box('cast',[.6,.56,.52],0,-.19,0,2*W,.99,2*D);
   box('cast',chalk,0,.34,0,2*W+.19,.18,2*D+.19);
   box('wood',dark,0,eave-.06,0,2*W+.66,.21,2*D+.6);
@@ -106,7 +78,7 @@ export function villageHouse(b) {
       const wall=(x,w,y,h)=>put(brick?'brick':'plaster',brick?chalk:lime,x,y+h/2,-.145,w,h,.29);
       for (let j=-count;j<=count;j++) {
         const x=j*step, entry=!side&&!floor&&!j;
-        const shop=!side&&!floor&&(type==='baker'||type==='post')&&!entry;
+        const shop=!side&&!floor&&(shopfront||type==='baker'||type==='post')&&!entry;
         const w=entry?1.68:shop?step-.43:1.24, h=entry?2.17:shop?1.62:1.38;
         const bottom=y0+(entry?0:shop ? .44:.66), mid=bottom+h/2;
         // Window openings go through the facade. The reveal, sash, glazing
@@ -236,7 +208,19 @@ export function villageHouse(b) {
   }
   // Street-level fittings are kept shallow to preserve vehicle clearance.
   for(let i=0;i<3;i++) box('cast',chalk,0,.06+i*.138,D+.87-i*.32,2.78-i*.18,.18,1.02-i*.18);
-  if (type==='baker'||type==='garden') {
+  if (shopfront && type==='station') {
+    // Outfitter porch with diagonal brackets, signboard and deep picture windows.
+    const half=W-1.06;
+    for(const side of [-1,1]) {
+      const x=half*side;
+      box('wood',paint,x,1.25,D+1.27,.18,2.5,.18);
+      rail('wood',oak,v(x,1.75,D+1.27),v(x-side*.72,2.42,D+1.27),.16);
+      box('cast',chalk,x,.31,D+1.27,.34,.62,.34);
+    }
+    box('roof',roof,0,2.63,D+.76,half*2+.72,.15,1.79,0,.235);
+    box('wood',paint,0,2.34,D+1.54,half*2+.42,.25,.16);
+    box('wood',cream,0,2.39,D+1.64,half*2+.51,.066,.06);
+  } else if (type==='baker'||type==='garden') {
     for(let i=-9;i<=9;i++) {
       const c=i%2?cream:paint;
       box('wood',c,i*.44,2.56,D+.72,.441,.088,1.64,0,.31);
@@ -266,18 +250,70 @@ export function villageHouse(b) {
     }
     for (const a of [-1.08,.46]) rail('wood',navy,v(0,4.22,D+.27),v(Math.sin(a)*.56,4.22+Math.cos(a)*.56,D+.27),.08);
   }
-  for (const [name,g] of Object.entries(batches)) {
-    const geo=new THREE.BufferGeometry();
-    for(const [key,values,size] of [['position',g.p,3],['normal',g.n,3],['color',g.c,3],['uv',g.uv,2]])
-      geo.setAttribute(key,new THREE.Float32BufferAttribute(values,size));
-    geo.setIndex(g.i);
-    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,color:base[name]}));
-    mesh.name=name;
-    mesh.userData.privateModel=true;
-    mesh.castShadow=mesh.receiveShadow=true;
-    group.add(mesh);
+  return kit.finish();
+}
+
+// Both kits share the cottage's six PBR slots and metre-scaled UVs.
+export function motelHouse(b) {
+  const kit=houseKit(b,b.id);
+  motorCourt(b,kit);
+  return kit.finish();
+}
+
+function houseKit(b,type) {
+  const group=new THREE.Group(), batches={};
+  group.name=b.name;
+  group.userData.architecture=type;
+  let seed=Array.from(b.id).reduce((s,c)=>Math.imul(s,31)+c.charCodeAt(0),37);
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const batch=k=>batches[k]??={p:[],uv:[],n:[],c:[],i:[]};
+  const point=v(), n=v(), rot=new THREE.Quaternion(), euler=new THREE.Euler();
+  function box(k,color,x,y,z,w,h,d,yaw=0,pitch=0,roll=0) {
+    const g=batch(k), start=g.p.length/3, size=repeat[k];
+    rot.setFromEuler(euler.set(pitch,yaw,roll,'YXZ'));
+    for (let j=0;j<24;j++) {
+      point.fromBufferAttribute(position,j);
+      point.set(point.x*w,point.y*h,point.z*d).applyQuaternion(rot);
+      n.fromBufferAttribute(normal,j).applyQuaternion(rot);
+      g.p.push(point.x+x,point.y+y,point.z+z);
+      g.n.push(n.x,n.y,n.z);
+      g.uv.push((uv.getX(j)*(j<8?d:w)+x+z)/size,(uv.getY(j)*(j>=8&&j<16?d:h)-y)/size);
+      const ao=n.y<-.5 ? .52:n.y>.5?1:position.getY(j)<0 ? .79:.95;
+      g.c.push(color[0]*ao,color[1]*ao,color[2]*ao);
+    }
+    for (const i of unit.index.array) g.i.push(start+i);
   }
-  return group;
+  // A single quadrilateral also covers triangles at the ends of a hip.
+  function face(k,c,a,b,c1,d) {
+    const g=batch(k),i=g.p.length/3;
+    const normal=b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    const u=b.clone().sub(a).normalize(), t=normal.clone().cross(u);
+    for (const p of [a,b,c1,d]) {
+      g.p.push(...p); g.c.push(...c); g.n.push(...normal);
+      g.uv.push(p.dot(u)/repeat[k],-p.dot(t)/repeat[k]);
+    }
+    g.i.push(i,i+1,i+2);
+    if (!c1.equals(d)) g.i.push(i,i+2,i+3);
+  }
+  function rail(k,c,a,b,w,h=w) {
+    const dir=b.clone().sub(a), mid=a.clone().lerp(b,.5);
+    box(k,c,...mid,w,h,dir.length()+.02,Math.atan2(dir.x,dir.z),-Math.asin(dir.y/dir.length()));
+  }
+  function finish() {
+    for (const [name,g] of Object.entries(batches)) {
+      const geo=new THREE.BufferGeometry();
+      for(const [key,values,size] of [['position',g.p,3],['normal',g.n,3],['color',g.c,3],['uv',g.uv,2]])
+        geo.setAttribute(key,new THREE.Float32BufferAttribute(values,size));
+      geo.setIndex(g.i);
+      const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,color:base[name]}));
+      mesh.name=name;
+      mesh.userData.privateModel=true;
+      mesh.castShadow=mesh.receiveShadow=true;
+      group.add(mesh);
+    }
+    return group;
+  }
+  return {box,face,rail,rand,group,finish};
 }
 
 // The apartment kit supplies three floors. Reuse its middle storey to

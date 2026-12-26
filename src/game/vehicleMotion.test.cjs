@@ -89,3 +89,28 @@ test('wake stays in a fixed pool, clears on reset, respects terrain, and freezes
   dust.dispose();
   assert.equal(parent.children.length,0);
 });
+
+test('Severian skirts stay on the hull and recon optics clear the turning barrel',()=>{
+  const THREE=require('three');
+  const {fitSpecialistKit}=require('./worldModels.js');
+  const cache=new Map();
+  for(const side of ['orelia','severia']){
+    const model=new THREE.Group(), turret=new THREE.Group();
+    turret.name='Turret';
+    model.add(turret);
+    const kit=fitVehicleStores(cache,model,'tank',side,false);
+    kit.geometry.computeBoundingBox();
+    assert.ok(kit.geometry.boundingBox.max.z < -1,'only basket loads rotate');
+    if(side==='severia')assert.equal(model.getObjectByName('Side_skirts').parent,model);
+    const scout=new THREE.Group(),station=new THREE.Group(),pods=new THREE.Group();
+    station.name='Turret';pods.name='ATGM_Pods';station.add(pods);scout.add(station);
+    fitVehicleStores(cache,scout,'btr',side,true);
+    fitSpecialistKit(cache,scout,'recon',null,side);
+    assert.equal(pods.visible,false);
+    const vertices=scout.getObjectByName('kit_recon').geometry.attributes.position;
+    for(let i=0;i<vertices.count;i++) {
+      if(vertices.getY(i)<2.24 || vertices.getY(i)>2.56)continue;
+      assert.ok(Math.hypot(vertices.getX(i),vertices.getZ(i)-.25)>station.scale.z*3.15);
+    }
+  }
+});

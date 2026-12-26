@@ -2,7 +2,7 @@ import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { flagAt } from './objectiveOrders.js';
 import { earthworkAt, earthworkPoint, traverse } from './earthworks.js';
 import { objectiveNames } from './commandPlan.js';
-import { canEnter } from './garrison.js';
+import { garrisonSite, canEnter } from './garrison.js';
 import * as SimCore from './simCore.js';
 import { SETUP_ZONES, getElevationAt } from './mapData.js';
 
@@ -74,7 +74,7 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
         mark(ctx,p,color,7);
       }
       const name=objectiveNames[state.vls.indexOf(flag)];
-      const house=orders.length===1 && state.buildings.find(b=>b.id===orders[0].buildingId);
+      const house=orders.length===1 && garrisonSite(state,orders[0].buildingId);
       tag(center,house ? name+' · '+house.name : 'Secure '+name+' · Take positions',color,false,45);
       ctx.restore();
       return;
@@ -323,7 +323,7 @@ export function drawTransportHoverOverlay(ctx, state, view, project, tag, elapse
 function sampleRays(state, x, z, yaw, range, half, buildingId) {
   const arc = SimCore.sampleDeployLosArc?.(state,x,z,yaw,range,half,36,{garrisonBuildingId:buildingId});
   if (arc) return arc.rays;
-  const building = buildingId && state.buildings.find(b=>b.id===buildingId);
+  const building = buildingId && garrisonSite(state,buildingId);
   const viewer = {x,z,garrisonBuildingId:buildingId,
     y:getElevationAt(x,z)+(building ? Math.min(7.5,building.stories*2.1) : 0)};
   return Array.from({length:32},(_,i)=>{
@@ -447,7 +447,7 @@ export function drawDeployPreview(ctx, state, view, preview, project, tag, elaps
     }
   } else if (placing && buildingId) {
     const color = '#4cebff';
-    const b = state.buildings.find(b=>b.id===buildingId);
+    const b = garrisonSite(state,buildingId);
     if (b) {
       const c = Math.cos(b.rotY || 0), s = Math.sin(b.rotY || 0);
       const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{
@@ -458,7 +458,7 @@ export function drawDeployPreview(ctx, state, view, preview, project, tag, elaps
       haloStroke(ctx,color,2);
     }
     groundRing(ctx,project,b || preview,radius,color,pulse);
-    tag(b ? project(b.x,b.z) : center,'GARRISON',color,false,35);
+    tag(b ? project(b.x,b.z) : center,b?.kind==='fob'?'OCCUPY FOB':'GARRISON',color,false,35);
   } else if (placing) {
     const color = '#3ef294';
     groundRing(ctx,project,preview,radius,color);

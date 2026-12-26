@@ -17,7 +17,8 @@ const path = require('node:path');
       const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
       const {UNIT_CATALOG}=await import('/src/game/simCore.js');
       const {previewKeys}=await import('/src/game/forcePlanner.js');
-      const {makeCrewWeapon}=await import('/src/game/crewWeaponModels.js');
+      const {createSoldierRig,extractSoldierRigTemplate,updateSoldierRig}=await import('/src/game/soldierRig.js');
+      const {makeCrewWeapon,crewStation}=await import('/src/game/crewWeaponModels.js');
       const {fitSpecialistKit,fitVehicleStores}=await import('/src/game/worldModels.js');
       const w=256,h=144, output=document.createElement('canvas');
       output.width=w*4; output.height=h*8;
@@ -34,63 +35,71 @@ const path = require('node:path');
       const loader=new GLTFLoader(), cache=new Map();
       const load=async name=>(await loader.loadAsync('/assets/models/'+name+'.glb')).scene;
       for(const [side,faction] of ['orelia','severia'].entries()) {
-        const field=await load('field_'+faction);
+        const field=await loader.loadAsync('/assets/models/field_'+faction+'.glb');
+        const template=extractSoldierRigTemplate(field,faction);
         for(const u of UNIT_CATALOG[faction]){
           if(u.category==='support')continue;
           const kind=u.id.slice(4), index=previewKeys.indexOf(kind)+16*side;
           if(index<16*side)throw new Error(kind);
           const group=new T.Group();
-          const soldier=(pose,role,x,z,yaw=0,y=0)=>{
-            const m=field.getObjectByName(pose).clone();
-            m.name=pose.replace(/_(recon|heavy)$/,'');
-            fitSpecialistKit(cache,m,u.variant,role,faction);
-            m.position.set(x,y,z);m.rotation.y=yaw;group.add(m);
+          const soldier=(role,x,z,yaw=0,stance='idle')=>{
+            const rig=createSoldierRig(template,faction,role,u.variant || u.modelKey);
+            for(let i=0;i<15;i++)updateSoldierRig(rig,{stance,dt:.04});
+            rig.root.position.set(x,0,z);
+            rig.root.rotation.y=yaw;
+            group.add(rig.root);
           };
           if(u.isVehicle){
             const body=await load(u.modelKey+'_'+faction);
-            if(kind!=='cavalry')fitVehicleStores(cache,body,u.modelKey,faction,kind==='recon');
+            fitVehicleStores(cache,body,u.modelKey,faction,kind==='recon');
             if(kind==='recon')fitSpecialistKit(cache,body,kind,null,faction);
+            if(kind==='cavalry')for(let i=0;i<3;i++)body.getObjectByName('Passenger_'+i).visible=false;
             group.add(body);
           } else if(u.crewWeapon==='gun' || u.crewWeapon==='mortar'){
             const rig=makeCrewWeapon(u);
             if(rig.packed)rig.packed.visible=false;
-            rig.trails.forEach((mesh,i)=>mesh.rotation.set(rig.openAngle,i?-.39:.39,0,'YXZ'));
+            rig.trails.forEach((mesh,i)=>mesh.rotation.set(rig.openAngle,i?-.387:.387,0,'YXZ'));
             group.add(rig.root);
-            const gun=u.crewWeapon==='gun';
-            soldier('crew','gunner',gun?-.98:-.45,gun?-.88:-.244,1.12);
-            soldier('crew','loader',gun?.98:.45,gun?-.88:-.175,-1.12);
+            const crew={...u,operatorIndex:0,weaponYaw:0,soldiers:[{alive:true},{alive:true}]};
+            for(const [i,role] of ['gunner','loader'].entries()){
+              const {x,z,yaw}=crewStation(crew,i,1);
+              soldier(role,x,z,yaw,'crouch');
+            }
           } else if(kind==='command'){
-            soldier('officer','leader',-.4,-.28);
-            soldier('operator','rto',.38,.12);
-            soldier('drone','drone',.42,1.16,0,1.83);
+            soldier('officer',-.45,-.28);
+            soldier('drone_op',.38,.12);
+            const drone=field.scene.getObjectByName('drone').clone();
+            drone.position.set(.42,1.94,1.16);
+            group.add(drone);
           } else if(kind==='atgm'){
-            soldier('atgm','at',-.45,-.27);
-            soldier('crouched_heavy','loader',.52,-.52);
+            soldier('gunner',.22,-.27,0,'crouch');
+            soldier('loader',-.67,-.8,-.3,'crouch');
           } else if(kind==='support'){
-            soldier('crouched_heavy','mg',-.3,.16);
-            soldier('crouched','rifle',.45,-.72);
+            soldier('mg',.21,.16,0,'crouch');
+            soldier('loader',-.62,-.63,-.28,'crouch');
           } else if(kind==='breach'){
-            soldier('breach','breach',-.35,.15);soldier('assault','breach',.4,-.56);
+            soldier('thermobaric',-.35,.15);soldier('breacher',.62,.36);
           } else if(kind==='scout'){
-            soldier('crouched_recon','spotter',-.28,.42);
-            soldier('standing_recon','leader',.28,-.63,-.48);
+            soldier('spotter',-.28,.42,0,'crouch');
+            soldier('leader',.65,.58,-.48);
           } else if(kind==='engineer'){
-            soldier('standing_heavy','engineer',-.3,.32,2.13);
-            soldier('standing','rifle',.33,-.55);
+            soldier('engineer',-.3,.32,2.13);
+            soldier('rifle',.61,.51);
           } else {
-            soldier('standing','rifle',.5,-.86,-.2);
-            soldier('standing_recon','leader',.3,.41,.26);
-            soldier('crouched','rifle',-.57,.38);
+            soldier('rifle',-.71,-.85,-.2);
+            soldier('leader',.59,.61,.26);
+            soldier('rifle',-.57,.38,0,'crouch');
           }
           scene.add(group);
-          group.rotation.y=u.isVehicle?1.02:.91;
+          group.rotation.y=u.isVehicle?1.02:u.crewWeapon==='gun'?-.91:.91;
           group.rotation.x=u.isVehicle || u.crewWeapon ? .28:.14;
           group.updateMatrixWorld(true);
           const box=new T.Box3();
           group.traverseVisible(o=>{
             if(!o.isMesh)return;
-            o.geometry.computeBoundingBox();
-            box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+            const shape=o.isSkinnedMesh?o:o.geometry;
+            shape.computeBoundingBox();
+            box.union(shape.boundingBox.clone().applyMatrix4(o.matrixWorld));
           });
           const c=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());
           const r=Math.max(size.x*h/w,size.y)*.53;

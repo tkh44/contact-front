@@ -855,3 +855,28 @@ test('quiet labels keep selection, hover, warnings and all visible enemies, with
     assert.equal(view._plateHits.some(h=>h.rec.id==='orelia_0'),!quiet);
   }
 });
+
+test('smoke leaves a brief fixed report, entrance fights never create targetable ghost cards',()=>{
+  const enemy={id:'e',faction:'severia',alive:true,x:97,z:80,spottedByOrelia:false,
+    lastKnownPos:{orelia:{x:22,z:30,tick:15}}};
+  const state={phase:'battle',units:[enemy],tick:20,smokes:[{x:22,z:31,radius:9,density:1}]};
+  const rec={unitData:enemy,root:{visible:false}};
+  const reports=[],anchors=[];
+  const view={_latestState:state,_hoverWorld:{},playerFaction:'orelia',camHeight:90,
+    worldToScreen(x,y,z){anchors.push([x,z]);return {visible:true,x:320,y:250}},
+    _unitRecords:new Map([['e',rec]]),_plateHits:[]};
+  const canvas=Object.create(ctx);
+  canvas.fillText=text=>reports.push(text);
+  const draw=()=>drawUnitPlates(view,canvas,[],1280,720);
+  draw();
+  assert.deepEqual(anchors,[[22,30]]);
+  assert.match(reports.pop(),/LAST SEEN/);
+  state.tick=136;
+  draw();
+  assert.equal(reports.length,0);
+  enemy.entranceContact=true;
+  rec.root.visible=true;
+  draw();
+  assert.match(reports.pop(),/IN CONTACT/);
+  assert.deepEqual(view._plateHits,[]);
+});

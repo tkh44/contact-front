@@ -3,7 +3,7 @@
 // change which sites count, and rubble loses any reach beyond the ring.
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 import { EARTHWORKS, earthworkAt } from './earthworks.js';
-import { buildingIntel, canEnter, GARRISON_CAPACITY } from './garrison.js';
+import { garrisonSites, garrisonSite, buildingIntel, canEnter, GARRISON_CAPACITY } from './garrison.js';
 import {
   BRIDGE_BOUNDS, FORD_BOUNDS, getCrossingAt, getElevationAt, getSpeedMultiplierAt,
   getTerrainTypeAt, isOnBridge, isOnFord, TERRAIN_COVER
@@ -65,7 +65,7 @@ export function controlsObjective(state,vl,unit) {
   if (d2<=vl.radius**2) return true;
   if (unit.isVehicle || d2>(vl.radius+38)**2) return false;
   if (unit.garrisonBuildingId) {
-    return buildingControlsObjective(state,vl,state.buildings.find(b=>b.id===unit.garrisonBuildingId));
+    return buildingControlsObjective(state,vl,garrisonSite(state,unit.garrisonBuildingId));
   }
   return !!workControls(state,vl,earthworkAt(unit.x,unit.z));
 }
@@ -90,7 +90,7 @@ function clearGround(state,x,z,pad) {
 // Renderers and planners see the same potential sites, regardless of side.
 export function objectiveSites(state,vl) {
   const sites=[];
-  for (const b of state.buildings) {
+  for (const b of garrisonSites(state)) {
     if (buildingControlsObjective(state,vl,b)) {
       sites.push({kind:'building',buildingId:b.id,x:b.x,z:b.z,rx:b.width/2,rz:b.depth/2,
         yaw:b.rotY,cover:b.cover*(b.state==='cutaway2'?.72:1)});
@@ -160,7 +160,7 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
   const houses=new Map();
   for (const site of options) {
     if (!site.buildingId) continue;
-    const b=state.buildings.find(b=>b.id===site.buildingId);
+    const b=garrisonSite(state,site.buildingId);
     const intel=buildingIntel(state,b,faction,planned);
     houses.set(b.id,{enemy:intel.enemy,count:intel.inside+intel.reserved});
   }

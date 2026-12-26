@@ -690,3 +690,164 @@ test('soldierRig builds distinct bone-socketed role kits, shares geometry, cross
 
   for (const r of created) disposeSoldierRig(r);
 });
+
+test('specialist squads on both sides match their roster and keep one deployable launcher', async () => {
+  const r = await rendererWithTroops();
+  const { Group, Vector3 } = await import('three');
+  Object.assign(r,{vfxGroup:new Group(),_projectileRecords:new Map(),_consumedEvents:new WeakSet()});
+  r._initVfxShaders();
+  r._spawnContrailPuff=()=>{};
+  const roster = {
+    atgm: ['launcher','at','scout'],
+    support: ['leader','mg','mg','ammo','rifle'],
+    scout: ['leader','scout','rifle'],
+    engineer: ['leader','engineer','engineer','rifle','rifle'],
+    command: ['leader','drone','radio','rifle']
+  };
+  const load = prefix => [...Object.keys(roster),'breach'].map(key=>prefix+key);
+  const state = createGameState({oreliaLoadout:load('otf_'),severiaLoadout:load('sga_')});
+  state.phase='ended';
+  r._syncUnits(state);
+  assert.equal(r._unitRecords.size,12);
+  for(const rec of r._unitRecords.values()) {
+    const u=rec.unitData, roles=rec.soldierRigs.map(rig=>rig.visualRole);
+    const key=u.typeId.slice(4);
+    if (key==='breach') {
+      assert.equal(roles.filter(role=>role==='breach').length,1);
+      assert.equal(roles[u.soldiers.findIndex(s=>s.role==='thermobaric')],'breach');
+    } else assert.deepEqual(roles,roster[key]);
+    if(key!=='atgm')continue;
+    const gunner=rec.soldierRigs[0];
+    assert.ok(gunner.launcher.visible && !gunner.weaponHolder.visible && !gunner.sockets.back.visible);
+    assert.equal(gunner.currentClip,'crouch_aim');
+    r._updateUnitReadability(rec);
+    const tip=gunner.launchTip.getWorldPosition(new Vector3());
+    const flash=[];
+    r._spawnMuzzleStarburst=(...args)=>flash.push(args);
+    r.consumeEvents([{type:'ATGM_LAUNCH',unitId:u.id,projectileId:'test',fromX:u.x,fromZ:u.z}]);
+    assert.deepEqual(flash[0].slice(0,3),tip.toArray());
+    const missile={kind:'atgm',attackerId:u.id,id:'test',x:u.x,y:u.y+1.3,z:u.z,ttl:120};
+    r._syncLiveProjectiles({projectiles:[missile]});
+    const projectile=r._projectileRecords.get('test');
+    assert.ok(projectile.group.position.distanceTo(tip)<1e-5);
+    missile.ttl-=5;
+    missile.x+=12;
+    r._syncLiveProjectiles({projectiles:[missile]});
+    assert.deepEqual(projectile.group.position.toArray(),[missile.x,missile.y,missile.z]);
+    r._syncLiveProjectiles({projectiles:[]});
+    updateSoldierRig(gunner,{stance:'walk',speed:1,dt:.1});
+    assert.ok(!gunner.launcher.visible && gunner.weaponHolder.visible && gunner.sockets.back.visible);
+    updateSoldierRig(gunner,{stance:'idle',inBuilding:true,dt:.1});
+    assert.ok(!gunner.launcher.visible);
+    updateSoldierRig(gunner,{stance:'crouch',dt:.1});
+    assert.ok(gunner.launcher.visible);
+    u.soldiers[0].alive=false;
+    r._updateInfantrySoldiers(rec,u);
+    assert.deepEqual(rec.soldierRigs.map(t=>t.visualRole),['rifle','launcher','scout']);
+  }
+  r._syncUnits({units:[]});
+});
+
+test('only the loader presents ammo during a live reload, and service motion freezes on pause', async () => {
+  const r = await rendererWithTroops();
+  const types = ['mortar_light','mortar_medium','at_gun','field_gun'];
+  const state = createGameState({
+    oreliaLoadout: types.map(t=>'otf_'+t), severiaLoadout: types.map(t=>'sga_'+t)
+  });
+  state.phase='ended';
+  r._syncUnits(state);
+  for (const rec of r._unitRecords.values()) {
+    const u=rec.unitData;
+    const [gunner,loader,guard] = rec.soldierRigs;
+    assert.ok(!gunner.weaponMesh && !loader.weaponHolder.visible);
+    assert.ok(rec.piece.mount.material.map?.isDataTexture);
+    assert.equal(rec.piece.mount.material.map,loader.weaponMesh.material.map);
+    Object.assign(u,{reloadTicks:Math.ceil(.38*rec.reloadTime),firingRevealTicks:30,setupTicks:0});
+    for(let i=0;i<10;i++) r._animateFormation(rec,.04);
+    assert.equal(gunner.currentClip,'crouch_aim');
+    assert.equal(loader.currentClip,u.crewWeapon==='mortar'?'idle':'crouch_idle');
+    assert.ok(loader.weaponHolder.visible && !gunner.weaponHolder.visible);
+    assert.equal(guard._recoilTimer,0);
+    const hand=loader.bones.armR.quaternion.clone();
+    r._animateFormation(rec,0);
+    assert.ok(hand.equals(loader.bones.armR.quaternion));
+    u.reloadTicks=0;
+    r._animateFormation(rec,.04);
+    assert.ok(!loader.weaponHolder.visible);
+    assert.ok(hand.angleTo(loader.bones.armR.quaternion)>.1);
+  }
+  r._syncUnits({units:[]});
+});
+
+test('a throw animates one visible soldier, leaves the other rifles still and returns to the grip', async () => {
+  const r=await rendererWithTroops();
+  r._consumedEvents=new WeakSet();
+  const state=createGameState({oreliaLoadout:['otf_scout'],severiaLoadout:['sga_scout']});
+  state.phase='ended';
+  r._syncUnits(state);
+  const rec=r._unitRecords.values().next().value;
+  const u=rec.unitData;
+  const s=u.soldiers[0];
+  r.consumeEvents([{type:'GRENADE_THROW', unitId:u.id,x:s.worldX,z:s.worldZ}]);
+  const thrower=rec.soldierRigs.find(t=>t.throwTime>0);
+  assert.equal(rec.soldierRigs.filter(t=>t.throwTime>0).length,1);
+  r._animateFormation(rec,.04);
+  const hand=thrower.bones.armR.quaternion.clone();
+  assert.ok(thrower._poseAdjusted);
+  for(let i=0;i<16;i++) r._animateFormation(rec,.04);
+  assert.ok(!thrower._poseAdjusted && !thrower.throwTime);
+  assert.ok(hand.angleTo(thrower.bones.armR.quaternion)>.9);
+  r._syncUnits({units:[]});
+});
+
+test('indoor stations keep individual arcs, postures, recoil and weapon checks through a pause',async()=>{
+  const r=await rendererWithTroops();
+  const s=createGameState({autoStartBattle:true,oreliaLoadout:['otf_support'],severiaLoadout:['sga_support']});
+  r._consumedEvents=new WeakSet();
+  r._spawnMuzzleStarburst=()=>{};
+  r._buildingRecords.set('test_bunker',{kind:'bunker',activeVariant:'cutaway2',y:1});
+  s.phase='ended';
+  for(const u of s.units) {
+    u.garrisonBuildingId='test_bunker';
+    for(const [i,member] of u.soldiers.entries()) Object.assign(member,{
+      animStance:'crouch',coverYaw:(i-2)*.2,coverOffsetX:(i-2)*1.7,coverOffsetZ:i%2
+    });
+  }
+  r._syncUnits(s);
+  for(const rec of r._unitRecords.values()) {
+    const u=rec.unitData,rigs=rec.soldierRigs;
+    const clips=()=>rigs.map(g=>g.currentClip);
+    assert.deepEqual(new Set(clips()),new Set(['idle','crouch_aim','crouch_idle']));
+    assert.deepEqual(rec.motion.map(m=>m.yaw),u.soldiers.map(member=>member.coverYaw));
+    const advance=n=>{for(let i=0;i<n;i++)r._animateFormation(rec,.04);};
+    const fire=()=>r.consumeEvents([{type:'MUZZLE_FLASH',unitId:u.id,soldierIndex:1,weaponKind:'mg',yaw:-.2}]);
+    const snapshot=()=>rigs.map(g=>[g.currentClip,g.mixer.time,g.weaponHolder.rotation.x,...g.bones.spine.quaternion.toArray()]);
+    fire();
+    advance(1);
+    assert.deepEqual(rigs.map(g=>g._recoilTimer>0),[false,true,false,false,false]);
+    advance(12);
+    fire();
+    advance(18);
+    assert.ok(rigs[1].weaponHolder.rotation.x>.45);
+    assert.ok(rigs[2].weaponHolder.rotation.x===0);
+    const before=snapshot();
+    r._animateFormation(rec,0);
+    assert.deepEqual(snapshot(),before);
+    advance(16);
+    assert.equal(rigs[1].weaponHolder.rotation.x,0);
+    u.suppression=50;
+    advance(4);
+    assert.ok(clips().includes('pinned_duck') && clips().includes('crouch_aim'));
+    u.moraleState='Pinned';
+    advance(1);
+    assert.ok(clips().every(c=>c==='pinned_duck'));
+    u.garrisonBuildingId='fob_relay';
+    u.moraleState='Stable';
+    u.suppression=0;
+    r._updateInfantrySoldiers(rec,u);
+    advance(1);
+    assert.ok(rec.motion.every(m=>m.station==null));
+    assert.ok(clips().every(c=>c==='crouch_idle'));
+  }
+  r._syncUnits({units:[]});
+});

@@ -3,6 +3,7 @@
 import { crewRole } from './crewWeapons.js';
 import * as THREE from 'three';
 import { equipmentMesh } from './worldModels.js';
+import { finishEquipment } from './equipmentFinish.js';
 
 const rightAngle = Math.PI / 2;
 const steel = 0x313731, edge = 0x938f7c, rubber = 0x202321, dark = 0x141915;
@@ -13,7 +14,7 @@ const colours = {
 };
 
 function batch(parent,name,parts) {
-  const mesh = equipmentMesh(parts);
+  const mesh = finishEquipment(equipmentMesh(parts));
   mesh.name = name;
   mesh.userData.privateModel = true;
   parent.add(mesh);
@@ -33,6 +34,11 @@ function ammoBox(parts,c,x,z,length) {
     ['box',c.paint,x,.28,z,.433,.053,length+.03],
     ['box',c.band,x,.308,z,.29,.008,.055]);
   for (const side of [-1,1]) {
+    // Raised corners, sling handles, stencilled inventory marks.
+    parts.push(['box',c.light,x+side*.196,.134,z,.034,.24,length+.014],
+      ['box',rubber,x,.16,z+side*(length*.5+.014),.178,.035,.034],
+      ['box',edge,x+side*.094,.312,z,.048,.009,.118]);
+    for(let i=0;i<3;i++)parts.push(['box',edge,x+side*.216,.19-.03*i,z,.007,.015,.127-i*.022]);
     parts.push(['box',steel,x,.31,z+side*length*.34,.436,.021,.035],
       ['box',edge,x+.21,.194,z+side*length*.34,.027,.094,.046]);
   }
@@ -76,7 +82,35 @@ function buildMortar(rig,c,heavy) {
     parts.push(['box',c.shade,.11,.089,foot-.243,.571,.109,.194],
       ['tube',c.light,.13,ay,az+.144,.057,.363,.057,0,0,rightAngle]);
   }
-  ammoBox(parts,c,1.09,-.97,heavy ? .733 : .562);
+  // Coarse and fine adjusters, bipod collars, base lugs and traverse drive.
+  for(const side of [-1,1]) {
+    const x=side*(heavy ? .48 : .412), z=heavy?.82:.64;
+    const collar=(t,d,length,tint)=>{
+      const a=t-length/2,b=t+length/2;
+      parts.push(rod(tint,d, x+(.087*side-x)*a,.055+(ay-.215)*a,z+(az+.14-z)*a,
+        x+(.087*side-x)*b,.055+(ay-.215)*b,z+(az+.14-z)*b));
+    };
+    collar(.28,.078,.32,c.shade);
+    collar(.46,.09,.053,edge);
+    collar(.81,.086,.16,c.shade);
+    parts.push(['tube',edge,side*.155,ay-.157,az+.142,.065,.137,.065,rightAngle],
+      ['tube',steel,side*disk*.32,.124,foot,.077,.042,.077]);
+  }
+  parts.push(['box',steel,.26,ay,az,.043,.026,.161],
+    ['tube',rubber,.31,ay,az+.067,.034,.111,.034,0,0,rightAngle],
+    ['tube',edge,-.23,ay+.195,az-.068,.112,.033,.112,rightAngle],
+    ['tube',rubber,-.23,ay+.195,az-.108,.074,.067,.074,rightAngle]);
+  const stores=[];
+  ammoBox(stores,c,1.09,-.97,heavy ? .733 : .562);
+  for(const x of [1.006,1.174]) {
+    stores.push(['tube',c.paint,x,.389,-.98,.107,.199,.107,rightAngle],
+      ['taper',c.shade,x,.389,-.843,.106,.081,.106,rightAngle],
+      ['tube',brass,x,.389,-.903,.111,.022,.111,rightAngle],
+      ['tube',steel,x,.389,-1.14,.041,.132,.041,rightAngle],
+      ['box',steel,x,.389,-1.179,.093,.017,.079],
+      ['box',steel,x,.389,-1.179,.017,.093,.079]);
+  }
+  rig.stores=batch(root,'Mortar ready rounds',stores);
   rig.mount=batch(root,'Baseplate · bipod · optical sight',parts);
   const barrel=[
     ['tube',steel,0,length*.5,0,width,length,width],
@@ -86,6 +120,8 @@ function buildMortar(rig,c,heavy) {
     ['tube',edge,0,length-.037,0,width*1.22,.076,width*1.22],
     ['tube',dark,0,length+.004,0,width*.84,.009,width*.84]
   ];
+  for(const y of [length-.091,anchor-.084,.209])barrel.push(['tube',c.shade,0,y,0,width*1.27,.024,width*1.27]);
+  for(let i=0;i<4;i++)barrel.push(['box',edge,0,length-.148-i*.038,width*.5,.059,.012,.009]);
   for(let i=0;i<(heavy?9:4);i++) barrel.push(['tube',c.shade,0,.31+.042*i,0,width*1.37,.021,width*1.37]);
   rig.tube=batch(root,'Mortar tube',barrel);
   rig.tube.position.set(0,height,foot);
@@ -128,11 +164,21 @@ function buildGun(rig,c,field) {
     ];
     for(let i=0;i<24;i++){
       const a=i*Math.PI/12;
-      wheelParts.push(['box',0x31322c,0,wheelR*Math.cos(a),wheelR*Math.sin(a),.311,.038,.069,a,side*.18]);
+      // Opposed chevron tread blocks with a narrow central groove.
+      for (const half of [-1,1]) {
+        const b=a+half*.033;
+        wheelParts.push(['box',i%5 ? 0x363732 : 0x484639,half*.084,
+          wheelR*Math.cos(b),wheelR*Math.sin(b),.161,.047,.074,b,0,0]);
+      }
       if(!(i%3)) {
         wheelParts.push(['tube',edge,side*.187,.143*Math.cos(a),.143*Math.sin(a),.044,.034,.044,0,0,rightAngle],
           ['tube',c.shade,side*.17,.25*Math.cos(a),.25*Math.sin(a),.092,.026,.092,0,0,rightAngle]);
       }
+    }
+    for (const x of [-1,1]) {
+      wheelParts.push(['rim',0x3a3c36,x*.144,0,0,wheelR*1.91,wheelR*1.91,wheelR*1.91,0,rightAngle],
+        ['rim',edge,x*.166,0,0,wheelR*1.32,wheelR*1.32,wheelR*1.32,0,rightAngle],
+        ['tube',steel,x*.214,0,0,.167,.023,.167,0,0,rightAngle]);
     }
     const wheel=batch(root,side<0?'Port wheel':'Starboard wheel',wheelParts);
     wheel.position.set(side*axle,wheelR,0);
@@ -160,6 +206,14 @@ function buildGun(rig,c,field) {
       ['box',c.band,x+side*.079,pivotY+.185,.281,.251,.091,.027,-.135,-side*.15],
       ['box',steel,side*.29,pivotY,-.108,.08,.45,.59],
       ['tube',edge,side*.39,pivotY,0,.145,.082,.145,0,0,rightAngle]);
+    // Reinforced guard edges, outriggers and a folded forward splash plate.
+    parts.push(['box',c.shade,x-side*w*.445,pivotY-.054,.192,.048,field?1.02:.78,.053,-.135,-side*.15],
+      ['box',steel,x,pivotY-.27,.328,w*.94,.042,.066,-.135,-side*.15],
+      ['box',c.shade,x,pivotY-.464,.419,w*.91,.261,.064,-.44,-side*.15],
+      rod(steel,.039,side*.58,wheelR,-.32,side*.71,pivotY+.167,.142),
+      ['tube',steel,side*.56,pivotY-.245,-.091,.103,.15,.103,rightAngle]);
+    for(let i=0;i<4;i++)parts.push(['box',edge,x-side*.07,pivotY+.109-i*.033,.296+i*.004,
+      .162-.024*i,.012,.014,-.135,-side*.15]);
     for(let i=0;i<5;i++)parts.push(['tube',edge,x+side*w*.38,pivotY-.307+i*.14,.398-i*.019,.046,.035,.046,rightAngle]);
   }
   parts.push(['box',c.paint,-.446,pivotY+.175,-.21,.121,.369,.18],
@@ -192,6 +246,23 @@ function buildGun(rig,c,field) {
   ];
   if(field) for(const z of [length-.137,length-.039]) barrel.push(['box',steel,0,0,z,.543,.209,.059]);
   for(const z of [.158,.79,.961])barrel.push(['tube',edge,0,0,z,.367,.039,.367,rightAngle]);
+  for(const sign of [-1,1]){
+    // Guide ways, latch cheeks and hydraulic return lines follow recoil.
+    barrel.push(['box',c.shade,.199*sign,-.121,-.406,.052,.092,.768],
+      ['box',edge,.199*sign,-.068,-.406,.054,.022,.742],
+      ['box',c.light,.156*sign,.164,-.439,.083,.092,.644],
+      ['tube',steel,.159*sign,.177,-.136,.063,.457,.063,rightAngle],
+      ['tube',edge,.159*sign,.177,.176,.042,.184,.042,rightAngle],
+      ['tube',steel,.227*sign,0,-.784,.149,.078,.149,0,0,rightAngle]);
+    for (const z of [-.72,-.54,-.36,-.18]) barrel.push(['tube',edge,sign*.152,.219,z,.042,.027,.042]);
+  }
+  barrel.push(['box',dark,0,.18,-.64,.191,.021,.202],
+    ['box',c.light,0,.205,-.69,.168,.026,.064],
+    ['tube',edge,0,0,-.952,bore*1.29,.019,bore*1.29,rightAngle],
+    ['tube',dark,0,0,-.968,bore*.96,.022,bore*.96,rightAngle],
+    rod(edge,.044,.25,0,-.785,.345,.162,-.713),
+    rod(rubber,.06,.345,.162,-.713,.351,.2,-.552));
+  for(const z of [length-.411,length-.372])barrel.push(['tube',steel,0,0,z,bore*1.13,.023,bore*1.13,rightAngle]);
   rig.tube=batch(root,'Breech and sliding barrel',barrel);
   rig.tube.position.y=pivotY;
   rig.tube.rotation.x=field?-.174:-.04;
@@ -234,13 +305,17 @@ export function crewStation(u,index,scale) {
     return {x:(dx*Math.cos(yaw)+dz*Math.sin(yaw))*scale,
       z:(dz*Math.cos(yaw)-dx*Math.sin(yaw))*scale, yaw:!moving && !position ? u.guardYaw ?? yaw : yaw, serving};
   }
-  const lateral=side*(gun ? (moving?1.37:.985) : moving ? .67 : .45);
-  const forward=gun ? (moving ? .83 : -.88) : moving ? .72 : (operator?-.244:-.175);
+  // Once the trails open the loader can kneel between them, directly
+  // behind the breech. A mortar is served from beside its elevated lip.
+  const atBreech = gun && !operator && !moving && !u.setupTicks;
+  const lateral=side*(gun ? (moving ? 1.37 : atBreech ? .285 : .954) : moving ? .67 : .465);
+  const forward=gun ? (moving ? .83 : atBreech ? -1.607 : -.88)
+    : moving ? .72 : operator ? -.244 : (u.variant==='mortar_medium' ? .28 : .126);
   const yaw=u.weaponYaw ?? u.hullYaw;
   return {
     x:(lateral*Math.cos(yaw)+forward*Math.sin(yaw))*scale,
     z:(forward*Math.cos(yaw)-lateral*Math.sin(yaw))*scale,
-    yaw:yaw-side*(moving?0:gun?1.07:1.23),serving
+    yaw:yaw-side*(moving ? 0 : atBreech ? .498 : gun ? 1.07 : 1.23),serving
   };
 }
 
@@ -259,6 +334,7 @@ export function placeCrewWeapon(rig,rec,scale,surface,dt) {
   const slopeZ = THREE.MathUtils.clamp((surface(x,z+range)-surface(x,z-range))/(range*2),-.19,.19);
   root.rotation.set(-Math.atan(slopeZ),yaw,Math.atan(slopeX),'ZXY');
   const kick = u.abandoned ? 0 : (u.weaponRecoil || 0);
+  rig.stores.visible=!moving && (u.ammo>0 || u.crewSmoke>0) && !u.abandoned;
   if (rig.packed) {
     const bearer=rec.soldierSlots[u.operatorIndex];
     const carry = moving && bearer?.visible;
@@ -279,7 +355,6 @@ export function placeCrewWeapon(rig,rec,scale,surface,dt) {
     rig.lastZ=z;
     if(dt && Math.abs(dist)<4 && !u.abandoned)rig.travel+=dist/(scale*rig.wheelR);
     for(const wheel of rig.wheels)wheel.rotation.x=rig.travel;
-    rig.stores.visible=!moving && u.ammo>0 && !u.abandoned;
     const open=moving ? 0 : 1-Math.min(1, (u.setupTicks || 0)/rig.setupTime);
     for(let n=0;n<rig.trails.length;n++){
       const trail=rig.trails[n];

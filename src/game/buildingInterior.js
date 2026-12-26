@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { collapsedShell, ruinProfile } from './ruinKits.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // A removable slice through the occupied floor. Bake the floorboards, reveals,
@@ -51,6 +52,32 @@ export function interior(b) {
       box(0x423a31,1.7,.12,6.2,i*2.8,y+.06,0);
       for (let j=0;j<3;j++) box(0xa38657,1.55,.85,1.72,i*2.8,y+.52,j*1.94-1.94);
     }
+  } else if(b.style==='motel') {
+    // Short room dividers and a contrasting strip of exterior gallery.
+    const rooms=Math.round((w-1.86)/3.64), pitch=(w-1.86)/rooms;
+    box(mortar,w-.89,.06,1.71,0,y+.03,d/2-1.37);
+    for(let i=0;i<rooms;i++) {
+      const x=-w/2+.12+(i+.5)*pitch;
+      box(oak,1.63,.28,2.54,x,y+.14,-d*.18);
+      box(0x8b5741,1.69,.19,2.46,x,y+.38,-d*.18);
+      box(0xd8c9aa,1.41,.14,.48,x,y+.52,-d*.18-.87);
+      box(plaster,.17,.83,d*.46,x+pitch/2,y+.41,-.69);
+    }
+  } else if(['bldg_smithy','bldg_wheel','bldg_cooper'].includes(b.id)) {
+    // Work benches and bins lining a clear central shop aisle.
+    for(const s of [-1,1]) {
+      box(oak,1.38,.62,d*.5,s*w*.26,y+.31,0);
+      box(0x8b694a,1.52,.15,d*.52,s*w*.26,y+.69,0);
+      for(let j=-2;j<=2;j++)
+        box(j%2?0x504f47:0x70553e,1.09,.13,.37,s*w*.26,y+.81,j*.94,s*j*.18);
+    }
+  } else if(b.id==='bldg_snack') {
+    for(const s of [-1,1]) for(const t of [-1,1]) {
+      const x=s*w*.22,z=t*d*.18;
+      box(oak,.29,.56,.29,x,y+.28,z);
+      box(0xb27951,1.47,.11,1.47,x,y+.62,z);
+      for(const k of [-1,1]) box(0x804731,1.6,.43,.47,x,y+.21,z+k*1.05);
+    }
   } else {
     // Inset rug, threshold runner and study desk stay below the soldiers.
     box(0x723b2d,w*.31,.035,d*.27,0,y+.02,0);
@@ -68,7 +95,9 @@ export function interior(b) {
       box(oak,.3,.11,d*.2,w*.17,y+1.23,d*.16*sign);
     }
   }
-  return bake(parts,b.name+' • open firing floor');
+  const room=bake(parts,b.name+' • open firing floor');
+  if(b.id==='town_inn_center') room.rotation.y=Math.PI;
+  return room;
 }
 
 function bake(parts,name) {
@@ -93,11 +122,22 @@ export function masonryDebris(b, collapsed) {
     g.rotateX(tilt); g.rotateZ(roll); g.rotateY(yaw); g.translate(x,y,z);
     const color = new THREE.Color(tint);
     const cs = new Float32Array(g.attributes.position.count*3);
-    for (let j=0;j<cs.length;j+=3) color.toArray(cs,j);
+    const positions=g.attributes.position;
+    for (let i=0;i<positions.count;i++) {
+      const level=positions.getY(i);
+      const shade=Math.min(1,.52+Math.max(0,level)*.53);
+      cs[i*3]=color.r*shade;
+      cs[i*3+1]=color.g*shade;
+      cs[i*3+2]=color.b*shade;
+    }
     g.setAttribute('color',new THREE.BufferAttribute(cs,3));
     parts.push(g);
   }
   const w=b.width,d=b.depth;
+  if (collapsed && ruinProfile(b)) {
+    collapsedShell(b,piece,random);
+    return bake(parts,b.name+' • '+ruinProfile(b)+' remnants');
+  }
   if (collapsed) {
     piece(0x564941,0,-.17,0,w,.52,d);
     for (const side of [-1,1]) {

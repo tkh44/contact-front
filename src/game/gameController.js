@@ -7,7 +7,7 @@ import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js'
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
 import { assaultSeconds, canAssaultVehicle, hasContact } from './armor.js';
-import { canEnter, GARRISON_CAPACITY } from './garrison.js';
+import { garrisonSites, garrisonSite, isPostId, canEnter, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
 import { reviewPanel } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
@@ -1022,7 +1022,7 @@ export function initPlayableGame(rootEl) {
     let tone = '';
     if (p) {
       const u = state.units.find(unit => unit.id === p.unitId);
-      const tags = [u?.holdFire && 'AMBUSH', u?.deployProne && 'PRONE', p.buildingId && 'INDOORS',
+      const tags = [u?.holdFire && 'AMBUSH', u?.deployProne && 'PRONE', p.buildingId && (isPostId(p.buildingId)?'FOB':'INDOORS'),
         (u?.carrierId || u?.passengerId) && 'ABOARD'].filter(Boolean);
       if (p.boardVehicleId || !p.valid) {
         text = p.reasonText || 'Choose another position.';
@@ -1070,7 +1070,7 @@ export function initPlayableGame(rootEl) {
     }
 
     const house = infantry.length && (buildingId
-      ? state.buildings.find(b => b.id === buildingId && b.garrisonable && b.state !== 'rubbled')
+      ? garrisonSites(state).find(b => b.id === buildingId && b.garrisonable && b.state !== 'rubbled')
       : buildingAt(x, z));
     const place = (u, x, z, buildingId = null) => enqueueCommand({
       cmd: 'DEPLOY_PLACE', faction: playerFaction, unitId: u.id, x, z, facingYaw, buildingId
@@ -1767,8 +1767,8 @@ export function initPlayableGame(rootEl) {
         const u = state.units.find(v=>v.id===ev.unitId);
         pushRadio(unitLabel(u) + ' · Reserve opened +' + ev.amount + ' · O shows ammo crates', 'info', ev, u.id);
       } else if ((t === 'BUILDING_BREACH' || t === 'BUILDING_CLEARED') && ev.faction === playerFaction) {
-        const site = state.buildings.find(b=>b.id===ev.buildingId);
-        const outcome = t === 'BUILDING_CLEARED' ? 'Secured' : ev.defending ? 'Under assault' : 'Clearing entrance';
+        const site = garrisonSite(state,ev.buildingId);
+        const outcome = t === 'BUILDING_CLEARED' ? (ev.defendersDrivenOut ? 'Defenders driven out' : 'Secured') : ev.defending ? 'Under assault' : 'Clearing entrance';
         pushRadio(outcome + ' · ' + (site?.name || 'Building'),t === 'BUILDING_CLEARED' ? 'good' : 'danger',ev,ev.unitId);
       } else if ((t === 'GUN_ABANDONED' || t === 'CREW_HANDOFF') && ev.faction === playerFaction) {
         const name = state.units.find(u=>u.id===ev.unitId)?.shortName;
@@ -2236,7 +2236,7 @@ export function initPlayableGame(rootEl) {
         mode === 'replay' || state.phase !== 'battle');
       return;
     }
-    const building = state.buildings.find(b=>b.id === (primary.breach?.buildingId || primary.garrisonBuildingId));
+    const building = garrisonSite(state,primary.breach?.buildingId || primary.garrisonBuildingId);
     const inHouse = building && primary.faction === playerFaction;
     const position = !primary.isVehicle && !inHouse && earthworkAt(primary.x,primary.z);
     const flagIndex = primary.faction===playerFaction && !primary.carrierId && primary.moraleState!=='Routed'
@@ -2306,7 +2306,7 @@ export function initPlayableGame(rootEl) {
     } else {
       const soldiers = primary.soldiers || [];
       const aliveCount = soldiers.filter((s) => s.alive).length;
-      const coverLabel = primary.garrisonBuildingId ? 'INDOORS' : position ? position.kind.toUpperCase() : String(primary.coverQuality || 'open').toUpperCase();
+      const coverLabel = isPostId(primary.garrisonBuildingId) ? 'FOB' : primary.garrisonBuildingId ? 'INDOORS' : position ? position.kind.toUpperCase() : String(primary.coverQuality || 'open').toUpperCase();
       bodyDetail = `
         <div class="card-meta">
           <span class="muted">SQUAD (${aliveCount}/${soldiers.length}) · COVER: ${coverLabel}</span>
@@ -2339,8 +2339,8 @@ export function initPlayableGame(rootEl) {
 
       ${transportStrip(primary)}
       ${inHouse && state.phase !== 'deploy' ? '' : tools}
-      ${inHouse ? `<div class="specialty">${building.name} · ${building.stories} floors · ${building.garrisonIds.length}/${GARRISON_CAPACITY} teams</div>
-      <div class="crew-hint">${state.phase === 'deploy' ? 'Right-drag to face · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : 'Right-drag to face · F to change windows'}</div>`
+      ${inHouse ? `<div class="specialty">${building.name} · ${building.kind==='fob' ? 'FOB' : building.stories===1 ? '1 floor' : building.stories+' floors'} · ${building.garrisonIds.length}/${GARRISON_CAPACITY} teams</div>
+      <div class="crew-hint">${state.phase === 'deploy' ? 'Right-drag to face · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : building.kind==='fob' ? 'Right-drag to face · Move outside to leave' : 'Right-drag to face · F to change windows'}</div>`
         : primary.variant ? `<div class="specialty">${primary.variant === 'engineer'
         ? (primary.repairingId ? 'Repairing ' + state.units.find(u => u.id === primary.repairingId)?.shortName : 'Stop within 14 m of halted armor') + ' · ' + Math.ceil(primary.repairParts) + ' parts'
         : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}
@@ -3061,7 +3061,7 @@ export function initPlayableGame(rootEl) {
     return label ? [label.vl.x, label.vl.z] : miniToWorld(mx,my);
   }
   function buildingAt(x,z) {
-    return state.buildings.find(b=>b.garrisonable && b.state !== 'rubbled' && isInsideBuilding(b,x,z));
+    return garrisonSites(state).find(b=>b.garrisonable && b.state !== 'rubbled' && isInsideBuilding(b,x,z));
   }
   function panFromMinimapEvent(e) {
     const [wx, wz] = readMapPoint(e);

@@ -1,7 +1,7 @@
 import { buildingControlsObjective, defaultWindowYaw } from './objectiveDefense.js';
 import { objectiveNames } from './commandPlan.js';
-import { WATCH_HALF_ANGLE, buildingIntel, buildingLabel, canEnter } from './garrison.js';
-import { getElevationAt } from './mapData.js';
+import { garrisonSites, GARRISON_CAPACITY, WATCH_HALF_ANGLE, buildingIntel, buildingLabel, canEnter } from './garrison.js';
+import { getElevationAt, isInSetupZone } from './mapData.js';
 import { shotBlockPoint } from './simCore.js';
 
 const mint = '#95ecc7', amber = '#ffcf77';
@@ -47,13 +47,17 @@ export function drawGarrison(ctx,state,controls,project,tag) {
   if (state.phase!=='battle' && state.phase!=='deploy') return;
   const own=state.units.filter(u=>u.alive && u.faction===side && selected.has(u.id));
   const inspecting=!targeting || targeting==='ASSAULT';
-  for (const b of state.buildings) {
+  for (const b of garrisonSites(state)) {
     if (!b.garrisonable || b.state==='rubbled') continue;
     const hover = inspecting && hoverId===b.id;
     const inside=own.find(u=>active(u,b));
     const turning = drag?.buildingId===b.id;
     const p=project(b.x,b.z,1.5);
     if (p.visible===false) continue;
+    if (b.kind==='fob' && state.phase==='deploy' && !isInSetupZone(side,b.x,b.z)) {
+      if (hover) tag(p,b.name+' · Outside deployment zone',amber,false,28);
+      continue;
+    }
     if (turning && own.some(canEnter)) drawWatch(ctx,state,b,drag.facingYaw,project);
     else if (hover && !inside && !drag && own.some(canEnter)) {
       const u=own.find(canEnter);
@@ -68,12 +72,16 @@ export function drawGarrison(ctx,state,controls,project,tag) {
       const risk=intel.enemy || intel.progress!==null;
       const index=state.vls.findIndex(v=>buildingControlsObjective(state,v,b));
       const label = buildingLabel(b,intel,hover && targeting==='ASSAULT') +
-        (index>=0 && !risk && !targeting ? ' · Holds '+objectiveNames[index] : '');
+        (index>=0 && !risk && !targeting && !b.name.includes(objectiveNames[index]) ? ' · Holds '+objectiveNames[index] : '');
       // Keep the activity line clear of the interior and the men at windows.
       const edge=Math.max(...[-1,1].flatMap(i=>[-1,1].map(j=>
         Math.abs(p.y-project(b.x+i*b.width/2,b.z+j*b.depth/2,1.5).y))));
       tag(p,label,risk?amber:mint,false,Math.min(160,Math.max(24,edge+10)));
-    } else if (showFloors) {
+    } else if (b.kind==='fob' && own.some(canEnter) && !targeting) {
+      const intel=buildingIntel(state,b,side,pending);
+      const count=intel.inside+'/'+GARRISON_CAPACITY+(intel.reserved ? ' +'+intel.reserved : '');
+      tag(p,intel.enemy?'FOB · HOSTILE':'FOB  '+count,intel.enemy?amber:mint,false,23);
+    } else if (showFloors && b.kind!=='fob') {
       // During a cutaway or assault scan, put a single unobtrusive digit on
       // unoccupied roofs. Detailed occupancy is confined to the hover label.
       ctx.save();

@@ -1,0 +1,95 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+process.env.CONTACT_FRONT_MAP = 'laurelgate';
+require('./runSimCli.js');
+const { BattleRenderer } = require('./battleRenderer.js');
+const { INITIAL_FORESTS, CROSSINGS } = require('./mapData.js');
+const { createWoodlandKit } = require('./worldModels.js');
+const { EARTHWORKS, nearEarthwork, earthworkSpots } = require('./earthworks.js');
+const { roads, trails, sampleRiver } = require('./laurelGateData.js');
+const { buildRoadSpan } = require('./laurelBridges.js');
+
+test('Laurel trees leave paths, river banks, earthwork rims and fighting bays clear', async () => {
+  const { Group, Matrix4 } = await import('three');
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), { _woodlandKit:createWoodlandKit() });
+  const slots = EARTHWORKS.flatMap(earthworkSpots);
+  const paths = [...roads, ...trails], species = new Set();
+  const m = new Matrix4();
+  for (const f of INITIAL_FORESTS) {
+    const group = new Group(), canopyMeshes = [];
+    renderer._buildLaurelGateForest(group, f, canopyMeshes);
+    assert.ok(canopyMeshes.length && group.children.length <= 5, f.name);
+    for (const mesh of group.children) {
+      assert.ok(mesh.isInstancedMesh && mesh.geometry.attributes.position.array.every(Number.isFinite));
+      if (canopyMeshes.includes(mesh)) continue;
+      species.add(mesh.name);
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        const x = m.elements[12], z = m.elements[14];
+        const river = sampleRiver(x, z);
+        assert.ok(river.dist > river.halfWidth + 1, f.name);
+        assert.equal(nearEarthwork(x, z, .99), false, f.name);
+        assert.ok(slots.every(p => (x-p.x)**2 + (z-p.z)**2 > 3**2), f.name);
+        for (const p of paths) {
+          const dx = p.x2 - p.x1, dz = p.z2 - p.z1;
+          const t = Math.max(0, Math.min(1, ((x-p.x1)*dx + (z-p.z1)*dz) / (dx*dx + dz*dz)));
+          assert.ok((x-p.x1-t*dx)**2 + (z-p.z1-t*dz)**2 > (p.halfWidth+.8)**2, f.name);
+        }
+      }
+    }
+    const rec = { canopyMeshes, faded:false };
+    renderer._setForestCanopyFade(rec, true);
+    assert.ok(canopyMeshes.every(m => m.material.opacity < .1 && !m.castShadow));
+    renderer._setForestCanopyFade(rec, false);
+    assert.ok(canopyMeshes.every(m => m.material.opacity === 1 && m.castShadow));
+  }
+  assert.deepEqual([...species].sort(), ['Trunk_birch','Trunk_hemlock','Trunk_maple','Trunk_pine','Trunk_snag']);
+});
+
+test('both secondary crossings preserve the authored deck, clear lanes and grounded supports in two draws', async () => {
+  const { Group, Box3 } = await import('three');
+  for (const c of CROSSINGS.slice(1, 3)) {
+    const parent = new Group();
+    buildRoadSpan(parent, c);
+    assert.equal(parent.children.length, 2);
+    const deck = parent.getObjectByName('bridge-deck');
+    const aabb = new Box3().setFromObject(deck);
+    assert.equal(aabb.max.x, c.halfLength);
+    assert.equal(aabb.min.x, -c.halfLength);
+    assert.equal(aabb.max.z, c.halfWidth);
+    assert.equal(aabb.min.z, -c.halfWidth);
+    assert.ok(Math.abs(aabb.min.y - c.deckY) < .001 && Math.abs(aabb.max.y - c.deckY) < .001);
+    const structure = parent.children.find(m => m !== deck);
+    assert.ok(structure.geometry.index.count / 3 < 5500);
+    assert.ok(new Box3().setFromObject(structure).min.y < sampleRiver(c.x,c.z).bedY - .65);
+    const p = structure.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      assert.ok(Number.isFinite(p.getY(i)));
+      if (p.getY(i) > c.deckY + .05) assert.ok(Math.abs(p.getZ(i)) >= c.halfWidth - .85);
+    }
+  }
+});
+
+test('Mynatt and the eastern orchards use branch silhouettes and independently fading leaf rows', async () => {
+  const { Group } = await import('three');
+  const { buildAppleRows } = require('./laurelOrchard.js');
+  const { getGroundElevationAt } = require('./mapData.js');
+  const group = new Group();
+  const rows = buildAppleRows(group, createWoodlandKit(), getGroundElevationAt);
+  assert.equal(rows.length, 5);
+  assert.ok(rows[0].trees.some(t => t.x === -241 && t.z === 196));
+  assert.ok(rows[1].trees.some(t => t.x === -229 && t.z === 202));
+  assert.ok(group.children.length <= 11);
+  for (const m of group.children) assert.ok(m.geometry.attributes.position.array.every(Number.isFinite));
+  for (const { trees, canopyMeshes } of rows) {
+    const [crown] = canopyMeshes;
+    assert.ok(trees.every(t => !nearEarthwork(t.x, t.z, 1)));
+    assert.ok(crown.material.map.image.data.some((n,i) => i%4 === 3 && n === 0));
+    assert.ok(crown.material.map.image.data.some((n,i) => i%4 === 3 && n === 255));
+    assert.ok(crown.geometry.index.count > 300 * trees.length);
+  }
+  BattleRenderer.prototype._setForestCanopyFade(rows[0],true);
+  assert.equal(rows[0].canopyMeshes[0].material.depthWrite, false);
+  assert.equal(rows[1].canopyMeshes[0].material.depthWrite, true);
+});

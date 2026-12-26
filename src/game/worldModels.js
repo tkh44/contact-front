@@ -1,8 +1,10 @@
 // Battlefield-only 3D assets. Seeded placement keeps the two sides' scenery identical.
 import * as THREE from 'three';
+import { finishEquipment } from './equipmentFinish.js';
+import { sensorParts, chassisParts, bustleParts } from './vehicleKits.js';
 import { parcels, orchardRows } from './farmland.js';
 import { nearEarthwork } from './earthworks.js';
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { INITIAL_BUILDINGS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt } from './mapData.js';
 
@@ -199,7 +201,7 @@ export function watchSector(mesh, motion, i, clock, active) {
 }
 
 // A small mesh builder for painted branch sprays and tapered woody stems.
-class BranchMesh {
+export class BranchMesh {
   positions = [];
   colors = [];
   uv = [];
@@ -329,6 +331,77 @@ function makeTree(pine) {
   return { trunk: trunk.geometry(), crown: leaves.geometry(), map: leafTexture(pine) };
 }
 
+// Prebake a second pair of silhouettes at the same triangle budget as the
+// pine and birch. One conifer and one hardwood per grove keeps batches small.
+function mountainTree(evergreen, map) {
+  const rand = randomStream(evergreen ? 1967 : 1794);
+  const trunk = new BranchMesh(), crown = new BranchMesh();
+  const bark = new THREE.Color(evergreen ? 0x564236 : 0x756052);
+  const leader = t => new THREE.Vector3(.34 * sin(4 * t) + t * t, (evergreen ? 13 : 8.4) * t, .48 * t);
+  for (let i = 0; i < 10; i++) {
+    const r = .26 - .023 * i;
+    trunk.stem(leader(i ? i / 10 : -.075), leader((i + 1) / 10), r, r - .022,
+      bark.clone().multiplyScalar(.68 + .3 * rand()));
+  }
+  if (evergreen) {
+    // Deep, drooping whorls, exposed lower stem and a crooked leader. Skip
+    // occasional tiers on the sheltered side to leave sky between the boughs.
+    for (let tier = 0; tier < 13; tier++) {
+      const t = tier / 13, a = tier * 2.39;
+      for (let j = 0; j < 6; j++) {
+        const angle = a + j * TAU / 6 + .36 * rand();
+        if (cos(angle) < -.3 && rand() < .4) continue;
+        const base = leader(.19 + .81 * t + .04 * rand());
+        const reach = (2.8 - 2.32 * t) * (.74 + .43 * rand()) * (1 + .18 * sin(5 * tier));
+        const shade = new THREE.Color(0x557768).multiplyScalar(.52 + .65 * t + .35 * rand());
+        crown.spray(base, angle, reach, .45 * reach, -.92 * reach + .95 * t,
+          -.57 * reach, shade, rand() * .72 - .36);
+      }
+    }
+  } else {
+    // Broad maple. Tufts fan from a handful of unequal forked limbs rather
+    // than a sphere, giving each crown a scalloped rim in overhead views.
+    for (let i = 0; i < 10; i++) {
+      const t = i / 10, a = i * 2.4 + .38 * rand();
+      const root = leader(.28 + t * .68);
+      const reach = (1.9 + rand() * .86) * (1 - t ** 3);
+      const fork = root.clone().add(new THREE.Vector3(cos(a) * reach * .54, 1.2, sin(a) * reach * .54));
+      trunk.stem(root, fork, .144 - .06 * t, .076, bark, 4);
+      for (const side of [-1, 1]) {
+        const angle = a + side * .77;
+        const tip = fork.clone().add(new THREE.Vector3(cos(angle) * reach * .72, .45 + rand(), sin(angle) * reach * .72));
+        trunk.stem(fork, tip, .082, .018, bark, 3);
+        const shade = new THREE.Color(isOrchard ? 0x9fb969 : 0xb69968).multiplyScalar(.54 + .6 * t + .45 * rand());
+        for (let j = 0; j < 4; j++) {
+          const length = 1.24 + rand() * .86;
+          crown.spray(tip, angle + j * 1.59, length, .79 + .42 * rand(), 1.58 + rand(),
+            1.33 + .72 * rand(), shade, rand() - .5);
+        }
+      }
+    }
+  }
+  return { trunk: trunk.geometry(), crown: crown.geometry(), map };
+}
+
+function shatteredTree() {
+  const trunk = new BranchMesh(), char = new THREE.Color(0x48382b), wood = new THREE.Color(0xc09a68);
+  const v = (x,y,z) => new THREE.Vector3(x,y,z);
+  const base = v(.12, 2.1, 0), split = v(.4, 4.5, .23);
+  trunk.stem(v(0,-1,0), base, .34, .27, char, 7);
+  trunk.stem(base, split, .27, .18, char, 7);
+  trunk.stem(split, v(.46,4.67,.24), .18, 0, wood, 7);
+  for (let i = 0; i < 6; i++) {
+    const a = TAU * i / 6;
+    const shard = v(.4 + .12*cos(a), 4.44, .23 + .12*sin(a));
+    trunk.stem(shard, v(shard.x + .11, 4.7 + .3 * (i%3), shard.z), .084, .008, wood, 3);
+    const limb = base.clone().lerp(split, .15 * i);
+    const end = limb.clone().add(v(cos(i*2.4)*(1.6-.2*i), .45+.12*i, sin(i*2.4)*(1.6-.2*i)));
+    trunk.stem(limb, end, .12, .049, char, 4);
+    trunk.stem(end, end.clone().lerp(limb, -.08), .05, .012, wood, 4);
+  }
+  return { trunk: trunk.geometry() };
+}
+
 export function createWoodlandKit() {
   // Horizontal fissures and water stains across the pale birch bark.
   const rand = randomStream(15416);
@@ -350,21 +423,36 @@ export function createWoodlandKit() {
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;
-  return { birch: makeTree(false), pine: makeTree(true),
+  const birch = makeTree(false), pine = makeTree(true);
+  return { birch, pine, hemlock: mountainTree(true, pine.map), maple: mountainTree(false, birch.map),
+    snag: shatteredTree(),
     bark: new THREE.MeshLambertMaterial({ vertexColors: true, map }) };
 }
 
-function placeTrees(kit, group, placements, canopy) {
-  for (const species of ['pine', 'birch']) {
+export function placeTrees(kit, group, placements, canopy, stand) {
+  if (stand) {
+    const phase = sin(stand.x * .42 + stand.z * .12);
+    const conifer = phase < (isLaurelGate ? -.78 : -.12) ? 'pine' : 'hemlock';
+    const hardwood = phase > (isLaurelGate ? .87 : .33) ? 'birch' : 'maple';
+    for (const p of placements) {
+      p.species = p.species === 'pine' ? conifer : hardwood;
+      if (p.species === 'maple') p.w *= .87;
+      if ((isLaurelGate || isAxle) && nearEarthwork(p.x, p.z, 7)) {
+        // Blast damage thins only the edge of a stand, outside the fighting bays.
+        if (sin(p.x * 26 + p.z * 7) < .15) p.species = 'snag';
+        else p.w *= .63;
+      }
+    }
+  }
+  for (const species of new Set(placements.map(p => p.species))) {
     const trees = placements.filter(p => p.species === species);
     if (!trees.length) continue;
     const asset = kit[species];
     const bark = new THREE.InstancedMesh(asset.trunk, kit.bark, trees.length);
-    const leaf = new THREE.MeshLambertMaterial({
+    bark.name = 'Trunk_' + species;
+    const crown = asset.crown && new THREE.InstancedMesh(asset.crown, new THREE.MeshLambertMaterial({
       map: asset.map, vertexColors: true, alphaTest: .36, side: THREE.DoubleSide
-    });
-    const crown = new THREE.InstancedMesh(asset.crown, leaf, trees.length);
-    crown.name = 'Canopy_' + species;
+    }), trees.length);
     const dummy = new THREE.Object3D();
     trees.forEach(({x, z, w, h, angle, tint}, i) => {
       dummy.position.set(x, ground(x, z) - .06, z);
@@ -372,12 +460,17 @@ function placeTrees(kit, group, placements, canopy) {
       dummy.scale.set(w, h, w);
       dummy.updateMatrix();
       bark.setMatrixAt(i, dummy.matrix);
-      crown.setMatrixAt(i, dummy.matrix);
-      crown.setColorAt(i, tint);
+      crown?.setMatrixAt(i, dummy.matrix);
+      crown?.setColorAt(i, tint);
     });
-    bark.castShadow = bark.receiveShadow = crown.castShadow = crown.receiveShadow = true;
-    group.add(bark, crown);
-    canopy.push(crown);
+    bark.castShadow = bark.receiveShadow = true;
+    group.add(bark);
+    if (crown) {
+      crown.name = 'Canopy_' + species;
+      crown.castShadow = crown.receiveShadow = true;
+      group.add(crown);
+      canopy.push(crown);
+    }
   }
 }
 
@@ -482,7 +575,7 @@ export function buildWoodland(kit, group, f, canopy) {
     tree.w *= maturity * (tree.species === 'pine' ? 1.53 : 1.36);
     trees.push(tree);
   }
-  placeTrees(kit, group, trees, canopy);
+  placeTrees(kit, group, trees, canopy, f);
 }
 
 const needleTints = [0xdce6df, 0xeae9b7, 0xb9d0c1, 0xfff8bd, 0xcddcb2, 0xb0c4b3];
@@ -756,27 +849,6 @@ export function equipmentMesh(parts) {
   return mesh;
 }
 
-function reconKit(faction) {
-  const stripe = faction === 'orelia' ? 0xf6bf30 : 0xd8453b;
-  const parts = [
-    ['box', 0x333c31, -.64, 1.99, -2.21, .9, .35, .91],
-    ['tube', 0x3e453c, -.64, 2.56, -2.21, .31, 1.14, .31],
-    ['tube', 0x7e8374, -.64, 3.31, -2.21, .18, .9, .18],
-    ['tube', 0x252723, -.64, 3.77, -2.21, .47, .22, .47],
-    ['box', 0x686e55, -.64, 4.16, -2.21, .96, .63, .71],
-    ['box', stripe, -.64, 4.43, -2.21, .98, .09, .73],
-    ['box', 0x282a24, -.64, 4.51, -2.16, 1.04, .065, .89],
-    ['box', 0x4c543c, .58, 2.13, -2.25, .79, .57, 1.46],
-    ['box', stripe, .58, 2.14, -2.24, .815, .59, .23],
-    ['tube', 0x232822, .83, 3.41, -2.8, .05, 2.01, .05]
-  ];
-  for (const x of [-.84, -.44]) {
-    parts.push(['tube', 0x172023, x, 4.13, -1.84, .355, .19, .355, Math.PI / 2],
-      ['tube', 0x729fa6, x, 4.13, -1.735, .26, .04, .26, Math.PI / 2]);
-  }
-  return equipmentMesh(parts);
-}
-
 export function fitSpecialistKit(cache, target, variant, role, faction) {
   if (!variant && !['standing','crouched','prone'].includes(target.name)) return;
   const key = [variant || 'line', role, faction, target.name].join('/');
@@ -904,7 +976,7 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
         ['tube', 0x735a39, .18, top - .38, z - .52, .039, .81, .039, 0, 0, -.19],
         ['box', 0x434941, .242, top + .015, z - .52, .22, .092, .102, 0, 0, -.19]);
     }
-    const kit = variant === 'recon' ? reconKit(faction) : parts.length ? equipmentMesh(parts) : null;
+    const kit = variant === 'recon' ? finishEquipment(equipmentMesh(sensorParts(faction))) : parts.length ? equipmentMesh(parts) : null;
     if (kit) kit.name = 'kit_' + (variant || role);
     if (muzzleTip) kit.userData.muzzleTip = muzzleTip;
     cache.set(key, kit);
@@ -916,53 +988,73 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
 // Strapped tarpaulins, radio cases and a rolled net on the rear deck.
 // The tank's basket belongs to the turret, so the load slews with it.
 export function fitVehicleStores(cache, model, type, faction, recon) {
+  if (recon) {
+    const turret=model.getObjectByName('Turret');
+    if (turret) turret.scale.set(.88,.81,.88);
+    const pods=model.getObjectByName('ATGM_Pods');
+    if (pods) pods.visible=false;
+  }
+  // A fixed skirt must stay on the hull while the basket turns independently.
+  if (type==='tank' && faction==='severia') {
+    const hullKey='skirt/'+faction;
+    if (!cache.has(hullKey)) cache.set(hullKey,finishEquipment(equipmentMesh(chassisParts(type,faction,false))));
+    const skirts=cache.get(hullKey).clone();
+    skirts.name='Side_skirts';
+    model.add(skirts);
+  }
   const mount = type === 'tank' ? model.getObjectByName('Turret') : model;
   if (!mount) return;
   const key = [type,faction,Boolean(recon)].join('/');
   if (!cache.has(key)) {
     const canvas=faction==='orelia' ? 0x958461 : 0x667054;
     const strap=0x37392b, buckle=0x908875;
-    const parts=[];
+    const parts=type==='tank' ? [] : chassisParts(type,faction,recon);
     const tank=type==='tank';
-    const y=tank ? .65 : type==='ifv' ? 1.53 : 1.97;
-    const z=tank ? -1.99 : type==='ifv' ? -2.36 : -2.11;
-    const x=tank ? -.55 : recon ? -.99 : -.76;
-    const length=tank ? .91 : recon ? .45 : .82;
-    if (!recon) {
-      // Tie-downs close around the bedroll, with folds at the ends.
-      const rollY=y+.132;
-      for(const [dx,span,r,tint] of [[0,length,.32,canvas],[-.486,.036,.31,0x4a4832],[.486,.036,.31,0x4a4832],
-        [-.509,.018,.221,canvas],[.509,.018,.221,canvas],[-.527,.025,.116,0x524731],[.527,.025,.116,0x524731]]) {
-        parts.push(['tube',tint,x+dx*length,rollY,z,r,span,r,0,0,Math.PI/2]);
-      }
-      for(const side of [-1,1]) {
-        parts.push(['tube',strap,x+side*length*.31,rollY,z,.34,.071,.34,0,0,Math.PI/2],
-          ['box',buckle,x+side*length*.31,rollY+.171,z,.087,.026,.058]);
-      }
-    }
-    const crateX=recon ? -.95 : .568;
-    const crateZ=recon ? -2.996 : z;
-    const width=recon ? .414 : .683;
-    parts.push(['box',0x424735,crateX,y+.098,crateZ,width,.28,.437],
-      ['box',0x696951,crateX,y+.253,crateZ,width+.037,.059,.475],
-      ['box',0x393c31,crateX,y+.294,crateZ,.19,.03,.046]);
-    for (const side of [-1,1]) {
-      const cx=crateX+side*width*.325;
-      parts.push(['box',strap,cx,y+.136,crateZ,.052,.314,.489],
-        ['box',buckle,cx,y+.204,crateZ-.25,.066,.089,.025]);
-    }
-    if (!tank && !recon) {
-      for (const dx of [-.23,0,.23]) {
-        parts.push(['box',canvas,dx,y+.052,z-.58,.211,.247,.352],
-          ['box',strap,dx,y+.174,z-.58,.214,.044,.356],
-          ['box',0x33342e,dx,y+.198,z-.58,.046,.015,.365]);
-      }
-    }
-    const kit=equipmentMesh(parts);
+    if (tank && faction==='severia') parts.push(...bustleParts());
+    if (type!=='cavalry') addDeckStores(parts, type, recon, faction, canvas, strap, buckle);
+    const kit=finishEquipment(equipmentMesh(parts));
     kit.name='Field_stores';
     cache.set(key,kit);
   }
   const kit=cache.get(key).clone();
   mount.add(kit);
   return kit;
+}
+
+function addDeckStores(parts, type, recon, faction, canvas, strap, buckle) {
+  const tank=type==='tank';
+  const y=tank ? .65 : type==='ifv' ? 1.53 : 1.97;
+  const z=tank ? -1.99 : type==='ifv' ? -2.36 : -2.11;
+  const x=tank ? -.55 : recon ? -.99 : -.76;
+  const length=tank ? .91 : recon ? .45 : .82;
+  if (!recon) {
+    // Tie-downs close around the bedroll, with folds at the ends.
+    const rollY=y+.132;
+    for(const [dx,span,r,tint] of [[0,length,.32,canvas],[-.486,.036,.31,0x4a4832],[.486,.036,.31,0x4a4832],
+      [-.509,.018,.221,canvas],[.509,.018,.221,canvas],[-.527,.025,.116,0x524731],[.527,.025,.116,0x524731]]) {
+      parts.push(['tube',tint,x+dx*length,rollY,z,r,span,r,0,0,Math.PI/2]);
+    }
+    for(const side of [-1,1]) {
+      parts.push(['tube',strap,x+side*length*.31,rollY,z,.34,.071,.34,0,0,Math.PI/2],
+        ['box',buckle,x+side*length*.31,rollY+.171,z,.087,.026,.058]);
+    }
+  }
+  const crateX=recon ? (faction==='orelia' ? -.95 : .95) : .568;
+  const crateZ=recon ? -2.996 : z;
+  const width=recon ? .414 : .683;
+  parts.push(['box',0x424735,crateX,y+.098,crateZ,width,.28,.437],
+    ['box',0x696951,crateX,y+.253,crateZ,width+.037,.059,.475],
+    ['box',0x393c31,crateX,y+.294,crateZ,.19,.03,.046]);
+  for (const side of [-1,1]) {
+    const cx=crateX+side*width*.325;
+    parts.push(['box',strap,cx,y+.136,crateZ,.052,.314,.489],
+      ['box',buckle,cx,y+.204,crateZ-.25,.066,.089,.025]);
+  }
+  if (!tank && !recon) {
+    for (const dx of [-.23,0,.23]) {
+      parts.push(['box',canvas,dx,y+.052,z-.58,.211,.247,.352],
+        ['box',strap,dx,y+.174,z-.58,.214,.044,.356],
+        ['box',0x33342e,dx,y+.198,z-.58,.046,.015,.365]);
+    }
+  }
 }

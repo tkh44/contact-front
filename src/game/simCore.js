@@ -8,7 +8,7 @@ import { resolveObjectiveOrder } from './objectiveOrders.js';
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 export { isInsideBuilding };
 import { armorArc as impactedArc, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
-import { canEnter, watching, GARRISON_CAPACITY } from './garrison.js';
+import { garrisonSites, garrisonSite, isPostId, canEnter, watching, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName } from './scenario.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
@@ -723,7 +723,8 @@ function baseUnitCover(state, unit) {
     return Math.min(.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
   }
   if (unit.garrisonBuildingId) {
-    const b = state.buildings.find(item => item.id === unit.garrisonBuildingId);
+    const b = garrisonSite(state,unit.garrisonBuildingId);
+    if (b?.kind==='bunker' && b.state!=='rubbled') return bunkerProtection(b);
     if (b && b.state !== 'rubbled') return b.cover * (b.state === 'cutaway2' ? .72 : 1);
   }
   const cov = infantryCoverAt(state, unit.x, unit.z);
@@ -1144,7 +1145,7 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
 
   // Clear any garrison refs from old units of this faction
   const oldIds = new Set(state.units.filter((u) => u.faction === faction).map((u) => u.id));
-  for (const b of state.buildings) {
+  for (const b of garrisonSites(state)) {
     b.garrisonIds = b.garrisonIds.filter((id) => !oldIds.has(id));
   }
   state.units = state.units.filter((u) => u.faction !== faction);
@@ -1312,6 +1313,7 @@ export function createGameState(opts = {}) {
     },
     vls: mapObjs.vls,
     buildings: mapObjs.buildings,
+    fieldPosts: mapObjs.fieldPosts,
     forests: mapObjs.forests,
     props: mapObjs.props,
     units: [],
@@ -1697,12 +1699,14 @@ function buildTacticalWaypoints(state, unit, destX, destZ, orderType, facingYaw,
 
 function ungarrisonUnit(state, unit) {
   if (!unit.garrisonBuildingId) return;
-  const b = state.buildings.find((item) => item.id === unit.garrisonBuildingId);
+  const b = garrisonSite(state,unit.garrisonBuildingId);
   if (b) {
     b.garrisonIds = b.garrisonIds.filter((id) => id !== unit.id);
-    const pushed = pushOutOfBuilding(b, unit.x, unit.z, 3.25);
-    unit.x = pushed.x;
-    unit.z = pushed.z;
+    if (b.kind!=='fob') {
+      const pushed = pushOutOfBuilding(b, unit.x, unit.z, 3.25);
+      unit.x = pushed.x;
+      unit.z = pushed.z;
+    }
   }
   unit.garrisonBuildingId = unit.garrisonedBuildingId = null;
   unit.windowYaw = null;
@@ -2178,9 +2182,9 @@ const DEPLOY_REASONS = {
 };
 
 function deployTarget(state, unit, x, z, opts) {
-  const building = state.buildings.find(b => b.garrisonable && b.state !== 'rubbled' &&
+  const building = garrisonSites(state).find(b => b.garrisonable && b.state !== 'rubbled' &&
     (opts.buildingId ? b.id === opts.buildingId :
-      opts.allowGarrison !== false && canEnter(unit) && isInsideBuilding(b, x, z, 3.5)));
+      opts.allowGarrison !== false && canEnter(unit) && isInsideBuilding(b, x, z, b.kind==='fob' ? .3 : 3.5)));
   let reason = null;
   if (opts.buildingId && (!building || !canEnter(unit))) {
     reason = 'GARRISON_UNAVAILABLE';
@@ -2281,6 +2285,7 @@ export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
   const copy = { ...unit, passengerId: null, boundState: { ...unit.boundState },
     soldiers: unit.soldiers.map(s => ({ ...s })) };
   const scratch = { ...state, events: [],
+    fieldPosts: state.fieldPosts?.map(p=>({...p,garrisonIds:[...p.garrisonIds]})),
     buildings: state.buildings.map(b => b.garrisonable || b.id === unit.garrisonBuildingId
       ? { ...b, garrisonIds: [...b.garrisonIds] } : b) };
   const valid = placeUnitInDeploy(scratch, copy, x, z, facingYaw, opts);
@@ -2301,8 +2306,8 @@ export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
     facingYaw: valid ? copy.hullYaw : facingYaw,
     buildingId, garrisonBuildingId: buildingId, coverSpots,
     cover: valid ? copy.cover : 0, coverQuality: valid ? copy.coverQuality : 'open',
-    coverKind: buildingId ? 'building' : dominant || getTerrainTypeAt(x, z),
-    losRange: (unit.sightRange || 190) + (buildingId ? 35 : 0)
+    coverKind: isPostId(buildingId) ? 'FOB' : buildingId ? 'building' : dominant || getTerrainTypeAt(x, z),
+    losRange: (unit.sightRange || 190) + (buildingId && !isPostId(buildingId) ? 35 : 0)
   };
 }
 
@@ -2569,7 +2574,8 @@ function processCommands(state, commands) {
           ? targetUnit.z
           : 0;
 
-      const clickedBuilding = state.buildings.find(b =>
+      const clickedBuilding = (isPostId(cmdObj.buildingId) || orderType==='GARRISON'
+        ? garrisonSites(state) : state.buildings).find(b =>
         b.garrisonable && b.state !== 'rubbled' &&
         (cmdObj.buildingId ? b.id === cmdObj.buildingId : isInsideBuilding(b, baseX, baseZ, 3.5)));
 
@@ -2784,7 +2790,7 @@ function processCommands(state, commands) {
         const start = queued ? u.waypoints.at(-1) : u.garrisonBuildingId
           ? { x: u.x, z: u.z, buildingId: u.garrisonBuildingId } : u;
         const facing = bldgId && !Number.isFinite(cmdObj.facingYaw)
-          ? defaultWindowYaw(state,state.buildings.find(b=>b.id===bldgId),u) : cmdObj.facingYaw;
+          ? defaultWindowYaw(state,garrisonSite(state,bldgId),u) : cmdObj.facingYaw;
         const newWps = buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, facing, bldgId, start);
         if (!newWps.length) {
           rejectOrder(state, u, 'NO_ROUTE', enemy?.id, bldgId);
@@ -2867,6 +2873,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
     const building = state.buildings.find(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, point.x, point.z));
     target = { x:point.x, z:point.z, y:getElevationAt(point.x,point.z),
       garrisonBuildingId:building?.id, area:true, isVehicle:false };
+    if (building?.kind==='bunker') target.bunker=true;
   }
   const distance = dist2D(unit.x, unit.z, target.x, target.z);
   if (isOrdnance(unit)) {
@@ -2876,9 +2883,10 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
     else if (!solution.reason && unit.crewWeapon === 'gun') solution.reason = shotObstruction(state, unit, target);
     return solution;
   }
+  const breachShot = target.bunker && unit.breachCharges>0 && distance<=def.breachRange;
   const range = direct ? engagementRange(unit, target, distance)
-    : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : unit.coaxAmmo ? 170 : 0;
-  const radius = direct ? 0 : def.mainWeapon === 'cannon_125mm' && unit.ammo ? 13.5 : 12;
+    : breachShot && !unit.ammo ? def.breachRange : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : unit.coaxAmmo ? 170 : 0;
+  const radius = direct ? 0 : breachShot ? 13 : def.mainWeapon === 'cannon_125mm' && unit.ammo ? 13.5 : 12;
   let reason = null;
   if (direct && (!target.alive || unit.faction === target.faction ||
       !(unit.faction === 'orelia' ? target.spottedByOrelia : target.spottedBySeveria))) reason = 'NO_CONTACT';
@@ -2886,7 +2894,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
   else if (!range) reason = target.isVehicle && unit.atgmAmmo > 0 && distance < 32 ? 'MIN_RANGE' : 'NO_WEAPON';
   else if (distance > range) reason = 'OUT_OF_RANGE';
   else reason = shotObstruction(state, unit, target);
-  return {range, reason, radius, target};
+  return {range, reason, radius, target, breachShot};
 }
 
 function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
@@ -2937,7 +2945,7 @@ function hasLineOfSight(state, viewer, target) {
   if (!watching(viewer, target)) return false;
   const dist = dist2D(viewer.x, viewer.z, target.x, target.z);
   let maxSight = viewer.sightRange || 190;
-  if (viewer.garrisonBuildingId) maxSight += 35;
+  if (viewer.garrisonBuildingId && !isPostId(viewer.garrisonBuildingId)) maxSight += 35;
 
   // A muzzle flash reveals the shooter more readily, but it cannot remove
   // the trees or masonry shielding the squad. Spotters get a modest advantage.
@@ -2950,7 +2958,7 @@ function hasLineOfSight(state, viewer, target) {
   const moving = target.speed > 1.2 && !creeping;
   const firing = target.firingRevealTicks > 0;
   const terrain = getTerrainTypeAt(target.x, target.z);
-  const enclosure = target.garrisonBuildingId ? .40 : terrain === 'forest' ? .46 : 0;
+  const enclosure = isPostId(target.garrisonBuildingId) ? .21 : target.garrisonBuildingId ? .40 : terrain === 'forest' ? .46 : 0;
   const concealment = enclosure * (firing ? .70 : moving ? .82 : 1);
   const signature = (def?.stealth || .1) * (firing ? .15 : moving ? .55 : 1);
   // Low movement matters most at the edge of vegetation. On a bare road
@@ -3044,7 +3052,43 @@ function shotObstruction(state, viewer, target, hit = null) {
   return Number.isFinite(hit.t) ? 'BLOCKED' : null;
 }
 
+// A team wrestling for an entrance knows who is on the other side even
+// when smoke obscures the actual sightline. This is presentation only. It
+// must never grant shared spotting, a target lock or a last-known position.
+function refreshEntranceContacts(state) {
+  for (const u of state.units) u.entranceContact = false;
+  for (const u of state.units) {
+    const exit = u.entranceExit;
+    if (!u.breach && !exit) continue;
+    if (!u.alive || u.carrierId || u.garrisonBuildingId) {
+      if (exit) delete u.entranceExit;
+      continue;
+    }
+    if (exit) {
+      // Stay with the specific pair only while the original assault team
+      // still holds this site and the retreat is at its immediate perimeter.
+      const site = garrisonSite(state,exit.buildingId);
+      const victor = state.units.find(t=>t.id===exit.clearedBy);
+      if (state.tick >= exit.untilTick || !victor?.alive || victor.carrierId ||
+          victor.garrisonBuildingId !== exit.buildingId || !site || site.state === 'rubbled' ||
+          !isInsideBuilding(site,u.x,u.z,5)) {
+        delete u.entranceExit;
+      } else {
+        u.entranceContact = victor.entranceContact = true;
+      }
+    }
+    if (!u.breach) continue;
+    const site = garrisonSite(state,u.breach.buildingId);
+    if (!site || site.state === 'rubbled' || !isInsideBuilding(site,u.x,u.z,1.8)) continue;
+    for (const defender of state.units) {
+      if (defender.alive && !defender.carrierId && defender.faction!==u.faction &&
+          defender.garrisonBuildingId===site.id) u.entranceContact = defender.entranceContact = true;
+    }
+  }
+}
+
 function refreshSpotting(state) {
+  if (isLaurelGate) refreshEntranceContacts(state);
   const oreliaUnits = [];
   const severiaUnits = [];
   for (const u of state.units) {
@@ -3343,6 +3387,9 @@ function contestEntrance(state,unit,b,defenders) {
   if (unit.breach.progress < 1) return false;
   for (const defender of defenders) {
     ungarrisonUnit(state,defender);
+    if (isLaurelGate) {
+      defender.entranceExit = {buildingId:b.id,clearedBy:unit.id,untilTick:state.tick+3*SIM_TICK_RATE};
+    }
     defender.suppression = Math.max(76,defender.suppression);
     defender.morale = Math.max(15,defender.morale-16);
     defender.fireOrder = null;
@@ -3424,10 +3471,10 @@ function updateUnitMovement(state, unit) {
   }
   if (unit.breach && (unit.waypoints[0]?.orderType !== 'ASSAULT' ||
       unit.waypoints[0]?.buildingId !== unit.breach.buildingId ||
-      !state.buildings.some(b => b.id === unit.breach.buildingId && b.state !== 'rubbled'))) unit.breach = null;
+      !garrisonSites(state).some(b => b.id === unit.breach.buildingId && b.state !== 'rubbled'))) unit.breach = null;
   // Garrisoned infantry stay inside building until ordered out or building collapses
   if (unit.garrisonBuildingId) {
-    const b = state.buildings.find((item) => item.id === unit.garrisonBuildingId);
+    const b = garrisonSite(state,unit.garrisonBuildingId);
     if (!b || b.state === 'rubbled' || unit.waypoints.length) {
       ungarrisonUnit(state, unit);
     } else {
@@ -3558,20 +3605,23 @@ function updateUnitMovement(state, unit) {
 
   // Check waypoint arrival or GARRISON entry
   if (wp.buildingId) {
-    const bTarget = state.buildings.find((b) => b.id === wp.buildingId);
+    const bTarget = garrisonSite(state,wp.buildingId);
     if (!bTarget || bTarget.state === 'rubbled') {
       unit.breach = null;
       skipLeg(state,unit);
       return;
     }
     const assault = activeOrder === 'ASSAULT';
-    if (isInsideBuilding(bTarget, unit.x, unit.z, assault ? 1.8 : 5)) {
+    // Walk into the open courtyard instead of snapping from outside its walls.
+    const atEntrance=bTarget.kind==='fob' ? dist <= (assault ? 8 : 2.3)
+      : isInsideBuilding(bTarget, unit.x, unit.z, assault ? 1.8 : 5);
+    if (atEntrance) {
       const defenders = state.units.filter(gu=>gu.alive && gu.garrisonBuildingId===bTarget.id && gu.faction!==unit.faction);
       if (defenders.length && assault && !contestEntrance(state,unit,bTarget,defenders)) return;
       if ((!defenders.length || assault) && bTarget.garrisonIds.length < GARRISON_CAPACITY) {
         const hadBreach = Boolean(unit.breach);
         if (hadBreach) state.events.push({type:'BUILDING_CLEARED',faction:unit.faction,unitId:unit.id,
-          buildingId:bTarget.id,x:bTarget.x,z:bTarget.z});
+          buildingId:bTarget.id,x:bTarget.x,z:bTarget.z,defendersDrivenOut:defenders.length>0});
         unit.breach = null;
         unit.windowYaw = unit.targetFacingYaw = wp.facingYaw ?? unit.hullYaw;
         unit.hullYaw = unit.windowYaw;
@@ -4031,6 +4081,20 @@ function destroyUnit(state, unit, attacker) {
   });
 }
 
+// A battered casemate still provides partial cover until the roof gives way.
+// Use the same curve for regular fire and the shell that just tore it open.
+function bunkerProtection(b) {
+  return b.cover * (.40 + .60 * b.hp / b.maxHp);
+}
+
+function bunkerBlastDamage(kind,mm) {
+  if (kind==='tank_he') return 135;
+  if (kind==='thermobaric') return 120;
+  if (kind==='gun_he') return mm>=120 ? 170 : 90;
+  if (kind==='mortar_he') return mm>=120 ? 95 : mm>=82 ? 44 : 18;
+  return 0;
+}
+
 function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind, attacker = null) {
   const y = getElevationAt(x, z);
   state.factions[faction].stats.explosionsCaused += 1;
@@ -4058,15 +4122,23 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     });
   }
 
-  // Heavy 120mm HE / 125mm tank shells / thermobarics damage nearby buildings (intact -> cutaway2 -> rubbled)
-  let collapsed;
-  if (caliberMm >= 115 || kind === 'thermobaric') {
+  // Light HE can chip a bunker, but a scattered salvo should not flatten
+  // the surroundings. Retain the existing damage model for civilian sites.
+  let collapsed, directBunker;
+  const bunkerDamage = isLaurelGate ? bunkerBlastDamage(kind,caliberMm) : 0;
+  const heavy = caliberMm >= 115 || kind === 'thermobaric';
+  if (heavy || bunkerDamage) {
     const structDmg = kind === 'tank_he' ? 55 : caliberMm >= 120 ? 88 : 85;
     for (const b of state.buildings) {
       if (b.passable || b.state === 'rubbled') continue;
-      if (isInsideBuilding(b, x, z, radius * 0.72)) {
+      const bunker=b.kind==='bunker';
+      if (bunker ? !bunkerDamage : !heavy) continue;
+      if (isInsideBuilding(b, x, z, bunker ? 2.5 : radius * 0.72)) {
         const prevState = b.state;
-        b.hp = Math.max(0, b.hp - structDmg * (isInsideBuilding(b,x,z) ? 1 : .35));
+        const direct=isInsideBuilding(b,x,z);
+        if (bunker && direct) directBunker=b;
+        const amount=bunker ? bunkerDamage*(direct ? 1 : .18) : structDmg*(direct ? 1 : .35);
+        b.hp = Math.max(0, b.hp - amount);
         if (b.hp <= 0) {
           b.state = 'rubbled';
           state.events.push({
@@ -4091,7 +4163,8 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
               // occupants off the windows with the anchor, before casualties.
               updateSoldierPositions(state, gu);
               (collapsed ??= new Set()).add(gu);
-              applyInfantryDamage(state, gu, 145, 55, attacker);
+              // No intact roof remains to absorb the collapse itself.
+              applyInfantryDamage(state, gu, 145, 55, attacker, bunker ? 0 : gu.cover);
             }
           }
         } else if (b.hp <= b.maxHp * 0.62 && b.state === 'intact') {
@@ -4108,11 +4181,14 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     if (d > radius) continue;
     const falloff = 1 - (d / radius) * 0.72;
     if (!u.isVehicle) {
-      // Thermobaric blasts ignore half of indoor building cover!
-      const savedCover = u.cover;
-      if (kind === 'thermobaric') u.cover *= 0.45;
-      applyInfantryDamage(state, u, rawDamage * falloff, suppressionPower * falloff, attacker);
-      u.cover = savedCover;
+      // A hit inside the footprint transfers shock into the gun room. The
+      // garrison takes a single splash event, without revealing its position.
+      const direct=directBunker && u.garrisonBuildingId===directBunker.id;
+      if (direct) u.cover=bunkerProtection(directBunker);
+      const cover=kind==='thermobaric' ? u.cover*.45 :
+        direct ? u.cover*(caliberMm>=100 ? .62 : .84) : u.cover;
+      const shock=direct ? (caliberMm>=100 ? 1.65 : 1.23) : 1;
+      applyInfantryDamage(state,u,rawDamage*falloff,suppressionPower*falloff*shock,attacker,cover);
     } else {
       u.suppression = Math.min(100, u.suppression + suppressionPower * 0.45 * falloff);
       const impact=blastEffect(u,x,z,caliberMm,kind);
@@ -4441,7 +4517,7 @@ function impactGrenade(state, p) {
         applyInfantryDamage(state,u,78,74,attacker,u.cover*.25);
     } else {
       const d = dist2D(u.x,u.z,p.x,p.z);
-      if (d > p.radius || u.garrisonBuildingId || state.buildings.some(b => !b.passable &&
+      if (d > p.radius || (u.garrisonBuildingId && !isPostId(u.garrisonBuildingId)) || state.buildings.some(b => !b.passable &&
           b.state !== 'rubbled' && segmentIntersectsBox2D(p.x,p.z,u.x,u.z,b))) continue;
       const effect = 1-.85*d/p.radius;
       applyInfantryDamage(state,u,85*effect,76*effect,attacker,u.cover*.45);
@@ -4634,13 +4710,16 @@ function updateUnitCombat(state, unit) {
   if (
     !unit.isVehicle &&
     unit.breachCharges > 0 &&
-    !target.area && !target.isVehicle &&
+    (!target.area || target.bunker) && !target.isVehicle &&
     dist <= (def.breachRange || 95) &&
     (unit.fireOrder || !state.units.some(a => a.alive && !a.carrierId && a.faction === unit.faction &&
       dist2D(a.x,a.z,target.x,target.z) <= 16)) &&
     (target.garrisonBuildingId || target.cover >= 0.45 || dist < 60)
   ) {
     unit.breachCharges -= 1;
+    // One deliberate FIRE against the structure spends one assault round.
+    // Whether anyone is inside has no bearing on this decision.
+    if (target.bunker) unit.fireOrder=null;
     unit.weaponCooldown = 3.6;
     unit.firingRevealTicks = SIM_TICK_RATE * 4;
     recordShots(state,unit,target,1);
@@ -4823,6 +4902,15 @@ function updateUnitCombat(state, unit) {
         applyVehicleHit(state, target, unit.x, unit.z, def.mainPen, def.mainDamage, false, unit);
       }
     } else {
+      // Autocannon hits strip exposed firing positions, but a burst cannot
+      // bring down the reinforced shell or repair an already cracked wall.
+      if (isLaurelGate && hit && target.garrisonBuildingId) {
+        const b=garrisonSite(state,target.garrisonBuildingId);
+        if (b?.kind==='bunker' && b.hp>b.maxHp*.4 && isInsideBuilding(b,ix,iz)) {
+          b.hp=Math.max(b.maxHp*.4,b.hp-2*burstRounds);
+          if (b.hp<=b.maxHp*.62) b.state='cutaway2';
+        }
+      }
       const burstDamage = (hit ? 38 : 12) * accMod;
       if (target.area) suppressArea(state,unit,target,burstDamage,def.suppressionPower * burstPressure);
       else applyInfantryDamage(state, target, burstDamage, def.suppressionPower * burstPressure, unit);
@@ -5340,6 +5428,10 @@ export function computeStateHash(state) {
     h = Math.imul(h, 0x01000193) >>> 0;
   };
 
+  for (const post of state.fieldPosts || []) {
+    for (const id of post.garrisonIds) mixInt(1+state.units.findIndex(u=>u.id===id));
+    mixInt(-1);
+  }
   mixInt(state.tick);
   mixInt(state.rngState);
   if (state.factions.orelia.rallyReadyTick || state.factions.severia.rallyReadyTick) {

@@ -1,6 +1,8 @@
 // Modular Three.js skeletal animation + bone-socketed role differentiation engine
 // for Iron Crossing sculpted infantry (19-bone SkinnedMesh + 9 glTF AnimationClips).
 import * as THREE from 'three';
+import { finishEquipment, disposeEquipmentFinish } from './equipmentFinish.js';
+import { assistantPack, foldingStand, missileTripod, mortarRound } from './specialistModels.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 export const SKELETAL_CLIP_NAMES = Object.freeze([
@@ -26,7 +28,7 @@ export const ROLE_KIT_NAMES = Object.freeze([
   'officer',
   'engineer',
   'breach',
-  'crew',
+  'crew', 'launcher', 'ammo', 'drone', 'radio',
 ]);
 
 export const DEFAULT_CROSSFADE_SECONDS = 0.18;
@@ -37,6 +39,7 @@ const _tmpQuat = new THREE.Quaternion();
 const _tmpQuat2 = new THREE.Quaternion();
 const _tmpAxisY = new THREE.Vector3(0, 1, 0);
 const _tmpAxisX = new THREE.Vector3(1, 0, 0);
+const _tmpAxisZ = new THREE.Vector3(0, 0, 1);
 const _tmpVec = new THREE.Vector3();
 
 function clamp(v, lo, hi) {
@@ -51,19 +54,23 @@ function randomStream(seed) {
   };
 }
 
-/**
- * Normalize role + unit variant into one of the 8 distinct visual equipment archetypes.
- */
+// A variant describes the team. Only ambiguous jobs depend on that context.
 export function resolveVisualRole(role, variant = null) {
   const r = String(role || '').toLowerCase();
   const v = String(variant || '').toLowerCase();
-  if (r === 'breach' || v === 'breach') return 'breach';
-  if (r === 'at' || r === 'atgm' || v === 'atgm') return 'at';
-  if (r === 'mg' || r === 'support' || v === 'support') return 'mg';
-  if (r === 'scout' || r === 'spotter' || v === 'scout') return 'scout';
-  if (r === 'leader' || r === 'officer' || r === 'rto' || v === 'officer') return 'leader';
-  if (r === 'engineer' || v === 'engineer') return 'engineer';
+  if (r === 'gunner' && v === 'atgm') return 'launcher';
+  if (r === 'loader' && v === 'atgm') return 'at';
+  if (r === 'loader' && v === 'support') return 'ammo';
   if (r === 'crew' || r === 'loader' || r === 'gunner') return 'crew';
+  if (r === 'breach' || r === 'thermobaric') return 'breach';
+  if (r === 'breacher') return 'engineer';
+  if (r === 'at' || r === 'atgm') return 'at';
+  if (r === 'mg' || r === 'support') return 'mg';
+  if (r === 'scout' || r === 'spotter') return 'scout';
+  if (r === 'leader' || r === 'officer') return 'leader';
+  if (r === 'drone_op') return 'drone';
+  if (r === 'rto') return 'radio';
+  if (r === 'engineer') return 'engineer';
   return 'rifle';
 }
 
@@ -121,7 +128,7 @@ function buildKitGeometryMesh(parts, name) {
   mesh.name = name;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  return mesh;
+  return finishEquipment(mesh,1.85);
 }
 
 function factionColors(faction) {
@@ -166,14 +173,17 @@ function factionColors(faction) {
  *   +Y = weapon up (optic rail)
  *   +X = weapon left
  */
-function getWeaponKitSpec(visualRole, faction) {
+function getWeaponKitSpec(visualRole, faction, role, variant) {
   const pal = factionColors(faction);
   const parts = [];
   let muzzleTip = [0, 0.032, 0.54];
 
   if (visualRole === 'crew') {
-    // Gun crewman cradling a live brass/olive 82mm mortar / artillery round in both hands
-    // along weapon_mount (+Z forward from right hand through left hand)
+    if (role === 'gunner') return { parts: [], muzzleTip: [0,0,0] };
+    if (variant === 'mortar_light' || variant === 'mortar_medium') {
+      return { parts: mortarRound(pal, variant === 'mortar_medium'), muzzleTip: [0,0,.36] };
+    }
+    // The cartridge follows both hands along +Z during the service cycle.
     parts.push(
       ['tube', pal.brass, 0, 0.018, 0.02, 0.088, 0.24, 0.088, Math.PI / 2], // brass propellant casing
       ['tube', pal.packTrim, 0, 0.018, -0.105, 0.098, 0.022, 0.098, Math.PI / 2], // base rim
@@ -287,13 +297,17 @@ function getWeaponKitSpec(visualRole, faction) {
  * Note: chest bone sits at upper-chest (~1.30m), so back packs sit centered at y ~ -0.17
  * (mid-back between shoulder blades & belt) and z ~ -0.17 flush against the plate carrier.
  */
-function getRoleSocketSpecs(visualRole, faction) {
+function getRoleSocketSpecs(visualRole, faction, role) {
   const pal = factionColors(faction);
   const head = [];
   const chest = [];
   const back = [];
 
-  if (visualRole === 'rifle') {
+  if (['ammo','radio','drone'].includes(visualRole)) {
+    back.push(...assistantPack(pal,visualRole));
+  } else if (visualRole === 'launcher') {
+    back.push(...foldingStand(pal));
+  } else if (visualRole === 'rifle') {
     // Compact tactical daypack + horizontal rolled tarp/pad seated snugly on mid-back
     back.push(
       ['box', pal.pack, 0, -0.16, -0.165, 0.25, 0.28, 0.12],
@@ -305,6 +319,12 @@ function getRoleSocketSpecs(visualRole, faction) {
       ['box', pal.tape, 0, -0.08, -0.232, 0.14, 0.028, 0.016],
     );
   } else if (visualRole === 'scout') {
+    if (role === 'spotter') {
+      chest.push(['box',pal.packTrim,0,-.174,.158,.145,.088,.067]);
+      for(const x of [-.045,.045]) chest.push(
+        ['tube',pal.gunMetal,x,-.17,.18,.068,.133,.068,.21],
+        ['tube',pal.lens,x,-.103,.194,.055,.008,.055,.21]);
+    }
     // Helmet scrim foliage wrap hugging rear/crown rim + quad/dual NVG pods on brow
     const rand = randomStream(pal.east ? 913 : 686);
     const scrimTones = pal.east
@@ -462,20 +482,20 @@ function getRoleSocketSpecs(visualRole, faction) {
       ['tube', pal.tape, 0.09, 0.06, -0.275, 0.108, 0.042, 0.108],
     );
   } else if (visualRole === 'crew') {
-    // Gun Crew: heavy comms ear-protection headset + vertical brass/olive artillery shell carrier
+    // Ear defenders for both seats, compact harness for the sight operator.
     head.push(
       ['box', pal.gunMetal, -0.108, -0.008, 0.0, 0.040, 0.082, 0.070],
       ['box', pal.gunMetal, 0.108, -0.008, 0.0, 0.040, 0.082, 0.070],
       ['box', pal.gunSteel, 0, 0.105, 0.0, 0.22, 0.022, 0.030],
       ['tube', pal.gunSteel, 0.068, -0.036, 0.068, 0.010, 0.11, 0.010, Math.PI / 2, -0.45],
     );
-    back.push(
-      ['box', pal.pack, 0, -0.16, -0.17, 0.28, 0.30, 0.135],
-      ['tube', pal.brass, -0.070, -0.07, -0.245, 0.078, 0.34, 0.078],
-      ['taper', pal.webbing, -0.070, 0.15, -0.245, 0.078, 0.11, 0.078],
-      ['tube', pal.brass, 0.070, -0.07, -0.245, 0.078, 0.34, 0.078],
-      ['taper', pal.webbing, 0.070, 0.15, -0.245, 0.078, 0.11, 0.078],
-    );
+    if (role === 'gunner') {
+      back.push(['box',pal.pack,0,-.163,-.174,.217,.234,.109],
+        ['box',pal.webbing,0,-.1,-.222,.219,.091,.052],
+        ['box',pal.tape,0,-.1,-.248,.107,.022,.009]);
+    } else {
+      back.push(...assistantPack(pal,'ammo'));
+    }
   }
 
   return { head, chest, back };
@@ -599,6 +619,8 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
     chest: bonesByName.get('chest') || null,
     neck: bonesByName.get('neck') || null,
     head: bonesByName.get('head') || null,
+    armL: bonesByName.get('upper_arm.L') || bonesByName.get('upper_armL'),
+    armR: bonesByName.get('upper_arm.R') || bonesByName.get('upper_armR'),
     handL: bonesByName.get('hand.L') || bonesByName.get('handL') || null,
     handR: bonesByName.get('hand.R') || bonesByName.get('handR') || null,
     thighL: bonesByName.get('thigh.L') || bonesByName.get('thighL') || null,
@@ -617,14 +639,15 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
 
   // Attach bone-socketed role differentiation gear (Priority #5)
   const kitMeshes = [];
-  const roleSpecs = getRoleSocketSpecs(visualRole, normalizedFaction);
+  const roleSpecs = getRoleSocketSpecs(visualRole, normalizedFaction, role);
+  const kitKey = visualRole === 'crew' || role === 'spotter' ? visualRole + '/' + role : visualRole;
   for (const [slotName, parts] of [
     ['head', roleSpecs.head],
     ['chest', roleSpecs.chest],
     ['back', roleSpecs.back],
   ]) {
     if (!parts.length || !sockets[slotName]) continue;
-    const key = `${normalizedFaction}/${visualRole}/${slotName}`;
+    const key = `${normalizedFaction}/${kitKey}/${slotName}`;
     const mesh = getCachedKit(key, parts, `kit_${visualRole}_${slotName}`);
     if (mesh) {
       sockets[slotName].add(mesh);
@@ -633,14 +656,14 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
   }
 
   // Attach primary weapon to weapon socket + muzzle anchor for flashes/tracers
-  const weaponSpec = getWeaponKitSpec(visualRole, normalizedFaction);
+  const weaponSpec = getWeaponKitSpec(visualRole, normalizedFaction, role, variant);
   const weaponHolder = new THREE.Group();
   weaponHolder.name = `WeaponHolder_${visualRole}`;
   if (sockets.weapon) sockets.weapon.add(weaponHolder);
 
   let weaponMesh = null;
   if (weaponSpec.parts.length > 0) {
-    const wKey = `${normalizedFaction}/${visualRole}/weapon`;
+    const wKey = `${normalizedFaction}/${kitKey}/weapon/${visualRole === 'crew' ? variant : ''}`;
     weaponMesh = getCachedKit(wKey, weaponSpec.parts, `weapon_${visualRole}`);
     if (weaponMesh) {
       weaponHolder.add(weaponMesh);
@@ -652,6 +675,19 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
   muzzleAnchor.name = 'MuzzleTip';
   muzzleAnchor.position.set(...weaponSpec.muzzleTip);
   weaponHolder.add(muzzleAnchor);
+
+  let launcher = null;
+  if (visualRole === 'launcher') {
+    launcher = getCachedKit(normalizedFaction+'/tripod', missileTripod(factionColors(normalizedFaction)), 'ATGM_tripod');
+    root.add(launcher);
+    kitMeshes.push(launcher);
+    sockets.back.visible = weaponHolder.visible = false;
+    const tip = new THREE.Object3D();
+    tip.name = 'LaunchTip';
+    tip.position.set(-.31,1.08,1.334);
+    launcher.add(tip);
+  }
+  if (visualRole === 'crew') weaponHolder.visible = false;
 
   // Setup Three.js AnimationMixer + actions for all embedded clips
   const mixer = new THREE.AnimationMixer(root);
@@ -667,8 +703,9 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
     actions.set(clipName, action);
   }
 
-  // Start immediately in idle pose (or first available clip)
-  const initialClip = actions.has('idle') ? 'idle' : actions.keys().next().value || null;
+  // A stationary launcher is already deployed in stills and during placement.
+  const initialClip = launcher && actions.has('crouch_aim') ? 'crouch_aim'
+    : actions.has('idle') ? 'idle' : actions.keys().next().value || null;
   if (initialClip) {
     const act = actions.get(initialClip);
     act.reset().setEffectiveWeight(1).play();
@@ -684,6 +721,8 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
     actions,
     bones,
     sockets,
+    launcher,
+    launchTip: launcher?.getObjectByName('LaunchTip'),
     weaponHolder,
     weaponMesh,
     muzzleAnchor,
@@ -749,6 +788,46 @@ function transitionToClip(rig, nextClip, fadeSeconds = rig.crossfadeSeconds) {
   rig.currentClip = nextClip;
 }
 
+// Each bone has its own parent orientation. Transform a soldier-local
+// pitch or lean into that frame, so the motion works on either body at any
+// bearing. Save only the bones touched this frame for the next mixer pass.
+function poseOffset(rig, bone, angle, axis=_tmpAxisX) {
+  if (!bone) return;
+  rig._poseRest ??= new Map();
+  let rest = rig._poseRest.get(bone);
+  if (!rest) {
+    rest = {rotation:new THREE.Quaternion(), active:false};
+    rig._poseRest.set(bone,rest);
+  }
+  if (!rest.active) rest.rotation.copy(bone.quaternion);
+  rest.active = true;
+  _tmpVec.copy(axis);
+  _tmpQuat.identity();
+  for (let p=bone.parent; p && p!==rig.root; p=p.parent) _tmpQuat.premultiply(p.quaternion);
+  _tmpVec.applyQuaternion(_tmpQuat.invert());
+  bone.quaternion.premultiply(_tmpQuat2.setFromAxisAngle(_tmpVec,-angle));
+  rig._poseAdjusted = true;
+}
+
+function servicePose(rig, progress, mortar, kick) {
+  const loading = rig.role === 'loader' && progress > 0;
+  const smooth = THREE.MathUtils.smoothstep;
+  // Duck toward the ready box, lift, present the round, then withdraw.
+  const fetch = smooth(progress,0,.13) * (1-smooth(progress,.14,.41));
+  const reach = smooth(progress,.31,.69) * (1-smooth(progress,.76,1));
+  const angle = loading ? -.58*fetch + (mortar ? .96 : .25)*reach
+    : rig.role === 'gunner' ? .14 - .28*kick : -.48;
+  poseOffset(rig,rig.bones.armL,angle);
+  poseOffset(rig,rig.bones.armR,angle);
+  rig.weaponHolder.visible = loading && progress >= .135 && progress < .745;
+  if (rig.weaponHolder.visible) {
+    // The authored weapon mount is a child of the chest, not of either hand.
+    // Swing it along the same arc as the hands instead of leaving it behind.
+    rig.weaponHolder.position.set(0,.294*Math.sin(angle),.294*(Math.cos(angle)-1) + (mortar ? .134 : .05)*reach);
+    rig.weaponHolder.rotation.x = -angle - (mortar ? .669*reach : 0);
+  }
+}
+
 /**
  * Advance skeletal animation mixer, smooth 0.18s clip crossfades, speed-matched
  * stride playback, upper-body aimYaw tracking, firing recoil, and death freeze.
@@ -761,14 +840,42 @@ export function updateSoldierRig(rig, params = {}) {
   const {
     stance = 'idle',
     speed = 0,
-    firing = false,
+    firing: wantsFire = false,
+    watchPhase = null,
+    lean = 0,
+    weaponCheck = 0,
+    reloadProgress = 0,
+    pieceKick = 0,
+    inBuilding = false,
     pinned = false,
     alive = true,
     aimYaw = 0,
     dt = 0,
   } = params;
 
-  const targetClip = resolveTargetClip(rig, { stance, speed, firing, pinned, alive });
+  const stationary = speed < .35 && ['idle','crouch','crouch_idle','crouch_aim','crew'].includes(stance);
+  const serving = alive && !pinned && stationary && rig.visualRole === 'crew';
+  const mortar = rig.variant === 'mortar_light' || rig.variant === 'mortar_medium';
+  const deploying = alive && !pinned && stationary && rig.launcher && !inBuilding;
+  if (rig.launcher) {
+    rig.launcher.visible = Boolean(deploying);
+    rig.sockets.back.visible = !deploying;
+    rig.weaponHolder.visible = !deploying;
+  }
+  if (rig.visualRole === 'crew' && !serving) rig.weaponHolder.visible = false;
+  const firing = wantsFire && !serving && !deploying && !(rig.throwTime > 0);
+  let targetClip = resolveTargetClip(rig, { stance, speed, firing, pinned, alive });
+  if (deploying || (serving && rig.role === 'gunner')) targetClip = 'crouch_aim';
+  if (serving && rig.role === 'loader') {
+    targetClip = mortar && reloadProgress > .29 && reloadProgress < .9 ? 'idle' : 'crouch_idle';
+  }
+  if (dt > 0 && rig._poseAdjusted) {
+    for (const [bone, rest] of rig._poseRest) {
+      if (rest.active) bone.quaternion.copy(rest.rotation);
+      rest.active = false;
+    }
+    rig._poseAdjusted = false;
+  }
 
   if (targetClip === 'death') {
     if (rig.currentClip !== 'death') {
@@ -808,6 +915,7 @@ export function updateSoldierRig(rig, params = {}) {
     }
   }
 
+  const previousClip = rig.currentClip;
   // Return from finished fire_recoil clip back to stance clip
   if (rig.currentClip === 'fire_recoil') {
     const recoilAct = rig.actions.get('fire_recoil');
@@ -822,6 +930,9 @@ export function updateSoldierRig(rig, params = {}) {
   // Speed-matched locomotion timeScale so boots never slide
   const activeAct = rig.currentClip ? rig.actions.get(rig.currentClip) : null;
   if (activeAct) {
+    if (watchPhase != null && previousClip !== rig.currentClip && !NON_LOOPING_CLIPS.has(rig.currentClip)) {
+      activeAct.time = watchPhase * activeAct.getClip().duration;
+    }
     if (rig.currentClip === 'walk') {
       activeAct.setEffectiveTimeScale(clamp(speed / 1.65, 0.55, 1.85));
     } else if (rig.currentClip === 'sprint') {
@@ -829,7 +940,8 @@ export function updateSoldierRig(rig, params = {}) {
     } else if (rig.currentClip === 'crawl') {
       activeAct.setEffectiveTimeScale(speed > 0.04 ? clamp(speed / 0.85, 0.45, 1.65) : 0);
     } else {
-      activeAct.setEffectiveTimeScale(1);
+      activeAct.setEffectiveTimeScale(watchPhase != null && !NON_LOOPING_CLIPS.has(rig.currentClip)
+        ? .88 + watchPhase*.24 : 1);
     }
   }
 
@@ -855,6 +967,30 @@ export function updateSoldierRig(rig, params = {}) {
       _tmpQuat.setFromAxisAngle(_tmpAxisY, rig._aimYaw * share);
       bone.quaternion.premultiply(_tmpQuat);
     }
+  }
+
+  if (lean) poseOffset(rig,rig.bones.spine,lean,_tmpAxisZ);
+  if (weaponCheck && !firing && !rig.throwTime && !rig._recoilTimer) {
+    poseOffset(rig,rig.bones.armL,-.43*weaponCheck);
+    poseOffset(rig,rig.bones.armR,-.18*weaponCheck);
+    rig.weaponHolder.position.set(0,-.056*weaponCheck,-.036*weaponCheck);
+    rig.weaponHolder.rotation.set(.54*weaponCheck,0,-.28*weaponCheck);
+    return;
+  }
+  if (serving) {
+    servicePose(rig,reloadProgress,mortar,pieceKick);
+    return;
+  }
+  if (rig.throwTime > 0) {
+    rig.throwTime = Math.max(0, rig.throwTime-dt);
+    const t = 1 - rig.throwTime/.54;
+    // The release event starts the forward cast. Leave the rifle down in
+    // the support hand while the throwing arm comes back to the grip.
+    const lift = (1-THREE.MathUtils.smoothstep(t,.12,.74))*1.94 - .44*Math.sin(t*Math.PI);
+    poseOffset(rig,rig.bones.armR,lift);
+    rig.weaponHolder.rotation.set(.53*Math.sin(Math.PI*t),0,0);
+    rig.weaponHolder.position.set(0,0,0);
+    return;
   }
 
   // Crisp procedural recoil kick on weaponHolder + chest (works in crouch/crawl/walk too!)
@@ -906,4 +1042,5 @@ export function disposeRoleKitCache() {
     mesh.material?.dispose?.();
   }
   _kitCache.clear();
+  disposeEquipmentFinish();
 }

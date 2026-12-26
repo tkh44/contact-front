@@ -2,6 +2,7 @@
 // footprints before drawing leaders so a dense formation stays selectable.
 import { projectedDriver, pumpLabel } from './convoyPanel.js';
 import { assaultSeconds } from './armor.js';
+import { getElevationAt } from './mapData.js';
 import { SIM_TICK_RATE } from './simCore.js';
 const ink = '#101718';
 const paper = '#fff9e7';
@@ -201,6 +202,43 @@ function drawCard(ctx, {face,rec,label,callsign,color,hot,compact,threat,transpo
   }
 }
 
+// Contact reports are deliberately separate from selectable plates. Even
+// while two teams contest an entrance, obscured targets cannot be locked.
+function drawObscuredContacts(view,ctx,blocked,centers,screen) {
+  const state=view._latestState, side=view.playerFaction;
+  if (state?.phase!=='battle' || state.done) return;
+  for (const u of state.units || []) {
+    if (u.faction===side || (side==='orelia'?u.spottedByOrelia:u.spottedBySeveria)) continue;
+    const close=u.alive && !u.carrierId && u.entranceContact;
+    const last=u.lastKnownPos?.[side];
+    // A lost marker uses only the recorded position, never the unit's path.
+    if (!close && (!last || state.tick-last.tick>=4*SIM_TICK_RATE ||
+        !state.smokes?.some(sm=>sm.density>=.25 &&
+          (sm.x-last.x)**2+(sm.z-last.z)**2<=sm.radius**2))) continue;
+    const {x,z}=close ? u : last;
+    const p=view.worldToScreen(x,getElevationAt(x,z)+1.5,z);
+    if (!p.visible || p.x<0 || p.y<0 || p.x>screen.w || p.y>screen.h) continue;
+    const text=close ? 'EN · IN CONTACT' : '?  LAST SEEN';
+    const color=close ? '#ff9c81' : '#d5c7ad';
+    const box=placePlate(p,textWidth(ctx,badgeFont,text)+14,19,24,screen,blocked,centers);
+    if (!box) continue;
+    blocked.push(box);
+    ctx.save();
+    if (!close) ctx.globalAlpha=.86*clamp(4-(state.tick-last.tick)/SIM_TICK_RATE,0,1);
+    ctx.setLineDash([3,3]);
+    drawLeader(ctx,p,4,box,color,true);
+    ctx.fillStyle=ink;
+    ctx.fillRect(box.x,box.y,box.w,box.h);
+    ctx.strokeStyle=color;
+    ctx.strokeRect(box.x,box.y,box.w,box.h);
+    ctx.fillStyle=color;
+    ctx.font=badgeFont;
+    ctx.textAlign='center';
+    ctx.fillText(text,box.x+box.w/2,box.y+box.h/2);
+    ctx.restore();
+  }
+}
+
 export function drawUnitPlates(view, ctx, blocked, w, h) {
   const screen = { w,h };
   const entries = [];
@@ -210,6 +248,8 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
   for (const rec of view._unitRecords.values()) {
     if (!rec.root.visible || rec.isDead || !rec.unitData || rec.unitData.carrierId) continue;
     const u = rec.unitData;
+    if (u.entranceContact && u.faction!==view.playerFaction &&
+        !(view.playerFaction==='orelia'?u.spottedByOrelia:u.spottedBySeveria)) continue;
     // Keep all enemy, convoy and warning cards. A quiet map still lets
     // players inspect any friendly by pointing at its model or roster row.
     if (view.quietLabels && u.faction === view.playerFaction && !rec.selected &&
@@ -303,6 +343,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
       ctx.fillText(text,box.x+9,box.y+11);
     }
   }
+  drawObscuredContacts(view,ctx,blocked,centers,screen);
   for (const plate of plates) drawCard(ctx,plate);
   ctx.restore();
 }

@@ -5,7 +5,7 @@ import {
 import { isLaurelGate } from './scenario.js';
 import { EARTHWORKS, earthworkAt, earthworkSpots } from './earthworks.js';
 import { isInsideBuilding } from './buildingFootprint.js';
-import { windowSlots } from './garrison.js';
+import { garrisonSite, windowSlots } from './garrison.js';
 import { parcels } from './farmland.js';
 
 const PROP_KIND = { gabion: 'sandbag', sandbags: 'sandbag', jersey: 'jersey', wreck_truck: 'wreck', crates: 'crates' };
@@ -79,8 +79,11 @@ function slot(x, z, coverKind, coverQuality, coverYaw = null) {
   return { x, z, inMicroCover: coverKind !== 'none', coverKind, coverQuality, coverYaw };
 }
 
-function windowSpots(b, yaw, n, unitId) {
-  return windowSlots(b, yaw, n, unitId).map(p => slot(p.x, p.z, 'building_window', p.coverQuality, yaw));
+function windowSpots(b, yaw, n, unitId, state) {
+  const lead=b.kind==='bunker' && b.garrisonIds?.[1]===unitId
+    ? state.units.find(u=>u.id===b.garrisonIds[0]) : null;
+  return windowSlots(b, yaw, n, unitId, lead?.windowYaw ?? lead?.hullYaw).map(p =>
+    slot(p.x, p.z, b.kind==='fob' ? 'sandbag' : 'building_window', p.coverQuality, p.coverYaw ?? yaw));
 }
 
 function crossingSpots(crossing, cx, cz, yaw, n) {
@@ -257,6 +260,8 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
     });
   }
 
+  const fob=state?.fieldPosts?.find(p=>isInsideBuilding(p,center.x,center.z));
+  if (fob && !opts.exterior) return windowSpots(fob,facingYaw,n,opts.unitId);
   const inside = state?.buildings?.find(b => b.garrisonable && b.state !== 'rubbled' &&
     isInsideBuilding(b, center.x, center.z, 2));
   if (inside && !opts.exterior) return windowSpots(inside, facingYaw, n, opts.unitId);
@@ -603,13 +608,20 @@ export function updateSquadMicroCover(state, unit, helpers = {}) {
   } else if (moving) {
     placeMarch(unit, alive, crossing, crossing ? [] : nearbyBuildings(state, unit), pinned);
   } else {
-    const building = unit.garrisonBuildingId && state.buildings.find(b => b.id === unit.garrisonBuildingId);
-    const spots = building ? windowSpots(building, unit.windowYaw ?? unit.hullYaw, alive.length, unit.id) :
+    const building = unit.garrisonBuildingId && garrisonSite(state,unit.garrisonBuildingId);
+    const spots = building ? windowSpots(building, unit.windowYaw ?? unit.hullYaw, alive.length, unit.id, state) :
       stationarySpots(state, unit, alive, threat, dir);
     const role = building ? 'garrison' : engaged || distance <= 180 ? 'overwatch' : 'idle';
     for (let k = 0; k < alive.length; k++) {
       const p = spots[k];
-      const crouch = building ? engaged : LOW_COVER.has(p.coverKind) || role === 'overwatch' ||
+      if (building && building.kind!=='fob' && engaged && threat &&
+          (threat.id===unit.autoTargetId || threat.id===unit.targetUnitId)) {
+        const aim=Math.atan2(threat.x-p.x,threat.z-p.z);
+        const delta=aim-p.coverYaw;
+        // Guards on the far flank keep their watch until the threat closes.
+        if (Math.cos(delta)>.54 || distance<21) p.coverYaw=aim+.14*Math.sin(-delta);
+      }
+      const crouch = building ? building.kind==='fob' || engaged : LOW_COVER.has(p.coverKind) || role === 'overwatch' ||
         unit.pose === 'crouched' || unit.pose === 'atgm';
       const stance = pinned || (!building && unit.pose === 'prone') ? 'pinned' : crouch ? 'crouch' : 'idle';
       assign(alive[k], unit, p, role, stance);

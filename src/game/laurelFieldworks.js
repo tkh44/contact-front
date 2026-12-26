@@ -79,3 +79,34 @@ export const barrage = [
 ].map(([x,z,rx],i) => ({
   kind:'crater', x,z,rx, rz:rx*(.79+i%4*.046), yaw:(i*2.4)%Math.PI, cover:.60
 }));
+
+// Open enclosures share the order/reservation system with houses but never
+// enter the 32-bit solid-building mask. Every match owns its occupancy lists.
+export function createFieldPosts() {
+  return fieldPosts.map(site => ({
+    ...site, id:'fob_'+site.role, kind:'fob', rotY:site.yaw, width:20, depth:18,
+    height:3.2, stories:0, passable:true, garrisonable:true, state:'intact',
+    cover:.73, garrisonIds:[]
+  }));
+}
+
+// Locally authored parapet stations. Keep the central lane, guy wires, mast,
+// supply fly and entrances clear. Alternate stations between two teams before
+// ranking them by watch bearing so independently turning squads never overlap.
+export function postSlots(site, yaw, count, unitId) {
+  const posts = [
+    ...[-6.35,-4.56,-2.77,-.98,.81,2.35].map(v=>[-7.55,v]),
+    ...[-5.05,-3.29,-1.53,.23,1.99].map(u=>[u,-6.67]),
+    [-6,5.59],[-4.15,5.59]
+  ];
+  if (site.role==='relay') posts.push([3.76,-6.67],[5.53,-6.67],[4.69,4.15],[4.69,5.96]);
+  else if (site.role==='battery'||site.role==='depot')
+    posts.push([7.52,-2.77],[7.52,-.92],[7.52,.93],[7.52,2.78],[7.52,4.63],[2,6.6],[3.86,6.6]);
+  else posts.push([7.52,-5.15],[7.52,-3.43],[7.52,-1.71],[3.98,4.61],[5.91,4.61]);
+  const row = site.garrisonIds.indexOf(unitId);
+  const paired=site.garrisonIds.length>1 && row>=0;
+  const a=yaw+site.yaw, dx=Math.sin(a), dz=Math.cos(a);
+  const pool=posts.filter((_,i)=>!paired || i%2===row)
+    .sort(([x,z],[u,v])=>(u-x)*dx+(v-z)*dz);
+  return pool.slice(0,count).map(([u,v])=>({...postPoint(site,u,v),coverQuality:'high'}));
+}

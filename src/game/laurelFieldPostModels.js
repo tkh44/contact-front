@@ -1,27 +1,52 @@
 import { fieldPosts, postCover } from './laurelFieldworks.js';
 
+// Bay, damaged slope, depth of tear, replacement canvas.
+const flies = {
+  relay:   [0,  1, .65, 0x89805a],
+  aid:     [3, -1, .34, 0x92886d],
+  battery: [1,  1, .96, 0x524f39],
+  depot:   [0, -1, .49, 0xa08c60],
+  picket:  [3,  1, .82, 0x797354]
+};
+
 // Share the town's static geometry buffers. A cell is filled independently so
 // the stepped retaining courses sit on the slope, even along the ridge road.
 export function dressFieldPosts({frame, ground, beam, box, post, random}) {
   const wire = 0x554f44, rail = 0x867966, edge = 0x454539;
   const canvas = [0xbda67b, 0xc3ac85, 0xa99876, 0xb4a383];
-  for (const [kind,x,z,rot] of postCover) {
-    if (kind !== 'gabion') continue;
+  const fill = [0x715239, 0x876849, 0x654c38, 0x795b40];
+  const baskets = postCover.filter(([kind]) => kind === 'gabion');
+  for (const [,x,z,rot] of baskets) {
     const at = frame(x,z,-rot);
     for (let i=0;i<4;i++) {
       const u = (i-1.5)*1.25;
       const y = ground(at(u,0,0));
-      const h = y+1.29+random()*.12;
+      // A five-metre section can join another in the middle of a run.
+      const next = at(Math.sign(u)*5,0,0);
+      const exposed = (i===0 || i===3) && !baskets.some(([,bx,bz,r]) =>
+        r===rot && Math.hypot(next.x-bx,next.z-bz)<.01);
+      const wear = random();
+      const dent = exposed && wear<.72 ? .13+.29*wear : 0;
+      const h = y+1.25+wear*.19-dent;
       box(at(u,(y+h-.28)/2,0),1.238,h-y+.28,1.22,canvas[Math.floor(random()*4)],-rot);
       // Exposed fill and the folded fabric cuff are visible from above.
-      box(at(u,h+.015,0),1.14,.07,1.13,0x795b40,-rot);
+      box(at(u,h+.015,0),1.14,.07,1.13,fill[Math.floor(wear*4)],-rot);
       for (let j=0;j<6;j++)
-        box(at(u+(random()-.5)*.8,h+.045,(random()-.5)*.83),
-          .14+random()*.21,.05+random()*.09,.18,j%2?0x82674b:0x987e5d,random());
+        box(at(u+(random()-.5)*.76,h+.046,(random()-.5)*.76),
+          .12+random()*.29,.06+random()*.18,.12+wear*.16,j%2?0x82674b:0x987e5d,random());
       for (const sign of [-1,1]) {
         const v = sign*.615;
-        box(at(u,h-.016,v),1.25,.073,.049,rail,-rot);
-        box(at(u,h-.05+random()*.04,sign*.57),1.22,.15,.092,0xcfb891,-rot);
+        const cuff = h-.05+random()*.04;
+        if (dent) {
+          const end = Math.sign(u);
+          const kink = at(u+end*.22,h-.04,v);
+          beam(at(u-end*.62,h+dent*.61,v),kink,.053,rail);
+          beam(kink,at(u+end*.62,h-dent*.54,v),.053,rail);
+          box(at(u-end*.17,cuff,sign*.57),.88,.15,.092,0xcfb891,-rot);
+        } else {
+          box(at(u,h-.016,v),1.25,.073,.049,rail,-rot);
+          box(at(u,cuff,sign*.57),1.22,.15,.092,0xcfb891,-rot);
+        }
         // Shadowed welds and two heavier binding wires over the fine lattice.
         for (let j=0;j<=6;j++) {
           const a = u-.616+j*.204;
@@ -43,6 +68,7 @@ export function dressFieldPosts({frame, ground, beam, box, post, random}) {
     const at = frame(x,z,yaw);
     const y = ground(at(3,0,-3));
     const roof = role==='aid' ? 0xb4ac93 : role==='depot' ? 0x847452 : 0x686c4b;
+    const [tornBay, tornSide, depth, patch] = flies[role];
     // A supply fly with an exposed ridge pole. Only the ammo stack underneath
     // grants cover. Open on all four sides to preserve movement and sight.
     for (const side of [-1,1]) {
@@ -50,7 +76,36 @@ export function dressFieldPosts({frame, ground, beam, box, post, random}) {
       post(a,.102,edge,yaw);
       post(b,.102,edge,yaw);
       beam(a,b,.089,edge);
-      box(at(3,y+2.787,-3+side*1.17),6.24,.086,2.49,roof,yaw,side*.31);
+      // Distances along the cloth start at the ridge. Leave the eave
+      // rail exposed through a stepped rip, with a loose tab at its lip.
+      function cloth(u,w,start,end,tint,lift=0) {
+        const s = (start+end)/2;
+        box(at(u,y+3.162-s*Math.sin(.31)+lift,-3+side*s*Math.cos(.31)),
+          w,lift ? .024 : .086,end-start,tint,yaw,side*.31);
+      }
+      if (side===tornSide) {
+        const seams = [-.12,1.52,3,4.48,6.12];
+        const left = seams[tornBay], right = seams[tornBay+1];
+        if (left>-.12) cloth((left-.12)/2,left+.12,0,2.49,roof);
+        if (right<6.12) cloth((right+6.12)/2,6.12-right,0,2.49,roof);
+        const cuts = [0,.33,1,.64,.14,0];
+        const strip = (right-left)/cuts.length;
+        for (let k=0;k<cuts.length;k++) {
+          const x = left+(k+.5)*strip;
+          const end = 2.49-depth*cuts[k];
+          cloth(x,strip,0,end,roof);
+          if (k===3) {
+            box(at(x,y+3.162-end*Math.sin(.31)-.15,-3+side*(end*Math.cos(.31)+.08)),
+              strip,.046,.37,patch,yaw,side*1.08);
+          }
+        }
+      } else {
+        // A lapped repair on the opposite slope, clear of the recognition stripe.
+        cloth(3,6.24,0,2.49,roof);
+        const u = tornBay<2 ? 5.2 : .8;
+        cloth(u,1.09,.42,.99+depth,patch,.054);
+        cloth(u-.13,.83,.99+depth,1.23+depth,patch,.054);
+      }
       box(at(3,y+2.4,-3+side*2.34),6.24,.19,.058,edge,yaw);
       for (const u of [.08,1.52,3,4.48,5.92]) {
         beam(at(u,y+3.207,-3),at(u,y+2.467,-3+side*2.34),.045,edge);

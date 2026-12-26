@@ -1,6 +1,6 @@
 import { hasContact } from './armor.js';
 import { isInsideBuilding } from './buildingFootprint.js';
-import { canEnter, watching } from './garrison.js';
+import { garrisonSites, canEnter, watching } from './garrison.js';
 import { getCrossingAt } from './mapData.js';
 
 const BOUND = 10; // metres past the covering team
@@ -94,7 +94,7 @@ export function planAssaultSupport(state, canEngage) {
   }
   if (!groups) return;
   for (const { id, teams, previous } of groups.values()) {
-    const building = state.buildings.find(b => b.id === id && b.garrisonable && b.state !== 'rubbled');
+    const building = garrisonSites(state).find(b => b.id === id && b.garrisonable && b.state !== 'rubbled');
     const defenders = building && state.units.filter(d =>
       hasContact(teams[0].faction, d) && d.garrisonBuildingId === id);
     if (!defenders?.length) continue;
