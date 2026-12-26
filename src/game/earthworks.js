@@ -20,21 +20,31 @@ const vale = [
   crater(-181,19,5.1,-.23), crater(74,138,4.4,.54)
 ];
 const span = [
-  trench(-25,-97,10,.09), trench(36,-55,11.2,.18),
+  trench(-25,-106,10,.09), trench(36,-55,11.2,.18),
   trench(31,88,12,-.16), trench(-61,61,12,.21),
   trench(-106,-124,11,-.26), trench(138,94,10.5,-.06),
   trench(-292,69,10.5,-.25), trench(-292,-66,10.5,.18),
+  // A staggered stop line covers the railway approaches. The gaps give
+  // armored patrols a route to the ramps and infantry a covered advance.
+  trench(-274, 59, 8, -.12), trench(-272, -59, 9, .23),
+  trench(-180, 82, 9, .35), trench(-158, 89, 12, .16),
+  trench(252, -69, 12, -.14), trench(231, -66, 9, -.09),
+  trench(304, 59, 11, .12), trench(329, 57, 12, -.2),
+  crater(-272, 94, 4.4, .27), crater(-286, 84, 4.2, -.32),
+  crater(-262, -106, 3.7, .61), crater(-277, -131, 4.8, -.41),
+  crater(288, 81, 3.3, .33), crater(255, -86, 3.7, .52),
+  crater(213, 81, 4.4, -.32), crater(207, 99, 3.65, .12),
   trench(224,-88,12,.32), trench(-200,77,12,.09),
-  crater(-23,-56,3.6,.62), crater(18,-102,4.4,.51),
-  crater(53,-92,4.9,-.31), crater(-69,-129,4,-.7),
+  crater(-28,-58,3.6,.62), crater(16,-106,3.5,.51),
+  crater(55,-95,4.4,-.31), crater(-71,-129,4,-.7),
   crater(-127,-108,4.9,.72), crater(-145,-124,3.8,.15),
   crater(-27,56,4.2,-.23), crater(28,63,3.4,-.25),
   crater(-29,108,4.7,.56), crater(48,122,5.2,.43),
   crater(34,130,3.2,.6), crater(110,109,4,.91),
-  crater(165,102,4.6,-.44), crater(179,96,3.6,.34),
+  crater(165,99,4.4,-.44), crater(179,96,3.6,.34),
   crater(-325,60,3.65,.34), crater(-296,98,4.8,-.25),
   crater(-328,-61,3.7,.41), crater(-253,-77,4.3,.3),
-  crater(181,-114,4.6,-.52), crater(284,-87,4,.17),
+  crater(181,-114,4.6,-.52), crater(292,-88,4,.17),
   crater(-168,118,5,.42), crater(-139,94,3.8,-.71)
 ];
 
@@ -140,12 +150,23 @@ export function nearEarthwork(x,z,margin=0) {
   return false;
 }
 
-export function earthworkSpots(w) {
+export function earthworkSpots(w, size=8) {
   if (w.bays) {
     const count=Math.floor((w.rx-1.7)/1.62);
     return Array.from({length:count*2+1},(_,i)=>{
       const x=(i-count)*1.62;
       return earthworkPoint(w,x,traverse(w,x));
+    });
+  }
+  if (size>8) {
+    if (w.kind==='trench') return Array.from({length:size},(_,i)=>{
+      const x=(i/(size-1)-.5)*1.72*w.rx;
+      return earthworkPoint(w,x,traverse(w,x)+(i%2?.13:-.13));
+    });
+    // A second inner ring keeps larger sections below the crater lip.
+    return Array.from({length:size},(_,i)=>{
+      const r=i<9?.78:.27, a=i<9 ? i*Math.PI*8/9 : (i-9)*Math.PI*2/3+.31;
+      return earthworkPoint(w,w.rx*r*Math.cos(a),w.rz*r*Math.sin(a));
     });
   }
   if (w.kind==='trench') return [0,-.26,.26,-.52,.52,-.78,.78,.91].map(t=>{

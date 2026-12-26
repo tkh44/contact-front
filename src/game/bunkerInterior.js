@@ -1,17 +1,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildingDamageStage } from './buildingDamage.js';
 
 // Match the renderer's garrison anchor. Tall details stay outside the firing
 // rows, even when a squad shifts to a side wall or watches the entrance.
 export const BUNKER_FLOOR = .64;
-function damageStage(b) {
-  return b.state==='cutaway2' ? (b.hp < b.maxHp*.3 ? 2 : 1) : 0;
-}
 
 // The same single-draw cutaway serves inspection, damage and replay rewind.
 // Rebuild only at threshold transitions. No hidden damage meshes per bunker.
 export function syncBunkerDamage(mesh,b) {
-  const stage=damageStage(b);
+  const stage=buildingDamageStage(b);
   if (mesh.userData.damageStage===stage) return;
   const previous=mesh.geometry;
   mesh.geometry=casemateGeometry(b,stage);
@@ -19,7 +17,9 @@ export function syncBunkerDamage(mesh,b) {
   previous.dispose();
 }
 
-function casemateGeometry(b,stage) {
+function casemateGeometry(b,damage) {
+  // Chips scorch the slab before the two stages of structural bay loss.
+  const stage=Math.max(0,damage-1);
   const w=b.width,d=b.depth,F=BUNKER_FLOOR,half=w/2,end=d/2;
   const p=[],c=[],n=[],indices=[];
   const boxGeo=new THREE.BoxGeometry(),sack=new RoundedBoxGeometry(1,1,1,1,.26);
@@ -76,7 +76,7 @@ function casemateGeometry(b,stage) {
     const x=(i-2.5)*w/6,z=(j-2)*d/5;
     block(pick([0x5b5c55,0x60605b,0x686762,0x616057]),x,F-.03,z,w/6-.027,.06,d/5-.027);
   }
-  if(stage) scorch(hitSide*1.75,end-1.53,1.43);
+  if(damage) scorch(hitSide*1.75,end-1.53,stage ? 1.43 : .74);
   if(stage===2) scorch(-hitSide*(half-1.82),-.87,1.54);
   block(iron,0,F+.007,-end+.52,1.91,.014,.61);
   for(let j=-7;j<=7;j++)block(rim,j*.12,F+.022,-end+.52,.06,.026,.56);
@@ -192,7 +192,7 @@ function casemateGeometry(b,stage) {
 }
 
 export function bunkerInterior(b) {
-  const stage=damageStage(b);
+  const stage=buildingDamageStage(b);
   const mesh=new THREE.Mesh(casemateGeometry(b,stage),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92}));
   mesh.name=b.name+' • open casemate';
   mesh.userData.privateModel=true;

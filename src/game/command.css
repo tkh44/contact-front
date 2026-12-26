@@ -611,6 +611,13 @@
   }
 }
 
+/* Keep the river name clear of the new eastern crossing. */
+.brief-board[data-map="siversk"] .river-label {
+  inset-block-start: 59%;
+  inset-inline-end: 21%;
+  font-size: clamp(.56rem, .62cqi, .72rem);
+  letter-spacing: .17em;
+}
 /* Transport Seats Strip in Unit Inspector */
 .transport-strip {
   display: grid;
@@ -639,14 +646,16 @@
 }
 .transport-strip.is-loaded .transport-head strong { color: var(--signal-good); }
 .seat-pips {
+  min-inline-size: 0;
   display: flex;
   flex-wrap: nowrap;
   gap: .16rem;
   align-items: center;
 }
 .seat-pip {
+  flex: 0 1 .54rem;
   inline-size: .54rem;
-  block-size: .54rem;
+  aspect-ratio: 1;
   border-radius: 50%;
   border: 1.5px solid color-mix(in oklch, var(--paper) 38%, transparent);
   background: transparent;
@@ -997,11 +1006,20 @@
 
 /* Keep both recon views and all launch controls on screen on compact displays. */
 @container (block-size < 49rem) and (inline-size >= 55rem) {
-  .brief-board[data-map="laurelgate"] {
+  .brief-board[data-map] {
     --hdr: clamp(3rem, 7.5cqb, 3.65rem);
     --v: clamp(.34rem, .9cqb, .48rem);
   }
-  .brief-board[data-map="laurelgate"] .brief-tasks button { padding-block: .32rem; }
+  .brief-board[data-map] .brief-tasks button { padding-block: .32rem; }
+  .brief-board[data-map] .launch-orders:has(#custom-battle) :is(.launch,.place-launch) {
+    grid-column: auto;
+    padding-inline: .5rem;
+    gap: .35rem;
+  }
+  .brief-board[data-map] .launch-orders:has(#custom-battle) .launch {
+    font-size: 1.17rem;
+    justify-content: center;
+  }
   .brief-board[data-map="laurelgate"] .launch-orders .launch { padding-block: .64rem; }
   .brief-board[data-map="laurelgate"] .brief-copy { justify-content: center; }
 }
@@ -1032,3 +1050,31 @@
     display: none;
   }
 }
+
+/* Match the approach reservation and seated colors on the carrier plate. */
+.seat-pip.is-reserved, .game-hud-inspector .soldier-pip.is-boarding {
+  background: color-mix(in oklch, var(--brass) 32%, transparent);
+  border-color: var(--brass);
+  color: var(--brass);
+}
+.game-hud-inspector .soldier-pip-row {
+  flex-wrap: nowrap;
+  gap: .17rem;
+}
+.game-hud-inspector .soldier-pip-row:has(:nth-child(12)) > :nth-child(7) {
+  margin-inline-start: .38rem;
+}
+.incoming-seats, .seat-shortfall, .cover-state {
+  font: 500 .72rem/1.2 var(--body-face);
+  color: var(--brass);
+}
+.seat-shortfall { grid-column: 1 / -1; }
+.cover-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem;
+  color: var(--signal-good);
+}
+.cover-state > span { margin-inline-start: auto; }
+.cover-state[data-stage="2"] { color: var(--brass); }
+.cover-state[data-stage="3"] { color: var(--signal-danger); }

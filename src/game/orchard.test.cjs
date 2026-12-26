@@ -55,11 +55,16 @@ for (const side of ['orelia', 'severia']) {
     storage.setItem = storage.set;
     storage.getItem = storage.get;
     writeSave(storage,state,history,new CommandPlan(),[scout.id],[],[]);
-    assert.equal(saveKey,'contact-front.orchard.solo.1');
+    assert.equal(saveKey,'contact-front.orchard.solo.3');
     const checkpoint = readSave(storage);
     assert.equal(computeStateHash(restoreSave(checkpoint)),computeStateHash(state));
     const replay = checkpoint.history;
     assert.equal(replay.initialOpts.mapId,'orchard');
+    const obsolete = structuredClone(replay);
+    delete obsolete.initialOpts.ruleset;
+    assert.throws(() => stepReplayPlayback(obsolete,0),/different battle ruleset/);
+    storage.setItem(saveKey, JSON.stringify({...checkpoint, history:obsolete}));
+    assert.equal(readSave(storage),null);
     delete replay.initialOpts.mapId;
     assert.throws(() => stepReplayPlayback(replay,0),/matching mission/);
     storage.setItem(saveKey, JSON.stringify(checkpoint));

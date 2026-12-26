@@ -158,3 +158,31 @@ test('the grenade arc follows the visible thrower without revealing unseen squad
   r._syncLiveProjectiles({projectiles:[]});
   assert.equal(r.vfxGroup.children.length,0);
 });
+
+test('a scout withholds the frag if another team will run through its blast',()=>{
+  const {s,u,gun,ally}=skirmish('orelia','scout',true);
+  place(ally,0,186,Math.PI);
+  ally.speed=5;
+  ally.vz=-5;
+  gun.holdFire=ally.holdFire=true;
+  stepGameState(s,[order(ally,'FAST_MOVE',0,145)]);
+  const events=run(s,1,'MUZZLE_FLASH');
+  assert.ok(events.some(e=>e.type==='MUZZLE_FLASH' && e.unitId===u.id));
+  assert.ok(ally.z-gun.z>8 && ally.z-gun.z+ally.vz*1.3<6);
+  assert.equal(u.grenades,1);
+});
+
+test('a newly ordered assault stacks short of a live friendly frag and continues after impact',()=>{
+  const {s,u,gun,ally}=skirmish('orelia','scout',true);
+  place(ally,0,184,Math.PI);
+  gun.holdFire=ally.holdFire=true;
+  run(s,2,'GRENADE_THROW');
+  assert.equal(u.grenades,0);
+  stepGameState(s,[order(ally,'ASSAULT',0,145)]);
+  assert.equal(ally.order,'ASSAULT');
+  assert.ok(run(s,2,'EXPLOSION').some(e=>e.kind==='grenade'));
+  assert.equal(ally.z,184);
+  assert.equal(ally.hp,ally.maxHp);
+  run(s,1);
+  assert.ok(ally.z<184);
+});

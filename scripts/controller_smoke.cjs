@@ -427,12 +427,12 @@ async function run(game) {
   assert.match(el('.brief-story').textContent, /fuel convoy/);
   const tasks = () => [...document.querySelectorAll('[data-task]')].map(n => n.dataset.task);
   assert.deepEqual(tasks(), ['3','5','0']);
-  assert.match(el('.task-heading').textContent, /60 pts/);
+  assert.match(el('.task-heading').textContent, /65 pts/);
   click('[data-task="5"]');
   assert.equal(el('[data-site="5"]').getAttribute('aria-pressed'), 'true');
   assert.match(el('.recon-tip').textContent, /shallow route/);
   click('[data-site="4"]');
-  assert.match(el('.recon-tip').textContent, /high ground/);
+  assert.match(el('.recon-tip').textContent, /eastern pontoon/);
   click('.recon-switch');
   assert.equal(el('.brief-photo').inert, true);
   assert.equal(renderer.liveCamera, true);
@@ -599,6 +599,8 @@ async function run(game) {
   await upload({ ...replay, frames: [null] });
   assert.ok(el('#replay-file-input').validity.customError);
   assert.equal(state().phase, 'preview');
+  await upload({...replay, initialOpts:{...replay.initialOpts, ruleset:0}});
+  assert.match(el('#replay-file-input').validationMessage,/different battle rules/);
   await upload(replay);
   assert.ok(!el('#replay-file-input').validity.customError);
   frames();
@@ -653,7 +655,7 @@ async function run(game) {
     const marks = drawOperations(ctx, state(), {
       side:'orelia', selected:new Set(), pending:[], width:960, displayWidth
     }, (x,z) => [480+x,320+z]);
-    assert.equal(marks.filter(m=>m.unitId || m.vl).length,16);
+    assert.equal(marks.filter(m=>m.unitId || m.vl).length,10 + state().vls.length);
     assert.equal(marks.filter(m=>m.crate).length,state().props.filter(p=>p.kind==='crates').length);
     for (const [i,a] of marks.entries()) for (const b of marks.slice(i+1)) {
       assert.ok(Math.abs(a.x-b.x) >= a.hw+b.hw || Math.abs(a.y-b.y) >= a.hh+b.hh,
@@ -767,7 +769,8 @@ async function run(game) {
   frames(16);
   assert.equal(state().units.filter(u=>u.faction === 'severia' && u.waypoints.length).length, 10);
   const enemyAdvance = state().units.filter(u=>u.faction === 'orelia' && u.waypoints.length);
-  assert.deepEqual(enemyAdvance.map(u=>u.variant), ['scout'], 'The advance patrol moves before the main column');
+  assert.deepEqual(enemyAdvance.map(u=>u.variant), ['scout','recon'], 'The ford patrol and eastern reconnaissance move before the main column');
+  assert.ok(enemyAdvance[0].waypoints.at(-1).x < -200 && enemyAdvance[1].waypoints.at(-1).x > 200);
   key(' ');
   key('1');
   key('@', { code:'Digit2', shiftKey:true });

@@ -16,7 +16,7 @@ test('both maps have fitted two-storey homes with finite surfaces and shared tex
   }
   const styles=new Set();
   const homes=[...buildings,...INITIAL_BUILDINGS].filter(b=>b.kind==='house');
-  assert.equal(homes.length,21);
+  assert.equal(homes.length,35);
   for(const b of homes){
     const model=villageHouse(b);
     styles.add(model.userData.architecture);
@@ -52,7 +52,7 @@ test('opening a house, taking damage and collapsing remove the correct exterior'
   const rec=renderer._buildingRecords.get(b.id);
   assert.equal(rec.variants.intact.userData.architecture,'baker');
   for(const [state,occupied,visible] of [['intact',true,'cutaway2'],['intact',false,'intact'],
-    ['cutaway2',false,'cutaway2'],['rubbled',false,'rubbled']]){
+    ['cutaway2',false,'intact'],['cutaway2',true,'cutaway2'],['rubbled',false,'rubbled']]){
     b.state=state;
     renderer._syncBuildingsAndForests({buildings:[b],units:occupied?[{alive:true,faction:'orelia',garrisonBuildingId:b.id}]:[]});
     assert.equal(rec.activeVariant,visible);

@@ -21,7 +21,7 @@ function training(oreliaLoadout, severiaLoadout = ['sga_command']) {
   return state;
 }
 
-test('all 100 legal directed objective pairs are reachable without water, blocked woods or teleporting', () => {
+test('all 144 legal directed objective pairs are reachable without water, blocked woods or teleporting', () => {
   let trials = 0;
   for (const type of ['otf_rifle', 'otf_tank', 'otf_btr', 'sga_ifv']) {
     const restricted = type === 'otf_tank' || type === 'otf_btr';
@@ -46,7 +46,7 @@ test('all 100 legal directed objective pairs are reachable without water, blocke
       }
     }
   }
-  assert.equal(trials, 100);
+  assert.equal(trials, 144);
 });
 
 test('queue starts from the previous destination, changes movement mode, then STOP cancels all legs', () => {

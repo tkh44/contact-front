@@ -1,3 +1,4 @@
+import { buildSiverskCrossings } from './siverskCrossings.js';
 import { buildLaurelCamp } from './laurelCamp.js';
 import { buildRoadSpan } from './laurelBridges.js';
 import { buildAppleRows } from './laurelOrchard.js';
@@ -7,12 +8,15 @@ import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
+import { siverskCottage, dressPanelBlock } from './architecture.js';
+import { fractureExterior, restoreExterior, fallenMasonry } from './architectureDamage.js';
+import { buildingDamageStage } from './buildingDamage.js';
 import { garrisonSite, isPostId } from './garrison.js';
 import { dressProp, updatePropDetail } from './propVariants.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
 import { bunkerInterior, syncBunkerDamage, BUNKER_FLOOR } from './bunkerInterior.js';
-import { tacticalPreview, plannedPoint, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
+import { tacticalPreview, plannedRoutes, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
 // Owns 960m × 640m Siversk Steel Bridge 3D terrain, animated river water, async 1K PBR .glb pool,
@@ -1096,7 +1100,21 @@ export class BattleRenderer {
     const { width, depth, minX, minZ } = bounds;
     const data = new Uint8Array(width * depth * 4).fill(255);
     const channels = { asphalt: 0, cobblestone: 1, mud_road: 2, trail: 2 };
-    const segments = isLaurelGate ? [...MapData.ROAD_SEGMENTS, ...MapData.RIDGE_TRAILS, ...wornTracks] : MapData.ROAD_SEGMENTS;
+    const segments = [...MapData.ROAD_SEGMENTS];
+    if (isLaurelGate) segments.push(...MapData.RIDGE_TRAILS, ...wornTracks);
+    if (hasSiverskRiver) {
+      // Worn entrances in the gaps left by settlement paving. These are
+      // visual tracks only and never change the simulation's road network.
+      const lane = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
+      lane(-143,158,-143,199,2.6);
+      lane(-143,199,-153,235,2.6);
+      lane(-152,163,-137,163,7.3);
+      lane(-137,164,-120,164,2.4);
+      lane(-152,163,-158,161,2.3);
+      lane(165,137,165,113,3.4);
+      for (const x of [-136,-66,48,96]) lane(x,-165,x,-131,3.45);
+      for (const x of [-144,-65,63,108]) lane(x,-78,x,-97,3.45);
+    }
     for (const { kind, x1, z1, x2, z2, halfWidth } of segments) {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -1117,8 +1135,14 @@ export class BattleRenderer {
           // apron at intersections while keeping centerlines crisp at polyline joints.
           const d = distance / halfWidth;
           const old = data[i] / 127.5;
+          // Unpainted texels are a sentinel, not a second road. Blending with
+          // them makes a visible seam along the outer edge of every shoulder.
+          if (hasSiverskRiver && (d >= 2 || data[i] === 255)) {
+            if (d < 2) data[i] = Math.round(d * 127.5);
+            continue;
+          }
           const minD = Math.min(d, old);
-          const smoothWeight = isLaurelGate ? clamp((minD - 0.55) / 0.30, 0, 1) : 1.0;
+          const smoothWeight = isLaurelGate || hasSiverskRiver ? clamp((minD - 0.55) / 0.30, 0, 1) : 1.0;
           const blend = Math.max(0, 0.78 - Math.abs(d - old)) * smoothWeight;
           const rounded = minD - blend * blend / (4 * 0.78);
           data[i] = Math.max(0, Math.round(rounded * 127.5));
@@ -1258,6 +1282,10 @@ export class BattleRenderer {
         Math.abs(dz * c.cos - dx * c.sin) < c.halfWidth + 9;
     }) || pads.some(p => Math.abs(x - p.x) < p.rx + 4 && Math.abs(z - p.z) < p.rx + 4);
     refineEarthworks(geo, isLaurelGate ? refineCell : undefined);
+    // Align the central deck without moving the pontoon's +48 m landing.
+    // Apply exactly the same warp to terrain and water, including fine rows.
+    const riverRow = (x,z) => z - Math.sign(z) * Math.max(0,2-.5*Math.abs(Math.abs(z)-48)) *
+      (1 - smoothstepLocal(16,32,Math.abs(x)));
     const pos = geo.attributes.position;
     const soil = new Float32Array(pos.count * 2);
     const underpass = isLaurelGate ? new Float32Array(pos.count) : null;
@@ -1268,8 +1296,7 @@ export class BattleRenderer {
       // Keep the deck-end sample at 46 m on Siversk. Interpolate the additional
       // earthwork rows on either side so no triangle folds back on itself.
       const z = pos.getZ(i);
-      const shift = !hasSiverskRiver ? 0 : Math.max(0,2-.5*Math.abs(Math.abs(z)-48));
-      const wz = z-Math.sign(z)*shift;
+      const wz = hasSiverskRiver ? riverRow(wx,z) : z;
       let wy = MapData.getGroundElevationAt(wx,wz,soil,i*2);
       const rs = isLaurelGate ? MapData.getRiverSample(wx, wz) : null;
       if (isLaurelGate) {
@@ -1329,6 +1356,15 @@ export class BattleRenderer {
       envMapIntensity: 0.45
     });
 
+    // The same stationary lenses of pale sand grade into silt above and
+    // below the waterline. Only the water lighting moves with the current.
+    const sediment = hasSiverskRiver ? `
+      vec2 sedimentAt(vec2 p) {
+        float lobe = vnoise(p * vec2(.033,.084));
+        float seam = vnoise(p * vec2(.14,.42) + vec2(lobe * 2.1, lobe * 3.7));
+        return vec2(lobe,seam);
+      }
+    ` : '';
     const parcels = fieldMap(THREE, bounds);
     this._fowTexture.addEventListener('dispose', () => parcels.dispose());
     this._terrainUniforms = {
@@ -1404,6 +1440,7 @@ export class BattleRenderer {
           varying vec3 vViewAxisX;
           varying float vNormalY;
           ${FBM_GLSL}
+          ${sediment}
           `
         )
         .replace(
@@ -1454,6 +1491,17 @@ export class BattleRenderer {
           // Mottled olive and straw pasture, with broad swathes of bare earth.
           float dry = smoothstep(0.30, 0.72, macroN + wear * 0.27);
           vec3 meadow = mix(vec3(0.071, 0.078, 0.029), vec3(0.173, 0.127, 0.062), dry);
+          ${hasSiverskRiver ? `
+            // Cooler grass in swales, with ochre seed and bare clay on rises.
+            float pasture = smoothstep(.27,.67,macroN + .27*wear + .095*vBiomeB.z);
+            meadow = mix(vec3(.049,.071,.028),vec3(.177,.129,.062),pasture);
+            meadow *= .8 + .39*midN + .13*(microN-.5);
+            // Dark turf in sheltered hollows behind the strand. The higher
+            // approaches and eroded patches stay dry and straw coloured.
+            float lowland = 1.-smoothstep(.54,2.24,vWorldPos.y+.63*wear);
+            meadow = mix(meadow,vec3(.042,.061,.021)*(.71+.52*microN),
+              lowland*smoothstep(.21,.64,midN+.31*macroN)*.82);
+          ` : ''}
           ${isOrchard ? 'meadow = mix(vec3(.063,.113,.031),vec3(.194,.195,.062),dry);' : ''}
           ${isLaurelGate ? `
             // Matted straw follows shallow swales through olive grass.
@@ -1494,8 +1542,38 @@ export class BattleRenderer {
           colUrban = mix(colUrban, colField * 0.83, yard * smoothstep(0.30, 0.55, macroN + 0.34 * wear));
 
           float bank = smoothstep(0.0, 0.46, vBiomeB.y + (wear * 0.28) * step(0.001, vBiomeB.y));
+          ${hasSiverskRiver ? `
+            if (vBiomeB.y > 0.) {
+              vec2 deposit = sedimentAt(wp);
+              float sand = smoothstep(.39,.78,deposit.x + .34*(deposit.y-.5) + .21*wear);
+              float dampBank = 1.-smoothstep(.05,.48,vWorldPos.y + .13*(deposit.y-.5));
+              vec3 silt = mix(texMud*.78,vec3(.076,.057,.036)*grain,.56);
+              vec3 shingle = mix(vec3(.198,.151,.099)*grain,texCobble*1.22,.28);
+              colBank = mix(silt,shingle,sand) * (1. - .38*dampBank + .24*wear);
+              colBank = mix(colBank,meadow*grain*.72,
+                (1.-sand)*smoothstep(.13,.54,vWorldPos.y)*smoothstep(.2,.69,midN));
+              // Scoured wheel paths continue down each ramp into the ford.
+              float track = abs(abs(wp.x+312.+.83*wear)-1.88);
+              float scour = (1.-smoothstep(.19,.82,track))*smoothstep(18.,35.,abs(wp.y));
+              colBank *= 1.-.43*scour;
+              bank = smoothstep(.01,.57,vBiomeB.y + min(vBiomeB.y*5.,1.) *
+                (.33*wear + .34*(deposit.x-.5)));
+            }
+            // Keep the market forecourt open. Let grass encroach on the
+            // edges of the other paved yards and break up the slab grid.
+            if (vBiomeB.w > 0.) {
+              float square = 1.-smoothstep(.78,1.05,length((wp-vec2(-126.,-112.))/vec2(54.,26.)));
+              square *= 1.-smoothstep(-118.,-111.,wp.x)*smoothstep(-108.,-99.,wp.y);
+              colUrban = mix(colUrban,texCobble*vec3(1.27,1.17,1.02),square*.65);
+              float margin = smoothstep(1.26,1.71,street+.24*wear) *
+                smoothstep(.12,.56,network.a+.1*wear) * (1.-square);
+              vec3 yardGrass = mix(vec3(.046,.067,.024),vec3(.135,.113,.048),pasture)*grain;
+              colUrban = mix(colUrban,yardGrass,margin*(.42+.54*smoothstep(.26,.65,midN+.34*wear)));
+            }
+          ` : ''}
           ${isAxle ? 'bank = 0.;' : ''}
           float urban = smoothstep(0.16, 0.80, vBiomeB.w + wear * 0.31);
+          ${hasSiverskRiver ? 'urban *= min(1.,vBiomeB.w*5.);' : ''}
           vec3 base = mix(colField, colForest, smoothstep(0.0, 1.0, vBiomeB.x));
           base = mix(base, colRidge, vBiomeB.z);
           base = mix(base, colUrban, urban);
@@ -1531,8 +1609,22 @@ export class BattleRenderer {
             vec3 shoulder = mix(texMud * 1.07,vec3(.165,.137,.098) * grain,.64 * chipsMask);
             shoulder = mix(shoulder,meadow * grain,smoothstep(1.03,1.58,street + .32 * wear) * swale);
             base = mix(base,shoulder,verge * (1. - urban * .87));
+          ` : hasSiverskRiver ? `
+            // A ragged strip of exposed aggregate, then a compacted drainage
+            // rut just beyond the tarmac. Keep the wheel lanes uninterrupted.
+            float gritEdge = wear*.18 + (grain-1.)*.09;
+            float damaged = smoothstep(.39,.76,midN + .26*microN - .12*macroN);
+            float lip = street + gritEdge * (.56 + damaged);
+            float gutter = 1.-smoothstep(.016,.114,abs(lip-1.105));
+            float chips = smoothstep(.76,1.13,lip) * damaged;
+            vec3 shoulder = mix(texMud*.93,vec3(.157,.123,.081)*grain,.32+.53*damaged);
+            shoulder *= 1. - .47*gutter + .23*wear;
+            base = mix(base,shoulder,verge*(1.-urban*.68));
+            road = 1.-smoothstep(.931,1.022,roadDist.x+gritEdge*.77+.075*chips);
+            cobble = 1.-smoothstep(.934,1.035,roadDist.y+gritEdge*.61+.053*chips);
           ` : 'base = mix(base, texMud * 1.3, verge * (1.0 - urban * 0.87));'}
           float kerb = 1.0 - smoothstep(0.015, 0.046, abs(street - 1.025));
+          ${hasSiverskRiver ? 'kerb *= (.38+.42*midN)*(1.-chips)*smoothstep(.87,1.3,roadDist.z);' : ''}
           base = mix(base, vec3(0.31, 0.28, 0.23) * (1.0 + wear), kerb * urban);
 
           float rut = 1.0 - smoothstep(0.038, 0.16, abs(roadDist.z - 0.29 + (midN - 0.5) * 0.08));
@@ -1548,6 +1640,27 @@ export class BattleRenderer {
           ${isAxle ? 'center = 0.;' : ''}
           float paint = smoothstep(0.28, 0.73, midN + 0.32 * microN);
           float junction = smoothstep(1.01, 1.35, min(roadDist.y, roadDist.z));
+          ${hasSiverskRiver ? `
+            // Frayed tar patches and hairline splits follow the existing
+            // surface noise. Fade narrow marks as their footprint shrinks.
+            float pavementDetail = 1.-smoothstep(.13,.55,length(fwidth(wp)));
+            float seam = abs(midN-.45 + (microN-.5)*.14 + (nrAsphalt.z-.5)*.08);
+            float crack = (1.-smoothstep(.003,.019,seam))*pavementDetail*
+              smoothstep(.29,.61,macroN+.22*wear);
+            float tarPatch = smoothstep(.57,.64,midN+.14*wear+.12*(nrAsphalt.z-.5));
+            float pothole = smoothstep(.68,.77,midN+.13*microN-.15*macroN);
+            colAsphalt *= 1.-.22*tarPatch-.45*crack-.37*pothole-.13*roadWear;
+            colAsphalt = mix(colAsphalt,shoulder,.74*chips);
+            colCobble = mix(colCobble,shoulder,.67*chips);
+            colCobble *= 1.-.15*tarPatch-.2*pothole;
+            colMud = mix(colMud,meadow*grain*.77,
+              (1.-smoothstep(.05,.27,roadDist.z))*smoothstep(.33,.71,macroN+.42*wear)*.76);
+            // Compacted, dusty aprons carry the gate tracks into paved lots.
+            colMud = mix(colMud,vec3(.13,.092,.053)*grain*(1.-.43*rut),
+              (.19+.37*urban)*(.8+.35*midN));
+            colMud *= 1.-.29*rut*damaged-.21*smoothstep(.78,1.1,roadDist.z);
+            paint *= (1.-.63*tarPatch-.29*pothole)*(1.-.73*chips)*(.63+.34*microN);
+          ` : ''}
           vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
           colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);
           vec3 blended = mix(mix(mix(base, colMud, trail), colCobble, cobble), colAsphalt, road);
@@ -1569,6 +1682,12 @@ export class BattleRenderer {
           float wet = ${isLaurelGate ? 'max(bank * 0.82, rut * trail)' : 'max(bank * (1.0 - smoothstep(0.04, 0.5, vWorldPos.y)), rut * trail)'};
           wet = max(wet, max(road, cobble) * smoothstep(0.64, 0.81, midN + 0.05 * microN) * 0.9);
           float pbrRoughness = mix(0.42 + 0.51 * nr.z, 0.32, wet * 0.78);
+          ${hasSiverskRiver ? `
+            float loose = verge*(1.-max(road,cobble));
+            pbrNormalXZ = mix(pbrNormalXZ,(nrMud.xy-.5)*1.37,loose);
+            pbrRoughness = mix(pbrRoughness,.78-.28*gutter,loose);
+            pbrRoughness = mix(pbrRoughness,.48,road*pothole);
+          ` : ''}
           ${isLaurelGate ? `
             // Keep the dawn reflection broad on dry aggregate and turf.
             float pavement = max(road,cobble);
@@ -1682,7 +1801,7 @@ export class BattleRenderer {
     for (let i = 0; i < wPos.count; i++) {
       const wx = wPos.getX(i);
       const z = wPos.getZ(i);
-      const wz = Math.abs(z) === 48 ? Math.sign(z) * 46 : z;
+      const wz = riverRow(wx,z);
       wPos.setZ(i, wz);
       const bedY = getGroundY(wx, wz);
       // Keep a thin translucent film visible above the raised gravel ford.
@@ -1703,6 +1822,7 @@ export class BattleRenderer {
       uMapSize: { value: new THREE.Vector2(bounds.width, bounds.depth) }
     };
 
+    const pontoon = MapData.PONTOON_BOUNDS;
     const waterMat = new THREE.ShaderMaterial({
       uniforms: this._waterUniforms,
       transparent: true,
@@ -1730,10 +1850,12 @@ export class BattleRenderer {
         varying float vDepth;
         varying vec3 vWorldPos;
         ${FBM_GLSL}
+        ${sediment}
 
         void main() {
           // Discard inland dry vertices cleanly; shallow ford (-0.14m) still shows rushing riffles
-          float isFord = 1.0 - smoothstep(8.0, 15.0, abs(vWorldPos.x + 312.0));
+          float fordX = vWorldPos.x + 312.;
+          float isFord = 1. - smoothstep(13.,23.,abs(fordX));
           float minD = mix(-0.02, -0.22, isFord);
           if (vDepth < minD) discard;
 
@@ -1760,12 +1882,22 @@ export class BattleRenderer {
 
           // Static sand and silt lobes at the banks. Use the physical bed for
           // wet/dry boundaries and vary only the optics of submerged material.
-          float bar = vnoise(wp * vec2(.047, .093));
-          float gravel = vnoise(wp * vec2(.21, .52) + bar * 3.2);
-          float bedDepth = vDepth + (bar - .5) * .93 + (gravel - .5) * .22;
-          float depthT = smoothstep(.07, 1.21 + .36 * bar, bedDepth);
-          vec3 shallowCol = vec3(.114, .093, .064) * (.71 + .42 * gravel);
-          vec3 deepCol = vec3(.029, .048, .046) * (.85 + .2 * bar);
+          vec2 deposit = sedimentAt(wp);
+          float bar = deposit.x, gravel = deposit.y;
+          float sand = smoothstep(.39,.78,bar+.34*(gravel-.5));
+          float bedDepth = vDepth + .26 - sand*.97 + (gravel-.5)*.28;
+          // The playable ford is level. Grade its optical depth separately
+          // so the raised mesh edges don't read as a rectangular causeway.
+          float crossing = isFord * (1.-smoothstep(24.,37.,abs(wp.y) + (bar-.5)*5.));
+          float channel = abs(fordX + (bar-.5)*7. + (gravel-.5)*2.8);
+          float shoal = 1.-smoothstep(1.4,11.+sand*6.,channel);
+          float fordDepth = mix(1.88,.07+.39*gravel + .14*(bar-.5),shoal);
+          bedDepth = mix(bedDepth,fordDepth,crossing);
+          float depthT = smoothstep(.06,1.38,bedDepth);
+          vec3 shallowCol = mix(vec3(.064,.054,.039),vec3(.149,.114,.074),sand)*(.67+.58*gravel);
+          shallowCol = mix(shallowCol,vec3(.051,.066,.053),crossing*.55);
+          vec3 deepCol = mix(vec3(.021,.034,.033),vec3(.039,.054,.047),
+            smoothstep(.2,.8,bar+.19*(ripple-.5)));
           vec3 col = mix(shallowCol, deepCol, depthT);
 
           vec2 current = wp * vec2(.75, 3.0) + vec2(-uTime * .64, uTime * .11);
@@ -1774,9 +1906,9 @@ export class BattleRenderer {
           float chop = vnoise(chopUv + vec2(-uTime, crest * 1.36 + uTime * .34));
           vec2 cloudUv = (wp - V.xz * 18.0) * .026 + N.xz * .52;
           float cloud = vnoise(cloudUv + vec2(uTime * .016, 0.0));
-          float sky = .012 + .54 * fresnel + .042 * cloud * depthT;
-          sky += max(0.0, N.z - .01) * (.22 + .33 * gust);
-          sky += smoothstep(.41, .98, crest * .69 + chop * .42) * (.045 + .12 * gust) * depthT;
+          float sky = .009 + .47 * fresnel + .028 * cloud * depthT;
+          sky += max(0.0, N.z - .01) * (.16 + .25 * gust);
+          sky += smoothstep(.41, .98, crest * .69 + chop * .42) * (.025 + .082 * gust) * depthT;
           col = mix(col, vec3(.23, .275, .32), clamp(sky + .039 * (ripple - .5), 0.0, .7));
 
           // Suppress tiny highlights below the pixel footprint of the waves.
@@ -1784,7 +1916,16 @@ export class BattleRenderer {
           float flecks = smoothstep(.79, .97, chop) * smoothstep(.63, .89, crest);
           vec3 H = normalize(uSunDir + V);
           float spec = pow(max(0.0, dot(N, H)), 87.0);
-          col += vec3(.96, .90, .75) * ((.09 + .29 * detail) * spec + flecks * gust * detail * .36);
+          col += vec3(.96, .90, .75) * ((.047 + .11 * detail) * spec + flecks * gust * detail * .21);
+
+          // Short wave trains refract around the bars. Suppress individual
+          // crests at command zoom and leave the deep midstream lanes quiet.
+          float phase = vDepth*17. + wp.x*.56 + gravel*7. + h1*6. + crest*1.8 + uTime*2.3;
+          float wave = sin(phase);
+          float waveMask = (1.-smoothstep(.48,1.64,vDepth)) * smoothstep(.04,.55,vDepth) *
+            (1.-smoothstep(1.25,3.8,fwidth(phase))) * smoothstep(.41,.78,h2+.12*bar) * (1.-isFord);
+          col *= 1. + wave * waveMask * .11;
+          col += vec3(.023,.027,.025)*smoothstep(.67,.99,wave)*waveMask*(.36+.64*crest);
 
           // Dynamic explosion blast light shimmering off river surface!
           if (uBlastIntensity > 0.5) {
@@ -1796,11 +1937,27 @@ export class BattleRenderer {
             col += vec3(1.45, 0.65, 0.18) * bAtt * (0.35 + bSpec * 1.4);
           }
 
-          float shoreFoam = 1.0 - smoothstep(.014, .09, abs(vDepth - .065 + (crest - .5) * .055));
-          shoreFoam *= smoothstep(.52, .76, ripple) * smoothstep(.35, .79, crest);
-          float fordFoam = isFord * (1.0 - smoothstep(-.18, .55, vDepth)) * smoothstep(.33, .73, h2);
-          float foam = clamp(shoreFoam * .42 + fordFoam * .81, 0.0, 1.0);
-          col = mix(col, vec3(.68, .73, .74), foam);
+          float shoreFoam = 1. - smoothstep(.022,.129,abs(vDepth-.145+(crest-.5)*.13));
+          shoreFoam *= smoothstep(.46,.74,ripple) * smoothstep(.36,.75,crest);
+          float shallows = isFord*shoal*smoothstep(-.22,-.13,vDepth);
+          float riffle = smoothstep(.57,.84,.37*h2+.47*crest+.23*chop);
+          float fordFoam = shallows * riffle * (.12+.37*gust);
+          float foam = shoreFoam*.27*(1.-isFord) + fordFoam;
+          col = mix(col,vec3(.57,.61,.56),foam);
+
+          // The low pontoon casts a soft contact strip. Use the same bounds
+          // as the approach ramps and let wavelets break the reflected edge.
+          const vec2 pontoonCenter = vec2(${pontoon.centerX.toFixed(2)},${((pontoon.minZ+pontoon.maxZ)*.5).toFixed(2)});
+          const vec2 pontoonHalf = vec2(${((pontoon.maxX-pontoon.minX)*.5).toFixed(2)},${((pontoon.maxZ-pontoon.minZ)*.5).toFixed(2)});
+          if (abs(wp.x - pontoonCenter.x) < pontoonHalf.x + 6.) {
+            vec2 local = wp - pontoonCenter + bakedN*.65;
+            vec2 ray = uSunDir.xz / max(uSunDir.y,.12);
+            vec2 shadowEdge = abs(local + ray*${pontoon.deckY.toFixed(2)}) - pontoonHalf;
+            float deckShade = 1.-smoothstep(-.15,.62,max(shadowEdge.x,shadowEdge.y));
+            vec2 reflected = abs(local + V.xz*1.6 + (crest-.5)*1.3) - pontoonHalf;
+            float contact = 1.-smoothstep(-.15,2.45,max(reflected.x,reflected.y));
+            col *= 1.-.44*deckShade-.31*contact;
+          }
 
           // Project the silhouette of the elevated deck and western truss on
           // the water plane. The GLB has six 11.33 m bays and 7 m high posts.
@@ -1828,8 +1985,9 @@ export class BattleRenderer {
           col *= mix(.62, 1.0, smoothstep(.30, .88, losVis));
           float edgeAlpha = smoothstep(.0, .21, vDepth + (crest - .5) * .042);
           float opacity = edgeAlpha * mix(.58, .99, smoothstep(.04, .69, bedDepth));
-          float fordAlpha = isFord * (1.0 - smoothstep(.1, .2, -vDepth));
-          gl_FragColor = vec4(col, max(opacity, fordAlpha * (.22 + foam * .41)));
+          float fordAlpha = mix(.98,.42+.28*gravel,shoal) * smoothstep(-.22,-.13,vDepth);
+          opacity = mix(opacity,fordAlpha,crossing);
+          gl_FragColor = vec4(col, max(opacity,shallows*.26));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -1842,7 +2000,7 @@ export class BattleRenderer {
     this.worldGroup.add(this.waterMesh);
     if (this.isWebGL) {
       this._scatterVerges();
-      addRiparianDetails(THREE, this.worldGroup, MapData);
+      addRiparianDetails(THREE, this.worldGroup, MapData, this._terrainUniforms.uRoadMask.value);
     }
   }
 
@@ -2023,6 +2181,7 @@ export class BattleRenderer {
   _buildCentralBridge() {
     this.bridgeGroup = new THREE.Group();
     this.bridgeGroup.name = 'central-steel-bridge';
+    buildSiverskCrossings(this.worldGroup);
     this.worldGroup.add(this.bridgeGroup);
 
     // Build crisp procedural fallback span immediately so frame 1 is complete
@@ -2343,7 +2502,7 @@ export class BattleRenderer {
       rubbleApron,
       variants: { intact: null, cutaway2: null, rubbled: null },
       activeVariant: 'intact',
-      simState: b.state || 'intact'
+      damageStage: 0
     };
 
     if (rec.motel) {
@@ -2375,7 +2534,8 @@ export class BattleRenderer {
       };
     } else {
       for (const variant of Object.keys(rec.variants)) {
-        rec.variants[variant] = b.kind==='house' && variant==='intact' ? villageHouse(b)
+        rec.variants[variant] = b.kind==='house' && variant==='intact' ?
+          (isOrchard || isAxle || isLaurelGate ? villageHouse(b) : siverskCottage(b))
           : variant==='cutaway2' && (b.kind==='house'||b.kind==='silo') ?
           interior(b) : variant==='rubbled' && (b.kind==='house'||b.kind==='silo') ?
           masonryDebris(b,true) : this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
@@ -2385,6 +2545,18 @@ export class BattleRenderer {
     rec.variants.rubbled.visible = false;
     group.add(rec.variants.intact, rec.variants.cutaway2, rec.variants.rubbled);
     this._buildingRecords.set(b.id, rec);
+
+    // A late GLB must inherit the live stage, even after a replay seek.
+    const replaceVariant = (key, model) => {
+      if (key === 'intact') restoreExterior(rec);
+      group.remove(rec.variants[key]);
+      this._disposeTree(rec.variants[key]);
+      model.visible = rec.activeVariant === key;
+      rec.variants[key] = model;
+      group.add(model);
+      if (key === 'intact' && model.visible) fractureExterior(rec,b,rec.damageStage);
+      this._redraw = true;
+    };
 
     // Keep the standard house cutaway and rubble states for the rural buildings.
     const homestead = isLaurelGate && (
@@ -2424,14 +2596,7 @@ export class BattleRenderer {
             skirt.receiveShadow = true;
             wrap.add(skirt);
           }
-          if (rec.variants.intact) {
-            group.remove(rec.variants.intact);
-            this._disposeTree(rec.variants.intact);
-          }
-          wrap.visible = rec.activeVariant === 'intact';
-          rec.variants.intact = wrap;
-          group.add(wrap);
-          this._redraw = true;
+          replaceVariant('intact',wrap);
         })
         .catch(() => {});
     } else if (b.kind === 'apartment' && !rec.motel) {
@@ -2450,13 +2615,8 @@ export class BattleRenderer {
             this._preparePbrTree(clone);
             clone.scale.set(sx, sy, sz);
             dressFlats(clone,b,stateKey);
-            if (rec.variants[stateKey]) {
-              group.remove(rec.variants[stateKey]);
-              this._disposeTree(rec.variants[stateKey]);
-            }
-            clone.visible = rec.activeVariant === stateKey;
-            rec.variants[stateKey] = clone;
-            group.add(clone);
+            if (stateKey === 'intact') dressPanelBlock(clone,b);
+            replaceVariant(stateKey,clone);
           })
           .catch(() => requested.delete(stateKey));
       };
@@ -2496,13 +2656,7 @@ export class BattleRenderer {
 
           // The cutaway is independently modeled. Hiding the roof alone
           // leaves a solid attic, and a grain silo has no removable roof.
-          if (rec.variants.intact) {
-            group.remove(rec.variants.intact);
-            this._disposeTree(rec.variants.intact);
-          }
-          wrap.visible = rec.activeVariant === 'intact';
-          rec.variants.intact = wrap;
-          group.add(wrap);
+          replaceVariant('intact',wrap);
         })
         .catch(() => {});
     }
@@ -3522,39 +3676,45 @@ export class BattleRenderer {
       const rec = this._buildingRecords.get(b.id);
       if (!rec) continue;
 
-      const isRubbled = b.state === 'rubbled' || b.rubbled || (typeof b.hp === 'number' && b.hp <= 0);
+      const stage = b.rubbled ? 4 : buildingDamageStage(b);
       let desired = 'intact';
-      if (isRubbled) {
+      if (stage === 4) {
         desired = 'rubbled';
         this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD);
       } else if (b.kind === 'gateway') {
         desired = 'intact';
-      } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || this._deployPreview?.buildingId === b.id || b.state === 'cutaway2' ||
-          units.some(u=>u.alive && u.garrisonBuildingId===b.id && visibleEnemy(this.playerFaction,u))) {
+      } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || this._deployPreview?.buildingId === b.id ||
+          units.some(u => u.alive !== false && !u.carrierId && (u.faction === this.playerFaction
+            ? u.garrisonBuildingId === b.id || u.breach?.buildingId === b.id || u.buildingId === b.id || b.garrisonIds?.includes(u.id)
+            : u.garrisonBuildingId === b.id && visibleEnemy(this.playerFaction,u)))) {
         desired = 'cutaway2';
-      } else {
-        // Auto-cutaway if any friendly squad is garrisoned inside or immediately entering
-        const hasFriendlyGarrison =
-          (Array.isArray(b.garrisonIds) &&
-            b.garrisonIds.some((uid) => units.some((u) => u.id === uid && u.faction === this.playerFaction && u.alive !== false))) ||
-          units.some(
-            (u) =>
-              u.alive !== false &&
-              u.faction === this.playerFaction &&
-              (u.garrisonBuildingId === b.id || u.breach?.buildingId === b.id ||
-                u.buildingId === b.id ||
-                (!u.isVehicle && Math.hypot(u.x - b.x, u.z - b.z) < Math.min(rec.localW, rec.localD) * 0.58))
-          );
-        if (hasFriendlyGarrison) desired = 'cutaway2';
       }
 
-      if (b.kind==='bunker') {
-        if (!isRubbled) syncBunkerDamage(rec.variants.cutaway2,b);
-      } else if (b.state==='cutaway2' && !rec.damage && (rec.motel || b.kind==='house' || b.kind==='silo' || b.kind==='lodge')) {
-        rec.damage = masonryDebris(b,false);
-        rec.group.add(rec.damage);
+      const stageChanged = stage !== rec.damageStage;
+      // Skip hidden exterior work during a sustained barrage on a garrison.
+      // Closing inspection applies only the final stage to the original mesh.
+      if (desired === 'intact' && stage && stage !== rec.exteriorStage) fractureExterior(rec,b,stage);
+      else if ((!stage || stage === 4) && rec.fractures) restoreExterior(rec);
+      if (stageChanged) {
+        rec.damageStage = stage;
+        if (rec.damage) {
+          rec.group.remove(rec.damage);
+          this._disposeTree(rec.damage);
+          rec.damage = null;
+        }
+        if (b.kind === 'bunker') {
+          if (stage < 4) syncBunkerDamage(rec.variants.cutaway2,b);
+        } else if (stage > 0 && stage < 4) {
+          rec.damage = fallenMasonry(b,stage);
+          rec.group.add(rec.damage);
+        }
+        this._redraw = true;
       }
-      if (rec.damage) rec.damage.visible = b.state==='cutaway2' && !isRubbled;
+      if (rec.damage && (stageChanged || rec.activeVariant !== desired)) {
+        const {roomCount,apronCount} = rec.damage.userData;
+        if (desired === 'cutaway2') rec.damage.geometry.setDrawRange(0,apronCount);
+        else rec.damage.geometry.setDrawRange(roomCount,Infinity);
+      }
       if (rec.activeVariant !== desired) {
         rec.loadVariant?.(desired);
         rec.activeVariant = desired;
@@ -3664,6 +3824,10 @@ export class BattleRenderer {
       }
 
       rec.root.visible = visible;
+      // Only remember the local player's carrier. Never infer where an
+      // unseen enemy came from when a new contact appears after a dismount.
+      const lastCarrier = rec.aboard;
+      rec.aboard = u.faction === this.playerFaction ? u.carrierId : null;
       if (!visible) {
         // A later sighting is independent of the last known position.
         rec.initializedPos = false;
@@ -3729,6 +3893,10 @@ export class BattleRenderer {
         }
       } else {
         this._updateInfantrySoldiers(rec, u, garrisonBldg);
+        if (lastCarrier && state.phase==='battle' && this.timeScale>0 && !garrisonId) {
+          const carrier = units.find(t=>t.id===lastCarrier);
+          if (carrier) this._fanOutAtRamp(rec,carrier);
+        }
       }
 
 
@@ -3853,7 +4021,10 @@ export class BattleRenderer {
     const visible = !preview && !rec.isDead;
     const vehicle = rec.isVehicle;
     const height = this.camHeight ?? 100;
-    const scale = preview ? (vehicle ? 1.1 : 1.25) : tacticalModelScale(height, vehicle);
+    // A large squad can share one floor with another team. Preserve the
+    // one-metre station spacing as overview scaling increases outdoors.
+    const scale = preview ? (vehicle ? 1.1 : 1.25) : rec.inBuilding
+      ? Math.min(1.32,tacticalModelScale(height,false)) : tacticalModelScale(height, vehicle);
     if (vehicle) rec.bodyGroup.scale.setScalar(scale);
     if (rec.piece) {
       // Zoom remains live while paused. Scale both ends of each crewman's
@@ -4324,7 +4495,7 @@ export class BattleRenderer {
         z = data.worldZ - rec.root.position.z;
       } else if (crew?.[s]) {
         ({x,z}=crew[s]);
-      } else if (Number.isFinite(data?.coverOffsetX) && Number.isFinite(data?.coverOffsetZ)) {
+      } else if (!rec.preview && Number.isFinite(data?.coverOffsetX) && Number.isFinite(data?.coverOffsetZ)) {
         x = data.coverOffsetX;
         z = data.coverOffsetZ;
       } else if (Number.isFinite(data?.worldX) && Number.isFinite(data?.worldZ)) {
@@ -4345,7 +4516,9 @@ export class BattleRenderer {
       m.serving = Boolean(serving && crew[s].serving);
       if (rec.inBuilding && u.garrisonBuildingId && !isPostId(u.garrisonBuildingId) && alive) {
         if (m.station == null) {
-          m.station = s % 5;
+          // Gunners brace and watch. Sentries scan over the sill while
+          // other members duck, change magazines or watch the flanks.
+          m.station = data.role==='mg' ? 1 : data.role==='leader' ? 0 : (s + Math.floor(m.seed)) % 5;
           m.watchPhase = (m.seed*.123 + s*.618034) % 1;
           m.watchTime = 0;
           m.bursts = 0;
@@ -4373,6 +4546,27 @@ export class BattleRenderer {
       else placeFallenSoldier(slot, m, rec.root.position);
       slot.rotation.y = m.yaw;
     }
+  }
+
+  _fanOutAtRamp(rec, carrier) {
+    const root=rec.root.position;
+    const dx=carrier.x-root.x, dz=carrier.z-root.z, d=Math.hypot(dx,dz);
+    if (d<1 || d>9) return;
+    // Give the next order immediately. Interpolate from the actual exit
+    // towards each soldier's legal formation slot over the next few frames.
+    const exit=carrier.variant==='cavalry' ? 3 : 4;
+    const dist=Math.max(0,d-exit);
+    rec.motion.forEach((m,i)=>{
+      if (!m || rec.unitData.soldiers[i]?.alive===false) return;
+      const along=dist+.33*Math.floor(i/2);
+      const side=i%2 ? .52 : -.52;
+      m.x=(along*dx+side*dz)/d;
+      m.z=(along*dz-side*dx)/d;
+      m.wx=root.x+m.x;
+      m.wz=root.z+m.z;
+      m.yaw=Math.atan2(-dx,-dz);
+      m.leaving=true;
+    });
   }
 
   _animateFormation(rec, dt) {
@@ -4407,8 +4601,12 @@ export class BattleRenderer {
       const dx = m.tx - m.x, dz = m.tz - m.z;
       const distance = Math.hypot(dx, dz);
       const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
-      const moveRate = boundingMove ? 4.8 : (rec.unitData.speed > .35 ? 2.8 : 4.1);
-      const fraction = Math.min(1, moveRate * dt / Math.max(distance, .0001));
+      const moveRate = m.leaving ? 6.5 : boundingMove ? 4.8 : (rec.unitData.speed > .35 ? 2.8 : 4.1);
+      // Boarding offsets already advance at running speed in the sim.
+      // A second speed limit can leave the displayed soldier metres behind
+      // when the simulation checks him in at the hull.
+      const fraction = u.boardFile ? 1 : Math.min(1, moveRate * dt / Math.max(distance, .0001));
+      if (fraction===1) m.leaving=false;
       m.x += dx * fraction;
       m.z += dz * fraction;
       const wx = root.x + m.x, wz = root.z + m.z;
@@ -5488,7 +5686,7 @@ export class BattleRenderer {
       dir,
       flightDist: dist,
       speed,
-      isMetal: Boolean(opts.isMetal || isAuto || isCannon),
+      heavy: isAuto || isCannon,
       age: 0,
       maxAge: Math.min(1.6, dist / speed + 0.08)
     });
@@ -5617,6 +5815,14 @@ export class BattleRenderer {
         }
         case 'ERA_BLAST':
           this.spawnExplosion(x, z, 0.72, { y: (ev.y ?? getSurfaceY(x, z)) + 1.2, isEra: true });
+          break;
+        case 'HULL_DAMAGE':
+          if (this._unitRecords.get(ev.unitId)?.root.visible && ev.hp > 0) {
+            this._atmosphere?.recordHullHit(x, ev.y ?? getSurfaceY(x, z), z, ev.amount >= 40);
+          }
+          break;
+        case 'BUILDING_DAMAGED':
+          this._atmosphere?.recordWallDamage(ev);
           break;
         case 'BUILDING_RUBBLED':
           this.spawnExplosion(x, z, 1.65, { y: ev.y, isBuildingCollapse: true, width: ev.width, depth: ev.depth });
@@ -5941,23 +6147,15 @@ export class BattleRenderer {
       ctx.stroke();
       if (end.visible && label) tag(end, label, color);
     };
+    const paths = plannedRoutes(state, this.plannedOrders);
     for (const rec of selected) {
       const u = rec.unitData;
       const carrier = u.boardTargetId && !u.isVehicle && !u.carrierId &&
         state.units.find(v => v.id === u.boardTargetId && v.isVehicle && v.alive !== false && v.faction === this.playerFaction);
       // Follow the actual approach around obstacles, ending at the live hull.
       if (carrier) drawPath(rec, [...u.waypoints.slice(0,-1),carrier], '#48f5a2', true, 'BOARDING');
-      const route = [...u.waypoints];
-      let pending = false;
-      for (const cmd of planned) {
-        if (!cmd.unitIds?.includes(u.id) || cmd.cmd !== 'ORDER_UNITS') continue;
-        pending = true;
-        if (!cmd.queue || cmd.orderType === 'FIRE' || cmd.orderType === 'SMOKE_FIRE') route.length = 0;
-        if (cmd.orderType !== 'SMOKE_FIRE' && cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
-          const end = plannedPoint(state,cmd,u.id);
-          if (end) route.push(end);
-        }
-      }
+      const route = paths?.get(u.id) ?? u.waypoints;
+      const pending = planned.some(cmd => cmd.cmd === 'ORDER_UNITS' && cmd.unitIds?.includes(u.id));
       if (!route.length || (carrier && !pending)) continue;
       const attack = ['ASSAULT', 'ATTACK_MOVE'].includes(route[0].orderType);
       drawPath(rec, route, pending ? '#ffe7a1' : attack ? '#ff9568' : '#b6edca', true,
@@ -6077,6 +6275,12 @@ export class BattleRenderer {
       if (deploy) {
         drawSetupZoneOverlay(ctx,state,this.playerFaction,project,W,H,blocked);
         drawDeployPreview(ctx,state,this,this._deployPreview,project,tag,elapsed);
+        // The passive cover readout belongs to the selected team. Once the
+        // player starts placing or aiming, keep the preview at the cursor.
+        if (tags.length && !this._rightDrag && !this._leftDrag?.deployUnitId &&
+            !this._deployPreview?.buildingId && !this._deployPreview?.boardVehicleId) {
+          tags[0].selection=this._deployPreview?.unitId;
+        }
       }
       drawTransportHoverOverlay(ctx,state,this,project,tag,elapsed);
     }
@@ -6090,22 +6294,29 @@ export class BattleRenderer {
     if (isAxle && state) drawConvoyRoad(ctx,this,state);
     this._drawRoutes(ctx,tags,planned);
 
-    // 1. Victory Location floating tactical badges
-    ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    // Keep objective names attached to the flag and out of panel bounds.
+    const screen = {w:W,h:H};
+    const roomy = H>=900 && W>=1440;
+    ctx.font = roomy ? '700 12px ui-monospace, monospace' : '700 11px ui-monospace, monospace';
     for (const vl of this._vlRecords.values()) {
       const scr = this.worldToScreen(vl.x, vl.y + 8.6, vl.z);
-      if (!scr.visible || scr.x < -80 || scr.x > W + 80 || scr.y < -40 || scr.y > H + 40) continue;
+      if (!scr.visible || scr.x < 0 || scr.x > W || scr.y < 0 || scr.y > H) continue;
 
       const label = isAxle ? (vl.name+'  ·  '+convoyLocation(state.vls[vl.index])).toUpperCase() :
         `${vl.name.toUpperCase()}  +${vl.points}${vl.contested ? '  /  CONTESTED' : ''}`;
-      const tw = ctx.measureText(label).width;
-      const bw = tw + 16;
-      const bh = 18;
-      const bx = Math.round(scr.x - bw * 0.5);
-      const by = Math.round(scr.y - bh * 0.5);
-      blocked.push({x:bx,y:by,w:bw,h:bh+3});
-
-      ctx.fillStyle = 'rgba(14, 18, 22, 0.82)';
+      const bw = Math.ceil(ctx.measureText(label).width) + 16;
+      const bh = roomy ? 22 : 19;
+      const box = placePlate(scr,bw,bh+3,4,screen,blocked,[]);
+      if (!box || Math.hypot(box.x+bw/2-scr.x,box.y+bh/2-scr.y)>130) continue;
+      const {x:bx,y:by}=box;
+      blocked.push(box);
+      ctx.beginPath();
+      ctx.moveTo(scr.x,scr.y);
+      ctx.lineTo(clamp(scr.x,bx,bx+bw),clamp(scr.y,by,by+bh));
+      ctx.strokeStyle = '#f6e7bfbb';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(14, 18, 22, 0.9)';
       ctx.fillRect(bx, by, bw, bh);
       ctx.strokeStyle = isAxle && vl.contested ? '#ff9442' :
         vl.owner === 'orelia'
@@ -6118,26 +6329,31 @@ export class BattleRenderer {
       ctx.lineWidth = 1.25;
       ctx.strokeRect(bx, by, bw, bh);
       ctx.fillStyle = '#e8eef5';
-      ctx.fillText(label, bx + 8, by + 12.5);
+      ctx.fillText(label, bx + 8, by + bh/2 + 4);
       ctx.fillStyle = factionPalette(vl.capture > 0 ? 'orelia' : 'severia').css;
       ctx.fillRect(bx, by + bh, bw * Math.abs(vl.capture) / 100, 3);
     }
 
-    drawUnitPlates(this, ctx, blocked, W, H);
+    const centers = drawUnitPlates(this, ctx, blocked, W, H);
 
     // Keep existing cards stationary under the cursor while aiming.
-    ctx.font = 'bold 12px monospace';
-    for (const {p,label,color,risk,gap} of tags) {
+    ctx.font = roomy ? 'bold 13px monospace' : 'bold 12px monospace';
+    const tagHeight = roomy ? 26 : 23;
+    tags.sort((a,b)=>Number(!!b.risk)-Number(!!a.risk));
+    for (const {p,label,color,risk,gap=17,selection} of tags) {
       const width = Math.min(W-6,Math.ceil(ctx.measureText(label).width) + 18);
-      const box = placePlate(p,width,23,gap,{w:W,h:H},blocked,[]);
+      const plate = selection && this._plateHits.find(hit=>hit.rec.id===selection);
+      const box = plate
+        ? placePlate({x:plate.x+width/2,y:plate.y+plate.h/2},width,tagHeight,plate.h/2+4,screen,blocked,centers)
+        : placePlate(p,width,tagHeight,gap,screen,blocked,centers);
       if (!box) continue;
       blocked.push(box);
       ctx.fillStyle = risk ? '#741d13' : '#101618ed';
-      ctx.fillRect(box.x,box.y,width,23);
+      ctx.fillRect(box.x,box.y,width,box.h);
       ctx.fillStyle = color;
-      ctx.fillRect(box.x,box.y,3,23);
+      ctx.fillRect(box.x,box.y,3,box.h);
       ctx.fillStyle = risk ? '#fff7e3' : color;
-      ctx.fillText(label,box.x+10,box.y+16,width-17);
+      ctx.fillText(label,box.x+10,box.y+box.h/2+4.5,width-17);
     }
 
     if (state?.phase === 'battle') {
@@ -6174,12 +6390,16 @@ export class BattleRenderer {
         ctx.beginPath();
         ctx.arc(p.x, p.y, 5 + (mark.until - performance.now()) * 0.001, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.font = 'bold 11px monospace';
-        ctx.fillStyle = '#131817';
-        const width = ctx.measureText(mark.label).width + 14;
-        ctx.fillRect(p.x - width/2, p.y + 18, width, 20);
-        ctx.fillStyle = '#ffe8ab';
-        ctx.fillText(mark.label, p.x - width/2 + 7, p.y + 32);
+        ctx.font = roomy ? 'bold 13px monospace' : 'bold 12px monospace';
+        const width = Math.ceil(ctx.measureText(mark.label).width) + 14;
+        const box = placePlate(p,width,tagHeight,18,screen,blocked,centers);
+        if (box) {
+          blocked.push(box);
+          ctx.fillStyle = '#131817';
+          ctx.fillRect(box.x,box.y,width,box.h);
+          ctx.fillStyle = '#ffe8ab';
+          ctx.fillText(mark.label,box.x+7,box.y+box.h/2+4);
+        }
       }
     }
 
@@ -6198,15 +6418,18 @@ export class BattleRenderer {
             : medCount > 0
               ? `COVER: MEDIUM (${medCount}) · HDG ${deg}°`
               : `OPEN GROUND · HDG ${deg}°`;
-        ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-        const tw = ctx.measureText(txt).width + 16;
-        ctx.fillStyle = 'rgba(12, 18, 16, 0.88)';
-        ctx.fillRect(scr.x - tw * 0.5, scr.y - 28, tw, 19);
-        ctx.strokeStyle = highCount > 0 || rd.buildingId ? '#32f084' : medCount > 0 ? '#f5b82e' : '#e07a48';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(scr.x - tw * 0.5, scr.y - 28, tw, 19);
-        ctx.fillStyle = '#eef6f0';
-        ctx.fillText(txt, scr.x - tw * 0.5 + 8, scr.y - 15);
+        ctx.font = roomy ? '700 13px ui-monospace, monospace' : '700 12px ui-monospace, monospace';
+        const tw = Math.ceil(ctx.measureText(txt).width) + 16;
+        const box = placePlate(scr,tw,tagHeight,12,screen,blocked,centers);
+        if (box) {
+          ctx.fillStyle = 'rgba(12, 18, 16, 0.92)';
+          ctx.fillRect(box.x,box.y,tw,box.h);
+          ctx.strokeStyle = highCount > 0 || rd.buildingId ? '#32f084' : medCount > 0 ? '#f5b82e' : '#e07a48';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(box.x,box.y,tw,box.h);
+          ctx.fillStyle = '#eef6f0';
+          ctx.fillText(txt,box.x+8,box.y+box.h/2+4);
+        }
       }
     }
 
@@ -7592,10 +7815,9 @@ export class BattleRenderer {
       } else if (item.kind === 'tracer') {
         const traveled = item.age * item.speed;
         if (traveled >= item.flightDist) {
-          this._spawnContrailPuff(item.end, item.isMetal ? 1.5 : 1.1);
-          if (item.isMetal && Math.random() < 0.45) {
-            this.spawnRicochet(item.end.x, item.end.z, Math.max(0.4, item.end.y - getSurfaceY(item.end.x, item.end.z)));
-          }
+          // Only the simulation can confirm a ricochet. A missed cannon
+          // round landing in a field must never report a bounced shot.
+          this._atmosphere?.recordStrike(item.end.x, item.end.z, getTerrainKind(item.end.x, item.end.z), item.heavy);
           this._disposeVfxItem(item);
           this.vfxItems.splice(i, 1);
           continue;

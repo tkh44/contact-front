@@ -43,7 +43,7 @@ export class CommandPlan {
   }
 }
 
-export const objectiveNames = isLaurelGate ? ['Bridgehead','Overlook','Laurel Gate','East Knob','Citadel'] : isAxle ? ['Fork','West Depot','East Silos','Mill Bend','Cottage'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
+export const objectiveNames = isLaurelGate ? ['Bridgehead','Overlook','Laurel Gate','East Knob','Citadel'] : isAxle ? ['Fork','West Depot','East Silos','Mill Bend','Cottage'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford','Farm'];
 export const orderProblems = {
   HALT_FIRST: 'Halt both units before boarding.',
   NO_SEATS: 'Choose infantry that fit the remaining seats.',

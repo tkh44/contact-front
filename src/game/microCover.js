@@ -1,27 +1,25 @@
 import {
-  BRIDGE_BOUNDS, FORD_BOUNDS, clampToMap, getCrossingAt, getRiverSample,
-  getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt, isOnBridge, isOnFord, isWaterAt
+  clampToMap, getCrossingAt, getRiverSample,
+  getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt, isWaterAt
 } from './mapData.js';
 import { isLaurelGate } from './scenario.js';
 import { EARTHWORKS, earthworkAt, earthworkSpots } from './earthworks.js';
 import { isInsideBuilding } from './buildingFootprint.js';
 import { garrisonSite, windowSlots } from './garrison.js';
-import { parcels } from './farmland.js';
+import { nearbyHedges } from './hedges.js';
 
 const PROP_KIND = { gabion: 'sandbag', sandbags: 'sandbag', jersey: 'jersey', wreck_truck: 'wreck', crates: 'crates' };
 const DIRECTIONAL = new Set(['building_wall', 'sandbag', 'jersey', 'wreck', 'hedgerow']);
 const LOW_COVER = new Set([...DIRECTIONAL, 'crates', 'trench', 'crater', 'rubble']);
 const workSlots = EARTHWORKS.map(work => ({ work, slots: earthworkSpots(work) }));
 const distanceSq = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
-const crossingAt = (x, z) => isLaurelGate ? getCrossingAt(x, z)
-  : isOnBridge(x, z) ? BRIDGE_BOUNDS : isOnFord(x, z) ? FORD_BOUNDS : null;
+const crossingAt = getCrossingAt;
 
 export function coverGrade(cover) {
   return cover >= .52 ? 'high' : cover >= .22 ? 'medium' : 'open';
 }
 
-// Edge midpoint, outward normal, and half length. Buildings and parcels use
-// the same rotation convention. The tangent is perpendicular to the normal.
+// Building edge midpoint, outward normal, and half length.
 function edges(x, z, width, depth, yaw) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const result = [];
@@ -30,25 +28,6 @@ function edges(x, z, width, depth, yaw) {
     result.push({ x: x - sign*s*depth/2, z: z + sign*c*depth/2, nx: -sign*s, nz: sign*c, half: width/2 });
   }
   return result;
-}
-
-// Expand each edge's bins by the full search distance and lee offset.
-// A query needs only its own bin, even at a parcel corner.
-const hedges = new Map();
-const bin = v => Math.floor(v / 24);
-const binKey = (i, j) => i + 64*j;
-for (const parcel of parcels) {
-  for (const edge of edges(...parcel)) {
-    const dx = Math.abs(edge.nz)*edge.half + 11;
-    const dz = Math.abs(edge.nx)*edge.half + 11;
-    for (let i = bin(edge.x-dx); i <= bin(edge.x+dx); i++) {
-      for (let j = bin(edge.z-dz); j <= bin(edge.z+dz); j++) {
-        const key = binKey(i, j);
-        if (!hedges.has(key)) hedges.set(key, []);
-        hedges.get(key).push(edge);
-      }
-    }
-  }
 }
 
 function nearbyBuildings(state, center) {
@@ -80,8 +59,8 @@ function slot(x, z, coverKind, coverQuality, coverYaw = null) {
 }
 
 function windowSpots(b, yaw, n, unitId, state) {
-  const lead=b.kind==='bunker' && b.garrisonIds?.[1]===unitId
-    ? state.units.find(u=>u.id===b.garrisonIds[0]) : null;
+  const lead=unitId && b.garrisonIds?.[1]===unitId
+    ? state?.units?.find(u=>u.id===b.garrisonIds[0]) : null;
   return windowSlots(b, yaw, n, unitId, lead?.windowYaw ?? lead?.hullYaw).map(p =>
     slot(p.x, p.z, b.kind==='fob' ? 'sandbag' : 'building_window', p.coverQuality, p.coverYaw ?? yaw));
 }
@@ -167,6 +146,11 @@ function coverCandidates(state, center, buildings, dir, radius, hasThreat) {
       edgeSlots(edge, center, rubble ? .35 : 1.55, (x, z) => {
         add(x, z, rubble ? 'rubble' : 'building_wall', rubble ? 'medium' : 'high', Math.max(0, shelter));
       });
+      // A 12-person section can stack a second file in the lee of a
+      // solid wall. Never extend the bonus around an exposed corner.
+      if (!rubble && shelter>.8) edgeSlots(edge,center,3.25,(x,z)=>{
+        add(x,z,'building_wall','high',shelter-.38);
+      });
     }
   }
 
@@ -187,13 +171,17 @@ function coverCandidates(state, center, buildings, dir, radius, hasThreat) {
     add(cr.x, cr.z, 'crater', 'medium', .65);
   }
 
-  for (const edge of hedges.get(binKey(bin(center.x), bin(center.z))) || []) {
-    const dot = edge.nx*dir.x + edge.nz*dir.z;
-    const back = dot >= 0 ? -.95 : .95;
-    edgeSlots(edge, center, back, (x, z) => {
-      if (getTerrainTypeAt(x, z) === 'field' && !isWaterAt(x-edge.nx*back, z-edge.nz*back))
-        add(x, z, 'hedgerow', 'medium', Math.abs(dot));
-    });
+  // One station per visible bush. Never interpolate through a gate or move
+  // a rifleman into the foliage when the threat changes sides.
+  const hedges = nearbyHedges(center.x,center.z);
+  for (let i=0; i<hedges.length; i++) {
+    const h = hedges[i];
+    const dot = h.nx*dir.x + h.nz*dir.z;
+    if (!(dot >= 0 ? h.negative : h.positive)) continue;
+    const back = dot >= 0 ? -h.lee : h.lee;
+    const x = h.x + h.nx*back, z = h.z + h.nz*back;
+    if ((x-center.x)**2 + (z-center.z)**2 <= radius*radius)
+      add(x, z, 'hedgerow', 'medium', Math.abs(dot));
   }
 
   for (const f of state?.forests || []) {
@@ -244,14 +232,14 @@ function formationSpot(center, buildings, taken, dx, dz) {
 }
 
 export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, opts = {}) {
-  const n = Math.max(1, Math.min(10, Math.round(count)));
+  const n = Math.max(1, Math.min(12, Math.round(count)));
   const center = clampToMap(x, z, 4);
   const crossing = crossingAt(center.x, center.z);
   if (crossing) return crossingSpots(crossing, center.x, center.z, facingYaw, n);
 
   const work = earthworkAt(center.x, center.z);
   if (work) {
-    const positions = earthworkSpots(work);
+    const positions = earthworkSpots(work,n);
     // A long line can fit several teams. Fill the bays at the clicked end.
     if (work.bays) positions.sort((a,b) => distanceSq(a,center)-distanceSq(b,center));
     return Array.from({ length: n }, (_, i) => {
@@ -261,10 +249,10 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
   }
 
   const fob=state?.fieldPosts?.find(p=>isInsideBuilding(p,center.x,center.z));
-  if (fob && !opts.exterior) return windowSpots(fob,facingYaw,n,opts.unitId);
+  if (fob && !opts.exterior) return windowSpots(fob,facingYaw,n,opts.unitId,state);
   const inside = state?.buildings?.find(b => b.garrisonable && b.state !== 'rubbled' &&
     isInsideBuilding(b, center.x, center.z, 2));
-  if (inside && !opts.exterior) return windowSpots(inside, facingYaw, n, opts.unitId);
+  if (inside && !opts.exterior) return windowSpots(inside, facingYaw, n, opts.unitId,state);
 
   // A preview click can land mid-channel, where no dry formation exists.
   if (isWaterAt(center.x, center.z)) {
@@ -287,8 +275,10 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
   }
   const missing = n - spots.length;
   for (let i = 0; i < missing; i++) {
-    const side = (i - (missing-1)/2)*2.05 + .19*Math.sin(i*2.4);
-    const front = (i%2 ? -1.2 : .55) + .37*Math.sin(i*1.7 + .6);
+    const rank = missing>8 ? Math.floor(i/2) : i;
+    const width = missing>8 ? Math.ceil((missing-i%2)/2) : missing;
+    const side = (rank-(width-1)/2)*2.05 + .19*Math.sin(i*2.4);
+    const front = (i%2 ? -1.35 : 1.25) + .37*Math.sin(i*1.7 + .6);
     const p = formationSpot(center, buildings, spots, dir.z*side + dir.x*front, -dir.x*side + dir.z*front);
     spots.push(slot(p.x, p.z, 'none', terrainGrade(state, p)));
   }
@@ -366,8 +356,10 @@ function placeMarch(unit, alive, crossing, buildings, pinned) {
   const dx = Math.sin(unit.hullYaw), dz = Math.cos(unit.hullYaw);
   const taken = crossing ? crossingSpots(crossing, unit.x, unit.z, unit.hullYaw, alive.length) : [];
   for (let k = 0; k < alive.length; k++) {
-    const side = (k - (alive.length-1)/2)*1.65;
-    const front = k%2 ? -1.1 : .5;
+    const file = alive.length > 8;
+    const side = file ? (Math.floor(k/2)-(Math.ceil(alive.length/2)-1)/2)*2.1 + (k%2)*.75
+      : (k - (alive.length-1)/2)*1.65;
+    const front = file ? (k%2 ? -1.5 : 1.45) - Math.abs(side)*.35 : k%2 ? -1.1 : .5;
     const p = taken[k] || formationSpot(unit, buildings, taken, dz*side + dx*front, -dx*side + dz*front);
     if (!crossing) taken.push(p);
     assign(alive[k], unit, slot(p.x, p.z, 'none', 'open'), 'idle', stance);
@@ -422,10 +414,16 @@ function placeBound(state, unit, alive, dir, buildings) {
   }
   const taken = [];
   let kind = 'none';
+  // Keep a rifleman's file after a casualty. A missing left-hand rifle
+  // must not swap every subsequent soldier from covering to sprinting.
+  const section = unit.maxCount===12;
+  const left = section ? alive.filter(s=>!(s.index & 1)).length : Math.ceil(alive.length/2);
+  const ranks = [0,0];
   for (let k = 0; k < alive.length; k++) {
-    const pushing = k%2 === phase;
-    const size = Math.ceil((alive.length - k%2)/2);
-    const rank = Math.floor(k/2);
+    const file = (section ? alive[k].index : k) & 1;
+    const pushing = file === phase;
+    const size = file ? alive.length-left : left;
+    const rank = ranks[file]++;
     const side = (rank - (size-1)/2)*2.15;
     const front = pushing ? 1.75 + (rank%3)*.48 : -1.6 - (rank%3)*.45;
     let p, best = -Infinity, steer = 0;
@@ -473,6 +471,27 @@ function matchStationarySpots(state, unit, alive, spots, yaw, flip) {
     for (let j = 0; j < spots.length; j++) pairs.push({ i, j, d2: distanceSq(old[i], spots[j]) });
   }
   pairs.sort((a,b) => a.d2 - b.d2);
+  // When a threat crosses the rear, stale firing slots are exposed.
+  // Match a complete, non-overlapping permutation within the seven-metre
+  // move limit. A nearby rifleman can yield a place to a trapped neighbour.
+  if (flip) {
+    const occupants = [], choices = old.map(()=>[]);
+    for (const {i,j,d2} of pairs) if (d2<=49) choices[j].push(i);
+    function place(j,seen) {
+      for (const i of choices[j]) {
+        if (seen.has(i)) continue;
+        seen.add(i);
+        if (occupants[i]===undefined || place(occupants[i],seen)) {
+          occupants[i]=j;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (spots.every((_,j)=>place(j,new Set()))) return occupants.map(j=>spots[j]);
+    for (const [i,p] of old.entries()) if (DIRECTIONAL.has(p.coverKind))
+      old[i]=slot(p.x,p.z,'none',terrainGrade(state,p));
+  }
   const assigned = [], used = new Set();
   const limit = (flip ? 7 : 3.5)**2;
   for (const { i, j, d2 } of pairs) {
@@ -582,6 +601,7 @@ export function updateSquadMicroCover(state, unit, helpers = {}) {
   const advancing = unit.order === 'ATTACK_MOVE' || unit.order === 'ASSAULT' ||
     (unit.order === 'MOVE' && unit.waypoints?.[0]?.buildingId);
   const canBound = moving && !crew && alive.length >= 3 && !crossing &&
+    (unit.maxCount!==12 || alive.some(s=>(s.index&1)!==(alive[0].index&1))) &&
     !pinned && unit.moraleState !== 'Routed' && advancing;
   const { threat, distance } = !crew && (!moving || canBound) ? findThreat(state, unit) : { distance: Infinity };
   const dir = direction(unit, unit.hullYaw, threat?.x, threat?.z);

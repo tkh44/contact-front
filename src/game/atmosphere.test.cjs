@@ -803,3 +803,34 @@ test('rebuild, unit removal, rematch and teardown release every rig and squad ma
     }
   }
 });
+
+test('surface strikes, hull spall and wall hits reuse pooled effects and leave water free of debris', t => {
+  const { a, air, ground } = field(t);
+  a.recordStrike(0, 0, 'water', true);
+  assert.equal(a.smoke.count, 2);
+  assert.equal(a.masonry.count + a.timber.count + a.scorches.count, 0);
+  a.recordStrike(3, 1, 'field');
+  assert.ok(a.smoke.slots[0].rise > a.smoke.slots[2].rise);
+  a.recordWallDamage({x:7,z:10,y:2,width:10,depth:7,stage:2});
+  assert.equal(a.masonry.count, 6);
+  a.recordHullHit(4, 2, 7, true);
+  a.update(.1, origin);
+  assert.equal(a.embers.count, 11);
+  assert.ok(a.embers.mesh.instanceMatrix.array.every(Number.isFinite));
+  a.update(.6, origin);
+  assert.equal(a.embers.count, 0);
+  a.update(3, origin);
+  assert.equal(a.smoke.count, 0);
+  assert.deepEqual([air.children.length,ground.children.length],[2,3]);
+});
+
+test('spall is only emitted for a visible, surviving vehicle and each impact is consumed once', () => {
+  const hits=[];
+  const renderer=Object.assign(Object.create(BattleRenderer.prototype), {
+    _consumedEvents:new WeakSet(), _unitRecords:new Map([['seen',{root:{visible:true}}],['hidden',{root:{visible:false}}]]),
+    _atmosphere:{recordHullHit(...args) { hits.push(args); }}
+  });
+  const ev={type:'HULL_DAMAGE',unitId:'seen',x:4,y:1,z:7,hp:42,amount:51};
+  renderer.consumeEvents([ev,ev,{...ev,unitId:'hidden'},{...ev,hp:0}]);
+  assert.deepEqual(hits,[[4,1,7,true]]);
+});

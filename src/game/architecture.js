@@ -1,0 +1,157 @@
+// Building-local detail, with one indexed batch per exterior. No lights,
+// decals, extra samplers or per-frame work. Never modify the GLTF library.
+import * as THREE from 'three';
+import { villageHouse } from './village.js';
+
+const unit = new THREE.BoxGeometry();
+export function architecturalBatch(name) {
+  const p=[],n=[],c=[],indices=[];
+  const point=new THREE.Vector3(),normal=new THREE.Vector3(),tint=new THREE.Color();
+  const rot=new THREE.Quaternion(),angles=new THREE.Euler();
+  function box(color,x,y,z,w,h,d,yaw=0,pitch=0,roll=0) {
+    const start=p.length/3;
+    rot.setFromEuler(angles.set(pitch,yaw,roll,'YXZ'));
+    tint.setHex(color);
+    const a=unit.attributes;
+    for(let i=0;i<24;i++) {
+      point.fromBufferAttribute(a.position,i);
+      point.set(point.x*w,point.y*h,point.z*d).applyQuaternion(rot);
+      normal.fromBufferAttribute(a.normal,i).applyQuaternion(rot);
+      p.push(point.x+x,point.y+y,point.z+z);
+      n.push(normal.x,normal.y,normal.z);
+      const light=normal.y>.5 ? 1 : normal.y<-.5 ? .48 : .78+a.position.getY(i)*.25;
+      c.push(tint.r*light,tint.g*light,tint.b*light);
+    }
+    for(const index of unit.index.array) indices.push(index+start);
+  }
+  function finish() {
+    const geo=new THREE.BufferGeometry();
+    for(const [key,data] of [['position',p],['normal',n],['color',c]])
+      geo.setAttribute(key,new THREE.Float32BufferAttribute(data,3));
+    geo.setIndex(indices);
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.87}));
+    mesh.castShadow=mesh.receiveShadow=mesh.userData.privateModel=true;
+    mesh.name=name;
+    return mesh;
+  }
+  return {box,finish,get indexCount(){return indices.length;}};
+}
+
+export function plotSeed(b) {
+  let seed=37;
+  for(const ch of b.id) seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
+  return seed;
+}
+
+const zinc=0x777973, tar=0x343535, cream=0xd3c7a3, steel=0x535856;
+const paint=[0x507272,0x6f806c,0x586777,0x885443];
+
+// Keep doors, ground floors and collision axes on their surveyed frontages.
+// Cross ridges use hipped kits with no dormers or masonry gable ends.
+const plots = {
+  points:'shepherd', coal:'depot', stock:'croft', bakery:'baker',
+  station:'station', shop:'post', school:'dovecote', exchange:'lodge',
+  green:'orchard', laundry:'depot', gardens:'garden', gate:'dovecote',
+  rail:'mill', pump:'station'
+};
+const crossRidges = new Set(['coal','school','exchange','laundry','gate','nb_east']);
+export function siverskCottage(b) {
+  const plot=b.id.replace(/^bldg_house_/,'');
+  const model=villageHouse(plots[plot] ? {...b,style:plots[plot]} : b);
+  dressCottage(model,b,crossRidges.has(plot));
+  return model;
+}
+
+// Siversk cottages have patched sheet roofs, a stove flue, carved window
+// hoods, and an exposed gas riser returning around the entrance.
+function dressCottage(model,b,cross) {
+  const {box,finish}=architecturalBatch('Village joinery and services');
+  const seed=plotSeed(b), W=b.width/2,D=b.depth/2,H=b.height-.12;
+  const trim=paint[seed%4],side=seed&1?1:-1;
+  const roof=model.getObjectByName('roof');
+  const clay=['baker','orchard','garden','lodge','dairy','shepherd'].includes(model.userData.architecture);
+  // Dull saturated metal and fired tile without discarding the PBR maps.
+  const surface=clay ? model.getObjectByName('plaster') : roof;
+  const {position,color,normal}=surface.geometry.attributes;
+  const ratio=(W+.4)/(D+.4);
+  const age=.56+((seed>>>5)%7)*.056;
+  const patina=clay ? [.86,.92,.94] : [[.66,1.32,1.61],[.57,1.21,1.33],[.79,1.09,.99],[1.43,.98,.83]][(seed>>>2)%4];
+  for(let i=0;i<position.count;i++) {
+    if(position.getY(i)<(clay ? 5.34 : 5.30))continue;
+    if(cross) {
+      position.setXYZ(i,position.getZ(i)*ratio,position.getY(i),-position.getX(i)/ratio);
+      const nx=normal.getZ(i)/ratio,ny=normal.getY(i),nz=-normal.getX(i)*ratio;
+      const len=Math.hypot(nx,ny,nz)||1;
+      normal.setXYZ(i,nx/len,ny/len,nz/len);
+    }
+    const r=color.getX(i),g=color.getY(i),a=color.getZ(i),v=(r+g+a)/3;
+    color.setXYZ(i,(r*.68+v*.32)*age*patina[0],(g*.68+v*.32)*age*patina[1],(a*.68+v*.32)*age*patina[2]);
+  }
+  const pitch=Math.atan2(H-5.35,(cross?W:D)+.4);
+  const x=-side*(cross?D:W)*.26,z=-(cross?W:D)*.49,y=H+z*Math.tan(pitch);
+  const patch=(color,x,y,z,w,h,d,pitch=0)=>box(color,cross?z:x,y,cross?-x:z,w,h,d,cross?Math.PI/2:0,pitch);
+  // A folded patch on the back slope with side seams and a rain cap.
+  for(let j=-1;j<=1;j++) {
+    patch(j===0?steel:zinc,x+j*.53,y+.115,z,.52,.052,1.88,-pitch);
+    patch(tar,x+j*.53-.24,y+.15,z,.034,.054,1.88,-pitch);
+  }
+  patch(tar,x,y+.61,z,.35,1.14,.35);
+  patch(zinc,x,y+1.2,z,.45,.09,.45);
+  patch(steel,x,y+1.46,z,.22,.47,.22);
+  patch(tar,x,y+1.69,z,.56,.087,.56);
+  const step=(b.width-.74)/(W>=6.4?5:3);
+  for(const s of [-1,1]) {
+    const bay=s*step;
+    box(trim,bay,4.99,D+.135,1.81,.14,.21);
+    for(let i=-3;i<=3;i++) box(cream,bay+i*.219,5.08,D+.17,.15,.14+(3-Math.abs(i))*.056,.105);
+    box(trim,bay,3.43,D+.27,1.56,.24,.26);
+    for(let i=-2;i<=2;i++)box(i%2?0x54603a:0x68734c,bay+i*.28,3.59,D+.28,.32,.19,.26,i*.27);
+  }
+  const pipe=0x9d8240;
+  box(pipe,W+.25,1.02,0,.066,.074,b.depth-.52);
+  box(pipe,W+.25,2.53,-D+.29,.079,3.07,.078);
+  box(steel,W+.28,1.33,D*.47,.42,.77,.58);
+  box(trim,W+.51,1.33,D*.47,.04,.66,.47);
+  model.add(finish());
+}
+
+// Measurements below are in the panel block's own model space. Enclose
+// selected loggias in glazing and painted steel, leaving others open.
+export function dressPanelBlock(model,b) {
+  const {box,finish}=architecturalBatch('Glazed loggias and district heating');
+  const seed=plotSeed(b), floors=b.stories===4?4:3;
+  const ridge=9.24+(floors-3)*2.4;
+  for(const s of [-1,1]) {
+    for(let k=1;k<floors;k++) {
+      const base=.38+k*2.4, x=4.08*s;
+      const hue=paint[(seed+k+s+4)%4];
+      if((seed+k+(s<0?1:0))%3===0) continue;
+      box(hue,x,base+.47,3.929,2.19,.84,.054);
+      for(let j=-4;j<=4;j++) box(steel,x+j*.242,base+.48,3.963,.023,.785,.021);
+      if((seed+k+s)%2) continue;
+      box(0x354448,x,base+1.57,3.894,2.17,1.05,.065);
+      for(let j=-2;j<=2;j++)box(cream,x+j*.54,base+1.56,3.95,.05,1.18,.056);
+      for(const h of [1,1.79,2.14])box(cream,x,base+h,3.957,2.21,.048,.057);
+      for(const t of [-1,1])box(0x4f6160,x+t*1.07,base+1.55,3.46,.046,1.13,.86);
+    }
+    // Door lights, painted entrance surrounds and a corrugated rain hood.
+    const x=s*1.26;
+    box(tar,x,2.42,3.077,.46,.24,.14);
+    box(cream,x,2.43,3.16,.36,.14,.052);
+    for(let j=-6;j<=6;j++)box(j%2?steel:zinc,x+j*.17,2.29,3.56,.168,.075,1.17,0,.13);
+    box(paint[seed%4],x,2.145,4.135,2.24,.18,.07);
+    // Roof access catwalk and folded repairs on opposite slopes.
+    const px=s*(1.38+(seed%3)*.27),z=s*2.11;
+    for(let j=0;j<4;j++) {
+      box(j===1?0x655849:j%2?0x777570:0x63645f,px+j*.238,ridge-.932,z,.234,.044,1.31,0,s*.422);
+    }
+  }
+  const x=seed%2?-.79:.86;
+  box(tar,x,ridge+.04,0,1.57,.105,.64);
+  for(let j=-3;j<=3;j++)box(zinc,x+.21*j,ridge+.109,0,.17,.038,.59);
+  const riser=0xa18b47;
+  box(riser,-5.77,1.22,0,.057,.083,5.93);
+  box(riser,-5.77,2.6,2.94,.066,2.84,.071);
+  box(riser,-4.31,4.01,3.135,2.97,.074,.079);
+  model.add(finish());
+}

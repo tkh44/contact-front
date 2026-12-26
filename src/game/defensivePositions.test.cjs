@@ -15,7 +15,7 @@ test('a nearby facade must overlook the flag, and collapsed walls change its fro
   const guard={x:house.x,z:house.z,garrisonBuildingId:house.id};
   assert.ok(controlsObjective(state,bridgehead,guard));
   assert.ok(!controlsObjective(state,bridgehead,{x:guard.x,z:guard.z}));
-  const wall={x:-19,z:-80,width:3,depth:10,rotY:.3};
+  const wall={x:house.x*.6+bridgehead.x*.4,z:house.z*.6+bridgehead.z*.4,width:3,depth:10,rotY:.3};
   state.buildings.push(wall);
   assert.equal(buildingControlsObjective(state,bridgehead,house),false);
   wall.state='rubbled';

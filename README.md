@@ -2,7 +2,7 @@
 
 **[Play the single-player game in your browser](https://contact-front-solo.tkh.workers.dev/)** · Desktop mouse and keyboard recommended
 
-Command a mechanized platoon on either bank of the Siversk. Cross the steel bridge under smoke, send infantry through the western ford, or hold the intersection and let enemy tickets run down.
+Command a mechanized platoon on either bank of the Siversk. Cross the steel bridge under smoke, send infantry through the western ford, or drive east across the pontoon toward Pine Ridge.
 
 ![Live WebGL battle in Chrome, with the Orelian tank and carrier entering the smoke on the bridge](./assets/previews/siversk-gameplay.jpeg)
 
@@ -30,15 +30,17 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **If you lose your tank.** Select rifles (**2**) or scouts (**3**), press **F** and click a spotted vehicle to fire from your position. Rifles carry two AT rounds and scouts carry one. These are separate from magazines and can be replenished at crates. Side and rear hits do more damage. With the mortar (**6**), use **F** on stopped armor. A direct HE hit damages the hull and briefly stuns the crew. The rounds land where they were aimed, so moving vehicles can escape.
 
-**Close assault.** Select a foot squad with a charge, press **X** and click a spotted vehicle. The squad closes to 6 m and needs three uninterrupted seconds, or two for engineers and breach teams. Alert infantry within 22 m can stop the attack. Pin them first. Press **H** to cancel and keep the charge. A hit breaks the tracks, stuns the crew for seven seconds and can finish damaged armor. The gun recovers even if the vehicle cannot move. Engineers restore mobility at 55% hull. Keep infantry with your own tank, too.
+**Reading a building.** A lifted roof lets you inspect the interior. It says nothing about structural damage. Check the condition label instead. Protection falls with every hit, even at **Light damage**. **Damaged** means at most 62% of the structure remains. **Critical** means less than 30%. Once the building collapses, survivors must leave and nobody can garrison it again.
 
-**Try the mechanized platoon.** Choose **Plan deployment → Mechanized → Start battle** on either map. Select scouts (**3**) and press **N** to board the light cavalry truck (**6**). Select rifles (**2**) and press **N** to board the tracked IFV (**5**). The inspector names the pickup before you commit. Right-click to drive. Once stopped, press **N** again to unload and take control of the squad.
+**Close assault.** Select a foot squad with a charge, press **X** and click a spotted vehicle. The squad closes to 6 m and needs three uninterrupted seconds, or two for engineers and breach teams. Alert infantry within 22 m can stop the attack. Pin them first. Press **H** to cancel and keep the charge. A hit breaks the tracks, stuns the crew for seven seconds and can finish damaged armor. The gun recovers even if the vehicle cannot move. Engineers can repair the tracks before repairing the hull. Keep infantry with your own tank, too.
+
+**Try the mechanized platoon.** Choose **Plan deployment → Mechanized → Start battle** on either map. Select scouts (**3**) and press **N** to board the light cavalry truck (**6**). Select rifles (**2**) and press **N** to board the platoon carrier (**5**). The inspector names the pickup before you commit. Right-click to drive. Once stopped, press **N** again to unload and take control of the squad.
 
 **Ride & deploy.** Select either half of a nearby pair, choose **Ride & deploy** and click the destination. The squad boards automatically. The driver brakes on a clear contact within 110 m, on sighting a more distant attacker firing at the vehicle, or at the destination. The squad exits behind the carrier if the ramp is clear. The vehicle gunner keeps fighting. **Q** on open ground does the same for troops already aboard. A plain right-click keeps them mounted.
 
 **Return fire.** Units favor visible enemies firing at them and keep their aim through a crossfire. An explicit target or fire mission takes priority. Ambush and Sneak still hold fire, and smoke still blocks direct shots.
 
-A truck seats three soldiers. An IFV or wheeled carrier seats eight. Teams can share a vehicle if everyone fits. Right-click with the teams selected or board them one at a time. Select the vehicle and press **N** to unload everyone, or use a team’s ↓ button in the inspector to unload just that team. Halt both teams within 18 m on clear ground. Riders cannot spot, fire, protect the vehicle or capture a flag until they dismount. If the carrier is destroyed, they bail out under suppression when there is a safe exit. A vehicle lost in deep water can take its passengers with it.
+A truck seats three soldiers. The Korsar and BMP-9 each take a full 12-person rifle squad. The tracked Marten seats eight. Teams can share a vehicle if everyone fits. Right-click with the teams selected or board them one at a time. Select the vehicle and press **N** to unload everyone, or use a team’s ↓ button in the inspector to unload just that team. Halt both teams within 18 m on clear ground. Riders cannot spot, fire, protect the vehicle or capture a flag until they dismount. If the carrier is destroyed, they bail out under suppression when there is a safe exit. A vehicle lost in deep water can take its passengers with it.
 
 Halt engineers within 14 m of a stopped friendly vehicle. They prioritize disabled tracks, restoring mobility in two seconds of work. They carry 90 parts and restore 18 hull points per second up to 85% strength. Within 6 m they can work through smoke at full speed. Farther away they need a clear view and patch only 6 points per second while engaging enemies. Walls and heavy suppression prevent repairs.
 
@@ -94,7 +96,7 @@ New to the controls? **Guided battle** starts a real match on either side, pause
 
 Choose **Deploy platoon** to start with a tank selected. Press **Space** to pause. Cover the road with infantry before committing the tank. As Orelia, send your missile team to the silo and watch the ford with scouts. As Severia, send rifles to the flats and use the amphibious vehicle to threaten the ford.
 
-During the first 90 seconds of a solo battle, press **P** to pause and preview an opening. **Take the span** concentrates forces on the highway. **Western flank** sends a larger group to the ford. **Hold the bank** secures nearby objectives. Blue lines show proposed destinations. Press **Order units** to add the plan, **Backspace** to undo it, and **Space** to run. Squads you have already ordered keep their assignments.
+During the first 90 seconds of a solo battle, press **P** to pause and preview an opening. **Take the span** concentrates forces on the highway. **Western flank** sends a larger group to the ford. **East pontoon** sends a column toward Pine Ridge. **Hold the bank** secures nearby objectives. Blue lines show proposed destinations. Press **Order units** to add the plan, **Backspace** to undo it, and **Space** to run. Squads you have already ordered keep their assignments.
 
 Each faction starts with **10 field units** in the default platoon. Hover over a numbered roster entry to highlight it in the field and on the minimap. Click to select and center it. **Z**, then **Home**, frames the whole formation.
 
@@ -128,7 +130,7 @@ The upper left shows your objective points first. The side with fewer points los
 
 At battle end, click a control change to inspect the position. In a solo report, **Watch** starts up to ten seconds before the flag changed hands. **Esc** or **Report** takes you back to the result. **Inspect field** lets you review the outcome. Choose **Report** to return to the results. **Rematch** uses the same solo force and a new seed. **Mission board** returns to faction selection.
 
-The **Menu** button pauses solo play and shows the controls. **Save & exit** stores one local solo checkpoint per map in the current browser. Open the matching mission to load a save or replay. Older replays open on Siversk. **Load save** restores the battle paused, including queued orders, selection and custom groups. **Replace save** overwrites that slot. Storage must be available. Use the same build for saves and replays, since simulation changes can affect playback. **M** toggles mute independently of the volume slider.
+The **Menu** button pauses solo play and shows the controls. **Save & exit** stores one local solo checkpoint per map in the current browser. Open the matching mission to load a save or replay. Replays require the battle rules that recorded them. The 12-person squad update keeps earlier checkpoints separate in browser storage. **Load save** restores the battle paused, including queued orders, selection and custom groups. **Replace save** overwrites that slot. Storage must be available. Use the same build for saves and replays, since simulation changes can affect playback. **M** toggles mute independently of the volume slider.
 
 **Place units first** allows instant placement in your deployment zone until you start battle. During battle, infantry jog or sprint, armor pivots and accelerates, and **H** orders a stop with braking distance.
 
@@ -148,8 +150,10 @@ The [quickstart](#quickstart) covers the offline build, server and tests. Open t
 `960m × 640m` overcast autumn river crossing inspired by Arnhem and Nijmegen:
 
 - **Central Steel Span (`+25 pts`)** — Riveted two-lane Pratt truss road bridge spanning the Siversk River; suicidal to rush head-on without off-map mortar smoke and hull-down tank overwatch.
+- **Birch Lane Farm (`+25 pts`)** — Hold the western farm from the buildings and hedge line. Losing it exposes the road to the south bank.
+- **Eastern pontoon** — A second vehicle route connects the fields to Pine Ridge. It carries no points of its own. A force taking this longer route can threaten the north bank without crossing the steel span.
 - **North Bank Urban Anchor** — **North Bridgehead Intersection (`+20 pts`)** and **Town Square Khrushchyovka Flats (`+20 pts`)** with dynamic 4-story roof cutaways and destructible rubble states.
-- **South Bank Industrial & Wooded Flanks** — **Riverside Grain Silo Complex (`+20 pts`)** commanding river sightlines, **Northeast Pine & Birch Ridge (`+15 pts`)** for long-range hull-down duels, and the **Ruined Rail Trestle Ford (`+15 pts`)** allowing infantry and amphibious BMP-9 flanking maneuvers across shallow water.
+- **South Bank Industrial & Wooded Flanks** — **Riverside Grain Silo Complex (`+20 pts`)** commanding river sightlines, **Northeast Pine & Birch Ridge (`+15 pts`)** for long-range hull-down duels, and the **Ruined Rail Trestle Ford (`+20 pts`)** allowing infantry and amphibious BMP-9 flanking maneuvers across shallow water.
 
 ---
 
@@ -235,6 +239,8 @@ After deployment, check the URL printed by Wrangler. The mission board and deplo
 
 ```bash
 npm test
+npm run test:laurel
+node scripts/field_trials.cjs 12 siversk
 node src/game/runSimCli.js 100
 node scripts/render_audio.cjs /tmp/battlefield.wav
 npm run build:dist

@@ -277,7 +277,7 @@ button.radio-line:is(:hover, :focus-visible) { background: var(--ink); text-deco
   font: .8rem/1.35 var(--font-sans);
   color: var(--paper);
 }
-.order-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; }
+.order-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .25rem; }
 #orders-desk button {
   background: var(--surface-deep);
   border: 1px solid var(--rule);

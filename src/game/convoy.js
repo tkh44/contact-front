@@ -201,7 +201,13 @@ function watchRoads(state,tickRate) {
   if (!reserve || reserve.responseRoute || reserve.immobilized) return;
   if (reserve.recentAttackerId) reserve.holdFire=false;
   const seen=state.units.find(t=>t.isConvoy && t.alive && t.committed && t.spottedBySeveria && Math.abs(t.x)>60);
-  const route=seen?.route || (west.owner==='orelia' ? 'west' : east.owner==='orelia' ? 'east' : null);
+  // Dispatch before the pump changes hands if a visible escort reaches
+  // the access road. Hidden feints and uncommitted truck orders carry no
+  // information. A confirmed truck takes priority over the threat report.
+  const threatened = yard => yard.owner==='orelia' || yard.attacked ||
+    state.units.some(u=>u.alive && !u.carrierId && u.faction==='orelia' && u.spottedBySeveria &&
+      !u.isConvoy && Math.hypot(yard.x-u.x,yard.z-u.z)<yard.radius+96);
+  const route=seen?.route || (threatened(west) ? 'west' : threatened(east) ? 'east' : null);
   if (!route) return;
   reserve.responseRoute=route;
   if (lookout) {
@@ -260,9 +266,18 @@ export function ambushOrders(state,faction) {
   if (reserve?.responseRoute && !reserve.waypoints.length && !reserve.immobilized &&
       reserve.moraleState==='Stable' && !reserve.autoTargetId) {
     const yard=state.vls[reserve.responseRoute==='west'?1:2];
-    if (Math.hypot(yard.x-reserve.x,yard.z-reserve.z)>yard.radius)
+    if (Math.hypot(yard.x-reserve.x,yard.z-reserve.z)>yard.radius) {
+      // Follow the lateral military road behind the depots. A diagonal
+      // attack-move here lets a single feint pin the reserve in the
+      // middle, where it covers both roads even after committing west.
+      const west=reserve.responseRoute==='west';
+      const approach=west ? {x:-240,z:-263} : {x:239,z:-275};
+      const transferring=Math.abs(reserve.x)<200 && reserve.z < -200;
+      if (transferring) orders.push({cmd:'ORDER_UNITS',faction,unitIds:[reserve.id],
+        orderType:'MOVE',...approach});
       orders.push({cmd:'ORDER_UNITS',faction,unitIds:[reserve.id],orderType:'ATTACK_MOVE',
-        x:yard.x,z:yard.z,objectiveId:yard.id});
+        x:yard.x,z:yard.z,objectiveId:yard.id,queue:transferring});
+    }
   }
   return orders;
 }

@@ -75,8 +75,11 @@ async function runHeadlessSuite(battleCount = 100) {
     assert(getTerrainTypeAt(20, -148) === 'cliff', 'Highline escarpment must be cliff');
     assert(getTerrainSpeedMultiplier('cliff', 'tracked') === 0, 'Cliff must block tracked vehicles');
   } else {
-    assert(INITIAL_VLS.length === 6, `Expected 6 VLs, got ${INITIAL_VLS.length}`);
-    assert(INITIAL_BUILDINGS.length >= 12, `Expected ~14 buildings, got ${INITIAL_BUILDINGS.length}`);
+    assert(INITIAL_VLS.length === 7, `Expected 7 VLs, got ${INITIAL_VLS.length}`);
+    assert(INITIAL_BUILDINGS.length >= 24 && INITIAL_BUILDINGS.length <= 32,
+      `Expected a populated town within the sight mask, got ${INITIAL_BUILDINGS.length} buildings`);
+    assert(INITIAL_VLS.some(v => v.id === 'vl7' && v.x < 0 && v.z > 0), 'Missing western farm objective');
+    assert(isOnBridge(276,0) && !isWaterAt(276,0), 'Eastern pontoon must carry vehicles');
     assert(INITIAL_FORESTS.length >= 8, `Expected forest groves, got ${INITIAL_FORESTS.length}`);
     assert(INITIAL_PROPS.length >= 20, `Expected tactical props, got ${INITIAL_PROPS.length}`);
     assert(Math.abs(getElevationAt(0, 0) - 4.5) < 0.01, 'Bridge deck elevation at (0,0) must be 4.5m');
@@ -96,7 +99,9 @@ async function runHeadlessSuite(battleCount = 100) {
     const catalog=UNIT_CATALOG[side];
     assert(catalog.length===count && new Set(catalog.map(u=>u.id)).size===count, side+' catalog size or duplicate unit id');
     assert(catalog.some(u=>u.variant==='cavalry' && u.seats===3) &&
-      catalog.some(u=>u.modelKey==='ifv' && u.seats===8), side+' mechanized transport options missing');
+      catalog.some(u=>u.id===(side==='orelia'?'otf_btr':'sga_ifv') && u.seats===12) &&
+      catalog.some(u=>u.id.endsWith('_rifle') && u.squadSize===12) &&
+      (side!=='orelia' || catalog.some(u=>u.id==='otf_ifv' && u.seats===8)), side+' mechanized transport options missing');
   }
 
   function runSingleBattle(seed, recordReplay = false) {

@@ -243,14 +243,27 @@ test('a west push draws both reserves and two survivors can break through east',
   const escorts=state.units.filter(u=>u.faction==='orelia' && !u.isConvoy).map(u=>u.id);
   const push=v=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:escorts,
     x:v.x,z:v.z,objectiveId:v.id,faction:'orelia'});
+  const reserve=state.units.find(u=>u.typeId==='sga_ifv');
+  const rifle=state.units.find(u=>u.typeId==='otf_rifle');
+  let barrage=false;
   while (!state.done && state.timeSec<450) {
     const commands=computeAiCommands(state,'severia');
     if (!state.tick) commands.push(...openingOrders(state,'orelia','west',[],new Set()),dispatch(lead,'west'));
     if (state.tick===95*SIM_TICK_RATE) commands.push(push(state.vls[4]));
     if (state.tick===183*SIM_TICK_RATE) commands.push(push(state.vls[2]));
     if (state.tick===285*SIM_TICK_RATE) commands.push(...survivors.map(t=>dispatch(t,'east')));
+    // The IFV can swing back from the west. Screen the eastern exit and
+    // call fire only once the returning reserve has actually been spotted.
+    if (state.tick===220*SIM_TICK_RATE) commands.push({cmd:'ORDER_UNITS',faction:'orelia',
+      unitIds:[rifle.id],orderType:'MOVE',x:182,z:-235});
+    if (!barrage && state.timeSec>205 && reserve.alive && reserve.spottedByOrelia && reserve.x>80) {
+      commands.push({cmd:'CALL_OFFMAP',faction:'orelia',strikeKind:'he',
+        x:reserve.x+(reserve.speed>1?16:0),z:reserve.z});
+      barrage=true;
+    }
     stepGameState(state,commands);
   }
+  assert.ok(barrage,'the west reserve returns to challenge the eastern exit');
   assert.equal(lead.convoyStatus,'lost');
   assert.equal(state.units.filter(u=>u.responseRoute==='west').length,2);
   assert.equal(state.winReason,'convoy_delivered');

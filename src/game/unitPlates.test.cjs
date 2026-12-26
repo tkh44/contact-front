@@ -71,7 +71,7 @@ test('dense mixed formations stay separately clickable beside blocked HUD panels
     const id = faction+'_'+i;
     const position = {x:i%5-2,y:4.5,z:Math.floor(i/5)-2};
     view._unitRecords.set(id,{id,faction,root:{visible:true,position},soldierSlots:[],
-      unitData:{faction,id,modelKey:'infantry',aliveCount:4,maxCount:5,moraleState:'Stable'}});
+      unitData:{faction,id,spottedByOrelia:true,modelKey:'infantry',aliveCount:4,maxCount:5,moraleState:'Stable'}});
   }
   const blocked = [{x:0,y:0,w:1280,h:85},{x:400,y:500,w:880,h:220}];
   drawUnitPlates(view,ctx,blocked,1280,720);
@@ -243,7 +243,7 @@ test('a moving plate selects the unit pressed, while a lost contact cannot be se
 
 test('suppression is readable at tactical zoom with no disclosure of enemy orders', async () => {
   const view = await projectedView(350);
-  const u = {id:'severia_2',faction:'severia',modelKey:'infantry',moraleState:'Pinned',
+  const u = {id:'severia_2',faction:'severia',spottedByOrelia:true,modelKey:'infantry',moraleState:'Pinned',
     aliveCount:4,maxCount:6,holdFire:true};
   view._unitRecords.set(u.id,{unitData:u,root:{visible:true,position:{x:0,y:2,z:0}}});
   drawUnitPlates(view,ctx,[],1280,720);
@@ -269,7 +269,8 @@ function paintPlates(view, blocked = []) {
     fillRect(x,y,w,h) { rects.push({x,y,w,h,color:this.fillStyle}); }
   });
   drawUnitPlates(view,canvas,blocked,1280,720);
-  const pips = rects.filter(r=>r.h===3.2 || (r.h===2 && ['#648086','#67f5ba','#9cffd4'].includes(r.color)));
+  const pips = rects.filter(r=>(r.h===3 || r.h===2) &&
+    ['#0a161aaa','#648086','#67f5ba','#9cffd4','#ffc460','#935100'].includes(r.color));
   return {texts,rects,pips};
 }
 
@@ -286,11 +287,11 @@ test('overview cards shrink the painted area while preserving callsigns, sides a
     const enemy = addPlateRecord(view,{...rifles,carrierId:null,alive:true,spottedBySeveria:true});
     const {texts,rects} = paintPlates(view);
     assert.deepEqual(texts.map(t=>t.text),['03','RFL','EN','RFL']);
-    assert.ok(texts.every(t=>t.font.includes('11px')));
+    assert.ok(texts.every(t=>t.font.includes('12px')));
     for (const {rec,x,y,w,h,color,face} of view._plateHits) {
       assert.equal(color,rec===ally ? '#ff7769' : '#ffce4a');
       assert.ok(rects.some(r=>r.x===face.x && r.y===face.y && r.w===face.w && r.h===face.h));
-      assert.ok(face.w*face.h <= 900 && face.h<=18);
+      assert.ok(face.w*face.h <= 1050 && face.h<=20);
       assert.ok(h>=24 && w>=44 && face.y>y && face.y+face.h<y+h);
       assert.ok(rects.some(r=>r.color===color && r.h===2 && r.w===Math.round(w*7/8)));
       for (const py of [y+1,y+h-1]) {
@@ -305,7 +306,7 @@ test('local crowding preserves selected detail and reveals private orders only f
   const view = await projectedView(100);
   const ally = addPlateRecord(view,{...rifles,carrierId:null,holdFire:true});
   const enemy = addPlateRecord(view,{...rifles,id:'severia_1',faction:'severia',carrierId:null,
-    variant:'engineer',holdFire:true,repairingId:'secret'});
+    variant:'engineer',spottedByOrelia:true,holdFire:true,repairingId:'secret'});
   paintPlates(view);
   assert.equal(view._plateHits[0].label,'Rifles · Ambush');
   const selected = addPlateRecord(view,{...vehicle,modelKey:'tank',seats:0,immobilized:true});
@@ -318,7 +319,7 @@ test('local crowding preserves selected detail and reveals private orders only f
     view._hoverWorld.hoverUnitId = rec.id;
     const hovered = [];
     const {texts} = paintPlates(view,hovered);
-    assert.ok(texts.some(t=>t.text===detail && t.font.includes('12px')));
+    assert.ok(texts.some(t=>t.text===detail && t.font.includes('13px')));
     if (rec===enemy) assert.ok(!texts.some(t=>/Repair|Ambush/.test(t.text)));
     assert.deepEqual(hovered.slice(0,-1),blocked);
     const hit = view._plateHits.find(p=>p.rec===rec);
@@ -330,7 +331,7 @@ test('visible threats retain type, timing and emphasis without disclosing orders
   const view = await projectedView(440);
   view.followId = vehicle.id;
   addPlateRecord(view,{...vehicle,autoTargetId:'severia_1'});
-  const enemy = addPlateRecord(view,{...rifles,id:'severia_1',faction:'severia',carrierId:null,holdFire:true});
+  const enemy = addPlateRecord(view,{...rifles,id:'severia_1',faction:'severia',spottedByOrelia:true,carrierId:null,holdFire:true});
   for (const [state,label] of [
     [{},'Rifles'], [{modelKey:'breach',assaultTicks:1},'CQB · Assault 2s'],
     [{modelKey:'atgm',assaultTicks:0,firingRevealTicks:5},'ATGM']
@@ -409,14 +410,14 @@ test('close and selected overview transports show live squad names and seat pips
       assert.equal(plate.h,26);
       const line = texts.at(-1);
       assert.equal(line.text,text);
-      assert.equal(line.y,plate.y+8.3);
-      assert.match(line.font,/700 10\.5px/);
+      assert.equal(line.y,plate.y+8.5);
+      assert.match(line.font,/700 11px/);
       assert.equal(line.color,carrier.selected ? '#ffffff' : '#eafff6');
       const half = ctx.measureText(text).width/2;
       assert.ok(line.x-half>plate.x+33+ctx.measureText(plate.label).width && line.x+half<plate.x+plate.w);
       assert.equal(pips.length,seats);
       assert.equal(pips.filter(p=>p.color===(carrier.selected ? '#9cffd4' : '#67f5ba')).length,occupied);
-      assert.ok(pips.every(p=>p.y===plate.y+15.8 && p.x+p.w<plate.x+plate.w));
+      assert.ok(pips.every(p=>p.y===plate.y+16 && p.x+p.w<plate.x+plate.w));
       assert.ok(rects.some(r=>r.y===plate.y+23 && r.h===3 && r.w===plate.w));
     }
   }
@@ -448,7 +449,7 @@ test('enemy transports disclose no capacity or occupants even with live passenge
     const passenger = {...rifles,id:'severia_02',faction:'severia',carrierId:'severia_01'};
     view._latestState = {units:[passenger]};
     const enemy = addPlateRecord(view,{...vehicle,id:passenger.carrierId,faction:'severia',
-      passengerId:passenger.id,moraleState:'Pinned',holdFire:true});
+      passengerId:passenger.id,moraleState:'Pinned',holdFire:true,spottedByOrelia:true});
     const {texts,pips} = paintPlates(view);
     const [plate] = view._plateHits;
     assert.equal(plate.transportBadge,null);
@@ -845,7 +846,7 @@ test('quiet labels keep selection, hover, warnings and all visible enemies, with
     const faction=i===4?'severia':'orelia', id=faction+'_'+i;
     const position={x:12*i-24,y:4,z:0};
     view._unitRecords.set(id,{id,faction,selected:i===1,root:{visible:true,position},soldierSlots:[],
-      unitData:{id,faction,modelKey:'infantry',aliveCount:4,maxCount:5,moraleState:i===2?'Pinned':'Stable'}});
+      unitData:{id,faction,spottedByOrelia:true,modelKey:'infantry',aliveCount:4,maxCount:5,moraleState:i===2?'Pinned':'Stable'}});
   }
   view._hoverWorld.hoverUnitId='orelia_3';
   for(const quiet of [false,true,false]){
@@ -876,6 +877,7 @@ test('smoke leaves a brief fixed report, entrance fights never create targetable
   assert.equal(reports.length,0);
   enemy.entranceContact=true;
   rec.root.visible=true;
+  rec.root.position={x:97,z:80};
   draw();
   assert.match(reports.pop(),/IN CONTACT/);
   assert.deepEqual(view._plateHits,[]);
@@ -892,4 +894,136 @@ test('a shared APC counts both squads on its compact and expanded seat badge',as
   assert.equal(pips.filter(p=>p.color==='#67f5ba').length,7);
   view.camHeight=515;
   assert.ok(paintPlates(view).texts.some(t=>t.text==='7/8'));
+});
+
+test('a selected wide rifle formation fits against the roster without a leader across HQ',()=>{
+  const point={x:237,y:220};
+  const panels=[{x:12,y:77,w:171,h:362},{x:232,y:77,w:816,h:110}];
+  const models=[{x:138,y:178,w:185,h:80},{x:220,y:267,w:136,h:128},{x:359,y:294,w:112,h:112}];
+  const box=placePlate(point,113,26,45,{w:1280,h:720},panels,models);
+  assert.ok(box.x>=326 && box.x-point.x<100);
+  assert.ok(box.y<=point.y && box.y+box.h>=point.y);
+});
+
+test('selection, acquired target, incoming fire and distress get first choice without hover churn',async()=>{
+  const view=await projectedView(330);
+  const records=[];
+  for (let i=0;i<5;i++) {
+    const faction=i===2 || i===3 ? 'severia' : 'orelia';
+    records.push(addPlateRecord(view,{...rifles,carrierId:null,id:faction+'_'+i,faction,
+      spottedByOrelia:true,alive:true,moraleState:i===1?'Pinned':'Stable',firingRevealTicks:i===2?1:0}));
+  }
+  records[4].selected=true;
+  view.followId=records[4].id;
+  records[4].unitData.autoTargetId=records[3].id;
+  const layout=()=>view._plateHits.map(p=>[p.rec.id,p.x,p.y,p.w,p.h]);
+  paintPlates(view);
+  const before=layout();
+  assert.deepEqual(before.map(a=>a[0]),records.map(r=>r.id).reverse());
+  for (const rec of records) {
+    view._hoverWorld.hoverUnitId=rec.id;
+    paintPlates(view);
+    assert.deepEqual(layout(),before);
+  }
+});
+
+test('both factions use only their own recent observation, with no live position or target after LOS loss',()=>{
+  for (const side of ['orelia','severia']) {
+    const foe=side==='orelia'?'severia':'orelia';
+    const field=side==='orelia'?'spottedByOrelia':'spottedBySeveria';
+    const fix={x:18,z:29,tick:60};
+    const u={id:foe+'_2',faction:foe,alive:true,modelKey:'infantry',moraleState:'Stable',
+      lastKnownPos:{[side]:fix,[foe]:{x:79,z:-30,tick:109}},[field]:true,
+      get x(){assert.fail('read hidden x')},get z(){assert.fail('read hidden z')}};
+    const state={phase:'battle',tick:120,units:[u]};
+    const anchors=[];
+    const view={playerFaction:side,_latestState:state,_hoverWorld:{hoverUnitId:u.id},camHeight:90,
+      _unitRecords:new Map(),_plateHits:[],worldToScreen(x,y,z){
+        anchors.push([x,z]);return {visible:true,x:640,y:360};
+      }};
+    const rec=addPlateRecord(view,u);
+    assert.equal(paintPlates(view).texts.at(-1).text,'Rifles');
+    assert.equal(view._plateHits.length,1);
+    anchors.length=0;
+    // Even a stale visible, selected render record cannot override fog.
+    rec.selected=true;
+    for (const flag of [false,undefined]) {
+      u[field]=flag;
+      assert.deepEqual(paintPlates(view).texts.map(t=>t.text),['LAST SEEN  2s']);
+      assert.deepEqual(anchors.splice(0),[[18,29]]);
+      assert.deepEqual(view._plateHits,[]);
+    }
+    assert.deepEqual(paintPlates(view,[{x:610,y:350,w:60,h:24}]).texts,[],
+      'do not attach a lost report to the live button covering its marker');
+    anchors.length=0;
+    for (const tick of [59,180,1000]) {
+      state.tick=tick;
+      assert.deepEqual(paintPlates(view).texts,[]);
+    }
+    state.tick=120;
+    for (const invalid of [null,{...fix,x:NaN},{...fix,z:Infinity},{...fix,tick:NaN}]) {
+      u.lastKnownPos[side]=invalid;
+      assert.deepEqual(paintPlates(view).texts,[]);
+    }
+    assert.deepEqual(anchors,[]);
+  }
+});
+
+test('overview caps and merges reports, skips expired positions and reuses measured widths',()=>{
+  let projections=0, measures=0;
+  const units=Array.from({length:80},(_,i)=>({id:'severia_'+i,faction:'severia',spottedByOrelia:false,
+    lastKnownPos:{orelia:{x:100+100*(i>>1),z:300,tick:i<18?100+i:0}}}));
+  const view={_latestState:{phase:'battle',units,tick:140},_plateHits:[],_unitRecords:new Map(),
+    camHeight:420,playerFaction:'orelia',_hoverWorld:{},
+    worldToScreen(x,y,z){projections++;return {x,y:z,visible:true}}};
+  const canvas=Object.assign(Object.create(ctx),{measureText(t){measures++;return {width:t.length*7}}});
+  const blocked=[];
+  drawUnitPlates(view,canvas,blocked,1280,720);
+  assert.equal(projections,18);
+  assert.equal(blocked.filter(b=>b.w>14).length,6);
+  assert.equal(blocked.filter(b=>b.w===14 && b.h===14).length,6);
+  assert.ok(blocked[0].x>800,'most recent report wins');
+  measures=0;
+  drawUnitPlates(view,canvas,[],1280,720);
+  assert.equal(measures,0);
+  assert.deepEqual(view._plateHits,[]);
+});
+
+test('12-man teams, queued seats, cancellation and full carriers remain readable and clickable at both resolutions',async()=>{
+  const state=createGameState({oreliaLoadout:['otf_rifle','otf_btr'],severiaLoadout:['sga_rifle','sga_ifv']});
+  for (const [teamType,carType] of [['otf_rifle','otf_btr'],['sga_rifle','sga_ifv']]) {
+    const team=state.units.find(u=>u.typeId===teamType), car=state.units.find(u=>u.typeId===carType);
+    assert.equal(team.aliveCount,12);
+    assert.equal(car.seats,12);
+    for (const [w,h,height] of [[1280,720,26],[1920,1080,30]]) {
+      const view=await projectedView(92);
+      Object.assign(view,{_viewW:w,_viewH:h,playerFaction:car.faction,_latestState:state});
+      const squad=addPlateRecord(view,team), carrier=addPlateRecord(view,car);
+      squad.selected=true;
+      const paint=()=>{
+        const out=overlayCanvas();
+        drawUnitPlates(view,out.canvas,[{x:0,y:0,w,h:90},{x:w-290,y:h-200,w:290,h:200}],w,h);
+        for (const hit of view._plateHits) {
+          assert.equal(hit.h,height);
+          assert.equal(view._pickUnitAtScreen(hit.x+hit.w-2,hit.y+hit.h/2),hit.rec);
+        }
+        return out.texts.map(t=>t.label);
+      };
+      assert.ok(paint().includes('12/12'));
+      const board={cmd:'BOARD',unitIds:[car.id,team.id],vehicleId:car.id,faction:car.faction};
+      view.plannedOrders=[board];
+      assert.ok(paint().includes('0/12 +12 boarding'));
+      view.plannedOrders.push({orderType:'STOP',unitIds:[team.id],faction:car.faction});
+      assert.ok(paint().includes('0/12'));
+      view.plannedOrders=null;
+      team.boardTargetId=car.id;
+      assert.ok(paint().includes('0/12 +12 boarding'));
+      team.boardTargetId=null;
+      team.carrierId=car.id;
+      car.passengerId=team.id;
+      assert.ok(paint().includes('12/12 · Rifles'));
+      assert.deepEqual(view._plateHits.map(p=>p.rec),[carrier]);
+      team.carrierId=car.passengerId=null;
+    }
+  }
 });

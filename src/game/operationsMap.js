@@ -2,7 +2,7 @@ import { convoyLocation } from './convoyPanel.js';
 import { isAxle } from './scenario.js';
 import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
-import { tacticalPreview, plannedPoint } from './tacticalPreview.js';
+import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
 import { vehicleAssaultPreview, drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
 import { getUnitDefinition, CRATE_REACH } from './simCore.js';
@@ -22,6 +22,7 @@ export function mapFireTarget(state, side, x, z) {
 // The expanded map shares the minimap projection. Positions are in world metres.
 export function drawOperations(ctx, state, controls, project) {
   const { side, selected, pointer, targeting, width } = controls;
+  const paths=plannedRoutes(state,controls.pending,controls.proposal);
   const pending=previewOrders(state,controls.pending);
   const proposedOrders=previewOrders(state,controls.proposal,pending);
   const m = width / 960;
@@ -133,16 +134,7 @@ export function drawOperations(ctx, state, controls, project) {
     const legs = proposedOrders.filter(c => c.unitIds.includes(u.id));
     const proposed = legs?.length;
     if (!proposed && !selected.has(u.id) && !pending.some(c => c.cmd === 'ORDER_UNITS' && c.unitIds.includes(u.id))) continue;
-    const route = [...u.waypoints];
-    for (const cmd of pending) {
-      if (cmd.cmd !== 'ORDER_UNITS' || !cmd.unitIds.includes(u.id)) continue;
-      if (!cmd.queue || cmd.orderType === 'FIRE' || cmd.orderType === 'SMOKE_FIRE') route.length = 0;
-      if (cmd.orderType !== 'SMOKE_FIRE' && cmd.orderType !== 'FIRE' && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
-        const end = plannedPoint(state,cmd,u.id);
-        if (end) route.push(end);
-      }
-    }
-    if (proposed) route.push(...legs);
+    const route = paths?.get(u.id) ?? u.waypoints;
     if (!route.length) continue;
     ctx.beginPath();
     ctx.moveTo(...project(u.x,u.z));

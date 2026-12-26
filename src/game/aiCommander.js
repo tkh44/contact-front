@@ -1,4 +1,4 @@
-import { clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
+import { PONTOON_BOUNDS, FORD_BOUNDS, clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate } from './scenario.js';
@@ -316,8 +316,12 @@ function switchRoad(ctx) {
       !enemies.some(e => e.isConvoy && sectorOf(state,e) === to) && state.timeSec < 90) return false;
   const assigned = troops.filter(u => ctx.t.sectorAssignments[u.id]?.sector === to);
   if (assigned.some(u => u.waypoints.length || sectorOf(state,u) === to)) return false;
+  // Scout cars respond at the bends. Keep a committed IFV on depot
+  // defense until the opposite yard itself is threatened. Cutting across
+  // the central firing line makes the reserve cover both roads at once.
   const candidates = troops.filter(u => !enemies.some(e => distance(u,e) < 120) &&
-    (!u.responseRoute || u.responseRoute !== to || !u.waypoints.length));
+    (!u.responseRoute || u.responseRoute !== to || !u.waypoints.length) &&
+    (u.typeId!=='sga_ifv' || !u.responseRoute || deep));
   const mobile = candidates.filter(u => u.isVehicle && sectorOf(state,u) === from && available(ctx,u));
   // Dismounted guards cannot keep pace with a change of road.
   return shift(ctx, from, to, 'feint_counter', deep ? yard : bend, mobile, 1);
@@ -666,6 +670,27 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
     return cmds;
   }
 
+  const smokeBreach = doctrine === 'smoke_breach';
+  const consolidateGate = smokeBreach && state.timeSec < 420;
+
+  // Get overwatch onto the ridge ahead of the counterattack. The ATGM
+  // team takes the IFV to the reverse slope, then covers the approach on foot.
+  // Fall back to the ordinary march if the opening pickup cannot complete.
+  if (smokeBreach && state.timeSec < 40) {
+    const team = myUnits.find(u => u.modelKey === 'atgm' && !busyIds.has(u.id));
+    const car = myUnits.find(u => u.modelKey === 'ifv' && !busyIds.has(u.id) && u.x < -300 &&
+      !u.passengerId && !u.waypoints.length);
+    if (team && car && team.moraleState === 'Stable') {
+      if (!boardingProblem(state, team, car)) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [car.id, team.id], orderType: 'RIDE', x: -50, z: -220 });
+      } else if (!team.waypoints.length && distance(team, car) > 12) {
+        cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [team.id], orderType: 'MOVE', x: car.x + 6, z: car.z });
+      }
+      busyIds.add(car.id);
+      busyIds.add(team.id);
+    }
+  }
+
   // Officer rallies suppressed spearhead squads
   for (const officer of allies.filter((u) => u.isOfficer)) {
     const { targets, reason } = rallyInfo(state, officer);
@@ -700,13 +725,16 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   // Smoke Screening Doctrine: blind AT gun + B1/B2 on center push, blind B4 on Y-Merge push!
   const gateAttacking = myUnits.some((u) => u.x > -240 && u.x < 120 && Math.abs(u.z) < 75);
   const bypassDescending = myUnits.some((u) => u.x > 60 && u.z < -60);
-  if (doctrine === 'smoke_breach') {
+  if (smokeBreach) {
     if (gateAttacking && state.timeSec >= 60 && vl3.owner !== faction && offmap.smoke > 2) {
       // Mortar blinds 100mm AT gun / B2 (+56, +6) fast; off-map smoke blinds Overlook ATGM (-14, -44)!
       if (!lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 56, z: 6 }, flags)) {
         lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 10, z: -18 }, flags);
       }
       lgRequestSmoke(state, faction, allies, cmds, offmap, { x: -14, z: -44 }, flags);
+    } else if (vl3.owner === faction && consolidateGate) {
+      // Screen the gun lane while holding the Arch. Save the far screen for the advance.
+      lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 145, z: 0 }, flags);
     } else if (vl3.owner === faction && myUnits.some((u) => u.x > -20 && u.x < 290 && Math.abs(u.z) < 75) && vl5.owner !== faction) {
       // Keep 100mm AT gun / B4 (+145, 0 / +282, +24) and Overlook ATGM (+24, -62) smoked during the Citadel push!
       if (!lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 145, z: 0 }, flags)) {
@@ -723,7 +751,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
 
   // 82mm Mortar + Off-map HE bunker / AT-gun / trench suppression
   const knownFortTargets = [];
-  if (doctrine === 'smoke_breach') {
+  if (smokeBreach) {
     if (vl3.owner !== faction) {
       if (offmap.he > 1) knownFortTargets.push({ x: 30, z: -169 });
       knownFortTargets.push({ x: 169, z: -10 }, { x: 12, z: -34 }, { x: 82, z: 44 });
@@ -747,9 +775,9 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   // Displace 82mm mortar forward as objectives fall so it stays within 420 m of B4 & Sugarlands Citadel!
   const mortar = allies.find((u) => u.crewWeapon === 'mortar' && !u.abandoned);
   if (mortar && !flags.mortarUsed && !mortar.waypoints.length && !mortar.fireOrder) {
-    if (doctrine === 'smoke_breach' && mortar.x < -250) {
+    if (smokeBreach && mortar.x < -250) {
       cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: -215, z: 10 });
-    } else if (vl3.owner === faction && mortar.x < -40) {
+    } else if (vl3.owner === faction && !consolidateGate && mortar.x < -40) {
       cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: 8, z: 10 });
     } else if (vl2.owner === faction && (doctrine === 'bypass_hook' || doctrine === 'double_envelopment') && mortar.x < 0) {
       cmds.push(...lgWaypointsOrder(faction, [mortar.id], [
@@ -790,17 +818,18 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
     { x: 135, z: 208 }, { x: 118, z: 104, objectiveId: 'vl4' }
   ];
 
-  // The breach plan secures both shoulders while the tank and assault teams
-  // hold the Arch. Give the slower rifle squads time to reach the East Shoulder
-  // before committing the column to the exposed road beyond the bridge.
-  const consolidateGate = doctrine === 'smoke_breach' && state.timeSec < 420;
   function wingOf(u) {
     if (u.variant === 'scout') return 'ravine';
     // Secure the bridgehead with the fast scout car before it rejoins the ridge column.
     if (doctrine === 'bypass_hook') return u.typeId === 'otf_recon' ? 'anvil' : 'bypass';
-    if (u.typeId === 'otf_rifle') return 'ravine';
-    if (doctrine === 'smoke_breach') {
-      return u.modelKey === 'btr' || u.modelKey === 'ifv' ? 'bypass' : 'center';
+    if (u.typeId === 'otf_rifle') {
+      // Reinforce the ridge with the near-bank squad. The squad already
+      // across the river and the scouts can secure the East Shoulder.
+      if (smokeBreach && (u.z < 0 || (u.x < -235 && u.z < riverCenterZ(u.x)))) return 'bypass';
+      return 'ravine';
+    }
+    if (smokeBreach) {
+      return u.modelKey === 'btr' || u.modelKey === 'ifv' || u.modelKey === 'atgm' ? 'bypass' : 'center';
     }
     return u.typeId === 'otf_recon' ? 'anvil' : 'bypass';
   }
@@ -819,6 +848,10 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
         if (u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, targetBldg.x, targetBldg.z, 26) && distance(u, targetBldg) < 95) {
           cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: Math.round((u.x + targetBldg.x) / 2), z: Math.round((u.z + targetBldg.z) / 2) });
         }
+        // Screen an assault already in progress, but leave the two places
+        // inside to the committed pair and keep moving toward the Arch.
+        if (smokeBreach && myUnits.filter(a => a !== u && (a.garrisonBuildingId === targetBldg.id ||
+            a.waypoints.some(w => w.buildingId === targetBldg.id))).length >= 2) continue;
         cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ASSAULT', buildingId: targetBldg.id, x: targetBldg.x, z: targetBldg.z });
         busyIds.add(u.id);
         continue;
@@ -840,7 +873,11 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   // Crisp synchronization so fast recon/BTR strike Overlook & Y-Merge TOGETHER with MBT/IFV/Breach!
   const bypassUnits = myUnits.filter((u) => !u.isOfficer && u.modelKey !== 'atgm' && wingOf(u) === 'bypass');
   const bypassStagedCount = bypassUnits.filter((u) => u.z < -175 && u.x > -260).length;
-  const bypassReadyToStrike = state.timeSec >= 52 || bypassStagedCount >= Math.min(3, bypassUnits.length);
+  // Let the relief squad march immediately. Release the fast cars when the
+  // tank closes on the smoked Arch, with a timeout if the tank is stopped.
+  const bypassReadyToStrike = smokeBreach
+    ? state.timeSec >= 110 || myUnits.some(u => u.modelKey === 'tank' && u.x > -90)
+    : state.timeSec >= 52 || bypassStagedCount >= Math.min(3, bypassUnits.length);
   const bypassAtOverlook = bypassUnits.filter((u) => u.x > -40 && u.z < -140).length;
   const bypassReadyToExploit = vl2.owner === faction && (state.timeSec >= 110 || bypassAtOverlook >= Math.min(3, bypassUnits.length));
 
@@ -864,7 +901,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
           cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
         }
       } else {
-        const goal = vl3.owner !== faction ? { x: -65, z: 6 } : vl5.owner !== faction ? { x: 250, z: 14 } : { x: 340, z: 14 };
+        const goal = consolidateGate || vl3.owner !== faction ? { x: -65, z: 6 } : vl5.owner !== faction ? { x: 250, z: 14 } : { x: 340, z: 14 };
         if (distance(u, goal) > 38) {
           cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE', x: goal.x, z: goal.z });
         }
@@ -885,8 +922,8 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
     // North Bypass Hook Wing
     if (wing === 'bypass') {
       if (vl2.owner !== faction) {
-        if (distance(u, vl2) <= 26) continue;
-        if (!bypassReadyToStrike && u.x < -120) {
+        if (distance(u, vl2) <= 26 || (smokeBreach && controlsObjective(state, vl2, u))) continue;
+        if (!bypassReadyToStrike && u.x < -120 && (!smokeBreach || u.isVehicle)) {
           if (distance(u, { x: -195, z: -242 }) > 30) {
             const pts = u.z > -160 ? bypassRouteToStaging : [{ x: -195, z: -242 }];
             cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
@@ -1148,7 +1185,8 @@ function planCommands(state, faction, opts = null) {
       const team = car.passengerId ? state.units.find(t => t.id === car.passengerId) :
         myUnits.filter(t=>!t.isOfficer && !busyIds.has(t.id) && (!assembling || t.variant !== 'scout') &&
           !boardingProblem(state,t,car)).sort((a,b)=>b.aliveCount-a.aliveCount)[0];
-      const goal=near.filter(v=>distance(v,car)>40).sort((a,b)=>distance(a,car)-distance(b,car))[0];
+      const goal=car.variant==='cavalry' ? state.vls[5] :
+        near.filter(v=>distance(v,car)>40).sort((a,b)=>distance(a,car)-distance(b,car))[0];
       if (!team || !goal) continue;
       busyIds.add(car.id);
       busyIds.add(team.id);
@@ -1163,7 +1201,7 @@ function planCommands(state, faction, opts = null) {
       const covered = !isOnFord(goal.x,goal.z) && allies.some(a => a !== team && !a.isVehicle &&
         distance(a.waypoints.at(-1) || a, goal) <= goal.radius);
       const x = covered ? 12 : goal.x;
-      const z = covered ? ctx.home*66 : isOnFord(goal.x,goal.z) ? goal.z+ctx.home*52 : goal.z;
+      const z = covered ? ctx.home*66 : isOnFord(goal.x,goal.z) ? ctx.home*64 : goal.z;
       cmds.push({cmd:'ORDER_UNITS',faction,unitIds:car.passengerId ? [car.id] : [car.id,team.id],orderType:'RIDE',x,z});
     }
   }
@@ -1298,13 +1336,30 @@ function planCommands(state, faction, opts = null) {
   const wing = state.units.find(u => u.faction === faction && u.modelKey === 'infantry' &&
     u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
   const trestle = state.vls.find(v => v.id === 'vl6');
+  const birch = state.vls.find(v => v.id === 'vl7');
+  const farmGuard = myUnits.find(u => u.variant === 'support') ||
+    myUnits.find(u => u.modelKey === 'breach') || wing;
   // Vary the opening without rerolling orders at every planning tick.
   // One plan sends a second team west, the other commits the recon car
   // to the highway rather than doubling up on the silo.
   const reinforceFord = (state.seed & 1) === 0;
-  const hasScout = myUnits.some(v => v.variant === 'scout');
+  const hasScout = allies.some(v => v.variant === 'scout');
+  // Leave an independent east detail. Recon exploits the empty landing.
+  // A second tank can follow if the highway still has its lead vehicle.
+  const reserveTank = myUnits.filter(u => u.modelKey === 'tank')[1];
+  const eastContact = spottedEnemies.some(u => u.x > 185 && u.z*ctx.home > -55);
+  // A carrier in the highway column frees the scout car to probe the
+  // pontoon while the foot patrol takes the ford. The tank waits until
+  // the scout has cleared the start line and the rifles are on board.
+  const probeEast = hasScout && !eastContact && myUnits.length >= 5 &&
+    myUnits.some(u => u.seats >= 12 && Math.abs(u.x) < 120);
+  const escortReady = probeEast && myUnits.some(a => a.variant === 'recon' && a.z * ctx.home < 155) &&
+    state.units.some(a => a.faction === faction && a.alive && a.carrierId &&
+      a.modelKey === 'infantry' && !a.variant);
+  const eastWing = myUnits.filter(u => u.variant === 'recon' || u === reserveTank);
+  const eastTarget = state.vls[isSouth ? 4 : 3];
   const flank = myUnits.filter(u => u.variant === 'scout' || u.mobility === 'amphibious' ||
-    (u === wing && (isSouth ? reinforceFord : !hasScout)));
+    (u === wing && (!hasScout || (isSouth && reinforceFord && myUnits.length >= 6))));
   const main = myUnits.filter(u => !u.isOfficer && u.modelKey !== 'atgm' && !flank.includes(u));
   const supportOnly = myUnits.every(u => u.isOfficer || u.modelKey === 'atgm');
 
@@ -1313,7 +1368,8 @@ function planCommands(state, faction, opts = null) {
     // Let scouts find the opposition before committing the whole column.
     // Defenders still fire and can break contact during their staging time.
     const deployAt = u.variant === 'scout' ? 0 : u.modelKey === 'atgm' ? 8
-      : u.variant === 'recon' ? 24 : u.modelKey === 'tank' ? 48 : u.isVehicle ? 36 : 14;
+      : u.variant === 'recon' ? (probeEast ? 0 : 24)
+      : u.modelKey === 'tank' ? (escortReady ? 32 : 48) : u.isVehicle ? 36 : 14;
     if (state.timeSec < deployAt) continue;
 
     // Keep repair crews close to a damaged vehicle rather than sacrificing
@@ -1327,6 +1383,15 @@ function planCommands(state, faction, opts = null) {
         }
         continue;
       }
+    }
+
+    // Controlling the farm protects the western approach to the fuel road.
+    // Send one guard, keeping armor and the breach team on the main effort.
+    if (isSouth && birch && u === farmGuard && !t.sectorAssignments[u.id] &&
+        !u.waypoints.length && myUnits.length > 3 &&
+        (birch.owner !== faction || birch.attacked || birch.contested)) {
+      defend(state, birch, u, cmds);
+      continue;
     }
 
     // Anchor the rear of the advance with a covered anti-armor team.
@@ -1354,13 +1419,29 @@ function planCommands(state, faction, opts = null) {
     if (u.isOfficer && main.length) {
       const lead = main.reduce((a, b) => (isSouth ? a.z < b.z : a.z > b.z) ? a : b);
       const desiredZ = lead.z + (isSouth ? 28 : -28);
-      const desiredX = Math.abs(desiredZ) < 50 ? 0 : lead.x;
+      const desiredX = Math.abs(desiredZ) >= 50 ? lead.x :
+        lead.x > 160 ? PONTOON_BOUNDS.centerX : lead.x < -175 ? FORD_BOUNDS.centerX : 0;
       if (!u.waypoints.length && dist2D(u.x, u.z, desiredX, desiredZ) > 28) {
         cmds.push({
           cmd: 'ORDER_UNITS', faction, unitIds: [u.id], orderType: 'ATTACK_MOVE',
           x: Math.round(desiredX), z: Math.round(desiredZ), facingYaw: forwardFacing
         });
       }
+      continue;
+    }
+
+    // Secure the open landing first, then turn in on the far objective.
+    // Cross on the low bridge rather than taking the shorter path via the
+    // highway. A spotted raiding party changes the first stop to our bank.
+    if (eastWing.includes(u) && !t.sectorAssignments[u.id] && !u.waypoints.length &&
+        myUnits.length >= 5 && (eastContact || eastTarget.owner !== faction) &&
+        (state.timeSec < 115 || u.x > 184)) {
+      const x = PONTOON_BOUNDS.centerX;
+      const z = 4 + (eastContact ? 68 : -81) * ctx.home;
+      if (eastContact || (u.z - 4) * ctx.home > -55) {
+        if (dist2D(u.x,u.z,x,z) > 15) cmds.push({cmd:'ORDER_UNITS', faction, unitIds:[u.id],
+          orderType:'ATTACK_MOVE', x, z, facingYaw:forwardFacing});
+      } else defend(state,eastTarget,u,cmds);
       continue;
     }
 
@@ -1372,7 +1453,12 @@ function planCommands(state, faction, opts = null) {
         continue;
       }
       if (trestle.owner === faction && u.x < -200) {
-        const goal = state.vls.find(v => v.id === (isSouth ? 'vl3' : 'vl4'));
+        // Hold the shallow crossing under pressure until relieved. A lone
+        // scout cannot both secure it and advance into the next sector.
+        if (trestle.contested || (controlsObjective(state,trestle,u) &&
+            spottedEnemies.some(e => distance(e,trestle) < 85) &&
+            !flank.some(a => a !== u && controlsObjective(state,trestle,a)))) continue;
+        const goal = isSouth ? state.vls[2] : birch;
         if (goal && goal.owner !== faction) {
           defend(state,goal,u,cmds);
           continue;
@@ -1420,6 +1506,8 @@ function planCommands(state, faction, opts = null) {
         targetVl = vlTown;
       } else if (vlSilo && vlSilo.owner !== 'orelia') {
         targetVl = vlSilo;
+      } else if (birch && birch.owner !== faction) {
+        targetVl = birch;
       } else if (vlRidge && vlRidge.owner !== 'orelia') {
         targetVl = vlRidge;
       } else {
@@ -1437,6 +1525,8 @@ function planCommands(state, faction, opts = null) {
         targetVl = vlSilo;
       } else if (vlTown && vlTown.owner !== 'severia') {
         targetVl = vlTown;
+      } else if (birch && birch.owner !== faction) {
+        targetVl = birch;
       } else if (vlRidge && vlRidge.owner !== 'severia') {
         targetVl = vlRidge;
       } else {

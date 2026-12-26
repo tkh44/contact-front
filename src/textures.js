@@ -701,7 +701,7 @@ export const TERRAIN_MATERIALS = [
     wheeledSpeed: 'Impassable (0%)',
     trackedSpeed: '0% MBT / 78% Amphibious IFV Ford',
     tacticalRole:
-      'Deep Siversk channel funnels MBTs & BTRs onto the Central Steel Bridge while allowing infantry (72%) & amphibious BMP-9s (78%) across the Western Trestle Ford.',
+      'Deep Siversk channel funnels MBTs & BTRs onto the steel span or eastern pontoon while allowing infantry (72%) & amphibious BMP-9s (78%) across the Western Trestle Ford.',
     texturePaths: {
       albedo: './assets/textures/terrain/river_albedo.jpg',
       normal: './assets/textures/terrain/river_normal.jpg',

@@ -1,3 +1,4 @@
+import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 import { postSlots } from './laurelFieldworks.js';
 
 export const isPostId = id => typeof id==='string' && id.startsWith('fob_');
@@ -25,73 +26,57 @@ export function watching(u, target) {
   return d <= 21 || dx*Math.sin(u.windowYaw)+dz*Math.cos(u.windowYaw) >= d*Math.cos(WATCH_HALF_ANGLE);
 }
 
-// The casemate has a continuous firing shelf, two return walls and a rear
-// door. These are clear floor locations in the 10 × 8 m cutaway, in metres.
-// The inner four positions are staggered behind gaps in the outer line.
+// The cutaway has four staggered firing rows clear of ammunition boxes,
+// duckboards and the rear door. A full pair of rifle teams needs 24 places.
 const casemate = [
-  [-3.17,2.31],[-1.24,2.49],[.72,2.23],[2.85,2.59],
-  [3.44,.73],[3.26,-.99],[2.63,-2.48],[.81,-2.15],
-  [-.89,-2.38],[-2.85,-2.26],[-3.54,-.58],[-3.3,.84],
-  [-1.94,.83],[-.25,.58],[1.93,.83],[.83,-.71]
+  [-3.48,2.28],[-2.10,2.51],[-.71,2.23],[.70,2.49],[2.14,2.34],[3.50,2.49],
+  [-3.38,.73],[-1.98,.91],[-.57,.79],[.82,.91],[2.22,.72],[3.61,.88],
+  [-3.62,-.74],[-2.24,-.62],[-.86,-.91],[.57,-.69],[1.98,-.85],[3.38,-.67],
+  [-3.43,-2.38],[-2.06,-2.22],[-.69,-2.52],[.69,-2.38],[2.08,-2.24],[3.46,-2.44]
 ];
 
-function bunkerSlots(b,yaw,count,unitId,firstYaw) {
-  const r=b.rotY || 0, c=Math.cos(r), s=Math.sin(r);
-  const second=unitId && b.garrisonIds?.indexOf(unitId)===1;
-  // Reserve the first team's half even when two watches point in different
-  // directions. A second team can take the rear ports without displacing it.
-  const rank = angle => {
-    const x=Math.sin(angle+r),z=Math.cos(angle+r);
-    return (a,b)=>(b[0]-a[0])*x+(b[1]-a[1])*z;
-  };
-  const stations = casemate.slice().sort(rank(second ? firstYaw : yaw));
-  // The loader works behind the two gun crews. Keep a fifth member on
-  // a return wall rather than crowding all five onto the same sill.
-  const reserve=stations.findIndex(([x,z])=>Math.abs(x)<1 && Math.abs(z)<1);
-  stations.splice(3,0,...stations.splice(reserve,1));
-  const bearing=(second ? firstYaw : yaw)+r;
-  const flank=stations.findIndex(([x,z],i)=>i>=4 &&
-    Math.abs(x*Math.cos(bearing)-z*Math.sin(bearing))>3);
-  if (flank>=4 && flank<8) stations.splice(4,0,...stations.splice(flank,1));
-  if (second) stations.splice(0,8);
-  if (second && firstYaw!==yaw) stations.sort(rank(yaw));
-  return stations.slice(0,count).map(([x,z])=>{
-    const dx=x*c-z*s,dz=x*s+z*c;
-    // Fan the flank guards out while keeping the centre on the ordered watch.
-    const lateral=dx*Math.cos(yaw)-dz*Math.sin(yaw);
-    return {x:b.x+dx,z:b.z+dz,coverQuality:'high',coverYaw:yaw+Math.atan2(lateral,5.4)};
-  });
+// Windows on every facade, then four inboard positions for the relief file.
+// Work from fixed local stations so the two watches cannot claim one place.
+function roomStations(b) {
+  if (b.kind==='bunker') return casemate;
+  const points=[];
+  if (b.kind==='windmill') {
+    for (const [n,r] of [[16,3.34],[8,1.78]]) for(let i=0;i<n;i++) {
+      const a=(i+.5)*Math.PI*2/n;
+      points.push([Math.cos(a)*r,Math.sin(a)*r]);
+    }
+    return points;
+  }
+  const w=b.width*.5-1.32,d=b.depth*.5-1.32;
+  for (const sign of [-1,1]) {
+    for (let i=0;i<6;i++) points.push([(i/2.5-1)*w,sign*(d-(i%2)*.18)]);
+    for (let i=0;i<4;i++) points.push([sign*(w-(i%2)*.18),(i/2.5-.6)*d]);
+    for (const other of [-1,1]) points.push([sign*(w-1.55),other*(d-1.5)]);
+  }
+  return points;
 }
 
 // In the simulator rotY is a positive turn from +X towards +Z.
 export function windowSlots(b, yaw, count, unitId, firstYaw=yaw) {
-  if (b.kind==='bunker') return bunkerSlots(b,yaw,count,unitId,firstYaw);
   if (b.kind==='fob') return postSlots(b,yaw,count,unitId);
-  const r = b.rotY || 0;
-  const a = yaw + r;
-  const side = Math.abs(Math.sin(a)) > Math.abs(Math.cos(a));
-  const sign = Math.sign(side ? Math.sin(a) : Math.cos(a));
-  const across = (side ? b.depth : b.width) / 2;
-  const forward = (side ? b.width : b.depth) / 2;
-  const perRow = Math.min(5, Math.ceil(count / (count > 5 ? 2 : 1)));
-  const second = unitId && b.garrisonIds?.indexOf(unitId) === 1;
-  const places = [];
-  for (let i=0;i<count;i++) {
-    const row = Math.floor(i/perRow);
-    const cols = Math.min(perRow, count-row*perRow);
-    const lateral = (i%perRow-(cols-1)/2)*Math.min(2.45,(across-1.4)*2/Math.max(1,cols-1));
-    const depth = forward - 1.5 - 1.62*row - (second ? 2.9 : 0);
-    let x = side ? depth*sign : lateral;
-    let z = side ? lateral : depth*sign;
-    if (b.kind==='windmill') {
-      const k = Math.min(1,3.42/Math.hypot(x,z));
-      x *= k; z *= k;
-    }
-    const dx=x*Math.cos(r)-z*Math.sin(r),dz=x*Math.sin(r)+z*Math.cos(r);
-    const drift=Math.atan2(dx*Math.cos(yaw)-dz*Math.sin(yaw),10);
-    places.push({x:b.x+dx,z:b.z+dz,coverQuality:'high',coverYaw:yaw+drift});
+  const r=b.rotY || 0, c=Math.cos(r), s=Math.sin(r);
+  const second=unitId && b.garrisonIds?.indexOf(unitId)===1;
+  const rank = angle => {
+    const x=Math.sin(angle+r),z=Math.cos(angle+r);
+    return (a,b)=>(b[0]-a[0])*x+(b[1]-a[1])*z;
+  };
+  const stations = roomStations(b).slice().sort(rank(second ? firstYaw : yaw));
+  if (second) {
+    stations.splice(0,12);
+    stations.sort(rank(yaw));
   }
-  return places;
+  return stations.slice(0,count).map(([x,z])=>{
+    const dx=x*c-z*s,dz=x*s+z*c;
+    // Keep the ordered sector while assigning flank guards their own arcs.
+    const lateral=dx*Math.cos(yaw)-dz*Math.sin(yaw);
+    const fan=Math.atan2(lateral,b.kind==='bunker' ? 5.4 : Math.max(8,b.width*.56));
+    return {x:b.x+dx,z:b.z+dz,coverQuality:'high',coverYaw:yaw+fan};
+  });
 }
 
 // Deliberately ignore enemy reservation lists and unseen occupants. A hostile
@@ -127,9 +112,12 @@ export function buildingLabel(b, intel, assault=false) {
   const status = progress !== null ? 'CLEARING ' + Math.floor(progress*100) + '%' :
     assault ? 'ASSAULT' : enemy ? 'HOSTILE · X TO CLEAR' :
     inside + '/' + GARRISON_CAPACITY + ' TEAMS' + (reserved ? ' · +' + reserved + ' EN ROUTE' : '');
-  const damage = b.kind==='bunker' && b.maxHp>0 && Number.isFinite(b.hp)
-    ? ' · Structure '+Math.max(1,Math.round(100*b.hp/b.maxHp))+'%'
-    : b.state==='cutaway2' ? ' · DAMAGED' : '';
+  const stage=buildingDamageStage(b);
+  const label=['Intact','Light damage','Damaged','Critical','Destroyed'][stage];
+  const damage = b.maxHp>0 && Number.isFinite(b.hp)
+    ? ' · '+label+' · Structure '+Math.max(0,Math.round(100*buildingCondition(b)))+
+      '% · Cover '+Math.round(100*buildingProtection(b))+'%'
+    : stage ? ' · '+label.toUpperCase() : '';
   if (b.kind==='fob') return 'FOB · '+b.name+' · '+status+
     (!assault && !enemy && progress===null && inside+reserved<GARRISON_CAPACITY ? ' · Right-click to occupy' : '');
   const floor=b.stories>1 ? b.stories+' floors · ' : '';

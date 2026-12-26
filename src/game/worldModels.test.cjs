@@ -851,3 +851,26 @@ test('indoor stations keep individual arcs, postures, recoil and weapon checks t
   }
   r._syncUnits({units:[]});
 });
+
+test('dismounts spread from the friendly ramp without tracing an unseen enemy carrier', async () => {
+  const r=await rendererWithTroops();
+  r.timeScale=1;
+  r._populateVehicleVisual=()=>{}; // Only the hull transform matters for this test.
+  const s=createGameState({autoStartBattle:true,oreliaLoadout:['otf_rifle','otf_btr'],severiaLoadout:['sga_rifle','sga_ifv']});
+  const [unit,car,enemy,hidden]=s.units;
+  unit.carrierId=car.id;
+  enemy.carrierId=hidden.id;
+  r._syncUnits(s);
+  const own=r._unitRecords.get(unit.id), foe=r._unitRecords.get(enemy.id);
+  assert.equal(own.aboard,car.id);
+  assert.equal(foe.aboard,null);
+  assert.equal(own.root.visible,false);
+  for (const [u,v] of [[unit,car],[enemy,hidden]]) Object.assign(u,{carrierId:null,x:v.x,z:v.z+6,spottedByOrelia:true});
+  r._syncUnits(s);
+  assert.equal(own.soldierSlots.filter(m=>m.visible).length,12);
+  assert.equal(own.motion.filter(m=>m.leaving).length,12);
+  assert.ok(foe.root.visible && foe.motion.every(m=>!m.leaving));
+  for(let i=0;i<75;i++) r._animateFormation(own,1/30);
+  assert.ok(own.motion.every(m=>!m.leaving && Math.hypot(m.tx-m.x,m.tz-m.z)<.001));
+  r._syncUnits({units:[]});
+});

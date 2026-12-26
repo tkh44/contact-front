@@ -7,6 +7,38 @@ export function armorArc(target, x, z) {
   return facing >= Math.cos(Math.PI/6) ? 'front' : facing <= -Math.cos(Math.PI/6) ? 'rear' : 'side';
 }
 
+// Derived from the live hull so repairs immediately restore gun handling.
+export function vehicleCondition(u) {
+  if (u.hp<=0) return 'destroyed';
+  if (u.hp<=u.maxHp*.30) return 'critical';
+  return u.hp<=u.maxHp*.60 ? 'damaged' : 'operational';
+}
+
+// ERA blunts even a tandem charge, but cannot eat a specialist team's
+// entire missile rack. A carrier's smaller missile needs a flank or support.
+export function armorImpact(target,arc,source,pen,damage,screened,obliquity,topAttack) {
+  const tank=target.modelKey==='tank';
+  if (tank && source==='rocket') {
+    const amount=arc==='rear' ? 164 : arc==='side' ? (screened?84:126) : (screened?20:34);
+    return {amount,seconds:arc==='front'?1:arc==='side'?2:3};
+  }
+  const tandem=source==='atgm' && pen>=740;
+  const plate=topAttack ? Math.min(180,target.armor[arc]) : target.armor[arc];
+  if (screened) {
+    pen*=tandem ? .94 : .55;
+    damage*=tandem ? (topAttack ? .90 : .86) : .60;
+  }
+  if (pen<plate*obliquity) {
+    // A direct heavy hit can damage external gear through the glacis.
+    if (tank && (source==='gun_ap' || source==='atgm')) {
+      return {amount:Math.round(damage*.36),seconds:1};
+    }
+    return null;
+  }
+  const flank=arc==='rear' ? 1.45 : arc==='side' ? (tandem ? 1.34 : 1.2) : 1;
+  return {amount:Math.round(damage*flank),seconds:damage>=90 ? 2 : 0,penetrated:true};
+}
+
 export function assaultSeconds(unit) {
   return unit.variant === 'engineer' || unit.modelKey === 'breach' ? 2 : 3;
 }

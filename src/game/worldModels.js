@@ -2,12 +2,15 @@
 import * as THREE from 'three';
 import { finishEquipment } from './equipmentFinish.js';
 import { sensorParts, chassisParts, bustleParts } from './vehicleKits.js';
-import { parcels, orchardRows } from './farmland.js';
+import { orchardRows } from './farmland.js';
+import { clearPlantingSite, hedgeAt, hedgePlants } from './hedges.js';
 import { nearEarthwork } from './earthworks.js';
-import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
-import { INITIAL_BUILDINGS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
+import { mapId, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { INITIAL_FORESTS, INITIAL_PROPS, ROAD_SEGMENTS, getGroundElevationAt as ground,
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt } from './mapData.js';
 
+const siversk = mapId === 'siversk';
+const plantingMargin = 2.75;
 const TAU = Math.PI * 2;
 const { sin, cos } = Math;
 function randomStream(seed) {
@@ -316,7 +319,7 @@ function makeTree(pine) {
     const y = pine ? .22 + .78 * t : .31 + .66 * t;
     const root = stem(y);
     const reach = (.83 + .32 * rand()) * (pine ? 2.6 - 2.15 * t : 1.25 + 1.45 * sin(t * Math.PI));
-    const tint = new THREE.Color(pine ? 0x63785f : isOrchard ? 0x94ad5a : 0xb8a370).multiplyScalar((.72 + .48 * rand()) * (.62 + t * .58));
+    const tint = new THREE.Color(pine ? 0x63785f : isOrchard ? 0x94ad5a : siversk ? 0xaaa477 : 0xb8a370).multiplyScalar((.72 + .48 * rand()) * (.62 + t * .58));
     if (pine) {
       leaves.spray(root, a, reach, reach * .34, -.51 * reach, -.37 * reach, tint, rand() * .6 - .3);
     } else {
@@ -353,7 +356,7 @@ function mountainTree(evergreen, map) {
         if (cos(angle) < -.3 && rand() < .4) continue;
         const base = leader(.19 + .81 * t + .04 * rand());
         const reach = (2.8 - 2.32 * t) * (.74 + .43 * rand()) * (1 + .18 * sin(5 * tier));
-        const shade = new THREE.Color(0x557768).multiplyScalar(.52 + .65 * t + .35 * rand());
+        const shade = new THREE.Color(siversk ? 0x64735a : 0x557768).multiplyScalar(.52 + .65 * t + .35 * rand());
         crown.spray(base, angle, reach, .45 * reach, -.92 * reach + .95 * t,
           -.57 * reach, shade, rand() * .72 - .36);
       }
@@ -371,7 +374,7 @@ function mountainTree(evergreen, map) {
         const angle = a + side * .77;
         const tip = fork.clone().add(new THREE.Vector3(cos(angle) * reach * .72, .45 + rand(), sin(angle) * reach * .72));
         trunk.stem(fork, tip, .082, .018, bark, 3);
-        const shade = new THREE.Color(isOrchard ? 0x9fb969 : 0xb69968).multiplyScalar(.54 + .6 * t + .45 * rand());
+        const shade = new THREE.Color(isOrchard ? 0x9fb969 : siversk ? 0x9e945f : 0xb69968).multiplyScalar(.54 + .6 * t + .45 * rand());
         for (let j = 0; j < 4; j++) {
           const length = 1.24 + rand() * .86;
           crown.spray(tip, angle + j * 1.59, length, .79 + .42 * rand(), 1.58 + rand(),
@@ -424,8 +427,13 @@ export function createWoodlandKit() {
   map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;
   const birch = makeTree(false), pine = makeTree(true);
-  return { birch, pine, hemlock: mountainTree(true, pine.map), maple: mountainTree(false, birch.map),
-    snag: shatteredTree(),
+  const hemlock = mountainTree(true, pine.map), maple = mountainTree(false, birch.map);
+  const snag = shatteredTree();
+  for (const asset of [birch, pine, hemlock, maple, snag]) {
+    asset.radius = horizontalRadius(asset.crown || asset.trunk);
+  }
+  return { birch, pine, hemlock, maple, shrub: shrubGeometry(false), scrub: shrubGeometry(true),
+    snag,
     bark: new THREE.MeshLambertMaterial({ vertexColors: true, map }) };
 }
 
@@ -454,7 +462,16 @@ export function placeTrees(kit, group, placements, canopy, stand) {
       map: asset.map, vertexColors: true, alphaTest: .36, side: THREE.DoubleSide
     }), trees.length);
     const dummy = new THREE.Object3D();
-    trees.forEach(({x, z, w, h, angle, tint}, i) => {
+    trees.forEach((tree, i) => {
+      const { x, z, angle, tint } = tree;
+      // Narrow young trees beside roads and porches. The reserved footprint
+      // includes the tips of the widest sprays even after species substitution.
+      const reach = asset.radius * tree.w;
+      if (!isLaurelGate && reach > plantingMargin && !clearPlantingSite(x, z, reach)) {
+        tree.w *= plantingMargin / reach;
+        tree.h *= .82;
+      }
+      const { w, h } = tree;
       dummy.position.set(x, ground(x, z) - .06, z);
       dummy.rotation.y = angle;
       dummy.scale.set(w, h, w);
@@ -474,59 +491,114 @@ export function placeTrees(kit, group, placements, canopy, stand) {
   }
 }
 
-function clearSite(x, z) {
-  if (nearEarthwork(x,z,1)) return false;
-  if (Math.abs(x) > 478 || Math.abs(z) > 318) return false;
-  if (!['field', 'urban', 'forest'].includes(getTerrainTypeAt(x, z))) return false;
-  if (INITIAL_BUILDINGS.some(b => Math.abs(x - b.x) < b.width / 2 + 3 && Math.abs(z - b.z) < b.depth / 2 + 3)) return false;
-  return !INITIAL_PROPS.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.radius + 2) ** 2);
+function horizontalRadius(geometry) {
+  const p = geometry.attributes.position;
+  let radius = 0;
+  for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)));
+  return radius;
 }
 
-// Field margins are generated independently from the playable forest volumes.
-// Each bush has its own irregular branching pattern, baked into spatial batches.
-export function buildHedgerows(kit, group) {
-  const rand = randomStream(23819);
-  const sectors = new Map();
-  const colors = isOrchard ? [0x819747,0x97a34d,0x647733,0x697d40,0x9c933a,0x506535] : [0x79803c,0xa3893c,0x686c34,0x947135,0x8b7e48,0x616432];
-  for (const [cx, cz, width, depth, a] of parcels) {
-    for (let edge = 0; edge < 4; edge++) {
-      if (rand() < .39) continue;
-      const side = edge < 2, length = side ? depth : width;
-      const sign = edge % 2 ? -1 : 1;
-      for (let start = rand()*7; start < length-6; start += 9 + rand()*17) {
-        const count = 3 + Math.floor(rand()*9);
-        const hue = new THREE.Color(colors[Math.floor(rand()*colors.length)]);
-        for (let i = 0; i < count && start + i*1.25 < length-3; i++) {
-          const t = start + i*1.25 - length/2;
-          const offset = sign*(1.15 + rand()*1.65);
-          const u = side ? sign*width/2+offset : t, v = side ? t : sign*depth/2+offset;
-          const x = cx + u*cos(a) - v*sin(a), z = cz + u*sin(a) + v*cos(a);
-          if (!clearSite(x,z) || getTerrainTypeAt(x,z) !== 'field' || ground(x,z) < 1.6) continue;
-          const key = Math.floor(x/170) + '/' + Math.floor(z/170);
-          if (!sectors.has(key)) sectors.set(key, new BranchMesh());
-          const mesh = sectors.get(key);
-          const root = new THREE.Vector3(x, ground(x,z)-.04, z);
-          const radius = .46 + rand()*.75;
-          const tint = hue.clone().multiplyScalar(.8 + rand()*.52);
-          for (let n = 0; n < 13; n++) {
-            const top = n > 8;
-            mesh.spray(root, n*2.4 + rand()*.51, radius*(top ? .62 : 1.19),
-              radius*(.44 + .37*rand()), radius*(top ? 1.57 : 1.08) + .18*rand(),
-              radius*(top ? .32 : .63), tint, rand()-.5);
-          }
-        }
-      }
-    }
+// A dark skirt, spreading middle branches and upright shoots share the
+// birch cutout. One unit of radial reach and height per planted stool.
+function shrubGeometry(scrub) {
+  const mesh = new BranchMesh(), rand = randomStream(6317);
+  const root = new THREE.Vector3();
+  const count = scrub ? 9 : 12;
+  for (let i = 0; i < count; i++) {
+    const low = i < count * .4, high = i >= count * .75;
+    const reach = (low ? .88 : high ? .43 : .72) * (.91 + .09 * rand());
+    const width = low ? .46 : high ? .38 : .54;
+    const tint = new THREE.Color().setScalar(low ? .59 : high ? 1.16 : .93);
+    root.y = low ? .04 : high ? .33 : .18;
+    mesh.spray(root, i * 2.4 + rand() * .35, reach, width,
+      low ? 1.05 : high ? .98 : 1.24, low ? .76 : high ? .31 : .71, tint, rand() * .54 - .27);
   }
-  const foliage = new THREE.MeshLambertMaterial({
+  const geometry = mesh.geometry();
+  geometry.computeBoundingBox();
+  const scale = 1 / horizontalRadius(geometry);
+  return geometry.scale(scale, 1 / geometry.boundingBox.max.y, scale);
+}
+
+const shrubTints = isOrchard
+  ? [0x819747,0x97a34d,0x647733,0x697d40,0x9c933a,0x506535]
+  : [0x768044,0x8a8047,0x596339,0x948153,0x747447,0x515c39];
+
+function plantShrubs(kit, group, plants, hedge) {
+  const sectors = new Map();
+  const material = new THREE.MeshLambertMaterial({
     vertexColors:true, side:THREE.DoubleSide, alphaTest:.31, map:kit.birch.map
   });
-  for (const mesh of sectors.values()) {
-    const hedge = new THREE.Mesh(mesh.geometry(), foliage);
-    hedge.name = 'field-margin';
-    hedge.castShadow = hedge.receiveShadow = true;
-    group.add(hedge);
+  const dummy = new THREE.Object3D(), tint = new THREE.Color();
+  for (const plant of plants) {
+    const key = Math.floor(plant.x / 240) + 4 * Math.floor(plant.z / 160);
+    if (!sectors.has(key)) sectors.set(key, []);
+    sectors.get(key).push(plant);
   }
+  for (const batch of sectors.values()) {
+    const mesh = new THREE.InstancedMesh(hedge ? kit.shrub : kit.scrub, material, batch.length);
+    mesh.name = hedge ? 'field-margin' : 'understory';
+    mesh.castShadow = hedge;
+    mesh.receiveShadow = true;
+    batch.forEach(({ x, z, radius, height, tone }, i) => {
+      dummy.position.set(x, ground(x,z) - .04, z);
+      dummy.rotation.y = x * 7.13 + z * 3.71;
+      dummy.scale.set(radius, height, radius);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, tint.setHex(shrubTints[tone]).multiplyScalar(.94 + .16 * sin(x * 3 + z)));
+    });
+    group.add(mesh);
+  }
+}
+
+// Keep gates and firing positions identical to the simulation on every map.
+export function buildHedgerows(kit, group) {
+  plantShrubs(kit, group, hedgePlants, true);
+}
+
+// Irregular colonies of low growth along the margins and in canopy gaps.
+// Batch across stands and leave the low layer out of the canopy fade scans.
+function addUnderstory(kit, group, screens) {
+  const plants = [];
+  function thicket(x, z, rand) {
+    const tone = Math.floor(rand() * shrubTints.length);
+    const count = 3 + Math.floor(rand() * 5);
+    const angle = rand() * TAU;
+    for (let i = 0; i < count; i++) {
+      const a = angle + i * 2.4, r = Math.sqrt(i) * (1 + rand());
+      const px = x + cos(a) * r, pz = z + sin(a) * r;
+      const radius = .62 + rand() * .97, height = .38 + rand() * .84;
+      if (!clearPlantingSite(px, pz, plantingMargin) || hedgeAt(px, pz, radius + 2)) continue;
+      plants.push({ x:px, z:pz, radius, height, tone });
+    }
+  }
+  for (const f of INITIAL_FORESTS) {
+    if (f.kind === 'orchard') continue;
+    const rand = randomStream(34277 + f.x * 47 + f.z * 853);
+    for (let i = 0; i < f.radius * .94; i++) {
+      const a = rand() * TAU, r = f.radius * (.51 + .58 * Math.sqrt(rand()));
+      thicket(f.x + cos(a) * r, f.z + sin(a) * r, rand);
+    }
+  }
+  if (siversk) {
+    // Broken drifts behind the riverfront hedges. Grow outwards from the
+    // shared line, keeping its gaps and both infantry firing strips visible.
+    const bank = randomStream(1597);
+    for (const h of hedgePlants) {
+      if (h.z < -65 || h.z > -48 || Math.abs(h.x) > 195 || bank() > .26) continue;
+      const offset = (bank() < .5 ? -1 : 1) * (4.6 + 1.5 * bank());
+      thicket(h.x + h.nx * offset, h.z + h.nz * offset, bank);
+    }
+  }
+  const rand = randomStream(38147);
+  for (const { trees } of screens) {
+    for (const tree of trees) {
+      if (tree.h < .5 || rand() < .33) continue;
+      const a = rand() * TAU;
+      thicket(tree.x + 2.9 * cos(a), tree.z + 2.9 * sin(a), rand);
+    }
+  }
+  plantShrubs(kit, group, plants, false);
 }
 
 export function buildWoodland(kit, group, f, canopy) {
@@ -536,6 +608,7 @@ export function buildWoodland(kit, group, f, canopy) {
     // Low, open fruit trees let players see the avenues between rows. Small
     // variations in crown height and rotation avoid a cloned silhouette.
     for (const { x, z } of orchardRows(f)) {
+      if (!clearPlantingSite(x, z, plantingMargin)) continue;
       const tree = treePlacement(x, z, rand, 0);
       tree.w = .76 + rand() * .15;
       tree.h = .39 + rand() * .084;
@@ -567,19 +640,26 @@ export function buildWoodland(kit, group, f, canopy) {
   for (let i = 0; i < f.radius ** 2 * .23; i++) {
     const angle = rand() * TAU, radius = f.radius * Math.sqrt(rand());
     const x = f.x + cos(angle) * radius, z = f.z + sin(angle) * radius;
-    if (!clearSite(x, z) || trees.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 13.5)) continue;
+    const edge = THREE.MathUtils.smoothstep(radius / f.radius, .66, 1);
+    const exposure = edge * (.62 + .38 * sin(angle * 6 + f.z * .1));
+    if (rand() < exposure * .55 || !clearPlantingSite(x, z, plantingMargin) ||
+        trees.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 13.5)) continue;
     const patch = .16 * sin(x * .155 + z * .064) + .15 * cos(z * .227 - x * .052);
     const tree = treePlacement(x, z, rand, (ridge ? .73 : .33) + patch);
     const maturity = .99 + .11 * sin(x * .104 - z * .15) + .08 * cos(z * .24);
-    tree.h *= maturity * (ridge ? 1.18 : 1.07);
-    tree.w *= maturity * (tree.species === 'pine' ? 1.53 : 1.36);
+    tree.h *= maturity * (ridge ? 1.18 : 1.07) * (1 - exposure * .41);
+    tree.w *= maturity * (tree.species === 'pine' ? 1.53 : 1.36) * (1 - exposure * .26);
     trees.push(tree);
   }
   placeTrees(kit, group, trees, canopy, f);
 }
 
-const needleTints = [0xdce6df, 0xeae9b7, 0xb9d0c1, 0xfff8bd, 0xcddcb2, 0xb0c4b3];
-const leafTints = [0xf5e9d0, 0xe5c9b9, 0xfff3df, 0xcedabe, 0xd7b59a, 0xaac3a1, 0xe9dcb4];
+const needleTints = siversk
+  ? [0xdedcc5, 0xe0e1bc, 0xb7c3b9, 0xf4e9bd, 0xc7cfb4, 0xaab8b2]
+  : [0xdce6df, 0xeae9b7, 0xb9d0c1, 0xfff8bd, 0xcddcb2, 0xb0c4b3];
+const leafTints = siversk
+  ? [0xd2d4ad, 0xb7be9b, 0xdbceae, 0xabb998, 0xf4c18d, 0x9baa91, 0xdcc591]
+  : [0xf5e9d0, 0xe5c9b9, 0xfff3df, 0xcedabe, 0xd7b59a, 0xaac3a1, 0xe9dcb4];
 function treePlacement(x, z, rand, pineChance) {
   const pine = rand() < pineChance;
   const h = .64 + rand() * .61;
@@ -601,14 +681,14 @@ export function buildWorldDressing(kit, group) {
     if (!batches.has(key)) batches.set(key, { trees: [], pieces: [] });
     return batches.get(key);
   };
-  const cluster = (x, z, count) => {
+  const cluster = (x, z, count, random = rand, pineChance = .27) => {
     for (let i = 0; i < count; i++) {
-      const a = rand() * TAU, r = Math.sqrt(rand()) * 13;
+      const a = random() * TAU, r = Math.sqrt(random()) * 13;
       const tx = x + cos(a) * r, tz = z + sin(a) * r;
       const { trees } = sector(tx, tz);
-      if (!clearSite(tx, tz) || getTerrainTypeAt(tx, tz) === 'forest' ||
+      if (!clearPlantingSite(tx, tz, plantingMargin) || hedgeAt(tx, tz, 2) || getTerrainTypeAt(tx, tz) === 'forest' ||
         trees.some(p => (p.x - tx) ** 2 + (p.z - tz) ** 2 < 21)) continue;
-      const tree = treePlacement(tx, tz, rand, .27);
+      const tree = treePlacement(tx, tz, random, pineChance);
       tree.h *= .88;
       trees.push(tree);
     }
@@ -634,6 +714,41 @@ export function buildWorldDressing(kit, group) {
       [85, 255], [-103, 213], [-209, 263], [236, 217], [-291, 194]]) cluster(x, sign * z, 11);
   }
 
+  if (siversk) {
+    // Broadleaf pockets on the backs of the waterfront lots. Break the
+    // line at the ramp and leave views through the narrow northern gardens.
+    const bank = randomStream(99243);
+    for (const [x, z] of [
+      [-212,-62], [-181,-63], [-127,-60], [-99,-59], [-42,-59],
+      [39,-53], [69,-47], [115,-62], [144,-53], [161,-52],
+      [-200,39], [-132,42], [-54,55], [51,58], [104,62], [178,68], [211,69]
+    ]) cluster(x, z, 15, bank, 0);
+
+    // Market Stores and Riverside Laundry, between the cart gates and
+    // the corners of the shops. Keep the stalls and doorways in view.
+    for (const [x, z] of [[-131,-89.5], [-124,-88.5], [72,-88.5], [96.5,-95], [98,-89]]) {
+      if (!clearPlantingSite(x, z, plantingMargin)) continue;
+      const tree = treePlacement(x, z, bank, 0);
+      tree.h = .67 + bank() * .36;
+      tree.w = .78 + bank() * .24;
+      sector(x, z).trees.push(tree);
+    }
+
+    // A few missing trees interrupt three old rows west of Birch Lane.
+    const orchard = randomStream(77213);
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < 6; i++) {
+        const x = -185 + row * 7.7 + orchard() - .5;
+        const z = 140 + i * 6.2 + orchard() - .5;
+        if (orchard() < .16 || !clearPlantingSite(x, z, 3.5) || hedgeAt(x, z, 3)) continue;
+        const tree = treePlacement(x, z, orchard, 0);
+        tree.h = .37 + orchard() * .12;
+        tree.w = .63 + orchard() * .21;
+        sector(x, z).trees.push(tree);
+      }
+    }
+  }
+
   const dummy = new THREE.Object3D();
   function piece(x, y, z, w, h, d, color, yaw = 0, tilt = 0) {
     dummy.position.set(x, y, z);
@@ -657,7 +772,7 @@ export function buildWorldDressing(kit, group) {
       const z = seg.z1 + (seg.z2 - seg.z1) * t - side * sin(yaw) * (seg.halfWidth + 2.4);
       // Keep service poles outside the initial armour lanes. Different
       // custom loadouts use the shoulder as well as the road itself.
-      if (!clearSite(x, z) || (Math.abs(x)<33 && Math.abs(z)>176)) {
+      if (!clearPlantingSite(x, z, 1) || (Math.abs(x)<33 && Math.abs(z)>176)) {
         previous = null;
         continue;
       }
@@ -694,7 +809,7 @@ export function buildWorldDressing(kit, group) {
     for (const [x, start, bays] of paddocks) {
       for (let i = 0; i < bays; i++) {
         const z = sign * (start + i * 2.65);
-        if (rand() < .13 || !clearSite(x, z)) continue;
+        if (rand() < .13 || !clearPlantingSite(x, z, 1)) continue;
         const y = ground(x, z);
         piece(x, y + .52, z, .17, 1.22, .16, 0x634e39, 0, (rand() - .5) * .16);
         if (i === bays - 1) continue;
@@ -774,22 +889,6 @@ export function buildWorldDressing(kit, group) {
   const screens = [];
   for (const {trees, pieces} of batches.values()) {
     if (trees.length) {
-      const understory = [];
-      for (const tree of trees) {
-        const count = 1 + Math.floor(rand() * 4);
-        for (let i = 0; i < count; i++) {
-          const angle = rand() * TAU, r = 1.05 + rand() * 4.15;
-          const x = tree.x + r * cos(angle), z = tree.z + r * sin(angle);
-          if (!clearSite(x, z)) continue;
-          const sapling = rand() < .24;
-          understory.push({
-            x, z, angle, species: sapling && rand() < .25 ? 'pine' : 'birch',
-            w: .18 + .28 * rand(), h: sapling ? .27 + .19 * rand() : .068 + .095 * rand(),
-            tint: new THREE.Color([0xe5f1ce, 0xcebe98, 0xdeddb9, 0xb6d0b7][Math.floor(rand() * 4)])
-          });
-        }
-      }
-      trees.push(...understory);
       const canopyMeshes = [];
       placeTrees(kit, group, trees, canopyMeshes);
       screens.push({ trees, canopyMeshes, faded: false });
@@ -803,6 +902,7 @@ export function buildWorldDressing(kit, group) {
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
+  addUnderstory(kit, group, screens);
   return screens;
 }
 

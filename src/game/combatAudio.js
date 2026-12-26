@@ -8,6 +8,8 @@ export const SOUND_RATE = 32000;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const TAU = Math.PI * 2;
 const valleyReports = new Set(['heavy', 'collapse', 'cannon', 'fieldgun']);
+const burstReports = new Set(['rifle', 'mg', 'autocannon']);
+const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'armor_pen']);
 const impactPoint = ev => ({
   x: ev.toX ?? ev.targetX ?? ev.x ?? ev.fromX ?? 0,
   z: ev.toZ ?? ev.targetZ ?? ev.z ?? ev.fromZ ?? 0
@@ -15,6 +17,7 @@ const impactPoint = ev => ({
 const durations = {
   tube: .93, fieldgun: 1.35, rifle: .65, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
   heavy: 2.14, medium: 1.65, collapse: 2.31, steel: .38, grit: .19, smoke: .72,
+  chip: .27, splash: .39, shell_pass: .31, incoming: .19, cookoff: 1.88, battle_tail: 2.32,
   motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
   breeze: 3.7, river: 4.1, orchard: 3.7, lark: 1.35,
   whistle: .82, firecrackle: 2.6, armor_pen: .72, valley_echo: 1.85,
@@ -24,13 +27,13 @@ const durations = {
 // Each layer is either a band of noise, or a damped mechanical resonance.
 // Cutoffs, attack and decay are in Hz and seconds. Reflections are delayed
 // copies of the original impulse, which keeps them coherent with the report.
-export function synthesizeSound(kind, variation = 0, distant = false) {
+export function synthesizeSound(kind, variation = 0, distant = false, destination) {
   const n = Math.ceil(durations[kind] * SOUND_RATE);
-  const pcm = new Float32Array(n);
+  const pcm = destination ?? new Float32Array(n);
   let seed = 0x120f2c + variation * 131 + kind.charCodeAt(0);
   const rand = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    return (seed >>> 0) / 4294967296;
   };
   const pole = hz => 1 - Math.exp(-TAU * hz / SOUND_RATE);
   const layer = (start, level, low, high, decay, attack = .0004) => {
@@ -73,7 +76,24 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
       pcm[first+i] += level * Math.sin(phase) * Math.min(1,t/a) * (1-t)**2;
     }
   }
-  if (kind === 'whistle') {
+  if (kind === 'battle_tail') {
+    // A diffuse return from the far ridge. No discrete muzzle transients.
+    layer(0, .52, 58, 235, .76, .14);
+    for (let t = .04; t < 1.58; t += .19 + rand() * .32) {
+      layer(t, (.46 + rand() * .47) * (1 - .46 * t), 115, 470 + rand() * 390, .18, .045);
+      layer(t + .083, .45 * (1 - .46 * t), 54, 175, .31, .095);
+    }
+  } else if (kind === 'incoming') {
+    // Terminal rush for resolved mortar hits. Swell right into the blast.
+    layer(0, .52, 430, 2900, .48, .166);
+    layer(.072, .6, 155, 1240, .28, .104);
+    let phase = 0;
+    for (let i = 0; i < n; i++) {
+      const u = i / n;
+      phase += TAU * (1280 + 85 * variation - 905 * u * u) / SOUND_RATE;
+      pcm[i] += .31 * u * u * Math.sin(phase);
+    }
+  } else if (kind === 'whistle') {
     // Unlike a muzzle sweep, the falling tone swells as the shell approaches.
     layer(0, .31, 600, 2800, 1.6, .65);
     layer(.43, .23, 600, 1650, .52, .29);
@@ -125,20 +145,28 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
     for (let i = 0; i < n; i++) pcm[i] *= clamp((.212 - i / SOUND_RATE) / .012, 0, 1);
     layer(.217, .67, 495, 3280, .005);
     ring(.218, .21, 625, .006);
+  } else if (kind === 'shell_pass') {
+    layer(0, 1.2, 620, 8600, .004, .00008);
+    sweep(.001, .96, 560, 89, .122);
+    layer(.005, .83, 125, 1160, .044, .003);
+    layer(.022, .53, 390, 3150, .055, .014);
+    sweep(.014, .28, 1480 + 90 * variation, 344, .156, .006, 31);
   } else if (kind === 'crack') {
     // A nearly instantaneous pressure reversal followed by the passing wake.
     layer(0, .98, 1460, 13200, .002, .00008);
     layer(.0018, .63, 380, 4100, .005);
     layer(.002, .30, 1150, 7600, .021, .003);
-    layer(.009, .27, 240, 980, .029, .006);
-    sweep(.001, .35, 2500, 555, .054, .001, 90);
+    layer(.009, .35, 240, 980, .032, .006);
+    layer(.021 + rand() * .012, .27, 710, 3900, .019, .004);
+    sweep(.001, .35, 2180 + variation * 267, 555, .054, .001, 90);
   } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon', 'rocket'].includes(kind)) {
     if (kind === 'rifle') {
       // Dry leading snap, expanding gas, extractor, then closure of the bolt.
       layer(0, 1.22, 2450, 12300, .0035, .00008);
       layer(.0009, .75, 620, 5800, .01);
       layer(.0014, .72, 104, 987, .029);
-      sweep(.001, .69, 390, 106, .081);
+      sweep(.001, .78, 365 + 23 * variation, 101, .091);
+      layer(.004, .57, 86, 245, .038, .003);
       layer(.021, .24, 1800, 6500, .003);
       layer(.053, .29, 835, 4550, .004);
       ring(.053, .12, 1510, .006);
@@ -149,7 +177,8 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
       layer(0, 1.02, 960, 10500, .005, .00009);
       layer(.0008, .83, 240, 2300, .014);
       layer(.002, .81, 78, 412, .023);
-      sweep(.001, .58, 238, 91, .074);
+      sweep(.001, .72, 215 + 16 * variation, 82, .082);
+      layer(.005, .62, 68, 204, .029, .001);
       ring(.003, .26, 490, .012);
       layer(.018, .26, 1090, 6700, .006);
       ring(.021, .14, 1940, .009);
@@ -176,7 +205,8 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
       // breech clunk belong to the shooter, loose earth belongs to the hit.
       layer(0, 1.13, 560, 8850, .011, .00008);
       layer(.001, .83, 140, 1360, .039);
-      sweep(.002, .95, 164, 39, .235, .003);
+      sweep(.002, 1.12, 151 + 12 * variation, 39, .254, .003);
+      layer(.013, .64, 63, 155, .112, .009);
       layer(.006, .95, 38, 203, .092);
       layer(.052, .35, 60, 774, .27, .023);
       layer(.097, .19, 380, 2100, .099, .046);
@@ -186,7 +216,8 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
     } else if (kind === 'autocannon') {
       layer(0, 1, 635, 5770, .007, .00012);
       layer(.002, .63, 97, 1190, .036);
-      sweep(.002, .67, 257, 81, .115);
+      sweep(.002, .83, 231 + 17 * variation, 72, .126);
+      layer(.006, .69, 58, 213, .049, .002);
       ring(.018, .29, 375, .014);
       layer(.022, .42, 610, 3250, .018);
       layer(.032, .22, 93, 643, .14, .011);
@@ -205,7 +236,31 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
         pcm[i] += level * pcm[i - offset];
       }
     }
-  } else if (['heavy', 'medium', 'collapse'].includes(kind)) {
+  } else if (kind === 'cookoff') {
+    // Torn hull and thrown fittings, then ammunition igniting in pockets.
+    layer(0, .98, 115, 2170, .043);
+    sweep(.003, 1.08, 212, 43, .31);
+    layer(.008, .86, 42, 271, .24, .01);
+    for (const hz of [269, 593, 1140, 2130]) ring(.006, .26, hz, .066 + .06 * rand());
+    for (let t = .21; t < 1.41; t += .18 + .43 * rand()) {
+      layer(t, .73, 82, 483, .088);
+      layer(t, .65, 820, 5100, .012);
+      for (let j = 0; j < 4; j++) ring(t + rand() * .17, .19, 530 + rand() * 2050, .032);
+    }
+  } else if (kind === 'collapse') {
+    // Fracture, floor drops of increasing mass, then masonry settling.
+    layer(0, .92, 325, 3700, .023);
+    layer(.012, .46, 155, 1280, .41);
+    layer(.075, .57, 42, 218, .62, .2);
+    for (const t of [.07, .26 + .08 * rand(), .54 + .16 * rand()]) {
+      layer(t, .86 + .42 * t, 39, 279, .145, .008);
+      layer(t + .018, .53, 190, 1860, .114, .012);
+    }
+    for (let i = 0; i < 53; i++) {
+      const t = .13 + rand() ** 1.33 * 1.93;
+      layer(t, (.18 + rand() * .31) * (1 - t * .32), 224, 1340 + rand() * 3200, .006 + rand() * .029);
+    }
+  } else if (kind === 'heavy' || kind === 'medium') {
     const scale = kind === 'medium' ? .76 : 1;
     layer(0, .87, 270, 6100, .016);
     layer(.003, .78, 85, 830, .085);
@@ -215,8 +270,8 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
     layer(.04 + rand() * .03, .33, 210, 1870, .12, .008);
     layer(.09 + rand() * .12, .32, 56, 211, .17, .013);
     // Loose stones and spall arrive after the pressure wave.
-    for (let i = 0; i < (kind === 'collapse' ? 39 : 13); i++) {
-      const t = .10 + rand() ** 1.45 * (kind === 'collapse' ? 1.44 : .62);
+    for (let i = 0; i < 13; i++) {
+      const t = .10 + rand() ** 1.45 * .62;
       layer(t, .06 + rand() * .11, 220, 1130 + rand() * 2600, .011 + rand() * .025);
     }
   } else if (kind === 'steel') {
@@ -224,10 +279,27 @@ export function synthesizeSound(kind, variation = 0, distant = false) {
     layer(.002, .59, 140, 880, .042);
     for (const f of [485, 817, 1331, 2316, 3261]) ring(rand() * .004, .17, f, .032 + rand() * .044);
     sweep(.009, .47, 2150, 690, .11, .003, 36);
+  } else if (kind === 'splash') {
+    layer(0, .81, 158, 1020, .034);
+    layer(.004, .64, 1380, 7600, .062, .008);
+    for (let i = 0; i < 11; i++) {
+      const t = .045 + rand() * .23;
+      layer(t, .21, 760, 5200, .007);
+      sweep(t, .13, 440 + rand() * 400, 1610, .021);
+    }
+  } else if (kind === 'chip') {
+    layer(0, 1.15, 1740, 10400, .005, .00008);
+    layer(.001, .75, 320, 1910, .017);
+    for (let i = 0; i < 8; i++) {
+      const t = .012 + .16 * rand() ** 2;
+      layer(t, .36 - t, 940, 5900, .008);
+      ring(t, .18, 980 + 1900 * rand(), .007);
+    }
   } else if (kind === 'grit') {
     layer(0, .86, 510, 4600, .012);
     layer(.011, .52, 185, 1460, .024);
-    layer(.046, .24, 820, 4100, .016);
+    layer(.043 + .012 * rand(), .24, 820, 4100, .016);
+    layer(.002, .56, 109, 478, .021);
   } else if (kind === 'smoke') {
     layer(0, 1, 120, 810, .029);
     layer(.041, .25, 1250, 4600, .19, .044);
@@ -330,7 +402,9 @@ export class CombatAudio {
     this._disposed = false;
     this._running = false;
     this._buffers = new Map();
+    this._lastVariant = new Map();
     this._active = new Set();
+    this._units = new Map();
     this._movement = new Map();
     this._wreckMap = new Map();
     this._fireAt = 0;
@@ -404,15 +478,21 @@ export class CombatAudio {
     if (Number.isFinite(x)) this.listenerX = x;
     if (Number.isFinite(z)) this.listenerZ = z;
     if (Number.isFinite(height)) this.listenerHeight = Math.max(20, height);
-    if (Number.isFinite(yaw)) this.listenerYaw = yaw;
+    if (Number.isFinite(yaw) && yaw !== this.listenerYaw) {
+      this.listenerYaw = yaw;
+      this._cos = Math.cos(yaw);
+      this._sin = Math.sin(yaw);
+    }
   }
 
   _space(pos, range) {
     if (!pos) return { dist: 0, pan: 0, volume: 1 };
     const dx = pos.x - this.listenerX, dz = pos.z - this.listenerZ;
-    const right = dx * Math.cos(this.listenerYaw) - dz * Math.sin(this.listenerYaw);
+    const right = dx * this._cos - dz * this._sin;
     const dist = Math.hypot(dx, dz, this.listenerHeight * .36);
-    const pan = clamp(right / Math.max(25, this.listenerHeight * .66), -.90, .90);
+    // Preserve bearing downrange instead of pinning an entire flank to one ear.
+    const width = Math.max(25, this.listenerHeight * .66);
+    const pan = right / Math.sqrt(width * width + dist * dist * 1.24);
     return { dist, pan, volume: Math.max(0, 1 - dist / range) ** 1.65 };
   }
 
@@ -431,6 +511,7 @@ export class CombatAudio {
     this._active.clear();
     this._stopFire();
     this._movement.clear();
+    this._units.clear();
     this._lastPlayed.clear();
     this._windAt = this._birdAt = this._quietAt = 0;
     if (!this.ctx) return;
@@ -443,12 +524,15 @@ export class CombatAudio {
     // Preserve four slots for commands and warning signals even under a barrage.
     if (!(level > .001) || this._active.size >= (radio ? 36 : priority ? 32 : 28)) return;
     const ctx = this.ctx;
-    const variant = Math.floor(Math.random() * 3);
-    const key = kind + variant + (distant ? 'far' : 'near');
+    const bank = kind + (distant ? 'far' : 'near');
+    const last = this._lastVariant.get(bank);
+    const variant = last === undefined ? Math.floor(Math.random() * 3)
+      : (last + 1 + Math.floor(Math.random() * 2)) % 3;
+    this._lastVariant.set(bank, variant);
+    const key = bank + variant;
     if (!this._buffers.has(key)) {
-      const samples = synthesizeSound(kind, variant, distant);
-      const buffer = ctx.createBuffer(1, samples.length, SOUND_RATE);
-      buffer.getChannelData(0).set(samples);
+      const buffer = ctx.createBuffer(1, Math.ceil(durations[kind] * SOUND_RATE), SOUND_RATE);
+      synthesizeSound(kind, variant, distant, buffer.getChannelData(0));
       this._buffers.set(key, buffer);
     }
     const source = ctx.createBufferSource();
@@ -480,23 +564,31 @@ export class CombatAudio {
 
   _report(kind, pos, level, range, count = 1, interval = 0, delay = 0) {
     const { dist, pan, volume } = this._space(pos, range);
-    const gap = kind === 'cannon' || kind === 'heavy' ? .15 : kind === 'mg' ? .21 : count > 1 ? .093 : .063;
+    const gap = kind === 'cannon' || kind === 'heavy' ? .15 : kind === 'mg' ? .21 :
+      this._active.size >= 24 && impactReports.has(kind) ? .13 : count > 1 ? .093 : .063;
     if (volume < .006 || !this._allow(kind, gap)) return;
     const distant = dist > 125;
     const arrival = delay + Math.min(.37, dist / 640);
-    const heavy = ['heavy', 'medium', 'collapse', 'cannon'].includes(kind);
+    const priority = (dist < 80 && impactReports.has(kind)) || (dist < 210 &&
+      (valleyReports.has(kind) || kind === 'medium' || kind === 'cookoff' ||
+       kind === 'armor_pen' || kind === 'incoming' || kind === 'whistle'));
     const rate = .945 + Math.random() * .11;
+    let when = arrival;
     for (let i = 0; i < count; i++) {
-      const when = arrival + i * interval * (.96 + Math.random() * .08);
-      this._play(kind, level * volume * (i ? .84 : 1), pan, when,
-        rate * (.97 + Math.random() * .06), distant, heavy);
+      if (i) when += interval * (.96 + Math.random() * .08);
+      this._play(kind, level * volume * (i ? .76 + Math.random() * .16 : 1), pan, when,
+        rate * (.97 + Math.random() * .06), distant, priority);
+    }
+    if (distant && burstReports.has(kind) && volume > .033 && this._allow('battle_tail', 1.36)) {
+      this._play('battle_tail', level * volume * .27, -pan * .38, arrival + .19, rate);
     }
     if (valleyReports.has(kind) && dist > 85 && volume >= .04) {
       const opposite = clamp(-pan * .55 + (pan >= 0 ? -.18 : .18), -.85, .85);
       this._play('valley_echo', level * volume * .22, opposite,
         arrival + .24 + Math.min(.45, dist / 520), rate, true);
     }
-    if (!pos || volume < .13 || level < .28) return;
+    if (!pos || volume < .13 || level < .28 || this._active.size >= 28 ||
+        impactReports.has(kind) || kind === 'cookoff') return;
     // Hard surfaces return a short, lateral reflection. Open fields decay
     // into the much quieter, diffuse tail already baked into each report.
     const wall = INITIAL_BUILDINGS.find(b =>
@@ -521,13 +613,13 @@ export class CombatAudio {
     if (this.ctx) this._quietAt = this.ctx.currentTime + 5;
     if (caliber === 'building') this._report('collapse', pos, .81, 565, 1, 0, .16);
     else if (caliber === 'heavy') this._report('heavy', pos, .94, 725, 1, 0, .054 + flight);
-    else this._report('medium', pos, .68, 490, 1, 0, .048);
+    else this._report('medium', pos, .68, 490, 1, 0, .048 + flight);
   }
 
   playAtgmLaunch(pos) { this._report('rocket', pos, .58, 460); }
 
-  playRicochet(pos, era = false) {
-    this._report('steel', pos, era ? .46 : .32, 330, 1, 0, .045);
+  playRicochet(pos, era = false, flight = 0) {
+    this._report('steel', pos, era ? .46 : .32, 330, 1, 0, .045 + flight);
     if (era) this.playExplosion(pos, 'medium');
   }
 
@@ -576,36 +668,100 @@ export class CombatAudio {
       cue === 'select' ? 0 : .012, .96 + Math.random() * .08, false, true);
   }
 
-  _flyby(ev) {
+  _visible(unit) {
+    return !unit.carrierId && (unit.faction === this._faction ||
+      (this._faction === 'orelia' ? unit.spottedByOrelia : unit.spottedBySeveria));
+  }
+
+  _audibleEvent(ev) {
+    // Read live spotting flags. Several ticks may run between movement updates.
+    // World impacts are public, but a cookoff identifies the victim, while
+    // the event faction identifies the attacker. Match the actual wreck.
+    if (ev.kind === 'vehicle_cookoff' && ev.unitId == null) {
+      for (const u of this._units.values()) {
+        if (u.isVehicle && (u.alive === false || u.destroyed) && u.x === ev.x && u.z === ev.z &&
+            this._visible(u)) return true;
+      }
+      return false;
+    }
+    if (ev.unitId != null) {
+      const unit = this._units.get(ev.unitId);
+      if (unit) return this._visible(unit);
+    }
+    if (!ev.faction || ev.faction === this._faction) return true;
+    return ev.type === 'EXPLOSION' || ev.type === 'BUILDING_DAMAGED' || ev.type === 'BUILDING_RUBBLED' ||
+      ev.type === 'SMOKE_POP' || ev.type === 'VL_CAPTURED' || ev.type === 'OFFMAP_INCOMING' ||
+      ev.type === 'INCOMING_SHELL' || ev.type === 'MORTAR_INCOMING';
+  }
+
+  _closestPass(ev, best) {
     // Project the view center onto the finite shot, excluding muzzle and
     // impact. Never fabricate an incoming round from an off-screen extension.
     const dx = ev.toX - ev.fromX, dz = ev.toZ - ev.fromZ;
     const length = Math.hypot(dx,dz);
-    if (!(length > 36)) return;
+    if (!(length > 36)) return best;
     const x = this.listenerX - ev.fromX, z = this.listenerZ - ev.fromZ;
     const along = (x*dx + z*dz) / length;
-    if (along <= 14 || along >= length-8) return;
+    if (along <= 14 || along >= length-8) return best;
     const near = Math.abs(x*dz - z*dx) / length;
+    if (near >= (best?.near ?? 29)) return best;
+    const across = (dx*this._cos - dz*this._sin) / length;
+    const side = (across*along - (x*this._cos-z*this._sin)) / 31;
+    return { near, along, across, side, caliber: ev.caliberMm };
+  }
+
+  _flyby({ near, along, across, side, caliber }) {
     const level = Math.max(0, 1-near/29) * clamp(1.2-this.listenerHeight/330, .12, 1);
     if (level < .085 || !this._allow('pass', .126)) return;
-    const right = Math.cos(this.listenerYaw), forward = Math.sin(this.listenerYaw);
-    const across = (dx*right - dz*forward) / length;
-    const side = (across*along - (x*right-z*forward)) / 31;
     const pan = offset => clamp(side + across*offset,-.90,.90);
-    this._play('crack', level * (ev.caliberMm === 30 ? .32 : .26), pan(-.66),
-      along/890, .89 + Math.random()*.18, false, true, pan(.83));
+    const shell = caliber >= 30;
+    const rate = (caliber === 125 ? .78 : .93) + Math.random() * .14;
+    this._play(shell ? 'shell_pass' : 'crack', level * (shell ? .36 : .28), pan(-.66),
+      along / (caliber === 125 ? 990 : 890), rate, false, true, pan(.83));
+  }
+
+  _impact(target, caliber, travel) {
+    if (this._active.size >= 32) return;
+    const surface = getTerrainTypeAt(target.x, target.z);
+    const impact = surface === 'bridge' ? 'steel' : surface === 'water' || surface === 'ford' ? 'splash'
+      : surface === 'asphalt' || surface === 'urban' || surface === 'cobblestone' ? 'chip' : 'grit';
+    this._report(impact, target, caliber === 125 ? .4 : caliber >= 30 ? .26 : .19,
+      caliber === 125 ? 285 : 154, 1, 0, travel);
   }
 
   consumeEvents(events) {
     if (!this.ctx || !this._running || this.muted || !events?.length || this._disposed) return;
     // A muzzle event and a tracer normally describe the same shot. The muzzle
     // knows the firing weapon (MG, RPG), the tracer supplies the impact point.
-    const flashed = new Set(events.filter(e => e?.type === 'MUZZLE_FLASH').map(e => e.unitId));
+    const ordered = [], flashed = new Set();
+    let flights, armorFlights, pass, impact, closest = 154 ** 2;
+    for (const e of events) {
+      if (!e || !this._audibleEvent(e)) continue;
+      ordered.push(e);
+      if (e.type === 'MUZZLE_FLASH') flashed.add(e.unitId);
+      if (e.type !== 'TRACER' || !(e.caliberMm <= 30 || e.caliberMm === 125) ||
+          !Number.isFinite(e.toX) || !Number.isFinite(e.toZ) ||
+          !Number.isFinite(e.fromX) || !Number.isFinite(e.fromZ)) continue;
+      pass = this._closestPass(e, pass);
+      if (e.caliberMm >= 30 && e.hit && e.unitId != null) {
+        (armorFlights ??= new Map()).set(e.unitId,
+          Math.hypot(e.toX-e.fromX, e.toZ-e.fromZ) / (e.caliberMm === 125 ? 990 : 890));
+      }
+      if (e.caliberMm === 125) {
+        (flights ??= new Map()).set(e.toX + ',' + e.toZ, Math.hypot(e.toX-e.fromX, e.toZ-e.fromZ) / 990);
+      } else {
+        // Rank impacts independently of muzzle distance. Only the closest
+        // needs a terrain query, even when a whole platoon fires at once.
+        const d = (e.toX-this.listenerX) ** 2 + (e.toZ-this.listenerZ) ** 2;
+        if (d < closest) { closest = d; impact = e; }
+      }
+    }
+    if (!ordered.length) return;
     // The nearest report gets the first slot in its category. Never reorder
     // the simulation's event list, which is also consumed by the renderer.
     const distanceSq = e => ((e.fromX ?? e.x ?? 0) - this.listenerX) ** 2 +
                             ((e.fromZ ?? e.z ?? 0) - this.listenerZ) ** 2;
-    const ordered = events.filter(Boolean).sort((a, b) => distanceSq(a) - distanceSq(b));
+    ordered.sort((a, b) => distanceSq(a) - distanceSq(b));
     for (const ev of ordered) {
       const pos = { x: ev.fromX ?? ev.x ?? 0, z: ev.fromZ ?? ev.z ?? 0 };
       switch (ev.type) {
@@ -617,15 +773,37 @@ export class CombatAudio {
         case 'EXPLOSION': {
           // The simulation resolves a tank round on the same tick. Separate
           // the impact by the flight time of its own tracer, even in a volley.
-          const trace = ev.kind === 'tank_he' && events.find(e => e?.type === 'TRACER' &&
-            e.caliberMm === 125 && e.toX === ev.x && e.toZ === ev.z);
-          const flight = trace ? Math.hypot(ev.x-trace.fromX, ev.z-trace.fromZ) / 990 : 0;
+          let flight = ev.kind === 'tank_ap' || ev.kind === 'tank_he' || ev.kind === 'vehicle_cookoff'
+            ? flights?.get(ev.x + ',' + ev.z) ?? 0 : 0;
+          if (ev.kind === 'vehicle_cookoff') {
+            this._report('cookoff', pos, .83, 540, 1, 0, flight + .118);
+            this._quietAt = this.ctx.currentTime + 5;
+            break;
+          }
+          if (ev.kind === 'tank_ap') {
+            // Only misses strike the terrain. Hits already emit hull damage or a bounce.
+            if (ev.radius < 3) this._impact(pos, 125, flight);
+            break;
+          }
+          if (ev.kind === 'mortar_he') {
+            // Use the resolved hit. A launch-time wall clock would drift
+            // when the player changes simulation speed or pauses.
+            this._report('incoming', pos, .24, 260);
+            flight = .119;
+          }
           this.playExplosion(pos, ev.caliberMm >= 110 || ev.radius >= 11 ? 'heavy' : 'medium', flight);
           break;
         }
+        case 'BUILDING_DAMAGED':
+          this._report('chip', pos, .19 + .09 * clamp(ev.stage || 1, 1, 3), 265, 1, 0, .17);
+          break;
+        case 'HULL_DAMAGE':
+          if (ev.amount > 0) this._report('armor_pen', pos, clamp(.21 + ev.amount * .002, .23, .54),
+            395, 1, 0, armorFlights?.get(ev.attackerId) ?? flights?.get(ev.x + ',' + ev.z) ?? 0);
+          break;
         case 'BUILDING_RUBBLED': this.playExplosion(pos, 'building'); break;
         case 'ERA_BLAST': this.playRicochet(pos, true); break;
-        case 'RICOCHET': this.playRicochet(pos); break;
+        case 'RICOCHET': this.playRicochet(pos, false, armorFlights?.get(ev.attackerId)); break;
         case 'ATGM_LAUNCH': this.playAtgmLaunch(pos); break;
         case 'SMOKE_POP': this.playSmokePop(pos); break;
         case 'MUZZLE_FLASH':
@@ -637,14 +815,6 @@ export class CombatAudio {
             else if (/autocannon|30mm|ifv|btr/.test(weapon)) this.playGunfire(pos, 'autocannon');
             else if (/cannon|125|tank|shell/.test(weapon)) this.playGunfire(pos, 'cannon');
             else this.playGunfire(pos, weapon === 'mg' ? 'mg' : 'rifle');
-          }
-          if (ev.type === 'TRACER' && ev.caliberMm <= 30 && Number.isFinite(ev.toX) && Number.isFinite(ev.toZ)) {
-            this._flyby(ev);
-            const target = { x: ev.toX, z: ev.toZ };
-            const surface = getTerrainTypeAt(target.x, target.z);
-            const impact = surface === 'bridge' ? 'steel' : 'grit';
-            const travel = Math.hypot(pos.x - target.x, pos.z - target.z) / 890;
-            this._report(impact, target, ev.caliberMm === 30 ? .24 : .16, 154, 1, 0, travel);
           }
           break;
         }
@@ -663,6 +833,9 @@ export class CombatAudio {
         case 'VL_CAPTURED': this.playRadioClick('alert'); break;
       }
     }
+    if (pass) this._flyby(pass);
+    if (impact) this._impact({ x: impact.toX, z: impact.toZ }, impact.caliberMm,
+      Math.hypot(impact.toX-impact.fromX, impact.toZ-impact.fromZ) / 890);
   }
 
   resetWrecks() {
@@ -734,10 +907,12 @@ export class CombatAudio {
     }
     const candidates = [];
     const wrecks = new Map();
+    this._faction = faction;
+    this._units.clear();
     for (const unit of units || []) {
       if (!unit) continue;
-      const spotted = faction === 'orelia' ? unit.spottedByOrelia : unit.spottedBySeveria;
-      if (unit.faction !== faction && !spotted) continue;
+      this._units.set(unit.id, unit);
+      if (!this._visible(unit)) continue;
       if (unit.isVehicle && (unit.alive === false || unit.destroyed)) {
         const firstSeenAt = this._wreckMap.get(unit.id)?.firstSeenAt ?? now;
         wrecks.set(unit.id, { firstSeenAt, x: unit.x, z: unit.z });
@@ -801,6 +976,7 @@ export class CombatAudio {
     this._detachRadio?.();
     this._detach();
     this._buffers.clear();
+    this._lastVariant.clear();
     if (this.ctx) this.ctx.close().catch(() => {});
     this.ctx = null;
   }

@@ -1,5 +1,9 @@
 // Each document owns one immutable map, including offline builds. The CLI
 // keeps its original Siversk default so older audit and replay fixtures work.
+// Replays contain orders. A different order interpreter or starting roster
+// cannot reconstruct the same match, even if the JSON format is unchanged.
+export const RULESET_VERSION = 3;
+
 function initialMap() {
   if (typeof window === 'undefined') {
     const map = typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP;
@@ -14,7 +18,8 @@ function initialMap() {
   try {
     const previous = window.localStorage.getItem(key);
     if (previous === 'axle' || previous === 'orchard' || previous === 'siversk' || previous === 'laurelgate') return previous;
-    if (window.localStorage.getItem('contact-front.siversk.solo.1')) return 'siversk';
+    if (window.localStorage.getItem('contact-front.siversk.solo.' + RULESET_VERSION) ||
+        window.localStorage.getItem('contact-front.siversk.solo.1')) return 'siversk';
   } catch { /* Private browsing and local files may deny storage. */ }
   return 'orchard';
 }

@@ -1,6 +1,41 @@
 import { nearEarthwork } from './earthworks.js';
 import { parcels } from './farmland.js';
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, mapId } from './scenario.js';
+import { hedgeAt } from './hedges.js';
+import { nearRoad, yards } from './yardArt.js';
+
+// A short bonnet, narrow front wheels and a canvas sun roof distinguish
+// parked civilian tractors from the playable armoured vehicles at map scale.
+export function farmTractor(beam, paint) {
+  const steel = 0x494439, tire = 0x282722, cream = 0xb49e76;
+  beam(0,.83,0,.89,.48,3.86,steel);
+  beam(0,.48,-1.9,.26,.78,.22,steel);
+  beam(0,.3,-2.12,.23,.14,.67,steel);
+  beam(0,1.34,1.03,1.29,.94,2.33,paint);
+  beam(0,1.35,2.21,1.15,.75,.08,steel);
+  beam(0,.79,2.35,1.77,.2,.23,steel);
+  for (let i=0; i<6; i++) beam(0,1.08+i*.106,2.26,.91,.042,.04,0x84796a);
+  beam(.44,2.23,.65,.135,1.52,.135,steel,0,0,true);
+  beam(.44,2.98,.65,.25,.09,.26,steel,.24);
+  beam(0,1.42,-.9,.83,.18,.71,tire);
+  beam(0,1.73,-1.22,.83,.67,.15,tire,-.16);
+  beam(0,1.79,-.22,.45,.086,.45,steel,.49,0,true);
+  beam(0,1.49,-.09,.095,.62,.095,steel,-.45);
+  for (const s of [-1,1]) {
+    for (const [z,r,spacing,w] of [[-1.16,.93,1.08,.49],[1.53,.56,.97,.32]]) {
+      beam(s*spacing,r-.02,z,r*2,w,r*2,tire,0,Math.PI/2,true);
+      beam(s*(spacing+w/2),r-.02,z,r*1.18,.091,r*1.18,cream,0,Math.PI/2,true);
+      beam(s*(spacing+w/2+.06),r-.02,z,r*.59,.115,r*.59,paint,0,Math.PI/2,true);
+    }
+    beam(s*1.04,1.97,-1.14,.7,.13,1.66,paint);
+    beam(s*.78,1.06,-.19,.63,.11,.53,steel);
+    for (const z of [-1.69,-.06]) beam(s*.7,2.16,z,.085,1.97,.085,steel);
+    beam(s*.66,1.55,2.12,.235,.14,.235,cream,Math.PI/2,0,true);
+    beam(s*.67,1.17,-2.02,.28,.15,.105,0x963920);
+  }
+  beam(0,3.18,-.88,1.91,.16,2.04,cream,.046);
+  beam(0,3.28,-.88,1.53,.08,1.66,paint,.046);
+}
 
 // Rural set dressing only. Each implement is a single reusable, vertex-painted
 // mesh. Placement follows the field rows and never enters the navigation data.
@@ -145,15 +180,29 @@ export function addFarmProps(THREE, worldGroup, map) {
     p(cube, 0xddc498, 0, 1.38, .156, .29, .099, .025);
   });
 
+  const siversk = mapId === 'siversk';
+  if (siversk) model('tractor', p => {
+    farmTractor((x,y,z,w,h,d,color,pitch=0,roll=0,round=false) =>
+      p(round ? tube : cube,color,x,y,z,w,h,d,pitch,0,roll),0x925037);
+  });
+
+  const buildings = map.INITIAL_BUILDINGS.map(b => {
+    const angle = siversk ? b.rotY || 0 : 0;
+    const c = Math.abs(cos(angle)), s = Math.abs(sin(angle));
+    return {x:b.x,z:b.z,rx:(b.width*c+b.depth*s)/2,rz:(b.depth*c+b.width*s)/2};
+  });
   const placed = [];
   const stagingWidth = isAxle || isOrchard ? 137 : 76;
-  function place(name, x, z, angle, radius, scale = 1) {
+  function place(name, x, z, angle, radius, scale = 1, hitch = null) {
     const r = radius * scale;
+    if (siversk && (yards.some(([l,h,n,s]) => x>l-r && x<h+r && z>n-r && z<s+r) ||
+        (z>154-r && z<235+r && Math.abs(x+143+Math.max(0,z-199)*10/36)<4+r) ||
+        hedgeAt(x,z,r) || nearRoad(map,x,z,r,r,1))) return;
     if (nearEarthwork(x,z,r) || Math.abs(x) + r > 476 || Math.abs(z) + r > 316 ||
         (Math.abs(x) < stagingWidth + r && Math.abs(z) > map.SETUP_ZONES.orelia.minZ - r) || ground(x,z) < 1.7) return;
-    if (map.INITIAL_BUILDINGS.some(b => Math.abs(b.x-x) < b.width/2+r+2 && Math.abs(b.z-z) < b.depth/2+r+2) ||
+    if (buildings.some(b => Math.abs(b.x-x)<b.rx+r+2 && Math.abs(b.z-z)<b.rz+r+2) ||
         map.INITIAL_PROPS.some(p => (p.x-x)**2 + (p.z-z)**2 < (p.radius+r+2)**2) ||
-        placed.some(p => (p.x-x)**2 + (p.z-z)**2 < (p.r+r+.33)**2)) return;
+        placed.some(p => p!==hitch && (p.x-x)**2 + (p.z-z)**2 < (p.r+r+.33)**2)) return;
     for (const [dx,dz] of [[0,0],[r,0],[-r,0],[0,r],[0,-r]]) {
       if (map.getTerrainTypeAt(x+dx, z+dz) !== 'field') return;
     }
@@ -165,7 +214,18 @@ export function addFarmProps(THREE, worldGroup, map) {
     transform.scale.setScalar(scale);
     transform.updateMatrix();
     models.get(name).instances.push({ matrix: transform.matrix.clone(), tint: .76 + random() * .35 });
-    placed.push({ x,z,r });
+    const footprint = {x,z,r};
+    placed.push(footprint);
+    return footprint;
+  }
+  // Leave a pair of working implements at the field headlands, out of the
+  // turning court. Place these before hay so the drawbars have a clear run.
+  if (siversk) {
+    for (const [x,z,a] of [[-129,197,-.09],[168,178,.06],[-102,113,1.48],[395,210,-1.61]]) {
+      const tractor = place('tractor',x,z,a,2.94);
+      // Only the tow vehicle may overlap the drawbar clearance circle.
+      if (tractor) place('grain-trailer',x+sin(a)*6.28,z-cos(a)*6.28,a,4.13,1,tractor);
+    }
   }
   for (const [i, [cx,cz,w,d,angle,crop]] of parcels.entries()) {
     const c = cos(angle), s = sin(angle);

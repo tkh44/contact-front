@@ -2,7 +2,7 @@
 // projection so camera controls, hit tests and the normal HUD remain aligned.
 import {
   MAP_BOUNDS, SETUP_ZONES, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
-  INITIAL_PROPS, getElevationAt, getRiverZCenter, getRiverHalfWidth
+  INITIAL_PROPS, PONTOON_BOUNDS, getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
@@ -171,7 +171,7 @@ function drawTerrain(ctx, owner, project, W, H) {
       path([...bank(1,pad), ...bank(-1,pad).reverse()], fill, '#dce1bb36');
     }
     box(-312,0,19,88,'#77847d',0,'#b3b297',.2);
-    for (let z=-32; z<=32; z+=16) box(-312,z,15,3,'#494e48',0,'#aeaa93',1);
+    for (let z=-32; z<=32; z+=16) box(-326,z,9,3,'#494e48',0,'#aeaa93',1);
   }
   for (const outer of [true, false]) for (const road of ROAD_SEGMENTS) {
     const {x1,z1,x2,z2,halfWidth,kind} = road;
@@ -198,6 +198,9 @@ function drawTerrain(ctx, owner, project, W, H) {
       ctx.setLineDash([]);
     }
   } else {
+    const {centerX, minX, maxX, minZ, maxZ, deckY} = PONTOON_BOUNDS;
+    box(centerX,(minZ+maxZ)/2,maxX-minX,maxZ-minZ,'#787964',0,'#f4db9e',deckY);
+    for (let z=minZ+4; z<maxZ; z+=8) box(centerX,z,maxX-minX,.72,'#3a413d',0,null,deckY);
     // Deck, girders and their cast shadows.
     box(3,3,21,92,'#1e333b90',0,null,0);
     box(0,0,20,92,'#4d5657',0,'#d1c9aa',4.5);

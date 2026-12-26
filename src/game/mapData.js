@@ -38,6 +38,14 @@ export const BRIDGE_BOUNDS = Object.freeze({
   southEntryZ: 54
 });
 
+// The engineers' ribbon bridge sits low on the eastern bend. Unlike the
+// permanent span, its approaches are dirt and it carries no capture flag.
+export const PONTOON_BOUNDS = Object.freeze({
+  id: 'east_pontoon', name: 'Pine Ridge Pontoon', centerX: 276,
+  minX: 269, maxX: 283, minZ: -40, maxZ: 48, deckY: 1.1,
+  northEntryZ: -50, southEntryZ: 58
+});
+
 export const FORD_BOUNDS = Object.freeze({
   id: 'western_ford',
   name: 'Western Ruined Rail Trestle Ford',
@@ -51,7 +59,7 @@ export const FORD_BOUNDS = Object.freeze({
   southEntryZ: 52
 });
 
-export const CROSSINGS = isLaurelGate ? laurelGate.crossings : inland ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS]);
+export const CROSSINGS = isLaurelGate ? laurelGate.crossings : inland ? Object.freeze([]) : Object.freeze([BRIDGE_BOUNDS, FORD_BOUNDS, PONTOON_BOUNDS]);
 export const RIVER_POLYLINE = isLaurelGate ? laurelGate.riverPolyline : null;
 export const RIDGE_TRAILS = isLaurelGate ? laurelGate.ridgeTrails : Object.freeze([]);
 export const LANDMARKS = isLaurelGate ? laurelGate.landmarks : null;
@@ -137,21 +145,52 @@ export const INITIAL_VLS = customMap ? customMap.objectives : Object.freeze([
     id: 'vl6',
     name: 'Ruined Rail Trestle',
     x: -312,
-    z: 8,
-    points: 15,
-    value: 15,
-    radius: 28
+    z: 0,
+    points: 20,
+    value: 20,
+    radius: 34
+  }),
+  Object.freeze({
+    id: 'vl7',
+    name: 'Birch Lane Farm',
+    x: -143,
+    z: 159,
+    points: 25,
+    value: 25,
+    radius: 35
   })
 ]);
 
-// 14 tactical structures across Map 01
+// The railway quarter forms a chain of positions from the ford to the
+// main square. Keep the lane between each pair open for infantry and armor.
+const townLots = [
+  ['points', 'Switchman’s House', -289, -110],
+  ['coal', 'Coal Yard Office', -252, -121],
+  ['depot', 'Platform Flats', -214, -170, true],
+  ['stock', 'Stockyard House', -207, -128],
+  ['bakery', 'Bakery Row', -162, -104],
+  ['clinic', 'District Clinic', -160, -172, true],
+  ['station', 'Old Station Road', -116, -190],
+  ['shop', 'Market Stores', -107, -96],
+  ['school', 'Schoolhouse', -47, -183],
+  ['exchange', 'Exchange House', -23, -122],
+  ['green', 'Green Lane', 27, -119],
+  ['laundry', 'Riverside Laundry', 82, -103],
+  ['brewery', 'Brewery Flats', 75, -173, true],
+  ['gardens', 'Garden Street', 107, -127],
+  ['gate', 'Ridge Toll Cottage', 129, -104],
+  ['rail', 'Southern Rail Cabin', -284, 122],
+  ['pump', 'Pumping Station', 246, 73]
+];
+
+
 export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze([
   Object.freeze({
     id: 'bldg_apt_sq_west',
     name: 'Town Square West Flats',
     kind: 'apartment',
     x: -116,
-    z: -150,
+    z: -166,
     width: 28,
     depth: 16,
     height: 14,
@@ -166,8 +205,8 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     id: 'bldg_apt_sq_north',
     name: 'Town Square North Flats',
     kind: 'apartment',
-    x: -76,
-    z: -178,
+    x: -60,
+    z: -201,
     width: 28,
     depth: 16,
     height: 14,
@@ -183,7 +222,7 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     name: 'Town Square Overwatch Flats',
     kind: 'apartment',
     x: -50,
-    z: -130,
+    z: -123,
     width: 16,
     depth: 28,
     height: 14,
@@ -215,7 +254,7 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     name: 'North Ramp West Corner House',
     kind: 'house',
     x: -32,
-    z: -82,
+    z: -93,
     width: 14,
     depth: 12,
     height: 7.5,
@@ -231,7 +270,7 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     name: 'North Ramp East Corner House',
     kind: 'house',
     x: 32,
-    z: -80,
+    z: -94,
     width: 14,
     depth: 12,
     height: 7.5,
@@ -244,10 +283,10 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
   }),
   Object.freeze({
     id: 'bldg_house_street_w1',
-    name: 'lenina Street Townhouse 12',
+    name: 'Lenina Street Townhouse 12',
     kind: 'house',
     x: -164,
-    z: -136,
+    z: -131,
     width: 15,
     depth: 12,
     height: 7.5,
@@ -263,7 +302,7 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     name: 'Rail Spur Brick Cottage',
     kind: 'house',
     x: -216,
-    z: -104,
+    z: -109,
     width: 14,
     depth: 12,
     height: 7.5,
@@ -311,7 +350,7 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     name: 'Silo Weighbridge Annex',
     kind: 'house',
     x: 184,
-    z: 126,
+    z: 121,
     width: 16,
     depth: 12,
     height: 7.5,
@@ -358,40 +397,63 @@ export const INITIAL_BUILDINGS = customMap ? customMap.buildings : Object.freeze
     id: 'bldg_trestle_ruins',
     name: 'Collapsed Railway Trestle Piers',
     kind: 'trestle',
-    x: -312,
+    x: -326,
     z: 0,
-    width: 18,
+    width: 9,
     depth: 68,
-    height: 6.2,
+    height: 8.6,
     stories: 1,
     rotY: 0,
     cover: 0.56,
     maxHp: 500,
     garrisonable: false,
     passable: true
-  })
+  }),
+  ...townLots.map(([key, name, x, z, flats]) => Object.freeze({
+    id: 'bldg_' + (flats ? 'apt_' : 'house_') + key, name,
+    kind: flats ? 'apartment' : 'house', x, z, width: flats ? 28 : 14,
+    depth: flats ? 16 : 12, height: flats ? 14 : 7.5, stories: flats ? 4 : 2,
+    rotY: 0, cover: flats ? .85 : .72, maxHp: flats ? 320 : 185,
+    garrisonable: true, passable: false
+  }))
 ]);
 
 export const INITIAL_FORESTS = customMap ? customMap.forests : Object.freeze([
   // Northeast Pine & Birch Ridge
   Object.freeze({ id: 'forest_ne_crest', name: 'NE Pine Ridge Crest', x: 320, z: -162, radius: 46 }),
-  Object.freeze({ id: 'forest_ne_west', name: 'NE Ridge West Slope', x: 256, z: -136, radius: 40 }),
+  Object.freeze({ id: 'forest_ne_west', name: 'NE Ridge West Slope', x: 246, z: -133, radius: 32 }),
   Object.freeze({ id: 'forest_ne_east', name: 'NE Ridge East Woods', x: 382, z: -124, radius: 38 }),
   Object.freeze({ id: 'forest_ne_north', name: 'NE Ridge Rear Pines', x: 228, z: -194, radius: 34 }),
   // Southwest Birch Woods (flanking approach to Western Ford)
-  Object.freeze({ id: 'forest_sw_main', name: 'SW Birch Grove', x: -258, z: 128, radius: 42 }),
+  Object.freeze({ id: 'forest_sw_main', name: 'SW Birch Grove', x: -248, z: 130, radius: 21 }),
   Object.freeze({ id: 'forest_sw_bank', name: 'West Ford South Birches', x: -356, z: 92, radius: 34 }),
   Object.freeze({ id: 'forest_sw_south', name: 'SW Timber Stand', x: -214, z: 184, radius: 34 }),
   // Northwest Birch Copse
   Object.freeze({ id: 'forest_nw_bank', name: 'West Ford North Birches', x: -356, z: -94, radius: 34 }),
   Object.freeze({ id: 'forest_nw_rear', name: 'NW Rail Woods', x: -268, z: -168, radius: 34 }),
+  Object.freeze({ id: 'forest_sw_link', name: 'Freight Embankment', x: -253, z: 73, radius: 17 }),
+  Object.freeze({ id: 'forest_nw_link', name: 'Railway Cut', x: -239, z: -59, radius: 14 }),
+  Object.freeze({ id: 'forest_river_birches', name: 'Old Landing', x: 85, z: 69, radius: 12 }),
+  Object.freeze({ id: 'forest_ridgefoot', name: 'Black Pine Hollow', x: 188, z: -65, radius: 19 }),
+  Object.freeze({ id: 'forest_east_landing', name: 'Alder Point', x: 307, z: -58, radius: 21 }),
+  Object.freeze({ id: 'forest_millback', name: 'Mill Paddock', x: -174, z: 199, radius: 18 }),
   // Southeast Orchard Windbreak
-  Object.freeze({ id: 'forest_se_orchard1', name: 'SE Orchard Windbreak West', x: 244, z: 134, radius: 40 }),
-  Object.freeze({ id: 'forest_se_orchard2', name: 'SE Orchard Windbreak East', x: 322, z: 106, radius: 42 }),
+  Object.freeze({ id: 'forest_se_orchard1', name: 'SE Orchard Windbreak West', x: 239, z: 115, radius: 25 }),
+  Object.freeze({ id: 'forest_se_orchard2', name: 'SE Orchard Windbreak East', x: 327, z: 103, radius: 39 }),
   Object.freeze({ id: 'forest_s_silo_copse', name: 'Silo South Copse', x: 80, z: 162, radius: 28 })
 ]);
 
 export const INITIAL_PROPS = customMap ? customMap.props : Object.freeze([
+  ...[-1, 1].flatMap(side => [
+    ['sandbags', 263, 56, .18, .60, 2.2],
+    ['sandbags', 259, 57, -.28, .60, 2.2],
+    ['jersey', 286, 53, 1.20, .62, 2.2],
+    ['crates', 289, 64, .02, .45, 2.4],
+    ['wreck_truck', 295, 70, .84, .65, 3]
+  ].map(([kind, x, z, yaw, cover, radius], i) => Object.freeze({
+    id: `pontoon_${side}_${i}`, kind, x, z: z * side + 4,
+    rotY: side === 1 ? yaw : Math.PI - yaw, cover, radius
+  }))),
   // Field checkpoints. Leave both carriageways and deployment slots clear.
   ...[-1, 1].flatMap(side => [
     ['sandbags', -21, 217, .08, .60, 2.2],
@@ -403,8 +465,8 @@ export const INITIAL_PROPS = customMap ? customMap.props : Object.freeze([
     ['crates', -22, 252, .26, .45, 2.4],
     ['crates', 29, 218, -.14, .45, 2.4],
     ['wreck_truck', -32, 244.5, 1.15, .65, 3],
-    ['sandbags', 6.65, 51, -.23, .60, 2.2],
-    ['jersey', -7.0, 54, .18, .62, 2.2],
+    ['sandbags', 16, 54, -.23, .60, 2.2],
+    ['jersey', -18, 54, .18, .62, 2.2],
     ['wreck_truck', side === 1 ? -14.4 : 15.1, 64, -.72, .65, 3],
     ['sandbags', -12.1, 69, -.14, .60, 2.2]
   ].map(([kind, x, z, yaw, cover, radius], i) => Object.freeze({
@@ -426,8 +488,8 @@ export const INITIAL_PROPS = customMap ? customMap.props : Object.freeze([
   Object.freeze({ id: 'prop_jersey_sq_1', kind: 'jersey', x: -72, z: -112, rotY: 0.05, cover: 0.62, radius: 2.2 }),
 
   // Sandbag firing parapets
-  Object.freeze({ id: 'prop_sb_nb_1', kind: 'sandbags', x: -18, z: -74, rotY: 0, cover: 0.6, radius: 2.2 }),
-  Object.freeze({ id: 'prop_sb_nb_2', kind: 'sandbags', x: 18, z: -74, rotY: 0, cover: 0.6, radius: 2.2 }),
+  Object.freeze({ id: 'prop_sb_nb_1', kind: 'sandbags', x: -18, z: -68, rotY: 0, cover: 0.6, radius: 2.2 }),
+  Object.freeze({ id: 'prop_sb_nb_2', kind: 'sandbags', x: 22, z: -68, rotY: 0, cover: 0.6, radius: 2.2 }),
   Object.freeze({ id: 'prop_sb_south_1', kind: 'sandbags', x: -18, z: 72, rotY: Math.PI, cover: 0.6, radius: 2.2 }),
   Object.freeze({ id: 'prop_sb_south_2', kind: 'sandbags', x: 20, z: 72, rotY: Math.PI, cover: 0.6, radius: 2.2 }),
   Object.freeze({ id: 'prop_sb_ford_s1', kind: 'sandbags', x: -324, z: 50, rotY: Math.PI, cover: 0.6, radius: 2.2 }),
@@ -437,23 +499,23 @@ export const INITIAL_PROPS = customMap ? customMap.props : Object.freeze([
   Object.freeze({ id: 'prop_sb_silo_1', kind: 'sandbags', x: 120, z: 92, rotY: Math.PI, cover: 0.6, radius: 2.2 }),
   Object.freeze({ id: 'prop_sb_silo_2', kind: 'sandbags', x: 156, z: 90, rotY: Math.PI, cover: 0.6, radius: 2.2 }),
   Object.freeze({ id: 'prop_sb_ridge_1', kind: 'sandbags', x: 296, z: -136, rotY: 0.2, cover: 0.6, radius: 2.2 }),
-  Object.freeze({ id: 'prop_sb_sq_1', kind: 'sandbags', x: -88, z: -136, rotY: 0, cover: 0.6, radius: 2.2 }),
+  Object.freeze({ id: 'prop_sb_sq_1', kind: 'sandbags', x: -97, z: -132, rotY: 0, cover: 0.6, radius: 2.2 }),
 
   // Czech hedgehogs on riverbanks & bridge shoulders
   Object.freeze({ id: 'prop_hh_nb_w', kind: 'hedgehog', x: -14, z: -49, rotY: 0.4, cover: 0.32, radius: 1.6 }),
   Object.freeze({ id: 'prop_hh_nb_e', kind: 'hedgehog', x: 14, z: -49, rotY: 0.1, cover: 0.32, radius: 1.6 }),
   Object.freeze({ id: 'prop_hh_sb_w', kind: 'hedgehog', x: -14, z: 49, rotY: 0.3, cover: 0.32, radius: 1.6 }),
   Object.freeze({ id: 'prop_hh_sb_e', kind: 'hedgehog', x: 14, z: 49, rotY: 0.7, cover: 0.32, radius: 1.6 }),
-  Object.freeze({ id: 'prop_hh_ford_s', kind: 'hedgehog', x: -312, z: 46, rotY: 0.5, cover: 0.32, radius: 1.6 }),
-  Object.freeze({ id: 'prop_hh_ford_n', kind: 'hedgehog', x: -312, z: -46, rotY: 0.2, cover: 0.32, radius: 1.6 }),
+  Object.freeze({ id: 'prop_hh_ford_s', kind: 'hedgehog', x: -302, z: 46, rotY: 0.5, cover: 0.32, radius: 1.6 }),
+  Object.freeze({ id: 'prop_hh_ford_n', kind: 'hedgehog', x: -302, z: -46, rotY: 0.2, cover: 0.32, radius: 1.6 }),
 
   // Tactical Munitions & Supply Crates (enable automatic battlefield ammo scavenging!)
   Object.freeze({ id: 'prop_crates_nb', kind: 'crates', x: 20, z: -90, rotY: 0.15, cover: 0.45, radius: 2.4 }),
-  Object.freeze({ id: 'prop_crates_sq', kind: 'crates', x: -84, z: -154, rotY: -0.2, cover: 0.45, radius: 2.4 }),
+  Object.freeze({ id: 'prop_crates_sq', kind: 'crates', x: -101, z: -137, rotY: -0.2, cover: 0.45, radius: 2.4 }),
   Object.freeze({ id: 'prop_crates_sb', kind: 'crates', x: -20, z: 80, rotY: 0.3, cover: 0.45, radius: 2.4 }),
-  Object.freeze({ id: 'prop_crates_silo', kind: 'crates', x: 124, z: 128, rotY: -0.1, cover: 0.45, radius: 2.4 }),
-  Object.freeze({ id: 'prop_crates_ford', kind: 'crates', x: -292, z: 22, rotY: 0.4, cover: 0.45, radius: 2.4 }),
-  Object.freeze({ id: 'prop_crates_ridge', kind: 'crates', x: 306, z: -162, rotY: 0.0, cover: 0.45, radius: 2.4 })
+  Object.freeze({ id: 'prop_crates_silo', kind: 'crates', x: 117, z: 125, rotY: -0.1, cover: 0.45, radius: 2.4 }),
+  Object.freeze({ id: 'prop_crates_ford', kind: 'crates', x: -286, z: 56, rotY: 0.4, cover: 0.45, radius: 2.4 }),
+  Object.freeze({ id: 'prop_crates_ridge', kind: 'crates', x: 304, z: -170, rotY: 0.0, cover: 0.45, radius: 2.4 })
 ]);
 
 // Analytic road polylines for fast deterministic terrain queries & renderer/minimap hints
@@ -470,16 +532,22 @@ export const ROAD_SEGMENTS = customMap ? customMap.roads : Object.freeze([
   Object.freeze({ kind: 'cobblestone', halfWidth: 6.8, x1: -235, z1: -78, x2: 130, z2: -78 }),
   Object.freeze({ kind: 'cobblestone', halfWidth: 6.8, x1: -225, z1: -148, x2: 95, z2: -148 }),
   Object.freeze({ kind: 'cobblestone', halfWidth: 6.5, x1: -85, z1: -245, x2: -85, z2: -78 }),
-  Object.freeze({ kind: 'cobblestone', halfWidth: 6.0, x1: -185, z1: -148, x2: -185, z2: -78 }),
+  Object.freeze({ kind: 'cobblestone', halfWidth: 6.5, x1: -185, z1: -148, x2: -185, z2: -78 }),
   // North setup lateral road
   Object.freeze({ kind: 'asphalt', halfWidth: 6.5, x1: -320, z1: -235, x2: 260, z2: -235 }),
+  // Service loop through the rail quarter, and a rougher eastern bypass.
+  Object.freeze({ kind: 'cobblestone', halfWidth: 6.5, x1: -235, z1: -78, x2: -235, z2: -148 }),
+  Object.freeze({ kind: 'cobblestone', halfWidth: 6.5, x1: -235, z1: -148, x2: -225, z2: -148 }),
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: 276, z1: -40, x2: 276, z2: -143 }),
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: 276, z1: 48, x2: 281, z2: 150 }),
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: 281, z1: 150, x2: 220, z2: 235 }),
   // Mud roads / tank trails to Western Ford & Northeast Pine Ridge
   Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: -312, z1: 255, x2: -312, z2: 44 }),
   Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: -312, z1: -44, x2: -312, z2: -245 }),
-  Object.freeze({ kind: 'mud_road', halfWidth: 6.0, x1: -312, z1: -86, x2: -225, z2: -102 }),
-  Object.freeze({ kind: 'mud_road', halfWidth: 6.0, x1: 0, z1: -215, x2: 310, z2: -155 }),
-  Object.freeze({ kind: 'mud_road', halfWidth: 5.5, x1: 130, z1: -78, x2: 285, z2: -145 }),
-  Object.freeze({ kind: 'mud_road', halfWidth: 6.0, x1: 140, z1: 235, x2: 140, z2: 136 })
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: -312, z1: -86, x2: -235, z2: -102 }),
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: 94, z1: -235, x2: 310, z2: -155 }),
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: 130, z1: -78, x2: 285, z2: -145 }),
+  Object.freeze({ kind: 'mud_road', halfWidth: 6.5, x1: 140, z1: 235, x2: 140, z2: 136 })
 ]);
 
 function smoothstep(edge0, edge1, x) {
@@ -528,13 +596,20 @@ export function clampToSetupZone(faction, x, z) {
 export function getRiverZCenter(x) {
   if (isLaurelGate) return laurelGate.riverCenterZ(x);
   if (inland) return -2000;
-  return Math.sin((x / 312) * Math.PI) * 14.0;
+  // Inner bars pinch the channel, outer bends scour into the bank.
+  return Math.sin((x / 312) * Math.PI) * 14 + bankDetail(x) *
+    (3.4 * Math.sin(x * .052) + 1.65 * Math.sin(x * .117 + .65));
+}
+
+function bankDetail(x) {
+  return smoothstep(17, 48, Math.min(Math.abs(x), Math.abs(x + 312), Math.abs(x - 276)));
 }
 
 export function getRiverHalfWidth(x) {
   if (isLaurelGate) return laurelGate.riverHalfWidth(x);
   if (inland) return 0;
-  return 35.0 + 2.5 * Math.cos(x * 0.016);
+  return 35 + 2.5 * Math.cos(x * .016) + bankDetail(x) *
+    (3.25 * Math.cos(x * .067 + 1.3) + 1.55 * Math.cos(x * .134) - 2.85);
 }
 
 export function getRiverSample(x, z) {
@@ -551,7 +626,7 @@ export function getRiverSample(x, z) {
 export function getCrossingAt(x, z, kind = null, padLen = 0, padWid = 0) {
   if (isLaurelGate) return laurelGate.crossingAt(x, z, kind, padLen, padWid);
   if (inland) return null;
-  if ((!kind || kind === 'bridge') && isOnBridge(x, z)) return BRIDGE_BOUNDS;
+  if ((!kind || kind === 'bridge') && isOnBridge(x, z)) return x > 100 ? PONTOON_BOUNDS : BRIDGE_BOUNDS;
   if ((!kind || kind === 'ford') && isOnFord(x, z)) return FORD_BOUNDS;
   return null;
 }
@@ -559,6 +634,8 @@ export function getCrossingAt(x, z, kind = null, padLen = 0, padWid = 0) {
 export function isOnBridge(x, z) {
   if (isLaurelGate) return Boolean(laurelGate.crossingAt(x, z, 'bridge'));
   if (inland) return false;
+  if (x >= PONTOON_BOUNDS.minX && x <= PONTOON_BOUNDS.maxX &&
+      z >= PONTOON_BOUNDS.minZ && z <= PONTOON_BOUNDS.maxZ) return true;
   return (
     x >= BRIDGE_BOUNDS.minX &&
     x <= BRIDGE_BOUNDS.maxX &&
@@ -655,6 +732,14 @@ function naturalElevation(x,z) {
     }
   }
 
+  // Compact the banks up to the two pontoon landing aprons.
+  if (Math.abs(x - PONTOON_BOUNDS.centerX) < 14) {
+    const landing = Math.abs(z - 4);
+    const weight = (1 - smoothstep(7, 14, Math.abs(x - PONTOON_BOUNDS.centerX))) *
+      smoothstep(36, 41, landing) * (1 - smoothstep(47, 60, landing));
+    elev += weight * (PONTOON_BOUNDS.deckY - elev);
+  }
+
   // Bridge earthwork approach ramps leading smoothly up to 4.5m deck at Z = +-46
   if (Math.abs(x) <= 16 && Math.abs(z) >= 46 && Math.abs(z) <= 76) {
     const lat = 1 - smoothstep(10, 16, Math.abs(x));
@@ -673,7 +758,7 @@ export function getElevationAt(x, z) {
     return getGroundElevationAt(x, z);
   }
   if (isOnBridge(x, z)) {
-    return BRIDGE_BOUNDS.deckY;
+    return getCrossingAt(x, z).deckY;
   }
   return getGroundElevationAt(x, z);
 }

@@ -26,7 +26,7 @@ const fieldNotes = {
 };
 
 const labels={
-  rifle:['Rifle squad','Capture and hold ground · 2 anti-tank rounds'],
+  rifle:['Rifle squad','Capture and hold ground'],
   scout:['Scout patrol','Scout ahead · 305 m sight range'],
   command:['Command team','Rally nearby troops and scout by drone'],
   support:['Machine gun team','Suppress infantry from a fixed position'],
@@ -34,9 +34,9 @@ const labels={
   breach:['Breach team','Clear occupied buildings at close range'],
   engineer:['Engineers','Repair 18 hull/s within 14 m · tracks in 2 s'],
   tank:['Battle tank','Break through defenses and engage armor'],
-  ifv:['Tracked IFV','8 seats · tracked fire support'],
-  btr:['Wheeled carrier','8 seats · 30 mm fire support'],
-  cavalry:['Light cavalry','Transport three scouts at speed'],
+  ifv:['Tracked IFV','Tracked fire support'],
+  btr:['Wheeled carrier','30 mm fire support'],
+  cavalry:['Light cavalry','Fast scout transport'],
   recon:['Recon vehicle','Scout roads with 295 m sight range'],
   mortar_light:['60 mm light mortar','Smoke or explosive rounds · 45–320 m'],
   mortar_medium:['82 mm mortar','Heavy indirect fire · 65–420 m'],
@@ -61,7 +61,8 @@ function row({u,key,qty},remaining,summary) {
   const [label,role]=labels[key];
   const calls=u.category==='support';
   const spec=calls ? '+'+u.charges+' calls' : u.isVehicle ? u.shortName : u.squadSize+' troops';
-  const description=key==='ifv' && u.mobility==='amphibious' ? '8 seats · amphibious crossing' : role;
+  const description=u.seats ? u.seats+' seats · '+(u.mobility==='amphibious' ? 'Amphibious crossing' : role)
+    : key==='rifle' ? 'Two fireteams · '+u.rockets+' anti-tank rounds' : role;
   const title=(u.name+' · '+summary(u)).replaceAll('"','&quot;');
   const deficit=u.cost-remaining;
   return `

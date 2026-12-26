@@ -32,13 +32,13 @@ test('two full bunker teams have separate stations at opposing watches and cover
     const b={...site,garrisonIds:['first','second']};
     for (let i=0;i<24;i++) {
       const yaw=i*Math.PI/12;
-      const first=windowSlots(b,yaw,8,'first');
-      const both=first.concat(windowSlots(b,yaw+Math.PI,8,'second',yaw));
-      assert.equal(both.length,16);
+      const first=windowSlots(b,yaw,12,'first');
+      const both=first.concat(windowSlots(b,yaw+Math.PI,12,'second',yaw));
+      assert.equal(both.length,24);
       assert.ok(new Set(first.map(s=>s.coverYaw.toFixed(2))).size>=5);
       for (const [k,p] of both.entries()) {
         for(const q of both.slice(k+1))assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>1.3);
-        assert.ok(Math.cos(p.coverYaw-yaw)*(k<8 ? 1 : -1)>.7);
+        assert.ok(Math.cos(p.coverYaw-yaw)*(k<12 ? 1 : -1)>.7);
       }
     }
   }
@@ -60,7 +60,7 @@ test('casemates lose bays in two steps, preserve firing rows and restore on repl
     });
     const sync=()=>r._syncBuildingsAndForests({buildings:[b],units:[]});
     const heights=[];
-    for(const [state,hp,level] of [['intact',500,0],['cutaway2',150,1],['cutaway2',149,2],['intact',500,0]]){
+    for(const [state,hp,level] of [['intact',500,0],['intact',365,1],['cutaway2',150,2],['cutaway2',149,3],['intact',500,0]]){
       const old=mesh.geometry;
       let disposed=false;
       old.addEventListener('dispose',()=>{disposed=true;});
@@ -83,14 +83,15 @@ test('casemates lose bays in two steps, preserve firing rows and restore on repl
       const sign=site.id==='bunker_south_bridge'||site.id==='bunker_lodge_gate'?-1:1;
       heights.push([probe(sign*1.91,3.67),probe(sign*.57,3.67)]);
       for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2])for(const id of b.garrisonIds){
-        for(const {x,z} of windowSlots(b,yaw,8,id)){
+        for(const {x,z} of windowSlots(b,yaw,12,id)){
           const top=probe(x,z);
           assert.ok(top>=BUNKER_FLOOR-.04 && top<BUNKER_FLOOR+.06,b.name+' at '+[x,z,top]);
         }
       }
     }
-    assert.ok(heights[1][0]<heights[0][0]-.1);
-    assert.ok(heights[2][1]<heights[1][1]-.1);
+    assert.deepEqual(heights[1],heights[0]);
+    assert.ok(heights[2][0]<heights[1][0]-.1);
+    assert.ok(heights[3][1]<heights[2][1]-.1);
     assert.deepEqual(mesh.geometry.attributes.position.array,clean);
     mesh.geometry.dispose();
     mesh.material.dispose();

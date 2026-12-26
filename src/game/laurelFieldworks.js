@@ -103,6 +103,10 @@ export function postSlots(site, yaw, count, unitId) {
   else if (site.role==='battery'||site.role==='depot')
     posts.push([7.52,-2.77],[7.52,-.92],[7.52,.93],[7.52,2.78],[7.52,4.63],[2,6.6],[3.86,6.6]);
   else posts.push([7.52,-5.15],[7.52,-3.43],[7.52,-1.71],[3.98,4.61],[5.91,4.61]);
+  // Relief positions behind the west bank and south bags, clear of the
+  // mast wires, stretcher bay, ammunition fly and central route through camp.
+  posts.push([-5.73,-3.68],[-1.47,-4.56],[-5.73,1.64],[-5.03,3.67],
+    [-3.21,3.67],[-1.55,5.58],[.25,5.58]);
   const row = site.garrisonIds.indexOf(unitId);
   const paired=site.garrisonIds.length>1 && row>=0;
   const a=yaw+site.yaw, dx=Math.sin(a), dz=Math.cos(a);

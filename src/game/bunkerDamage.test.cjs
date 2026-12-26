@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP='laurelgate';
 require('./runSimCli.js');
-const {createGameState,stepGameState,fireSolution}=require('./simCore.js');
+const {createGameState,stepGameState,fireSolution,buildingDamageStage,buildingProtection}=require('./simCore.js');
 const {getElevationAt}=require('./mapData.js');
 
 // Actual game orders and ballistics, including the reload, scatter and setup.
@@ -28,7 +28,7 @@ function exercise(type,occupied=true) {
     for(let i=0;i<ticks && b.hp>0;i++) {
       stepGameState(s,i%360===0?[order]:[]);
       for(const e of s.events)if(e.type==='EXPLOSION')impacts.push({
-        kind:e.kind,hp:b.hp,state:b.state,cover:d.cover,shock:d.suppression,health:d.hp
+        kind:e.kind,hp:b.hp,state:b.state,stage:buildingDamageStage(b),cover:d.cover,shock:d.suppression,health:d.hp
       });
     }
     return impacts;
@@ -41,12 +41,35 @@ test('East Knob tank HE progressively opens the bunker and dislodges the MG team
   const impacts=run(500);
   // Previously six direct impacts still left 170 HP and a garrison on 396 HP.
   assert.deepEqual(impacts.map(i=>i.hp),[365,230,95,0]);
+  assert.deepEqual(impacts.map(i=>i.stage),[1,2,3,4]);
   assert.deepEqual(impacts.map(i=>i.state),['intact','cutaway2','cutaway2','rubbled']);
   assert.ok(impacts[0].cover<.8 && impacts[1].cover<impacts[0].cover && impacts[2].cover<impacts[1].cover);
   assert.ok(impacts[0].shock>=30 && impacts[2].shock>=58);
   assert.equal(d.garrisonBuildingId,null);
   assert.deepEqual(b.garrisonIds,[]);
   assert.ok(d.hp>0 && d.hp<350);
+});
+
+test('a critical casemate holds a panicked team until the roof actually gives way',()=>{
+  const {s,b,d}=exercise('tank');
+  b.hp=145;
+  b.state='cutaway2';
+  d.suppression=90;
+  const strike=()=>{
+    s.pendingStrikes.push({strikeKind:'he',faction:'orelia',x:b.x,z:b.z,
+      caliberMm:120,radius:22,scatter:0,shellsLeft:1,nextShellTick:s.tick+1});
+    stepGameState(s);
+  };
+  strike();
+  assert.equal(b.hp,50);
+  assert.equal(d.moraleState,'Panicked');
+  assert.equal(d.garrisonBuildingId,b.id);
+  assert.equal(d.cover,buildingProtection(b));
+  assert.ok(!s.events.some(e=>e.type==='BUILDING_DAMAGED'));
+  strike();
+  assert.equal(s.events.filter(e=>e.type==='BUILDING_RUBBLED').length,1);
+  assert.equal(d.garrisonBuildingId,null);
+  assert.deepEqual(b.garrisonIds,[]);
 });
 
 test('100 mm and 122 mm direct-fire guns can break a bunker with HE',()=>{
@@ -83,9 +106,15 @@ test('a breach team can fire directly at the structure without using hidden occu
 
 test('rifles cannot demolish and autocannon bursts cannot heal a badly damaged bunker',()=>{
   const rifle=exercise('rifle'),ifv=exercise('ifv');
-  rifle.run(145);ifv.run(145);
+  rifle.run(145);
+  const stages=[];
+  for(let i=0;i<145;i++) {
+    stepGameState(ifv.s,i ? [] : [ifv.fire]);
+    for(const e of ifv.s.events) if(e.type==='BUILDING_DAMAGED') stages.push(e.stage);
+  }
   assert.equal(rifle.b.hp,500);
   assert.ok(ifv.b.hp<500);
+  assert.deepEqual(stages,[1]);
   ifv.b.hp=95;
   ifv.b.state='cutaway2';
   ifv.run(145);

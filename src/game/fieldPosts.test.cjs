@@ -20,8 +20,8 @@ test('five open FOBs have unique ground stations for two full squads without add
   assert.equal(s.fieldPosts.length,5);
   for(const p of s.fieldPosts){
     p.garrisonIds=['a','b'];
-    const positions=[...windowSlots(p,0,8,'a'),...windowSlots(p,Math.PI,8,'b')];
-    assert.equal(positions.length,16);
+    const positions=[...windowSlots(p,0,12,'a'),...windowSlots(p,Math.PI,12,'b')];
+    assert.equal(positions.length,24);
     positions.forEach(({x,z},i)=>{
       assert.ok(isInsideBuilding(p,x,z));
       for(const other of positions.slice(i+1))assert.ok(Math.hypot(x-other.x,z-other.z)>1.5);

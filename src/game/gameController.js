@@ -2,15 +2,17 @@ import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { markObjective } from './objectiveOrders.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
-import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { RULESET_VERSION, mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
-import { assaultSeconds, canAssaultVehicle, hasContact } from './armor.js';
-import { garrisonSites, garrisonSite, isPostId, canEnter, GARRISON_CAPACITY } from './garrison.js';
+import { assaultSeconds, canAssaultVehicle, hasContact, vehicleCondition } from './armor.js';
+import { garrisonSites, garrisonSite, isPostId, canEnter, buildingIntel, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
 import { reviewPanel } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
+import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
+import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
 import { forcePlanner } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { missionFor, dispatchFor } from './mission.js';
@@ -51,6 +53,10 @@ import { BattleRenderer } from './battleRenderer.js';
 import { CombatAudio } from './combatAudio.js';
 import { unitLabel } from './unitPlates.js';
 import { equipCommands, unitInsignia } from './insignia.js';
+
+const DAMAGE_LABELS = ['Intact','Light damage','Damaged','Critical','Collapsed'];
+const HIT_SOURCES = {charge:'Demolition charge',rocket:'AT rocket',atgm:'Guided missile',
+  gun_ap:'AT gun',tank_ap:'Tank AP',autocannon:'Autocannon'};
 
 const LOCKSTEP_DELAY_TICKS = 2;
 const MATCH_DURATION_SEC = MAX_BATTLE_TICKS / SIM_TICK_RATE;
@@ -752,7 +758,9 @@ export function initPlayableGame(rootEl) {
     if (unit.crewWeapon && unit.crewActivity && !unit.waypoints.length) return unit.crewActivity;
     if (unit.ammo <= 0 && !unit.atgmAmmo && !unit.breachCharges) return 'Out of ammo';
     if (unit.modelKey === 'tank' && unit.weaponCooldown > 0) return 'Reload ' + Math.ceil(unit.weaponCooldown) + 's';
+    if (unit.pickupTeamId) return 'Loading';
     if (unit.autoDeploy) return unit.waypoints.length ? 'Riding' : 'Unloading';
+    if (unit.isVehicle && vehicleCondition(unit)!=='operational') return vehicleCondition(unit)==='critical' ? 'Critical · slow reload' : 'Damaged · slow reload';
     if (unit.autoTargetId && unit.autoTargetId===unit.recentAttackerId && !unit.fireOrder && !unit.targetUnitId) return 'Return fire';
     if (unit.autoTargetId && !unit.fireOrder && state.tick < unit.aimReadyTick) return 'Aiming';
     return '';
@@ -769,14 +777,15 @@ export function initPlayableGame(rootEl) {
       btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
       const carrier = u.carrierId && state.units.find(v => v.id === u.carrierId);
-      const riders = u.passengerId && inspectTransport(state,null,u);
+      const riders = u.seats && inspectTransport(state,null,u);
       const target = u.boardTargetId && state.units.find(v => v.id === u.boardTargetId);
       btn.dataset.aboard = String(!!carrier && u.alive);
-      btn.dataset.carrying = String(!!riders && u.alive);
+      btn.dataset.carrying = String(!!riders?.occupied && u.alive);
       btn.dataset.boarding = String(!!target && u.alive);
       const status = !u.alive ? 'Lost' : carrier ? 'Aboard ' + formatCallsign(carrier)
-        : riders ? `${riders.occupied}/${u.seats} · ${riders.passengerIds.length>1 ? riders.passengerIds.length+' teams' : riders.passengerLabel}`
-        : target ? 'Boarding ' + formatCallsign(target)
+        : riders?.reserved ? `${riders.occupied}/${u.seats} · +${riders.reserved}`
+        : riders?.occupied ? `${riders.occupied}/${u.seats} · ${riders.passengerIds.length>1 ? riders.passengerIds.length+' teams' : riders.passengerLabel}`
+        : target ? loadingStatus(u,target)
         : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
@@ -937,22 +946,6 @@ export function initPlayableGame(rootEl) {
     renderer?.setTransportHover?.(null, null);
   }
 
-  // One right-click can send several teams. Include orders waiting for the
-  // next tick so a paused plan cannot promise the same seats twice.
-  function boardingPreview(teams,vehicle) {
-    const checks=teams.map(team=>inspectTransport(state,team,vehicle));
-    const invalid=checks.find(c=>!c.canBoard);
-    if (invalid) return invalid;
-    const info=checks[0];
-    const queued=new Set(pendingLocalCmds.filter(c=>c.cmd==='BOARD' && c.vehicleId===vehicle.id).map(c=>c.teamId));
-    const reserved=state.units.reduce((n,t)=>n+(queued.has(t.id) && !t.carrierId ? t.aliveCount : 0),0);
-    const size=checks.reduce((n,c)=>n+c.teamSize,0);
-    const free=Math.max(0,info.freeSeats-reserved);
-    if (size>free) return {...info,canBoard:false,reason:'OCCUPIED',reasonText:`Need ${size} seats · ${free} free`};
-    return {...info,after:info.occupied+reserved+size,needsApproach:checks.some(c=>c.needsApproach),
-      distance:Math.max(...checks.map(c=>c.distance))};
-  }
-
   function updateTransportHover(event) {
     const { left, friendlyUnitId, hoverUnitId, screenX, screenY, clientX, clientY } = event;
     const id = friendlyUnitId || hoverUnitId;
@@ -965,7 +958,7 @@ export function initPlayableGame(rootEl) {
     const infantry = vehicle && getSelectedOwnUnits().filter(canEnter);
     if (!infantry?.length) return clearTransportHover();
     transportHover = event;
-    const info = boardingPreview(infantry,vehicle);
+    const info = boardingPreview(state,infantry,vehicle,pendingLocalCmds);
     renderer?.setTransportHover?.(vehicle.id, {
       eligible: info.canBoard, needsApproach: info.needsApproach, reason: info.reason,
       label: info.reasonText, fromUnitIds: infantry.map(u => u.id), seats: info.seats, occupied: info.occupied
@@ -973,7 +966,7 @@ export function initPlayableGame(rootEl) {
     const action = state.phase === 'deploy' ? 'Pre-board' : 'Board';
     const distance = info.needsApproach ? ` · ${Math.round(info.distance)} m` : '';
     const text = info.canBoard
-      ? `Right-click · ${action} ${formatCallsign(vehicle)} · ${info.occupied} → ${info.after}/${info.seats}${distance}`
+      ? `Right-click · ${action} ${formatCallsign(vehicle)} · ${info.occupied + info.reserved} → ${info.after}/${info.seats}${info.reserved ? " · "+info.reserved+" reserved" : ""}${distance}`
       : `${formatCallsign(vehicle)} · ${info.reasonText}`;
     if (transportTip.textContent !== text) transportTip.textContent = text;
     transportTip.dataset.tone = info.canBoard ? 'good' : 'danger';
@@ -991,24 +984,24 @@ export function initPlayableGame(rootEl) {
   }
 
   function tryBoardTransport(infantryUnits, vehicle) {
-    const info = boardingPreview(infantryUnits,vehicle);
+    const info = boardingPreview(state,infantryUnits,vehicle,pendingLocalCmds);
     const name = formatCallsign(vehicle);
     if (!info.canBoard) {
       pushRadio(`${name} · ${info.reasonText}`, 'danger');
       audio.playRadioClick('alert');
       return false;
     }
-    if (infantryUnits.some(team=>transportQueued({ vehicle, team, cmd:'BOARD' }))) {
+    if (info.teams.some(team=>transportQueued({ vehicle, team, cmd:'BOARD' }))) {
       pushRadio('Transport order already planned.');
       return false;
     }
-    infantryUnits.forEach((team,i)=>enqueueCommand({cmd:'BOARD', faction:playerFaction,
-      teamId:team.id, vehicleId:vehicle.id, unitIds:[vehicle.id,team.id]},i>0));
+    enqueueCommand({cmd:'BOARD', faction:playerFaction, vehicleId:vehicle.id,
+      unitIds:[vehicle.id,...info.teams.map(team=>team.id)]});
     const action = state.phase === 'deploy' ? 'Pre-board' : info.needsApproach ? 'Approach and board' : 'Board';
     const distance = info.needsApproach ? ` · ${Math.round(info.distance)} m` : '';
     renderer?.acknowledgeOrder?.(vehicle.x, vehicle.z, action.toUpperCase());
     audio.playRadioClick('order');
-    pushRadio(`${infantryUnits.map(formatCallsign).join(" + ")} · ${action} ${name}${distance}`, 'good');
+    pushRadio(`${info.teams.map(formatCallsign).join(" + ")} · ${action} ${name}${distance}`, 'good');
     clearTransportHover();
     return true;
   }
@@ -1017,10 +1010,10 @@ export function initPlayableGame(rootEl) {
     // An idle squad can be beside a carrier without targeting it.
     const vehicle = deployGesture && canEnter(unit) && findFriendlyTransportAt({ friendlyUnitId, x, z });
     if (vehicle) {
-      const info = inspectTransport(state, unit, vehicle);
+      const info = boardingPreview(state,[unit],vehicle,pendingLocalCmds);
       return { unitId: unit.id, x: vehicle.x, z: vehicle.z, yaw, boardVehicleId: vehicle.id,
         valid: info.canBoard, reason: info.reason, reasonText: info.canBoard
-          ? `Pre-board ${formatCallsign(vehicle)} · ${info.occupied} → ${info.occupied+info.teamSize}/${info.seats}` : info.reasonText };
+          ? `Pre-board ${formatCallsign(vehicle)} · ${info.occupied+info.reserved} → ${info.after}/${info.seats}` : info.reasonText };
     }
     const spot = previewDeploySpot(state, unit, x, z, yaw, { buildingId });
     const def = getUnitDefinition(unit.typeId);
@@ -1491,7 +1484,8 @@ export function initPlayableGame(rootEl) {
         playerFaction,
         budget: BUDGET_CAP,
         oreliaLoadout: [...matchLoadout('orelia')],
-        severiaLoadout: [...matchLoadout('severia')],
+        // Keep the preset identity until the scenario picks its reserve.
+        severiaLoadout: matchLoadout('severia'),
         autoStartBattle
       };
       state = recovered || createGameState(initOpts);
@@ -1628,7 +1622,7 @@ export function initPlayableGame(rootEl) {
       const aiFaction = playerFaction === 'orelia' ? 'severia' : 'orelia';
       const aiCmds = state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
       for (const c of pendingLocalCmds) {
-        if (state.phase === 'battle' && c.cmd === 'ORDER_UNITS') for (const id of c.unitIds) committed.add(id);
+        if (state.phase === 'battle' && ['ORDER_UNITS','BOARD','DISEMBARK'].includes(c.cmd)) for (const id of c.unitIds) committed.add(id);
       }
       cmds = [...pendingLocalCmds, ...aiCmds];
       plan.drain();
@@ -1771,8 +1765,24 @@ export function initPlayableGame(rootEl) {
         const target = state.units.find(u=>u.id===ev.unitId);
         const ours = ev.faction===playerFaction;
         if (target?.alive && (ours || hasContact(playerFaction,target))) {
-          const hit = ev.source==='charge' ? 'Tracks out' : ev.source==='rocket' ? 'AT · '+ev.arc : ev.arc==='direct' ? 'Direct HE hit' : 'HE splash';
-          pushRadio(unitLabel(target)+' · '+hit+' · −'+ev.amount+' hull',ours?'danger':'good',ev,ours?ev.unitId:null);
+          const source = HIT_SOURCES[ev.source];
+          const hit = source ? source + (ev.arc && ev.arc!=='direct' ? ' · '+ev.arc : '') : ev.arc==='direct' ? 'Direct HE hit' : 'HE splash';
+          const damage = ev.immobilized ? ' · Tracks out' : ev.condition==='critical' ? ' · Critical' : '';
+          pushRadio(unitLabel(target)+' · '+hit+' · −'+ev.amount+' hull'+damage,ours?'danger':'good',ev,ours?ev.unitId:null);
+        }
+      } else if (t === 'BUILDING_DAMAGED' || t === 'BUILDING_RUBBLED') {
+        const b = garrisonSite(state,ev.buildingId);
+        if (b) {
+          // Do not report hidden occupants or their movements. Only call
+          // attention to a structure the player occupies or is attacking.
+          const defender = state.units.find(u=>u.alive && u.faction===playerFaction && u.garrisonBuildingId===b.id);
+          const engaged = state.units.some(u=>u.alive && u.faction===playerFaction &&
+            (u.breach?.buildingId===b.id || (u.fireOrder && isInsideBuilding(b,u.fireOrder.x,u.fireOrder.z))));
+          if (defender || engaged) {
+            const stage = ev.stage ?? buildingDamageStage(b);
+            const advice = defender && stage===3 ? ' · Move out' : '';
+            pushRadio(b.name+' · '+DAMAGE_LABELS[stage]+advice,defender?'danger':'info',ev,defender?.id);
+          }
         }
       } else if (t === 'GRENADE_THROW') {
         const ours = ev.faction === playerFaction;
@@ -2139,38 +2149,50 @@ export function initPlayableGame(rootEl) {
         shortLabel: `Unload ${occupied}/${seats}`, loaded: true, seats, occupied };
     }
     const own = state.units.filter(u => u.alive && !u.isConvoy && u.faction === playerFaction);
-    const carriers = vehicles.length ? vehicles : own.filter(u => u.seats > 0);
-    const teams = infantry.length ? infantry : own.filter(canEnter);
-    let best = null;
+    const activeVehicle = infantry.find(t=>t.boardTargetId && !pendingLocalCmds.some(c=>c.orderType==='STOP' &&
+      (c.unitIds.includes(t.id) || c.unitIds.includes(t.boardTargetId))))?.boardTargetId;
+    const carriers = vehicles.length ? vehicles : own.filter(u => u.seats > 0 && (!activeVehicle || u.id===activeVehicle));
+    // A selection is one request. Never silently choose just the first team
+    // that fits. With only a carrier selected, offer its nearest free squad.
+    const groups = infantry.length ? [infantry] : own.filter(u=>canEnter(u) && !u.boardTargetId && !u.carrierId)
+      .map(u=>[u]);
+    let best = null, denial = null;
     for (const vehicle of carriers) {
-      for (const team of teams) {
-        const info = inspectTransport(state, team, vehicle);
-        if (!info.canBoard) continue;
-        if (!best || (info.immediate && !best.info.immediate) ||
-            (info.immediate === best.info.immediate && info.distance < best.info.distance)) {
-          best = { vehicle, team, info };
+      for (const group of groups) {
+        const info = boardingPreview(state,group,vehicle,pendingLocalCmds);
+        if (!info.canBoard) {
+          if (!denial || info.reason==='PLANNED' || (denial.info.reason!=='PLANNED' && info.freeSeats>denial.info.freeSeats))
+            denial={vehicle,info};
+          continue;
         }
+        if (!best || (info.immediate && !best.info.immediate) ||
+            (info.immediate === best.info.immediate && info.distance < best.info.distance)) best={vehicle,info};
       }
     }
     if (best) {
-      const { vehicle, team, info } = best;
-      const other = vehicles.length ? team : vehicle;
-      return { cmd: 'BOARD', vehicle, team, problem: null, shortLabel: 'Board ' + unitLabel(other),
-        label: (state.phase === 'deploy' ? 'Pre-board ' : 'Board ') + formatCallsign(other),
-        needsApproach: info.needsApproach, distance: info.distance, seats: info.seats, occupied: info.occupied };
+      const {vehicle,info} = best;
+      const teams = info.teams;
+      const team = teams[0];
+      const label = vehicles.length ? teams.length > 1 ? teams.length+' teams' : formatCallsign(team) : formatCallsign(vehicle);
+      return {cmd:'BOARD', vehicle, team, teams, problem:null, shortLabel:'Board '+(vehicles.length ?
+        teams.length > 1 ? teams.length+' teams' : unitLabel(team) : unitLabel(vehicle)),
+        label:(state.phase==='deploy' ? 'Pre-board ' : 'Board ')+label,
+        needsApproach:info.needsApproach,distance:info.distance,seats:info.seats,occupied:info.occupied,reserved:info.reserved};
     }
-    if (!vehicles.length) return null;
-    const [vehicle] = vehicles;
-    const {occupied,seats}=inspectTransport(state,null,vehicle);
-    const label = `${occupied}/${seats} seats`;
-    return { cmd: 'NONE', vehicle, team: null, label, shortLabel: label, problem: 'NO_SEATS',
-      reasonText: 'Right-click with infantry to board', seats, occupied };
+    if (!vehicles.length && !denial) return null;
+    const vehicle = denial?.vehicle || vehicles[0];
+    const info = denial?.info || inspectTransport(state,null,vehicle);
+    const {seats,occupied} = info;
+    const reasonText = info.reasonText || 'Select infantry to board';
+    const label = info.reason==='PLANNED' ? 'Boarding' : info.freeSeats+' free';
+    return {cmd:'NONE',vehicle,team:null,label,shortLabel:label,problem:info.reason || 'NO_SEATS',reasonText,seats,occupied};
   }
 
-  function transportQueued({ vehicle, team, cmd }) {
+  function transportQueued({ vehicle, team, teams, cmd }) {
+    const group = teams || (team ? [team] : []);
     return pendingLocalCmds.some(c => (c.vehicleId === vehicle.id && !(cmd==='BOARD' && c.cmd==='BOARD')) ||
-      (team && c.teamId === team.id) ||
-      (c.orderType === 'RIDE' && c.unitIds.includes(vehicle.id)));
+      (c.cmd==='BOARD' && group.some(t=>c.teamId===t.id || c.unitIds?.includes(t.id))) ||
+      (c.orderType === 'RIDE' && (c.unitIds.includes(vehicle.id) || group.some(t=>c.unitIds.includes(t.id)))));
   }
 
   function transportTitle(choice) {
@@ -2197,9 +2219,11 @@ export function initPlayableGame(rootEl) {
     const choice = transportChoice(units);
     const queued = choice && transportQueued(choice);
     const ride = !deploying && choice && !choice.problem && !choice.needsApproach && !queued &&
-      !choice.vehicle.immobilized && !choice.vehicle.autoDeploy
-      ? `<button data-tool="RIDE" aria-pressed="${targetingMode === 'RIDE'}" title="Carry ${unitLabel(choice.team)} and dismount on contact or arrival">Ride &amp; deploy</button>` : '';
-    const transport = choice ? `<button data-tool="TRANSPORT" title="${transportTitle(choice)}" ${queued || choice.problem ? 'disabled' : ''}><kbd>N</kbd> ${queued ? 'Planned' : choice.label}</button>${ride}` : '';
+      !choice.vehicle.immobilized && !choice.vehicle.autoDeploy &&
+      !boardingQueue(state,choice.vehicle,pendingLocalCmds).reserved
+      ? `<button data-tool="RIDE" aria-pressed="${targetingMode === 'RIDE'}" title="Carry ${choice.teams?.length>1 ? choice.teams.length+' teams' : unitLabel(choice.team)} and dismount on contact or arrival">Ride &amp; deploy</button>` : '';
+    const transport = units.some(t=>t.boardTargetId) ? '' : choice?.problem && choice.problem!=='PLANNED' && (units.length>1 || infantry.length)
+      ? `<span class="seat-shortfall">${choice.reasonText}</span>` : choice ? `<button data-tool="TRANSPORT" title="${transportTitle(choice)}" ${queued || choice.problem ? 'disabled' : ''}><kbd>N</kbd> ${queued ? 'Planned' : choice.label}</button>${ride}` : '';
     if (!infantry.length) return transport ? `<div class="squad-tools">${transport}</div>` : '';
     if (deploying) return `<div class="squad-tools">
       <button data-tool="SNEAK" aria-pressed="${infantry.every(u => u.deployProne)}" title="Toggle prone posture in place"><kbd>U</kbd> Prone</button>${transport}</div>`;
@@ -2231,15 +2255,18 @@ export function initPlayableGame(rootEl) {
   function transportStrip(vehicle) {
     if (vehicle.faction !== playerFaction || !(vehicle.seats > 0)) return '';
     const {occupied,seats,passengerLabel}=inspectTransport(state,null,vehicle);
+    const {incoming,reserved}=boardingQueue(state,vehicle,pendingLocalCmds);
     const teams=passengerTeams(state,vehicle);
     const individual=teams.length>1 && mode!=='replay';
     const status=individual ? teams.map(t=>`<button type="button" data-unload="${t.id}" title="Unload ${formatCallsign(t)} only"
       ${transportQueued({vehicle,team:t})?'disabled':''}>↓ ${formatCallsign(t)} (${t.aliveCount})</button>`).join('') :
-      occupied ? 'Aboard · '+passengerLabel : 'Empty · Right-click with infantry to board';
+      occupied ? 'Aboard · '+passengerLabel : reserved ? '' : 'Empty · Right-click with infantry to board';
+    const boarding = incoming.length===1 ? loadingStatus(incoming[0],vehicle) : incoming.length+' teams';
     return `<div class="transport-strip ${occupied ? 'is-loaded' : ''}">
       <div class="transport-head"><span>SEATS</span><div class="seat-pips" aria-hidden="true">${Array.from({ length: seats }, (_, i) =>
-        `<span class="seat-pip ${i < occupied ? 'is-filled' : ''}"></span>`).join('')}</div><strong>${occupied}/${seats}</strong></div>
-      <div class="${individual ? 'squad-tools' : occupied ? 'transport-status' : 'transport-status is-empty'}">${status}</div>
+        `<span class="seat-pip ${i < occupied ? 'is-filled' : i < occupied+reserved ? 'is-reserved' : ''}"></span>`).join('')}</div><strong>${occupied}/${seats}</strong></div>
+      ${reserved ? `<div class="incoming-seats">${reserved} reserved · ${boarding}</div>` : ''}
+      ${status ? `<div class="${individual ? 'squad-tools' : occupied ? 'transport-status' : 'transport-status is-empty'}">${status}</div>` : ''}
     </div>`;
   }
 
@@ -2305,7 +2332,10 @@ export function initPlayableGame(rootEl) {
       distance += Math.hypot(point.x - previous.x, point.z - previous.z);
       previous = point;
     }
-    const movement = primary.assaultTicks ? '<div class="move-status">Planting charge · H to cancel</div>' : distance > 1 || primary.speed > .1
+    const boarding = primary.faction === playerFaction && primary.boardTargetId &&
+      state.units.find(u => u.id === primary.boardTargetId && u.faction === playerFaction);
+    const movement = boarding ? `<div class="move-status"><span>${loadingStatus(primary,boarding)}</span><span>H · Cancel</span></div>`
+      : primary.assaultTicks ? '<div class="move-status">Planting charge · H to cancel</div>' : distance > 1 || primary.speed > .1
       ? `<div class="move-status"><span>${(primary.speed * 3.6).toFixed(1)} km/h</span><span>${Math.round(distance)} m to go</span></div>` : '';
 
     const tools = squadTools(selUnits);
@@ -2331,10 +2361,10 @@ export function initPlayableGame(rootEl) {
       return;
     }
 
-    const boarding = primary.faction === playerFaction && primary.boardTargetId &&
-      state.units.find(u => u.id === primary.boardTargetId && u.faction === playerFaction);
+    const structure = inHouse && building.kind!=='fob' && !primary.breach ? buildingDamageStage(building) : null;
     let bodyDetail = '';
     if (isVehicle) {
+      const repairCrew = primary.faction===playerFaction && state.units.find(t=>t.alive && t.faction===playerFaction && t.repairingId===primary.id);
       const arm = primary.armor || {};
       const eraTotal = primary.maxEraBlocks ?? primary.eraBlocks ?? 0;
       const eraCur = primary.eraBlocks ?? 0;
@@ -2347,9 +2377,12 @@ export function initPlayableGame(rootEl) {
               : ''
           }
         </div>
+        ${repairCrew ? `<div class="crew-hint">${engineerStatus(repairCrew)}</div>` : ''}
       `;
     } else {
-      const soldiers = primary.soldiers || [];
+      // Even and odd indices are the two alternating rifle elements.
+      const members = primary.soldiers || [];
+      const soldiers = members.length===12 ? members.filter(s=>!(s.index&1)).concat(members.filter(s=>s.index&1)) : members;
       const aliveCount = soldiers.filter((s) => s.alive).length;
       const coverLabel = isPostId(primary.garrisonBuildingId) ? 'FOB' : primary.garrisonBuildingId ? 'INDOORS' : position ? position.kind.toUpperCase() : String(primary.coverQuality || 'open').toUpperCase();
       bodyDetail = `
@@ -2360,9 +2393,9 @@ export function initPlayableGame(rootEl) {
         <div class="soldier-pip-row" aria-label="Individual soldier health">
           ${soldiers
             .map((s) => {
-              const cls = !s.alive ? 'is-kia' : s.injured ? 'is-injured' : '';
-              const ch = !s.alive ? '×' : s.injured ? '!' : '●';
-              return `<span class="soldier-pip ${cls}" title="${s.role || 'Rifleman'}: ${!s.alive ? 'KIA' : s.injured ? 'Injured' : 'Healthy'}">${ch}</span>`;
+              const cls = !s.alive ? 'is-kia' : s.embarking ? 'is-boarding' : s.injured ? 'is-injured' : '';
+              const ch = !s.alive ? '×' : s.embarking ? '✓' : s.injured ? '!' : s.role==='mg' ? 'M' : s.role==='at' ? 'A' : s.role==='leader' ? 'L' : '●';
+              return `<span class="soldier-pip ${cls}" title="${s.role || 'Rifleman'}: ${!s.alive ? 'KIA' : s.embarking ? 'Boarding' : s.injured ? 'Injured' : 'Healthy'}">${ch}</span>`;
             })
             .join('')}
         </div>
@@ -2384,8 +2417,9 @@ export function initPlayableGame(rootEl) {
 
       ${transportStrip(primary)}
       ${inHouse && state.phase !== 'deploy' ? '' : tools}
-      ${inHouse ? `<div class="specialty">${building.name} · ${building.kind==='fob' ? 'FOB' : building.stories===1 ? '1 floor' : building.stories+' floors'} · ${building.garrisonIds.length}/${GARRISON_CAPACITY} teams</div>
-      <div class="crew-hint">${state.phase === 'deploy' ? 'Right-drag to face · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : building.kind==='fob' ? 'Right-drag to face · Move outside to leave' : 'Right-drag to face · F to change windows'}</div>`
+      ${inHouse ? `<div class="specialty">${building.name} · ${building.kind==='fob' ? 'FOB' : building.stories===1 ? '1 floor' : building.stories+' floors'} · ${buildingIntel(state,building,playerFaction).inside}/${GARRISON_CAPACITY} teams</div>
+      ${structure===null ? '' : `<div class="cover-state" data-stage="${structure}"><strong>${DAMAGE_LABELS[structure]} · ${Math.max(1,Math.round(buildingCondition(building)*100))}%</strong><span>Cover ${Math.round(100*buildingProtection(building))}%</span></div>`}
+      <div class="crew-hint">${structure===3 ? 'At risk of collapse · Move outside to leave' : state.phase === 'deploy' ? 'Right-drag to face · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : building.kind==='fob' ? 'Right-drag to face · Move outside to leave' : 'Right-drag to face · F to change windows'}</div>`
         : primary.variant ? `<div class="specialty">${primary.variant === 'engineer'
         ? engineerStatus(primary)
         : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}
@@ -2513,6 +2547,7 @@ export function initPlayableGame(rootEl) {
     if (cmd === 'CUTAWAY') {
       cutawayAll = !cutawayAll;
       renderer?.setCutawayAll?.(cutawayAll);
+      pushRadio(cutawayAll ? 'Roofs hidden · Numbers show floors' : 'Auto roofs · Hover or occupy to see inside');
       updateCommandBarState();
       return;
     }
@@ -2526,22 +2561,24 @@ export function initPlayableGame(rootEl) {
     if (!state || mode === 'replay') return;
 
     updateCommandBarState();
-    if (cmdBarEl.querySelector(`[data-cmd="${cmd}"]`)?.disabled) return;
+    if (cmdBarEl.querySelector(`[data-cmd="${cmd}"]`)?.disabled && cmd!=='TRANSPORT') return;
     const ownUnits = getSelectedOwnUnits();
     if (cmd==='RIDE') {
       if (targetingMode==='RIDE') return setTargetingMode(null);
       const pair=transportChoice(ownUnits);
-      if (!pair || pair.problem) return pushRadio(orderProblems[pair?.problem || 'BOARD_RANGE'],'info');
-      selectPlatoon(pair.loaded ? [pair.vehicle.id] : [pair.vehicle.id,pair.team.id]);
+      if (!pair || pair.problem) return pushRadio(pair?.reasonText || orderProblems.BOARD_RANGE,'info');
+      selectPlatoon(pair.loaded ? [pair.vehicle.id] : [pair.vehicle.id,...pair.teams.map(t=>t.id)]);
       setTargetingMode('RIDE');
       return;
     }
     if (cmd === 'TRANSPORT') {
       const option = transportChoice(ownUnits);
-      if (!option || option.problem || transportQueued(option)) return;
+      if (!option) return pushRadio('Select a carrier or infantry to board.');
+      if (option.problem) return pushRadio(option.reasonText,'info');
+      if (transportQueued(option)) return pushRadio('Transport order already planned.');
       if (targetingMode) setTargetingMode(null);
-      const { team, vehicle } = option;
-      if (option.cmd === 'BOARD') tryBoardTransport([team], vehicle);
+      const { vehicle } = option;
+      if (option.cmd === 'BOARD') tryBoardTransport(option.teams, vehicle);
       else {
         enqueueCommand({ cmd:'DISEMBARK', faction:playerFaction,vehicleId:vehicle.id,
           unitIds:[vehicle.id,...passengerTeams(state,vehicle).map(t=>t.id)] });
@@ -2594,7 +2631,8 @@ export function initPlayableGame(rootEl) {
     if (cmd === 'STOP') {
       enqueueCommand({ cmd: 'ORDER_UNITS', faction: playerFaction, unitIds: ownUnits.map(u => u.id), orderType: 'STOP' });
       audio.playRadioClick('order');
-      pushRadio('Halt. Route cleared.');
+      const loading = ownUnits.some(u=>u.boardTargetId || (u.seats && state.units.some(t=>t.boardTargetId===u.id)));
+      pushRadio(loading ? 'Boarding cancelled · Units halted' : 'Halt. Route cleared.');
       return;
     }
     if (cmd === 'HOLD_FIRE') {
@@ -3594,6 +3632,11 @@ export function initPlayableGame(rootEl) {
           }
           if (isAxle && parsed.initialOpts.axleVersion!==2) {
             input.setCustomValidity('This replay uses a different version of Broken Axle.');
+            input.reportValidity();
+            return;
+          }
+          if (parsed.initialOpts.ruleset !== RULESET_VERSION) {
+            input.setCustomValidity('This match uses different battle rules. Open it in the version that recorded it.');
             input.reportValidity();
             return;
           }

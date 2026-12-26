@@ -6,12 +6,13 @@ import { INITIAL_VLS, RIVER_POLYLINE, ROAD_SEGMENTS, RIDGE_TRAILS, CROSSINGS, IN
 // The reconnaissance illustration is a perspective reference. These anchors
 // are in the artwork's 1600 x 900 space, not the simulation's metre grid.
 const sites = isLaurelGate ? laurelGateSites : isAxle ? axleSites : isOrchard ? orchardSites : [
-  ['Steel span',800,466, 'The only crossing for heavy armor. Smoke breaks sightlines along the highway.'],
+  ['Steel span',800,466, 'The quickest armored crossing. Smoke breaks sightlines along the highway.'],
   ['North bridgehead',800,281, 'The road junction controls the northern end of the bridge. Cover it from the flats.'],
   ['Town square flats',543,191, 'Garrison the apartments for protection and a clear view of the northern approach.'],
   ['Grain silo',1072,632, 'A high position above the supply road. Station an anti-tank team here to watch the bridge.'],
-  ['Pine ridge',1344,241, 'The high ground overlooks the eastern approach. Trees conceal scouts and missile teams.'],
-  ['Western ford',184,447, 'A shallow route under the broken trestle. Infantry and amphibious vehicles can cross.']
+  ['Pine ridge',1344,241, 'Watch the eastern pontoon from this ridge. Tanks and wheeled carriers can cross here.'],
+  ['Western ford',184,447, 'A shallow route under the broken trestle. Infantry and amphibious vehicles can cross.'],
+  ['Birch Lane',517,646, 'The farm guards the western supply road. Hold the farmhouse or turn south from the ford to take it.']
 ];
 const lanes = isLaurelGate ? {
   orelia: [
@@ -149,6 +150,12 @@ export function boardMarkup(side, saveLabel, locations = null) {
             </defs>
             <rect width="1600" height="900" fill="url(#survey-grid)"/>
             ${lanes[side].map((path,i)=>path ? `<path d="${path}" data-lane="${i}" stroke="currentColor" stroke-width="4" stroke-dasharray="13 9" marker-end="url(#direction)"/>` : '').join('')}
+            ${!isLaurelGate && !isOrchard && !isAxle ? `<g transform="translate(1330 461) rotate(-6)" fill="#f5edce">
+              <path d="M0 -53V58" stroke="#141d1c" stroke-width="17"/>
+              <path d="M0 -53V58" stroke="#e1cb9b" stroke-width="13" stroke-dasharray="8 2"/>
+              <path d="M0 -53Q-4 -100 13 -156M0 58Q-2 141 -129 182" stroke="#ead09c" stroke-width="2" stroke-dasharray="5 5" fill="none"/>
+              <text x="17" y="-11" font-family="monospace" font-weight="bold" font-size="14" letter-spacing="1.5" stroke="#141d1c" stroke-width="4" paint-order="stroke">PONTOON</text>
+            </g>` : ''}
             <g fill="none" stroke="#f5edce" stroke-width="1.5" opacity=".6">
               <path d="M16 58V16H61M1539 16H1584V58M16 842V884H61M1539 884H1584V842"/>
             </g>

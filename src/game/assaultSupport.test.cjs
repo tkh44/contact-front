@@ -10,7 +10,9 @@ function place(u, x, z) {
 }
 
 function exercise(side = 'orelia', pair = true) {
-  const defenders = tag => pair ? [tag + '_rifle'] : [tag + '_rifle', tag + '_command'];
+  // Keep the match alive when the displaced defenders break on the first
+  // team's entry. The second team still needs time to reach the threshold.
+  const defenders = tag => [tag + '_rifle', tag + (pair ? '_scout' : '_command')];
   const s = createGameState({
     autoStartBattle: true,
     oreliaLoadout: side === 'orelia' ? ['otf_rifle', 'otf_support'] : defenders('otf'),
@@ -24,7 +26,8 @@ function exercise(side = 'orelia', pair = true) {
   place(enemy, b.x, b.z);
   enemy.garrisonBuildingId = b.id;
   b.garrisonIds.push(enemy.id);
-  if (nearer) place(nearer, mg.x + 24, mg.z);
+  if (pair) place(nearer,400,-240);
+  else place(nearer, mg.x + 24, mg.z);
   for (const u of s.units) u.holdFire = true;
   stepGameState(s); // Establish shared spotting before issuing orders.
   mg.holdFire = false;

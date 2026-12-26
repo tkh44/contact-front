@@ -1,3 +1,4 @@
+import { buildingProtection, buildingDamageStage } from './buildingDamage.js';
 // A capture ring includes its overlooking buildings and nearby prepared cover.
 // This is a map rule: smoke or the presence of hidden enemies must never
 // change which sites count, and rubble loses any reach beyond the ring.
@@ -5,7 +6,7 @@ import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js
 import { EARTHWORKS, earthworkAt } from './earthworks.js';
 import { garrisonSites, garrisonSite, buildingIntel, canEnter, GARRISON_CAPACITY } from './garrison.js';
 import {
-  BRIDGE_BOUNDS, FORD_BOUNDS, getCrossingAt, getElevationAt, getSpeedMultiplierAt,
+  FORD_BOUNDS, getCrossingAt, getElevationAt, getSpeedMultiplierAt,
   getTerrainTypeAt, isOnBridge, isOnFord, TERRAIN_COVER
 } from './mapData.js';
 import { isLaurelGate } from './scenario.js';
@@ -79,7 +80,8 @@ function clearGround(state,x,z,pad) {
     }
     if (getSpeedMultiplierAt(x, z, 'infantry') <= 0) return false;
   } else {
-    if (isOnBridge(x,z) && Math.abs(x-BRIDGE_BOUNDS.centerX)>6) return false;
+    const deck = getCrossingAt(x,z,'bridge');
+    if (deck && (x < deck.minX+3 || x > deck.maxX-3)) return false;
     if (isOnFord(x,z) && Math.abs(x-FORD_BOUNDS.centerX)>6) return false;
   }
   return getTerrainTypeAt(x,z)!=='water' &&
@@ -93,7 +95,7 @@ export function objectiveSites(state,vl) {
   for (const b of garrisonSites(state)) {
     if (buildingControlsObjective(state,vl,b)) {
       sites.push({kind:'building',buildingId:b.id,x:b.x,z:b.z,rx:b.width/2,rz:b.depth/2,
-        yaw:b.rotY,cover:b.cover*(b.state==='cutaway2'?.72:1)});
+        yaw:b.rotY,cover:buildingProtection(b),unsafe:buildingDamageStage(b)>=3});
     } else if ((b.state==='rubbled' || b.passable) && distance(b,vl)<vl.radius-1) {
       sites.push({kind:'rubble',x:b.x,z:b.z,rx:b.width/2,rz:b.depth/2,yaw:b.rotY,
         cover:b.state==='rubbled' ? .58 : b.cover});
@@ -190,7 +192,7 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
       const range=distance(site,u);
       // Prefer protection on the approach side. A distant house on the
       // enemy side should lose to a trench on this side of the crossroads.
-      let score=100*site.cover+(house?24:0)-.46*range;
+      let score=100*site.cover+(site.unsafe ? -62 : house ? 24 : 0)-.46*range;
       if (home || range<2) score+=35;
       if (house && !home) score-=house.count*44;
       if (u.isVehicle) score+=isLaurelGate ? .6*(site.x-vl.x)*direction : .6*(vl.z-site.z)*direction;

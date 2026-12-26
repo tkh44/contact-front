@@ -70,6 +70,8 @@ test('a team in the bakery outside the ring contests the Junction and outweighs 
   const [team,foe]=s.units, flag=s.vls[0], b=s.buildings.find(b=>b.id==='bldg_bakery');
   assert.ok(Math.hypot(b.x-flag.x,b.z-flag.z)>flag.radius);
   Object.assign(team,{x:b.x,z:b.z,holdFire:true,garrisonBuildingId:b.id,windowYaw:Math.atan2(-b.x,-b.z)});
+  // Standard rifle teams now have equal headcounts. Give the defender a casualty.
+  team.soldiers[2].alive = false; team.soldiers[2].hp = 0; team.hp -= 100; team.aliveCount--;
   b.garrisonIds.push(team.id);
   Object.assign(foe,{x:flag.x,z:flag.z,holdFire:true});
   advance(s,hz);

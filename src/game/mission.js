@@ -41,10 +41,10 @@ const orders = {
     intent: 'Keep the road open. A lead in objective points drains enemy tickets and wins at 15 minutes.',
     tasks: [
       { label: 'Grain silo', detail: 'Post the Spear-2 team here to cover the bridge.', vl: 3 },
-      { label: 'Western ford', detail: 'Send infantry to block the gap beneath the ruined trestle.', vl: 5 },
+      { label: 'Western ford', detail: 'Cover Birch Lane Farm. Send scouts to the ford.', vl: 5 },
       { label: 'Steel span', detail: 'Smoke the north ramp. Move onto the deck and hold.', vl: 0 }
     ],
-    intel: 'Severian BMP-9s can cross the ford. Your wheeled carriers and tanks need the bridge.'
+    intel: 'Infantry and BMP-9s can ford the river. Armor can cross the steel span or the pontoon below Pine Ridge.'
   },
   severia: {
     operation,
@@ -53,14 +53,14 @@ const orders = {
     time,
     sector: 'Siversk · North bank',
     heading: 'Force the crossing',
-    situation: 'Our scouts spotted Orelian fuel trucks bumper to bumper on the south road. The rail trestle came down overnight. Only the steel span can carry our tanks across the Siversk.',
+    situation: 'Our scouts spotted Orelian fuel trucks bumper to bumper on the south road. The rail trestle came down overnight. Engineers floated a second crossing below Pine Ridge. Take the steel span before the enemy spots it.',
     intent: 'Cut the supply road. A lead in objective points drains enemy tickets and wins at 15 minutes.',
     tasks: [
-      { label: 'Town square flats', detail: 'Garrison the west block to guard your right flank.', vl: 2 },
+      { label: 'Town square flats', detail: 'Guard the square. The ford leads to Birch Lane Farm.', vl: 2 },
       { label: 'North bridgehead', detail: 'Secure the junction. Keep infantry within 45 m of armor.', vl: 1 },
       { label: 'Steel span', detail: 'Blind the silo with smoke, then take the deck.', vl: 0 }
     ],
-    intel: 'Spear-2 missiles hit tank roofs. Send the amphibious BMP-9 through the western ford to flank them.'
+    intel: 'The western ford takes infantry and BMP-9s. The eastern pontoon carries tanks but is exposed to fire from the silo.'
   }
 };
 

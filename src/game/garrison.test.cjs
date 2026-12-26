@@ -59,13 +59,13 @@ test('rotated room firing positions stay in the footprint, across all roofs and 
   for (const b of s.buildings.filter(b=>b.garrisonable)) {
     b.garrisonIds=['first','second'];
     for (let i=0;i<16;i++) {
-      const slots=b.garrisonIds.flatMap(id=>windowSlots(b,i*Math.PI/8,8,id));
+      const slots=b.garrisonIds.flatMap(id=>windowSlots(b,i*Math.PI/8,12,id));
       const c=Math.cos(b.rotY||0),r=Math.sin(b.rotY||0);
       for (const p of slots) {
         const dx=p.x-b.x,dz=p.z-b.z;
         assert.ok(Math.abs(dx*c+dz*r)<b.width/2 && Math.abs(dz*c-dx*r)<b.depth/2);
       }
-      assert.equal(new Set(slots.map(p=>[p.x,p.z].join())).size,16);
+      assert.equal(new Set(slots.map(p=>[p.x,p.z].join())).size,24);
     }
   }
 });

@@ -6,7 +6,7 @@ const {createGameState, stepGameState, fireSolution, SIM_TICK_RATE:hz} = require
 const {getElevationAt} = require('./mapData.js');
 const {vehicleAssaultPreview} = require('./fieldMap.js');
 const {mapFireTarget} = require('./operationsMap.js');
-const {blastEffect} = require('./armor.js');
+const {blastEffect,vehicleCondition} = require('./armor.js');
 
 function encounter(type='rifle',distance=5,escort=null) {
   const s=createGameState({autoStartBattle:true,seed:7,oreliaLoadout:['otf_'+type],
@@ -31,6 +31,168 @@ function run(s,n,...commands) {
   }
   return events;
 }
+
+// Straight firing lane down the center of the Siversk span. Hold both
+// crews until contact, then issue actual commands to the firing side.
+function span(south,north,seed=7) {
+  const s=createGameState({autoStartBattle:true,seed,oreliaLoadout:['otf_'+south],severiaLoadout:['sga_'+north]});
+  const [a,b]=s.units;
+  for (const u of [a,b]) {
+    const z=u===a?38:-37, yaw=u===a?Math.PI:0;
+    Object.assign(u,{x:0,z,y:getElevationAt(0,z),holdFire:true,hullYaw:yaw,targetFacingYaw:yaw,turretYaw:yaw});
+  }
+  stepGameState(s);
+  return {s,a,b};
+}
+
+test('either specialist defeats fresh ERA in three frontal hits or two flank hits, with one loss credited',()=>{
+  for (const reverse of [false,true]) for (const arc of ['front','side','rear']) {
+    const {s,a,b}=reverse?span('tank','atgm'):span('atgm','tank');
+    const [gun,tank]=reverse?[b,a]:[a,b];
+    const era=tank.eraBlocks, plate=tank.armor.front;
+    tank.hullYaw+=arc==='side'?Math.PI/2:arc==='rear'?Math.PI:0;
+    tank.targetFacingYaw=tank.hullYaw;
+    const events=run(s,15*hz,order(gun,tank,'FIRE'));
+    const hits=events.filter(e=>e.type==='HULL_DAMAGE');
+    assert.equal(hits.length,arc==='front'?3:2);
+    assert.ok(hits.every(e=>e.source==='atgm' && e.arc===arc && e.attackerId===gun.id && e.seconds>0));
+    assert.equal(hits.reduce((n,e)=>n+e.amount,0),tank.maxHp);
+    assert.equal(hits.at(-1).condition,'destroyed');
+    assert.equal(tank.eraBlocks,era-(arc==='rear'?0:hits.length));
+    assert.equal(tank.armor.front,plate);
+    if (arc==='front') {
+      assert.equal(hits[1].condition,'critical');
+      assert.ok(hits[1].immobilized && hits[1].hp>0);
+    }
+    assert.equal(s.factions[gun.faction].stats.killsVehicles,1);
+    assert.equal(s.factions[tank.faction].stats.vehiclesLost,1);
+  }
+});
+
+test('a valid shoulder launch clears both bridge ramps and top attack flies higher than direct attack',()=>{
+  const peaks=[];
+  for (const reverse of [false,true]) {
+    const {s,a,b}=reverse?span('tank','atgm'):span('atgm','tank');
+    const [gun,tank]=reverse?[b,a]:[a,b];
+    for (const u of [a,b]) {
+      u.z=u===a?70:-70;
+      u.y=getElevationAt(u.x,u.z);
+    }
+    stepGameState(s);
+    assert.equal(fireSolution(s,gun,tank).reason,null);
+    run(s,1,order(gun,tank,'FIRE'));
+    let peak=0;
+    for (let n=0;n<3*hz && s.projectiles.length;n++) {
+      const p=s.projectiles[0];
+      assert.ok(p.y>getElevationAt(p.x,p.z));
+      assert.ok(Math.abs(Math.hypot(p.vx,p.vy,p.vz)-p.speed)<1e-6);
+      peak=Math.max(peak,p.y);
+      stepGameState(s);
+    }
+    assert.ok(tank.hp<tank.maxHp && !s.projectiles.length);
+    peaks.push(peak);
+  }
+  assert.ok(peaks[0]>peaks[1]);
+});
+
+test('30mm bounces cannot panic a frontal tank, but rear fire penetrates and a dedicated gun can hurt either arc',()=>{
+  for (const type of ['btr','at_gun']) {
+    const losses=[];
+    for (const rear of [false,true]) {
+      const {s,a,b}=span(type,'tank');
+      if (rear) b.hullYaw=b.targetFacingYaw=Math.PI;
+      const events=run(s,(type==='btr'?7:2)*hz,order(a,b,'FIRE'));
+      losses.push(b.maxHp-b.hp);
+      if (type==='btr' && !rear) {
+        assert.ok(events.some(e=>e.type==='RICOCHET' && e.source==='autocannon'));
+        assert.ok(b.suppression<10 && !b.stunnedTicks);
+      } else assert.ok(events.some(e=>e.type==='HULL_DAMAGE' && e.source===(type==='btr'?'autocannon':'gun_ap')));
+    }
+    assert.equal(losses[0]===0,type==='btr');
+    assert.ok(losses[1]>losses[0]);
+  }
+});
+
+test('AP hits report directional hull loss and misses never turn into HE or splash damage',()=>{
+  const outcomes=new Set();
+  for (let seed=1;seed<=32 && outcomes.size<3;seed++) {
+    const {s,a,b}=span('tank','tank',seed);
+    const events=run(s,1,order(a,b,'FIRE'));
+    const shot=events.find(e=>e.type==='TRACER');
+    const hit=events.find(e=>e.type==='HULL_DAMAGE');
+    assert.ok(shot && !events.some(e=>e.kind==='tank_he'));
+    if (hit) {
+      assert.equal(hit.source,'tank_ap');
+      assert.equal(hit.arc,'front');
+      assert.equal(hit.amount,b.maxHp-b.hp);
+      assert.equal(hit.condition,'damaged');
+      assert.ok(b.stunnedTicks>0);
+      outcomes.add('penetration');
+    } else {
+      assert.equal(b.hp,b.maxHp);
+      if (shot.hit) assert.ok(events.some(e=>e.type==='RICOCHET'));
+      else assert.equal(b.suppression,0);
+      outcomes.add(shot.hit?'bounce':'miss');
+    }
+  }
+  assert.equal(outcomes.size,3);
+});
+
+test('coax bursts suppress exposed infantry during reload without spending shells or delaying the next HE round',()=>{
+  for (const reverse of [false,true]) {
+    const {s,a,b}=reverse?span('rifle','tank'):span('tank','rifle');
+    const [tank,team]=reverse?[b,a]:[a,b];
+    const belt=tank.coaxAmmo;
+    const events=run(s,4*hz,order(tank,team,'FIRE'));
+    const bursts=events.filter(e=>e.type==='TRACER' && e.coax && e.weaponKind==='mg');
+    assert.ok(bursts.length>=3 && bursts.length<=4);
+    assert.equal(belt-tank.coaxAmmo,bursts.length);
+    assert.equal(tank.ammo,tank.maxAmmo-1);
+    assert.ok(team.hp<team.maxHp && team.suppression>20);
+    assert.ok(run(s,hz).some(e=>e.kind==='tank_he'));
+    assert.equal(tank.ammo,tank.maxAmmo-2);
+  }
+});
+
+test('a rifle screen on the span stops a track charge while an isolated tank loses mobility',()=>{
+  for (const screened of [false,true]) {
+    const {s,u,t,g}=encounter('rifle',5,'rifle');
+    for (const [team,z] of [[u,5],[t,0],[g,-12]]) {
+      Object.assign(team,{x:0,z,y:getElevationAt(0,z),holdFire:team===u || team===g && !screened});
+    }
+    const events=run(s,4*hz,order(u,t));
+    assert.equal(t.immobilized,!screened);
+    assert.equal(t.hp===t.maxHp,screened);
+    assert.equal(events.some(e=>e.reason==='ESCORTED'),screened);
+    assert.equal(events.some(e=>e.type==='TRACER' && e.coax),screened);
+    assert.equal(t.ammo,t.maxAmmo);
+  }
+});
+
+test('automatic HE allows for scatter around friendly infantry even when the coax belt runs dry',()=>{
+  const {s,u,t,g}=encounter('rifle',75,'scout');
+  Object.assign(g,{x:19,z:u.z,y:getElevationAt(19,u.z)});
+  Object.assign(t,{holdFire:false,coaxAmmo:1});
+  const events=run(s,6*hz);
+  assert.equal(t.coaxAmmo,0);
+  assert.equal(t.ammo,t.maxAmmo);
+  assert.ok(!events.some(e=>e.kind==='tank_he'));
+  assert.equal(g.hp,g.maxHp);
+});
+
+test('hull damage slows reloads and restored hull strength clears the penalty',()=>{
+  const {s,a,b}=span('tank','rifle');
+  const cooldowns=[];
+  for (const fraction of [.6,.3,.85]) {
+    a.hp=a.maxHp*fraction;
+    run(s,1,order(a,b,'FIRE'));
+    cooldowns.push([vehicleCondition(a),a.weaponCooldown]);
+    a.holdFire=true;
+    run(s,7*hz);
+  }
+  assert.deepEqual(cooldowns.map(c=>c[0]),['damaged','critical','operational']);
+  assert.ok(cooldowns[1][1]>cooldowns[0][1] && cooldowns[0][1]>cooldowns[2][1] && cooldowns[2][1]>0);
+});
 
 test('a squad closes from outside reach, stops short, then disables tracks after three seconds',()=>{
   const {s,u,t}=encounter('rifle',17);
@@ -146,6 +308,21 @@ test('a final scout rocket is held on a distant frontal contact, with greater da
     damage.push(hit.amount);
   }
   assert.ok(damage[0]<damage[1]&&damage[1]<damage[2]);
+});
+
+test('both rifle squads conserve their last frontal rocket but can finish an exposed rear with two hits',()=>{
+  for (const reverse of [false,true]) for (const rear of [false,true]) {
+    const {s,a,b}=reverse?span('tank','rifle'):span('rifle','tank');
+    const [team,tank]=reverse?[b,a]:[a,b];
+    const era=tank.eraBlocks;
+    if (rear) tank.hullYaw=tank.targetFacingYaw=tank.hullYaw+Math.PI;
+    const hits=run(s,6*hz,order(team,tank,'FIRE')).filter(e=>e.type==='HULL_DAMAGE');
+    assert.equal(hits.length,rear?2:1);
+    assert.equal(team.rockets,rear?0:1);
+    assert.equal(tank.eraBlocks,rear?era:era-1);
+    assert.equal(tank.alive,!rear);
+    if (!rear) assert.ok(tank.hp>tank.maxHp*.9);
+  }
 });
 
 test('direct HE damages the hull, near misses fall off, smoke and distant bursts leave it intact',()=>{

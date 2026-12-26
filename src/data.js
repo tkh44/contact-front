@@ -83,11 +83,11 @@ export const FACTIONS = [
     moraleTrait: 'Home-Soil Grit: +12% resistance to Rout when holding buildings or trenches inside friendly Victory Locations.',
     units: [
       {
-        name: 'OTF Rifle Squad (7-man)',
+        name: 'OTF Rifle Squad (12-man)',
         role: 'Core Line Infantry',
         cost: 90,
         morale: 'High (78)',
-        weapons: '5× 5.45mm Carbine, 1× LMG, 1× Disposable AT-4, Smoke',
+        weapons: '10× rifle, 2× LMG, 2× AT-4, smoke',
         armor: 'Soft / Plate Carrier',
         ammo: '7 mags / soldier',
         notes: 'High urban tenacity; shines in apartment cutaways and hedgerow ambushes.'
@@ -157,11 +157,11 @@ export const FACTIONS = [
     moraleTrait: 'Shock Momentum: +15% suppression output when infantry advance within 45m of friendly armor.',
     units: [
       {
-        name: 'SGA Motor-Rifle Squad (8-man)',
+        name: 'SGA Motor-Rifle Squad (12-man)',
         role: 'Core Line Infantry',
         cost: 85,
         morale: 'Regular (72)',
-        weapons: '5× Assault Rifle, 1× PKM GPMG, 1× RPG-29, Frag/Smoke',
+        weapons: '10× rifle, 2× PKM, 2× RPG-29, smoke',
         armor: 'Soft / Kevlar',
         ammo: '8 mags / soldier',
         notes: 'Heavy organic volume of fire; relies on officers to prevent pinning in the open.'
@@ -318,10 +318,30 @@ export const MAPS = [
         name: 'Western Ford',
         x: 11.5,
         y: 49.7,
-        value: '15 pts',
-        elevation: '+3m River Ford',
+        value: '20 pts',
+        elevation: '+0.2m River Ford',
         cover: 'Piers and embankments',
-        notes: 'Infantry and amphibious vehicles can ford the river beneath the ruined trestle. Tanks and wheeled carriers need the bridge.'
+        notes: 'Infantry and amphibious vehicles can ford the river beneath the ruined trestle. Tanks and wheeled carriers use the steel span or the eastern pontoon.'
+      },
+      {
+        id: 'vl7',
+        name: 'Birch Lane Farm',
+        x: 35.1,
+        y: 74.8,
+        value: '25 pts',
+        elevation: 'South bank',
+        cover: 'Farmhouse, hedges and outbuildings',
+        notes: 'Hold the farm to cover the road from the western ford.'
+      },
+      {
+        id: 'vl7',
+        name: 'Birch Lane Farm',
+        x: 32.3,
+        y: 71.8,
+        value: '25 pts',
+        elevation: '+2m Terrace',
+        cover: 'Farmhouse and field hedges',
+        notes: 'The western ford leads to the fuel road through this farm.'
       }
     ]
   },

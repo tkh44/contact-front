@@ -139,7 +139,9 @@ export const harvestShader = `
   float rowAA = 1. - smoothstep(.16,.75,fwidth(row));
   float furrow = sin(row*6.28318)*rowAA;
   float wheel = abs(abs(mod(crossRow, 10.4)-5.2)-1.03);
-  float pair = 1.-smoothstep(.095,.31+fwidth(crossRow)*.55, wheel);
+  float rowFootprint = fwidth(crossRow);
+  float pair = (1.-smoothstep(.095,.31+rowFootprint*.46, wheel)) *
+               (1.-smoothstep(.18,.78,rowFootprint));
   float swath = vnoise(vec2(crossRow*.36,run*.026));
   float scrape = 1. - smoothstep(.18,.55+fwidth(edge)*.38, abs(edge-1.15));
   vec3 stubble = mix(vec3(.258,.171,.072),vec3(.126,.082,.05),plowed);
@@ -153,9 +155,28 @@ export const harvestShader = `
   stubble = mix(stubble, sunflower, flower);
   ` : ''}
   stubble *= .65 + .51*macroN + .20*plot.a + .46*(swath-.5) + .25*wear;
+  ${!isOrchard && !isAxle && !isLaurelGate ? `
+  // Drainage and harvesting vary by parcel. Wide passes leave a darker
+  // heel at each turn, with a few weedy, uncut strips against the hedge.
+  float damp = smoothstep(.32,.72,macroN + .27*wear + .24*(plot.a-.5));
+  vec3 cropTint = mix(vec3(1.17,1.02,.81),vec3(.66,.80,.62),damp);
+  stubble *= mix(cropTint,vec3(.73,.66,.60)+.46*plot.a,plowed*.74);
+  float headland = 1.-smoothstep(2.1,5.7,edge + .82*wear);
+  float skips = smoothstep(.49,.81,swath + wear*.27 + plot.a*.11);
+  float passes = smoothstep(.1,.26,abs(fract(crossRow/10.4)-.5));
+  stubble *= 1. + (.16*passes-.07)*(1.-headland) - .14*headland;
+  stubble = mix(stubble,meadow*grain,headland*skips*.67);
+  pair *= (.49+.51*smoothstep(.2,.67,midN + .22*swath))*(1.-headland);
+  furrow *= (1.-.84*headland)*(1.-.58*skips);
+  ` : ''}
   stubble *= 1. + (.12 + .07*plowed)*furrow - .30*pair - .28*scrape;
   float openGround = smoothstep(1.,1.84,min(roadDist.r,min(roadDist.g,roadDist.b)))
         * smoothstep(.15,.7,network.a) * (1.-smoothstep(.0,.8,vBiomeB.x));
+  ${!isOrchard && !isAxle && !isLaurelGate ? `
+  // End the furrows at the Birch Lane gate and workshop fence.
+  vec2 farmYard = abs(wp - vec2(-138.5,157.5)) - vec2(25.5,21.5);
+  openGround *= smoothstep(-1.4,1.9,max(farmYard.x,farmYard.y)+wear);
+  ` : ''}
   float tilled = smoothstep(-.55,1.35,edge)*openGround;
   tilled *= .75+.25*smoothstep(.15,.54,midN + macroN*.21);
   float vergeBand = (1.-smoothstep(1.,4.,abs(edge+1.7)))*openGround;

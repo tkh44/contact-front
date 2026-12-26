@@ -3,9 +3,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createMixer, fixture } = require('../../scripts/render_audio.cjs');
-const { synthesizeSound } = require('./combatAudio.js');
+const { synthesizeSound, SOUND_RATE } = require('./combatAudio.js');
+const { mapId, isAxle, isLaurelGate } = require('./scenario.js');
 
 const cam = { x: 0, z: 210, height: 50, yaw: 0 };
+const laneImpact = mapId === 'orchard' ? 'chip' : 'grit'; // cobbles across the Orchard firing lane
 const unit = { id: 'a', faction: 'orelia', x: 15, z: 210, speed: 3, alive: true, aliveCount: 6 };
 
 test('route paired muzzle/tracer events once and distinguish MG, 30mm and 125mm', () => {
@@ -22,16 +24,16 @@ test('route paired muzzle/tracer events once and distinguish MG, 30mm and 125mm'
     ]);
     return sounds.map(s => s.kind);
   };
-  assert.deepEqual(volley('autocannon_30mm', 30), ['autocannon', 'autocannon', 'autocannon', 'grit']);
+  assert.deepEqual(volley('autocannon_30mm', 30), ['autocannon', 'autocannon', 'autocannon', laneImpact]);
   assert.ok(sounds[0].pan < 0 && sounds[3].pan > 0);
   assert.ok(sounds[0].delay < sounds[1].delay && sounds[1].delay < sounds[2].delay);
   assert.deepEqual(volley('cannon_125mm', 125), ['cannon']);
   const burst = volley('mg', 5.45, 'rifle');
   assert.ok(burst.length === 4 || burst.length === 5);
-  assert.equal(burst.at(-1),'grit');
+  assert.equal(burst.at(-1),laneImpact);
   assert.ok(burst.slice(0,-1).every(sound => sound === 'mg'));
   assert.ok(sounds[1].delay - sounds[0].delay < .09);
-  assert.deepEqual(volley('rifle', 5.45), ['rifle','rifle','grit']);
+  assert.deepEqual(volley('rifle', 5.45), ['rifle','rifle',laneImpact]);
   assert.ok(sounds[1].delay - sounds[0].delay > .12);
   assert.deepEqual(volley('thermobaric', 93, 'cannon_125mm'), ['rocket']);
   audio.dispose();
@@ -45,7 +47,9 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
   move([{ ...unit, faction: 'severia' }, { ...unit, speed: 0 }, { ...unit, alive: false },
     { ...unit, x: 320 }, { ...unit, garrisonBuildingId: 'b' }]);
   assert.equal(a._movement.size, 0);
-  assert.equal(a._active.size, require('./scenario.js').isOrchard ? 2 : 1, 'local ambient beds alone');
+  const beds = [...a._active].map(v => v.kind);
+  assert.deepEqual(beds, mapId === 'siversk' ? ['breeze'] :
+    ['breeze', isLaurelGate ? 'river' : 'orchard'], 'local ambient beds alone');
   assert.ok(a._space(unit, 100).pan > 0);
   a.setListener(0, 210, 50, Math.PI);
   assert.ok(a._space(unit, 100).pan < 0);
@@ -80,7 +84,8 @@ test('generated samples are finite and varied, distance attenuates high frequenc
   for (const name of ['tube', 'fieldgun', 'rifle', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
     'steel', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
     'diesel','coast','crack','lark','orchard','river',
-    'whistle', 'firecrackle', 'armor_pen', 'valley_echo', 'radio_squelch']) {
+    'whistle', 'firecrackle', 'armor_pen', 'valley_echo', 'radio_squelch',
+    'shell_pass', 'incoming', 'battle_tail', 'chip', 'splash', 'cookoff']) {
     const pcm = synthesizeSound(name);
     assert.ok(pcm.length > 1000 && pcm.every(x => Math.abs(x) < 1), name);
     assert.ok(pcm.some(x => Math.abs(x) > .1), name);
@@ -90,6 +95,44 @@ test('generated samples are finite and varied, distance attenuates high frequenc
   const brightness = pcm => pcm.reduce((s, x, i) => s + (x - (pcm[i - 1] || 0)) ** 2, 0) /
     pcm.reduce((s, x) => s + x ** 2, 0);
   assert.ok(brightness(synthesizeSound('rifle', 1, true)) < .4 * brightness(synthesizeSound('rifle', 1)));
+});
+
+test('pressure, approach and falling debris have distinct energy envelopes across the bank', () => {
+  const energy = pcm => pcm.reduce((sum, x) => sum + x*x, 0);
+  for (let i = 0; i < 3; i++) {
+    const body = name => {
+      const pcm = synthesizeSound(name, i);
+      let low = 0, sum = 0;
+      for (const x of pcm) {
+        low += (x - low) * .038; // roughly 200 Hz at 32 kHz
+        sum += low * low;
+      }
+      return sum / energy(pcm);
+    };
+    const weights = ['rifle', 'mg', 'autocannon', 'cannon'].map(body);
+    assert.ok(weights[0] > .22 && weights.every((w,j) => !j || w > weights[j-1]));
+    assert.ok(body('shell_pass') > 3 * body('crack'));
+    const rush = synthesizeSound('incoming', i);
+    assert.ok(energy(rush.slice(.12*SOUND_RATE, .17*SOUND_RATE)) > 10 * energy(rush.slice(0, .05*SOUND_RATE)));
+    const tail = name => {
+      const pcm = synthesizeSound(name, i);
+      return energy(pcm.subarray(SOUND_RATE / 2)) / energy(pcm);
+    };
+    assert.ok(tail('collapse') > .3 && tail('cookoff') > .12 && tail('heavy') < .1);
+  }
+});
+
+test('burst variants never repeat consecutively and rejected voices do no bank work', () => {
+  const a = createMixer();
+  for (let i = 0; i < 40; i++) a._play('mg', .1, 0);
+  const sources = a.ctx.voices;
+  assert.equal(sources.length, 28);
+  assert.ok(sources.every((v, i) => !i || v.buffer !== sources[i-1].buffer));
+  assert.ok(a._buffers.size <= 3);
+  const size = a._buffers.size;
+  a._play('battle_tail', .1, 0);
+  assert.equal(a._buffers.size, size);
+  a.dispose();
 });
 
 test('16-second normal and saturation mixes have headroom before compression and end in silence', () => {
@@ -139,6 +182,35 @@ test('a close round traverses the stereo field, excluding misses, endpoints and 
   a.dispose();
 });
 
+test('closest pass and hit win independently of muzzle distance, with audible stereo travel', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  a.ctx.advance(5); // let the wind finish
+  const trace = (fromX, toX, z, caliberMm) => ({type:'TRACER', weaponKind:'rifle',
+    fromX, fromZ:z, toX, toZ:z, caliberMm});
+  a.consumeEvents([trace(50,-120,232,5.45), trace(-170,90,210,30), trace(-205,-14,210,5.45)]);
+  const active = [...a._active];
+  const pass = active.find(v => v.kind === 'shell_pass');
+  const hit = active.find(v => v.kind === laneImpact);
+  assert.ok(pass && hit && !active.some(v => v.kind === 'crack'));
+  assert.ok(hit.gain.output.pan.value < 0 && hit.source.startTime > pass.source.startTime);
+  assert.ok(Math.abs(pass.source.startTime - 5 - 170/890) < 1e-6);
+  // Isolate the pass from the other rendered sources, including wall returns.
+  for (const v of active) if (v !== pass) v.gain.gain.value = 0;
+  const pcm = a.ctx.mix(5.6, 1);
+  const balance = (start, end) => {
+    const frame = t => Math.ceil((pass.source.startTime + t/pass.source.playbackRate.value) * SOUND_RATE);
+    let left = 0, right = 0;
+    for (let i = frame(start); i < frame(end); i++) {
+      left += pcm[i*2] ** 2;
+      right += pcm[i*2+1] ** 2;
+    }
+    return left / right;
+  };
+  assert.ok(balance(0,.009) > 4 && balance(.048,.078) < .1);
+  a.dispose();
+});
+
 test('multiple simultaneous tank rounds deliver delayed impacts at their respective endpoints', () => {
   const a = createMixer();
   a.updateMovement([], 'orelia', cam, true);
@@ -149,6 +221,104 @@ test('multiple simultaneous tank rounds deliver delayed impacts at their respect
   const blast = x => ({type:'EXPLOSION',kind:'tank_he',x,z:cam.z,caliberMm:125});
   a.consumeEvents([blast(40),tracer(-140,-20),blast(-20),tracer(-30,40),blast(60)]);
   assert.deepEqual(blasts,[{x:-20,flight:120/990},{x:40,flight:70/990},{x:60,flight:0}]);
+  a.dispose();
+});
+
+test('hidden sources cannot create direct, incoming, reflected, wreck or radio cues for either side', () => {
+  for (const faction of ['orelia', 'severia']) {
+    const a = createMixer();
+    const enemy = { ...unit, isVehicle:true, speed:0, faction:faction === 'orelia' ? 'severia' : 'orelia' };
+    const spotted = faction === 'orelia' ? 'spottedByOrelia' : 'spottedBySeveria';
+    const shot = {unitId:enemy.id, faction:enemy.faction, weaponKind:'rifle', x:-155, z:210};
+    const burst = [{...shot,type:'MUZZLE_FLASH'},
+      {...shot,type:'TRACER',fromX:-155,fromZ:210,toX:18,toZ:210,caliberMm:5.45}];
+    a.updateMovement([enemy, {...unit,id:'passenger',faction,carrierId:'truck'}], faction, cam, true);
+    assert.equal(a._movement.size, 0);
+    const initial = a.ctx.voices.length;
+    a.consumeEvents([...burst, {...shot,type:'CREW_FIRE'}, {...shot,type:'ATGM_LAUNCH'},
+      {...shot,type:'RICOCHET'}, {...shot,type:'HULL_DAMAGE',amount:90},
+      {type:'OFFMAP_CALLED',faction:enemy.faction}, {...shot,type:'GUNFIRE',unitId:'unknown'}]);
+    assert.equal(a.ctx.voices.length, initial);
+    assert.equal(a._quietAt, 0);
+    enemy[spotted] = true;
+    a.consumeEvents(burst);
+    const voices = [...a._active];
+    const tail = voices.find(v => v.kind === 'battle_tail');
+    const report = voices.find(v => v.kind === 'rifle');
+    assert.ok(tail.source.startTime > report.source.startTime);
+    assert.ok(tail.gain.output.pan.value * report.gain.output.pan.value < 0);
+    a.ctx.advance(.4);
+    a.consumeEvents(burst);
+    assert.equal([...a._active].filter(v => v.kind === 'battle_tail').length, 1);
+    enemy[spotted] = false;
+    enemy.alive = false;
+    const cookoff = {type:'EXPLOSION',kind:'vehicle_cookoff',faction,x:enemy.x,z:enemy.z};
+    const count = a.ctx.voices.length;
+    a.consumeEvents([...burst,cookoff]);
+    assert.equal(a.ctx.voices.length, count);
+    enemy[spotted] = true;
+    a.consumeEvents([cookoff]);
+    assert.equal([...a._active].at(-1).kind, 'cookoff');
+    a.dispose();
+    assert.equal(a._units.size, 0);
+  }
+});
+
+test('kinetic hits time hull and cookoff at the victim without a second HE blast', () => {
+  const a = createMixer();
+  const wreck = {...unit, isVehicle:true, alive:false, x:32};
+  a.updateMovement([wreck], 'orelia', cam, true);
+  const target = {x:wreck.x, z:wreck.z};
+  const shot = {type:'TRACER',unitId:'tank',weaponKind:'cannon_125mm',caliberMm:125,
+    fromX:-166,fromZ:cam.z,toX:wreck.x,toZ:cam.z,hit:true};
+  a.consumeEvents([{type:'HULL_DAMAGE',...target,amount:130,unitId:wreck.id,attackerId:'tank'},
+    {type:'EXPLOSION',...target,kind:'vehicle_cookoff',faction:'severia'},
+    {type:'EXPLOSION',...target,kind:'tank_ap',caliberMm:125,radius:3}, shot]);
+  const voices = [...a._active];
+  const start = kind => voices.find(v => v.kind === kind).source.startTime;
+  assert.ok(start('shell_pass') < start('armor_pen'));
+  assert.ok(Math.abs(start('armor_pen') - .2 - a._space(target,395).dist / 640) < 1e-6);
+  assert.ok(start('cookoff') > start('armor_pen') + .1);
+  assert.ok(!voices.some(v => ['grit','heavy','medium'].includes(v.kind)));
+  a.dispose();
+});
+
+test('terrain at the endpoint determines the impact, including kinetic misses', () => {
+  const a = createMixer();
+  const heard = [];
+  a._play = kind => heard.push(kind);
+  const points = {
+    siversk: [[0,0,'steel'],[42,0,'splash'],[0,210,'chip'],[42,210,'grit']],
+    orchard: [[42,0,'chip'],[-300,-240,'grit']],
+    axle: [[0,0,'chip'],[42,210,'grit']],
+    laurelgate: [[42,0,'steel'],[-75,115,'splash'],[0,0,'chip'],[0,210,'grit']]
+  };
+  for (const [x,z,kind] of points[mapId]) {
+    a.ctx.advance(a.ctx.currentTime + 1);
+    a.updateMovement([], 'orelia', {...cam,x,z}, true);
+    heard.length = 0;
+    a.consumeEvents([{type:'EXPLOSION',kind:'tank_ap',x,z,radius:1.5,caliberMm:125}]);
+    assert.deepEqual(heard,[kind]);
+  }
+  a.dispose();
+});
+
+test('resolved mortar rush leads the blast and physical damage progresses to collapse', () => {
+  const a = createMixer();
+  a.updateMovement([], 'orelia', cam, true);
+  const heard = [];
+  a._play = (kind, gain, pan, delay) => heard.push({kind,gain,pan,delay});
+  const pos = {x:15,z:210};
+  a.consumeEvents([{...pos,type:'EXPLOSION',kind:'mortar_he',caliberMm:82},
+    {...pos,type:'BUILDING_DAMAGED',stage:1}]);
+  const [rush, blast, chips] = heard;
+  assert.deepEqual(heard.map(v=>v.kind), ['incoming','medium','chip']);
+  assert.ok(rush.pan > 0 && rush.pan === blast.pan && blast.delay - rush.delay > .15);
+  a.ctx.advance(1);
+  a.consumeEvents([{...pos,type:'BUILDING_DAMAGED',stage:3}]);
+  assert.ok(heard.at(-1).gain > chips.gain);
+  a.consumeEvents([{...pos,type:'BUILDING_RUBBLED',stage:4}]);
+  assert.equal(heard.at(-1).kind,'collapse');
   a.dispose();
 });
 
@@ -196,7 +366,7 @@ test('busy weapon voices leave room for simultaneous radio warnings and commands
   a.dispose();
 });
 
-test('only Siversk gets river water, only Orchard gets birds, and battle silences the birds', () => {
+test('Siversk has river water, Orchard has birds, and battle silences the birds', () => {
   const { spawnSync } = require('node:child_process');
   for (const map of ['orchard','siversk']) {
     const result = spawnSync(process.execPath,['-e',`
@@ -227,11 +397,15 @@ test('only Siversk gets river water, only Orchard gets birds, and battle silence
 test('actual rifle squads alternate riflemen and gunner while a braced gun team leads with machine guns', () => {
   const { createGameState, stepGameState, SIM_TICK_RATE } = require('./simCore.js');
   const { getElevationAt } = require('./mapData.js');
-  for (const id of ['otf_rifle','otf_support']) {
+  for (const id of ['otf_rifle',isAxle ? 'sga_support' : 'otf_support']) {
     const s = createGameState({oreliaLoadout:[id],severiaLoadout:['sga_rifle'],seed:71,autoStartBattle:true});
-    const [shooter, enemy] = s.units;
-    Object.assign(shooter,{x:0,z:165,y:getElevationAt(0,165)});
-    Object.assign(enemy,{x:0,z:90,y:getElevationAt(0,90),holdFire:true});
+    // Axle has a fixed roster. Isolate the two teams on an open firing lane.
+    const shooter = s.units.find(u => u.typeId === id);
+    const enemy = s.units.find(u => u.faction !== shooter.faction && u.typeId.endsWith('_rifle'));
+    if (isAxle) s.units = [shooter,enemy];
+    const [x,z,tx,tz] = isLaurelGate ? [-220,0,-170,0] : [0,165,0,90];
+    Object.assign(shooter,{x,z,y:getElevationAt(x,z),holdFire:false});
+    Object.assign(enemy,{x:tx,z:tz,y:getElevationAt(tx,tz),holdFire:true});
     const weapons = new Set();
     for (let i=0; i<SIM_TICK_RATE * 8; i++) {
       stepGameState(s);

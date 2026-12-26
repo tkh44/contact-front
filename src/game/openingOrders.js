@@ -1,3 +1,4 @@
+import { PONTOON_BOUNDS } from './mapData.js';
 import { SIM_TICK_RATE } from './simCore.js';
 import { riverCenterZ } from './laurelGateData.js';
 import { strikeProfile } from './strikeProfile.js';
@@ -19,13 +20,14 @@ export const openings = isLaurelGate ? [
 ] : [
   { id: 'span', name: 'Take the span', detail: 'Push armor up the highway. Cover both approaches with infantry.' },
   { id: 'ford', name: 'Western flank', detail: 'Reinforce the scouts at the ford. Keep heavy armor on the highway.' },
+  { id: 'pontoon', name: 'East pontoon', detail: 'Armor crosses below Pine Ridge. Rifles follow on foot. Hold the highway with the rest.' },
   { id: 'bank', name: 'Hold the bank', detail: 'Secure nearby objectives and cover the crossing from your own bank.' }
 ];
 
 export function openingOrders(state, faction, kind, pending, committed) {
   const south = faction === 'orelia';
   const sign = south ? 1 : -1;
-  const [span, north, flats, silo, ridge, ford] = state.vls;
+  const [span, north, flats, silo, ridge, ford, farm] = state.vls;
   const near = south ? north : flats;
   const far = south ? flats : north;
   const home = south ? silo : flats;
@@ -34,13 +36,17 @@ export function openingOrders(state, faction, kind, pending, committed) {
   const hold = kind === 'bank';
   const west = kind === 'ford';
   const groups = new Map();
+  const eastLanding = { x: PONTOON_BOUNDS.centerX, z: south ? -85 : 93 };
   const assigned = new Set(committed);
+  // Opening plans must not pull a carrier away from its boarding file.
+  for (const u of state.units) if (u.boardTargetId) assigned.add(u.boardTargetId);
   for (const cmd of pending) for (const id of cmd.unitIds || []) assigned.add(id);
   for (const u of state.units) {
     // A gun position is deliberate. A general advance must not pack up
     // the tube or drag a stationary gun out of its firing lane.
     if (u.isConvoy || u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') continue;
-    if (u.faction !== faction || !u.alive || u.carrierId || assigned.has(u.id) || u.waypoints.length ||
+    if (u.faction !== faction || !u.alive || u.carrierId || u.boardTargetId || u.pickupTeamId || u.autoDeploy ||
+        assigned.has(u.id) || u.waypoints.length ||
         u.garrisonBuildingId || u.repairingId || u.holdFire || u.firingRevealTicks > 0 ||
         u.suppression > 25 || u.moraleState !== 'Stable' || u.order !== 'IDLE') continue;
     let goal;
@@ -64,7 +70,10 @@ export function openingOrders(state, faction, kind, pending, committed) {
       if (kind === 'guard' || u.variant === 'scout') goal = near;
       else if (kind === 'flank' && (u.isVehicle || (u.modelKey === 'infantry' && !u.variant))) goal = far;
       else goal = span;
-    } else if (u.variant === 'scout' || u.mobility === 'amphibious') goal = hold ? flank : ford;
+    } else if (kind === 'pontoon' && (u.modelKey === 'tank' || u.variant === 'recon' ||
+        (u.modelKey === 'infantry' && !u.variant))) goal = eastLanding;
+    else if (u.variant === 'scout' || u.mobility === 'amphibious') goal = hold ? flank : ford;
+    else if (south && u.variant === 'support') goal = farm;
     else if (u.modelKey === 'atgm') goal = home;
     else if (south && u.modelKey === 'btr' && !u.variant) goal = {x:0, z:110};
     else if (u.variant === 'recon') goal = south ? home : ridge;

@@ -6,18 +6,24 @@ import { garrisonSite, canEnter } from './garrison.js';
 import * as SimCore from './simCore.js';
 import { SETUP_ZONES, getElevationAt } from './mapData.js';
 
-// The map and the camera share the exact same simulation query. Cache by
-// command within a paused plan, not by ID across games or damaged terrain.
-const plans = new WeakMap();
-export function plannedPoint(state, cmd, id) {
-  if (cmd.orderType !== 'SEEK_COVER') return cmd;
-  let record = plans.get(cmd);
-  if (record?.state !== state || record.tick !== state.tick) {
-    const group = state.units.filter(u=>cmd.unitIds.includes(u.id));
-    record = {state,tick:state.tick,sites:SimCore.seekCoverPoints(state,group,cmd.x,cmd.z)};
-    plans.set(cmd,record);
+// The plan arrays are mutated by undo. Cache a snapshot of the order
+// identities rather than the arrays, and keep tentative openings separate.
+const projections = new WeakMap();
+export function plannedRoutes(state, pending, proposal) {
+  if (state.phase !== 'battle' || (!pending?.length && !proposal?.length)) return null;
+  const commands = proposal?.length ? [...(pending || []), ...proposal] : pending;
+  let cache = projections.get(state);
+  if (!cache || cache.tick !== state.tick) {
+    cache = { tick: state.tick };
+    projections.set(state, cache);
   }
-  return record.sites.get(id);
+  const slot = proposal?.length ? 'opening' : 'pending';
+  const entry = cache[slot];
+  if (entry && entry.orders.length === commands.length &&
+      commands.every((cmd, i) => entry.orders[i] === cmd)) return entry.routes;
+  const routes = SimCore.projectRoutes(state, commands);
+  cache[slot] = { orders: [...commands], routes };
+  return routes;
 }
 
 function perimeter(ctx,project,center,radius,color) {

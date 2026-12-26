@@ -144,6 +144,7 @@ const wood = [0x33261d, 0x62472f, 0x826349];
 const oil = [.026, .024, .026];
 const ash = [.28, .255, .23];
 const dust = [.39, .31, .225];
+const spray = [.56, .66, .67];
 const acrid = [.36, .36, .32];
 
 function instances(parent, name, geometry, material, capacity, colored = false) {
@@ -343,6 +344,48 @@ export class BattlefieldAtmosphere {
     }
   }
 
+  // These short-lived impacts share the wreck particle buffers. No per-round
+  // material, draw call or persistent debris on the river surface.
+  recordStrike(x, z, terrain, heavy = false) {
+    const water = terrain === 'water' || terrain === 'ford';
+    const hard = terrain === 'bridge' || terrain === 'asphalt' || terrain === 'cobble';
+    const floor = this.getSurfaceY(x, z);
+    const y = water ? Math.max(0, floor) : floor;
+    this._puff(x, y + .14, z, heavy ? 1.32 : .76, water ? .48 : .74,
+      water ? spray : hard ? ash : dust, water ? .84 : .65, 0, water ? 3.2 : 1.35, .35);
+    if (heavy || water) this._puff(x, y + .08, z, .62, .32, water ? spray : dust, .67, 0, 2.7, 1.72);
+  }
+
+  recordHullHit(x, y, z, heavy) {
+    this._puff(x, y + 1.5, z, heavy ? 1.8 : .86, heavy ? 1.8 : .85, acrid, .7, .18, 1.7, .42);
+    for (let i = 0; i < (heavy ? 11 : 4); i++) {
+      const p = this.embers.take();
+      p.x = x;
+      p.y = y + 1.42;
+      p.z = z;
+      p.born = this.simTime;
+      p.age = 0;
+      p.life = .21 + Math.random() * .28;
+      p.angle = Math.random() * TAU;
+      p.rise = 1 + Math.random() * 5;
+      p.speed = 3 + Math.random() * 7;
+      p.size = .065 + Math.random() * .055;
+      p.heat = 2.4;
+    }
+  }
+
+  recordWallDamage({ x, y, z, width, depth, stage }) {
+    // Plaster vents out of the footprint. Leave the centre readable while
+    // the player checks whether the occupants are pinned or withdrawing.
+    const count = stage * 3;
+    for (let i = 0; i < count; i++) {
+      const angle = (i + .5) * TAU / count;
+      this._puff(x + .48 * width * Math.cos(angle), y + 1.3, z + .48 * depth * Math.sin(angle),
+        1.2 + stage * .4, 1.7 + stage * .52, ash, .68, 0, .82, .62);
+    }
+    if (stage >= 2) this._scatter(x, z, width * .58, depth * .58, stage * 3, stage);
+  }
+
   recordImpact(x, z, scale = 1, opts = {}) {
     if (opts.isEra) return this.recordEraBlast(x, z, opts.y);
     if (opts.isBuildingCollapse) return this.recordBuildingCollapse(x, z, opts.width ?? scale * 6, opts.depth ?? scale * 6, opts);
@@ -392,6 +435,7 @@ export class BattlefieldAtmosphere {
 
   _spark(source, radius, heat) {
     const p = this.embers.take();
+    p.speed = 0;
     p.angle = Math.random() * TAU;
     p.x = source.x + Math.cos(p.angle) * radius * Math.random();
     p.z = source.z + Math.sin(p.angle) * radius * Math.random();
@@ -511,10 +555,16 @@ export class BattlefieldAtmosphere {
       }
       const f = p.age / p.life;
       const step = Math.min(dt, p.age);
-      p.angle += step * 4.5;
-      p.x += step * (wind.x * .66 + Math.sin(p.angle) * 1.6);
-      p.z += step * (wind.z * .66 + Math.cos(p.angle) * 1.6);
-      p.y += step * p.rise * (1 - f * .57);
+      if (p.speed) {
+        p.x += step * Math.sin(p.angle) * p.speed;
+        p.z += step * Math.cos(p.angle) * p.speed;
+        p.y += step * (p.rise - 9.81 * (p.age - step / 2));
+      } else {
+        p.angle += step * 4.5;
+        p.x += step * (wind.x * .66 + Math.sin(p.angle) * 1.6);
+        p.z += step * (wind.z * .66 + Math.cos(p.angle) * 1.6);
+        p.y += step * p.rise * (1 - f * .57);
+      }
       const size = p.size * (1 - f * f);
       this._matrix.makeScale(size, size * 2.35, size).setPosition(p.x, p.y, p.z);
       embers.mesh.setMatrixAt(i, this._matrix);

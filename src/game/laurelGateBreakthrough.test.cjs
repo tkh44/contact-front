@@ -223,3 +223,16 @@ test('The covering patrol can reverse under smoke and regroup at the Gate', () =
   }
   assert.fail('Expected a living patrol to reach its rally point under smoke');
 });
+
+test('recordings preserve the actual reserve for either parity and explicit custom rosters', () => {
+  for (const seed of [2026, 2027]) {
+    for (const severiaLoadout of [undefined, sim.PRESET_LOADOUTS.severia, [...sim.PRESET_LOADOUTS.severia]]) {
+      const opts = { seed, autoStartBattle: true, severiaLoadout };
+      const initial = sim.createGameState(opts);
+      const recording = JSON.parse(JSON.stringify(sim.createReplayRecorder(opts)));
+      const restored = sim.stepReplayPlayback(recording, 0);
+      assert.deepEqual(restored.units.map(u => u.typeId), initial.units.map(u => u.typeId));
+      assert.equal(sim.computeStateHash(restored), sim.computeStateHash(initial));
+    }
+  }
+});

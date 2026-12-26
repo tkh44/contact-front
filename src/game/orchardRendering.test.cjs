@@ -64,6 +64,7 @@ test('windmill sails are attached only to the intact tower and disappear on coll
   assert.equal(renderer._millRotor.parent, rec.variants.intact);
   for (const variant of ['intact', 'cutaway2', 'rubbled']) {
     mill.state = variant;
+    renderer._hoverWorld.buildingId = variant === "cutaway2" ? mill.id : null;
     renderer._syncBuildingsAndForests({ buildings: [mill], units: [] });
     assert.equal(rec.activeVariant, variant);
     assert.equal(rec.rubbleApron.visible, variant === 'rubbled');
