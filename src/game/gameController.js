@@ -1,5 +1,5 @@
 import { earthworkAt, EARTHWORKS } from './earthworks.js';
-import { markObjective } from './objectiveOrders.js';
+import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { RULESET_VERSION, mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
@@ -32,7 +32,7 @@ import {
   INITIAL_BUILDINGS,
   getElevationAt,
   getSlopeAt,
-  isInSetupZone
+  isInSetupZone, isOnFord, isWaterAt, isOnFootbridge
 } from './mapData.js';
 import {
   DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
@@ -862,14 +862,28 @@ export function initPlayableGame(rootEl) {
   function enqueueCommand(cmd, continuation = false) {
     if (!state || state.done || mode === 'replay') return;
     if (proposal) setMapOpen(false);
-    cmd=markObjective(state,cmd);
+    const point=cmd;
+    cmd=groundOrder(state,cmd);
+    let redirected;
+    if (state.phase==='battle' && cmd.cmd==='ORDER_UNITS' && !cmd.buildingId && !cmd.targetUnitId &&
+        ['MOVE','FAST_MOVE','ATTACK_MOVE','SNEAK'].includes(cmd.orderType) &&
+        (isWaterAt(point.x,point.z) || isOnFord(point.x,point.z) || isOnFootbridge(point.x,point.z))) {
+      const group=state.units.filter(u=>u.alive && u.faction===playerFaction && cmd.unitIds.includes(u.id));
+      const notice=crossingNotice(group,point,cmd);
+      if (notice) {
+        const preview=movementPreview(state,group,cmd.orderType,point,pendingLocalCmds,!!cmd.queue,cmd.facingYaw);
+        redirected=preview?.destination;
+        pushRadio(notice, redirected ? 'info' : 'danger');
+        if (!redirected && group.length===1) return;
+      }
+    }
     if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
       const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
       const flag=cmd.objectiveId && state.vls.find(v=>v.id===cmd.objectiveId);
       const label = flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
         : action.replaceAll('_', ' ').toUpperCase();
       const group = action === 'SEEK_COVER' ? getSelectedOwnUnits().filter(canEnter) : null;
-      const destination = group ? seekCoverPoints(state,group,cmd.x,cmd.z).values().next().value || cmd : cmd;
+      const destination = group ? seekCoverPoints(state,group,cmd.x,cmd.z).values().next().value || cmd : redirected || cmd;
       renderer?.acknowledgeOrder(destination.x, destination.z, paused || cmd.queue ? 'QUEUED  /  ' + label : label);
     }
     if (mode === 'mp') {
@@ -1285,10 +1299,11 @@ export function initPlayableGame(rootEl) {
           if (targetingMode === 'SEEK_COVER') {
             const sites = seekCoverPoints(state,assigned,x,z);
             if (!sites.size) {
-              pushRadio('No accessible position here. Choose nearby dry ground.', 'danger');
+              pushRadio(isWaterAt(x,z) || isOnFord(x,z) ? 'No cover in the water · Choose a bank.' : 'No accessible position here. Choose nearby dry ground.', 'danger');
               return;
             }
             if (![...sites.values()].some(p=>p.found)) pushRadio('Open ground. No cover within reach.', 'info');
+            else if (mapId==='siversk' && state.fordVersion!==1 && isOnFord(x,z)) pushRadio('Ford · Taking cover on the bank.', 'good');
           }
           if (targetingMode === 'SMOKE') {
             enqueueCommand({ cmd: 'POP_UNIT_SMOKE', faction: playerFaction, unitIds, x, z });
@@ -2791,7 +2806,7 @@ export function initPlayableGame(rootEl) {
   minimapCanvas.addEventListener('pointermove', e => {
     if (!mapOpen) return;
     const [x,z] = readMapPoint(e);
-    mapPointer = {x,z};
+    mapPointer = {x,z,shiftKey:e.shiftKey};
     minimapCoordsEl.textContent = Math.round(x)+', '+Math.round(z);
   });
   minimapCanvas.addEventListener('pointerleave', () => { mapPointer = null; });

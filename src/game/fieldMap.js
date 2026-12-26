@@ -2,13 +2,13 @@
 // projection so camera controls, hit tests and the normal HUD remain aligned.
 import {
   MAP_BOUNDS, SETUP_ZONES, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
-  INITIAL_PROPS, PONTOON_BOUNDS, getElevationAt, getRiverZCenter, getRiverHalfWidth
+  INITIAL_PROPS, PONTOON_BOUNDS, BRIDGE_BOUNDS, FORD_BOUNDS, getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
 import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
-import { isOrchard, isAxle } from './scenario.js';
+import { isOrchard, isAxle, mapId } from './scenario.js';
 import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
 import { westRoute,eastRoute } from './axleData.js';
 import { parcels, orchardRows } from './farmland.js';
@@ -303,6 +303,40 @@ function drawTerrain(ctx, owner, project, W, H) {
   ctx.restore();
 }
 
+// Overprint the three surveyed lanes after the terrain wash, underneath
+// contacts and orders. Pier caps remain visible at 260px. A broken line
+// denotes the shallows, paired kerbs a road deck, crosspieces a pontoon.
+function drawSiverskCrossings(ctx) {
+  ctx.save();
+  const { minX, minZ } = MAP_BOUNDS;
+  for (const lane of [FORD_BOUNDS,BRIDGE_BOUNDS,PONTOON_BOUNDS]) {
+    const x = lane.minX-minX, y = lane.minZ-minZ;
+    const w = lane.maxX-lane.minX, h = lane.maxZ-lane.minZ;
+    const ford = lane === FORD_BOUNDS, pontoon = lane === PONTOON_BOUNDS;
+    const ink = ford ? '#c1d9cf' : pontoon ? '#a4dacd' : '#d9d1ac';
+    ctx.fillStyle = ford ? '#435c5c' : pontoon ? '#41605a' : '#505450';
+    ctx.fillRect(x,y,w,h);
+    ctx.fillStyle = ink;
+    if (pontoon) {
+      for (let dz=7; dz<h-3; dz+=8) ctx.fillRect(x,y+dz,w,1.4);
+    }
+    if (ford) ctx.setLineDash([5,5]);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = ford ? 3 : 2.5;
+    ctx.beginPath();
+    for (const edge of [x,x+w]) {
+      ctx.moveTo(edge,y);
+      ctx.lineTo(edge,y+h);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const end of [y,y+h]) {
+      ctx.fillRect(x-4,end-1.8,w+8,3.6);
+    }
+  }
+  ctx.restore();
+}
+
 // Both sizes of the order map use the same terrain and exact setup limits as
 // the battlefield. Only cache static ground, never contacts or smoke.
 const orderCharts = new WeakMap();
@@ -328,6 +362,7 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
     }, w, h);
   dst.fillStyle = '#101c19a1';
   dst.fillRect(0, 0, w, h);
+  if (mapId === 'siversk') drawSiverskCrossings(dst);
   if (state?.phase === 'deploy') {
     const zone = SETUP_ZONES[playerFaction];
     if (zone) {

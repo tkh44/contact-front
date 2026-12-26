@@ -1,5 +1,25 @@
 import * as THREE from 'three';
 
+export function isConcreteRuin(b) {
+  return b.kind==='bunker' || b.kind==='silo' || b.kind==='gateway' ||
+    (b.kind==='apartment' && b.style!=='motel');
+}
+
+// The stock crater atlas contains fired clay. Reuse its relief and footprint,
+// but turn the spill around panel buildings and silos into grey aggregate.
+export function concreteSpill(base) {
+  const mat=base.clone();
+  mat.name='Concrete spill';
+  mat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      float dustLuma = dot(diffuseColor.rgb, vec3(.299, .587, .114));
+      diffuseColor.rgb = vec3(1.04, 1., .94) * dustLuma;
+    `);
+  };
+  return mat;
+}
+
 // A single tile shared by every collapsed building. Channels store soot,
 // angular aggregate, split edges and mineral grain. The noise lattices wrap
 // exactly and the GPU prefilters all four channels for the overhead camera.

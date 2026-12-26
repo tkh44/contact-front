@@ -90,11 +90,15 @@ The [briefing illustration](assets/previews/broken-axle.webp) is a concept view.
 
 Choose **The Last Span · Standard** or open `?map=siversk` to start at 06:20. Orelia’s fuel convoy has stalled on the south road. Defend its supply line as Orelia or try to cut it as Severia. The convoy is off the map. Hold more objective points to drain the enemy’s tickets and lead on points when the 15-minute clock expires.
 
-Choose a bank to see its three suggested objectives and routes. Select any of the six map markers for a terrain report. **Bridge camera** shows the crossing in 3D. The numbered markers carry over to the **O** command map. During a solo match, **Menu → Mission brief** lets you review control of your objectives.
+Choose a bank to see its three suggested objectives and routes. Select a map marker for a terrain report. **Bridge camera** shows the crossing in 3D. The numbered markers carry over to the **O** command map. During a solo match, **Menu → Mission brief** lets you review control of your objectives.
 
 New to the controls? **Guided battle** starts a real match on either side, paused. Plan a smoke screen, advance the tank and bring up supporting units. The guide runs at half speed. Finish it whenever you like to continue at normal speed.
 
 Choose **Deploy platoon** to start with a tank selected. Press **Space** to pause. Cover the road with infantry before committing the tank. As Orelia, send your missile team to the silo and watch the ford with scouts. As Severia, send rifles to the flats and use the amphibious vehicle to threaten the ford.
+
+At the **western ford**, right-click the flag with infantry to hold it from your bank. **K** on the shallows finds a nearby fighting position. To wade in deliberately, right-drag in the water. Tanks can cover the crossing from shore.
+
+Press **O** to see all three crossings. Aim **J** (Rush), **Q** (Advance) or **U** (Sneak) at the far bank to preview the route and its length for the lead unit. An amber marker shows where a movement order in water beside a bridge will land.
 
 During the first 90 seconds of a solo battle, press **P** to pause and preview an opening. **Take the span** concentrates forces on the highway. **Western flank** sends a larger group to the ford. **East pontoon** sends a column toward Pine Ridge. **Hold the bank** secures nearby objectives. Blue lines show proposed destinations. Press **Order units** to add the plan, **Backspace** to undo it, and **Space** to run. Squads you have already ordered keep their assignments.
 

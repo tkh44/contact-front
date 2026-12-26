@@ -40,10 +40,10 @@ function hasPendingHeNear(state, x, z, tol = 36) {
 
 // Once in cover, keep the team watching its lane. In particular, don't
 // drag a garrison back onto the open flag because its centre lies outside.
-function defend(state,vl,u,cmds) {
+function defend(state,vl,u,cmds,crossFord=false) {
   if (u.waypoints.length || u.moraleState!=='Stable') return;
   if (controlsObjective(state,vl,u) && (u.garrisonBuildingId || u.cover>=.5 || u.isVehicle)) return;
-  const [order]=planObjectiveDefense(state,vl,[u],cmds);
+  const [order]=planObjectiveDefense(state,vl,[u],cmds,crossFord);
   if (!order || (!order.buildingId && dist2D(u.x,u.z,order.x,order.z)<2)) return;
   cmds.push(order);
 }
@@ -1475,7 +1475,9 @@ function planCommands(state, faction, opts = null) {
     // has reached the far bank rejoins the central force.
     if (flank.includes(u) && !t.sectorAssignments[u.id] && trestle && !u.waypoints.length) {
       if (trestle.owner !== faction && (state.timeSec < 100 || u.x < -180)) {
-        defend(state,trestle,u,cmds);
+        // A flanking patrol is tasked to cross, unlike a Hold order that
+        // secures the ford from an overlooking trench on the approach bank.
+        defend(state,trestle,u,cmds,true);
         continue;
       }
       if (trestle.owner === faction && u.x < -200) {

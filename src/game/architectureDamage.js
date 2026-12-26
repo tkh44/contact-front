@@ -1,3 +1,4 @@
+import { isConcreteRuin } from './rubbleSurface.js';
 import * as THREE from 'three';
 import { architecturalBatch, plotSeed } from './architecture.js';
 
@@ -125,7 +126,7 @@ export function fallenMasonry(b,stage) {
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const side=seed%2?1:-1,W=b.width/2,D=b.depth/2;
   const flat=b.kind==='apartment' && b.style!=='motel';
-  const stone=flat || b.kind==='bunker';
+  const stone=isConcreteRuin(b);
   const shades=stone?[0x78756d,0x55524e,0xaba598,0x454341]:[0x844e39,0x53463a,0x9b785d,0x51362a];
   const front=flat ? D*3/4.095 : D;
   // A low fan of splinters on the firing floor. This prefix is only

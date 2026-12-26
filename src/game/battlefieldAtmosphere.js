@@ -141,6 +141,7 @@ const scorchFragment = `
 
 const TAU = Math.PI * 2;
 const brick = [0x383331, 0x774839, 0x8b8175, 0x584f47];
+const concreteChips = [0x747069, 0x4a4947, 0x8b887f, 0x535252];
 const wood = [0x33261d, 0x62472f, 0x826349];
 const oil = [.026, .024, .026];
 const ash = [.28, .255, .23];
@@ -329,11 +330,11 @@ export class BattlefieldAtmosphere {
     };
     this.ruins.set(id, ruin);
     this._ruinList.push(ruin);
-    this._rubbleScars(pos.x, pos.z, w, d);
+    this._rubbleScars(pos.x, pos.z, w, d, pos.concrete);
     return ruin;
   }
 
-  _rubbleScars(x, z, w, d) {
+  _rubbleScars(x, z, w, d, concrete) {
     // A collapse event and its state snapshot can arrive in either order.
     // Use the bounded decal pool itself to recognize an existing foundation.
     const transforms = this.scorches.instanceMatrix.array;
@@ -342,7 +343,7 @@ export class BattlefieldAtmosphere {
           Math.abs(transforms[i * 16 + 14] - z) < .1) return;
     }
     this._scorch(x, z, Math.max(w, d) * .83, true);
-    this._scatter(x, z, w * .83, d * .83, 18, 9);
+    this._scatter(x, z, w * .83, d * .83, 18, 9, concrete);
   }
 
   _scorch(x, z, radius, ruin = false) {
@@ -366,11 +367,11 @@ export class BattlefieldAtmosphere {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  _scatter(x, z, rx, rz, chunks, planks) {
+  _scatter(x, z, rx, rz, chunks, planks, concrete = false) {
     for (let i = 0; i < chunks + planks; i++) {
       const isWood = i >= chunks;
       const mesh = isWood ? this.timber : this.masonry;
-      const palette = isWood ? wood : brick;
+      const palette = concrete ? concreteChips : isWood ? wood : brick;
       const a = TAU * Math.random();
       const r = .53 + Math.random() * .65;
       const px = x + rx * Math.cos(a) * r, pz = z + rz * Math.sin(a) * r;
@@ -416,7 +417,7 @@ export class BattlefieldAtmosphere {
     }
   }
 
-  recordWallDamage({ x, y, z, width, depth, stage }) {
+  recordWallDamage({ x, y, z, width, depth, stage }, concrete) {
     // Plaster vents out of the footprint. Leave the centre readable while
     // the player checks whether the occupants are pinned or withdrawing.
     const count = stage * 3;
@@ -425,7 +426,7 @@ export class BattlefieldAtmosphere {
       this._puff(x + .48 * width * Math.cos(angle), y + 1.3, z + .48 * depth * Math.sin(angle),
         1.2 + stage * .4, 1.7 + stage * .52, ash, .68, 0, .82, .62);
     }
-    if (stage >= 2) this._scatter(x, z, width * .58, depth * .58, stage * 3, stage);
+    if (stage >= 2) this._scatter(x, z, width * .58, depth * .58, stage * 3, stage, concrete);
   }
 
   recordImpact(x, z, scale = 1, opts = {}) {
@@ -449,7 +450,7 @@ export class BattlefieldAtmosphere {
   recordBuildingCollapse(x, z, w = 10, d = 10, opts = {}) {
     const y = opts.y ?? this.getSurfaceY(x, z);
     const radius = Math.min(8, Math.sqrt(w * d) * .45);
-    this._rubbleScars(x, z, w, d);
+    this._rubbleScars(x, z, w, d, opts.concrete);
     for (let i = 0; i < 12; i++) {
       this._puff(x + (Math.random() - .5) * w, y + .7, z + (Math.random() - .5) * d,
         radius * .61, 3.4 + Math.random() * 3.2, dust, .46, .05, .53, radius * .52);

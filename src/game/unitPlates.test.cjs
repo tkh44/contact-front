@@ -136,6 +136,12 @@ test('fast move reports the ground distance and attack previews distinguish rang
   assert.match(tags.pop().label,/FAST MOVE.*250 m/);
   view.targetingMode = 'ATTACK_MOVE';
   view._drawRoutes(ctx,tags);
+  assert.match(tags.pop().label,/ADVANCE.*m/, 'ground aim leads to the assigned position');
+  const enemy = state.units.find(t=>t.faction==='severia');
+  Object.assign(enemy,{x:0,z:0,y:4.5,spottedByOrelia:true});
+  view._unitRecords.set(enemy.id,{unitData:enemy,faction:enemy.faction,root:{visible:true,position:enemy}});
+  view._hoverWorld.hoverUnitId=enemy.id;
+  view._drawRoutes(ctx,tags);
   assert.match(tags.pop().label,/250 m .*OUT OF RANGE/);
   Object.assign(u,{x:0,z:10,y:4.5});
   state.smokes.push({x:0,z:5,density:1,radius:4});
@@ -1024,6 +1030,25 @@ test('12-man teams, queued seats, cancellation and full carriers remain readable
       assert.ok(paint().includes('12/12 · Rifles'));
       assert.deepEqual(view._plateHits.map(p=>p.rec),[carrier]);
       team.carrierId=car.passengerId=null;
+    }
+  }
+});
+
+test('facing fill and outline both point along the order on land and after a pontoon snap',async()=>{
+  const THREE=await import('three');
+  const view=Object.assign(Object.create(BattleRenderer.prototype),{previewGroup:new THREE.Group()});
+  view._buildTacticalPreviewGizmos();
+  for (const destination of [null,{x:276,z:4}]) for (const facingYaw of [0,Math.PI,Math.PI/2,-Math.PI/2]) {
+    view._rightDrag={anchorX:252,anchorZ:destination?4:90,destination,facingYaw};
+    view._updateRightDragGizmos();
+    for (const mesh of [view._fireConeMesh,view._fireConeBorder]) {
+      assert.equal(mesh.position.x,destination?.x ?? 252);
+      const pos=mesh.geometry.attributes.position;
+      for (let i=1;i<pos.count;i++) {
+        const v=new THREE.Vector3().fromBufferAttribute(pos,i).applyQuaternion(mesh.quaternion);
+        if (v.length()<.01) continue;
+        assert.ok(v.x*Math.sin(facingYaw)+v.z*Math.cos(facingYaw)>19);
+      }
     }
   }
 });

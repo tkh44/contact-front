@@ -1,10 +1,11 @@
+import { mapId } from './scenario.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { flagAt } from './objectiveOrders.js';
 import { earthworkAt, earthworkPoint, traverse } from './earthworks.js';
 import { objectiveNames } from './commandPlan.js';
 import { garrisonSite, canEnter } from './garrison.js';
 import * as SimCore from './simCore.js';
-import { SETUP_ZONES, getElevationAt } from './mapData.js';
+import { SETUP_ZONES, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
 
 // The plan arrays are mutated by undo. Cache a snapshot of the order
 // identities rather than the arrays, and keep tentative openings separate.
@@ -114,7 +115,8 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     const protectedCount = list.filter(p=>p.found).length;
     const color = protectedCount ? '#8cf4c4' : '#ffb273';
     ctx.save();
-    perimeter(ctx,project,aim,SimCore.SEEK_COVER_RADIUS,color);
+    const ford=mapId==='siversk' && state.fordVersion!==1 && isOnFord(aim.x,aim.z);
+    if (!ford) perimeter(ctx,project,aim,SimCore.SEEK_COVER_RADIUS,color);
     const origin = project(aim.x,aim.z);
     let gap = 28;
     for (const p of list) {
@@ -131,10 +133,11 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
       }
       mark(ctx,destination,tint,6);
     }
-    const text = !list.length ? 'NO POSITION' : !protectedCount ? 'OPEN GROUND' :
+    const text = !list.length ? (ford || isWaterAt(aim.x,aim.z) ? 'NO COVER IN WATER · CHOOSE BANK' : 'NO POSITION') :
+      ford && protectedCount ? 'FORD · BANK COVER' : !protectedCount ? 'OPEN GROUND' :
       list.length > 1 ? protectedCount + ' / ' + list.length + ' IN COVER' :
       (earthworkAt(list[0].x,list[0].z)?.kind.toUpperCase() || list[0].coverQuality.toUpperCase()) + ' COVER';
-    tag(origin,text,color,!protectedCount,gap);
+    tag(origin,text,color,!protectedCount,ford ? 18 : gap);
     ctx.restore();
   } else if (!mode && officer) {
     const {radius,targets,reason} = SimCore.rallyInfo(state,officer);

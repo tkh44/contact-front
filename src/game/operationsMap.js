@@ -1,5 +1,7 @@
+import { movementPreview } from './movementPreview.js';
 import { convoyLocation } from './convoyPanel.js';
-import { isAxle } from './scenario.js';
+import { isAxle, mapId } from './scenario.js';
+import { PONTOON_BOUNDS } from './mapData.js';
 import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
@@ -129,6 +131,37 @@ export function drawOperations(ctx, state, controls, project) {
     tag(tx,ty ?? y,caption,color,vl,task);
   }
 
+  // The engineer crossing has no victory ring. Use a survey leader, not
+  // a capture tag. Reserve its space without adding a clickable objective.
+  if (mapId === 'siversk') {
+    const pontoon = PONTOON_BOUNDS;
+    const [x,y] = project(pontoon.centerX,(pontoon.minZ+pontoon.maxZ)/2);
+    ctx.save();
+    ctx.font = 'bold '+Math.round(14*scale)+'px system-ui, sans-serif';
+    const text = 'East pontoon', hw = ctx.measureText(text).width/2 + 5*scale, hh = 11*scale;
+    const occupied = state.units.filter(u=>u.alive && !u.carrierId &&
+      (u.faction===side || visibleEnemy(side,u))).map(u=>project(u.x,u.z));
+    for (const sign of [1,-1]) {
+      const cx = x + sign*(hw+23*scale);
+      if (cx-hw<2 || cx+hw>width-2 || occupied.some(([ux,uy])=>
+          Math.abs(cx-ux)<hw+14*scale && Math.abs(y-uy)<hh+11*scale) ||
+          labels.some(l=>Math.abs(cx-l.x)<hw+l.hw && Math.abs(y-l.y)<hh+l.hh)) continue;
+      ctx.lineWidth = 1.5*scale;
+      ctx.strokeStyle = '#afe1d7';
+      ctx.beginPath();
+      ctx.moveTo(x+sign*9*m,y);
+      ctx.lineTo(cx-sign*hw,y);
+      ctx.stroke();
+      ctx.fillStyle = '#102825ed';
+      ctx.fillRect(cx-hw,y-hh,2*hw,2*hh);
+      ctx.fillStyle = '#bef5e9';
+      ctx.fillText(text,cx-hw+5*scale,y);
+      labels.push({x:cx,y,hw,hh});
+      break;
+    }
+    ctx.restore();
+  }
+
   for (const u of state.units) {
     if (!u.alive || u.carrierId || u.faction !== side) continue;
     const legs = proposedOrders.filter(c => c.unitIds.includes(u.id));
@@ -230,7 +263,34 @@ export function drawOperations(ctx, state, controls, project) {
   const aim = targeting === 'SMOKE_FIRE' && pointer ? {...pointer,smoke:true} : aiming && (mapFireTarget(state,side,pointer.x,pointer.z) || pointer);
   const shooters = state.units.filter(u => u.alive && u.faction === side &&
     (selected.has(u.id) || (!aim && pending.some(c => (c.orderType === 'FIRE' || c.orderType === 'SMOKE_FIRE') && c.unitIds.includes(u.id)))));
-  if (!controls.proposal) tacticalPreview(ctx,state,shooters.filter(u=>selected.has(u.id)),targeting,pointer,pending,
+  const group=shooters.filter(u=>selected.has(u.id));
+  if (pointer && !controls.proposal && ['FAST_MOVE','ATTACK_MOVE','SNEAK'].includes(targeting) &&
+      !(targeting==='ATTACK_MOVE' && mapFireTarget(state,side,pointer.x,pointer.z))) {
+    const move=movementPreview(state,group,targeting,pointer,controls.pending,!!pointer.shiftKey);
+    if (move) {
+      const color=move.warning || !move.destination ? '#ffb357' : '#8af1d0';
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(...project(move.unit.x,move.unit.z));
+      for (const p of move.path) ctx.lineTo(...project(p.x,p.z));
+      ctx.setLineDash([6,4]);
+      ctx.strokeStyle=color;
+      ctx.lineWidth=2;
+      ctx.stroke();
+      ctx.restore();
+      if (!move.cmd.objectiveId || move.warning) {
+        const dest=move.destination||pointer;
+        const [x,y]=project(dest.x,dest.z);
+        const hw=ctx.measureText(move.label).width/2+6;
+        const cx=Math.max(hw+2,Math.min(width-hw-2,x));
+        const free=[-29,29,-58,58].map(d=>y+d*scale).find(cy=>cy>13*scale &&
+          cy<ctx.canvas.height-13*scale && ![...contacts,...labels].some(l=>
+            Math.abs(cx-l.x)<hw+l.hw+2 && Math.abs(cy-l.y)<13*scale+l.hh));
+        tag(cx,free ?? y+(y<40*scale?29:-29)*scale,move.label,color);
+      }
+    }
+  }
+  if (!controls.proposal) tacticalPreview(ctx,state,group,targeting,pointer,pending,
     (x,z) => { const [sx,sy] = project(x,z); return {x:sx,y:sy}; },
     (p,label,color,risk,gap) => {
       const offset = gap+14*scale;

@@ -9,7 +9,7 @@ import {
   FORD_BOUNDS, getCrossingAt, getElevationAt, getSpeedMultiplierAt,
   getTerrainTypeAt, isOnBridge, isOnFord, TERRAIN_COVER
 } from './mapData.js';
-import { isLaurelGate } from './scenario.js';
+import { isLaurelGate, mapId } from './scenario.js';
 import { terrainObstruction } from './terrainSight.js';
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -55,19 +55,30 @@ export function defaultWindowYaw(state,b,u) {
   return vl ? watchApproach(vl,b.x,b.z,u.faction) : Math.atan2(b.x-u.x,b.z-u.z);
 }
 
+// The ford's circle ends in the water. Its two authored trench lines and
+// flanking shell holes have a sight line down to the crossing. Only the
+// earthworks count at this range, never open shoreline or vehicles.
+function railFord(state,vl) {
+  return mapId==='siversk' && state.fordVersion!==1 && isOnFord(vl.x,vl.z);
+}
+
 function workControls(state,vl,work) {
   // Long fortifications can screen an approach from just outside the flag.
-  const margin=work?.kind==='trench' ? 23 : 12;
+  const margin=railFord(state,vl) ? 38 : work?.kind==='trench' ? 23 : 12;
   return work && distance(work,vl)<=vl.radius+margin && overlooks(state,vl,work);
 }
 
 export function controlsObjective(state,vl,unit) {
   const d2=(unit.x-vl.x)**2+(unit.z-vl.z)**2;
   if (d2<=vl.radius**2) return true;
-  if (unit.isVehicle || d2>(vl.radius+38)**2) return false;
+  // A staggered trench can project past its centre by a further 11 m.
+  if (unit.isVehicle || d2>(vl.radius+(railFord(state,vl) ? 49 : 38))**2) return false;
   if (unit.garrisonBuildingId) {
     return buildingControlsObjective(state,vl,garrisonSite(state,unit.garrisonBuildingId));
   }
+  // Passing through a bank on the way to the opposite side is not a
+  // defense. Require the team to finish its approach before claiming it.
+  if (railFord(state,vl) && (unit.waypoints?.length || unit.speed>.35)) return false;
   return !!workControls(state,vl,earthworkAt(unit.x,unit.z));
 }
 
@@ -96,7 +107,7 @@ export function objectiveSites(state,vl) {
     if (buildingControlsObjective(state,vl,b)) {
       sites.push({kind:'building',buildingId:b.id,x:b.x,z:b.z,rx:b.width/2,rz:b.depth/2,
         yaw:b.rotY,cover:buildingProtection(b),unsafe:buildingDamageStage(b)>=3});
-    } else if ((b.state==='rubbled' || b.passable) && distance(b,vl)<vl.radius-1) {
+    } else if (!railFord(state,vl) && (b.state==='rubbled' || b.passable) && distance(b,vl)<vl.radius-1) {
       sites.push({kind:'rubble',x:b.x,z:b.z,rx:b.width/2,rz:b.depth/2,yaw:b.rotY,
         cover:b.state==='rubbled' ? .58 : b.cover});
     }
@@ -145,7 +156,7 @@ function supportPositions(state,vl) {
 
 // Reserve actual destinations, including the paused player's earlier clicks.
 // A second squad can share a house but spreading between positions is better.
-export function planObjectiveDefense(state,vl,units,planned=[]) {
+export function planObjectiveDefense(state,vl,units,planned=[],crossFord=false) {
   if (!units.length) return [];
   const faction=units[0].faction;
   const ids=new Set(units.map(u=>u.id));
@@ -169,6 +180,21 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
   const support=supportPositions(state,vl);
   const infantry=options.concat(support);
   const ford=isOnFord(vl.x,vl.z);
+  // Larger formations need staging space behind the three prepared sites
+  // on each bank. A fourth team should not march through the water to fill
+  // an unoccupied trench opposite it.
+  const banks=new Map();
+  if (!crossFord && railFord(state,vl)) for (const side of [-1,1]) {
+    const line=options.filter(p=>p.z*side>0 && earthworkAt(p.x,p.z));
+    const entry=side>0 ? FORD_BOUNDS.southEntryZ : FORD_BOUNDS.northEntryZ;
+    for (const dx of [-60,-48,-36,-24,-12,0,12,24,36,48,60]) {
+      const x=vl.x+dx,z=entry+side*26;
+      if (!clearGround(state,x,z,4.8) || earthworkAt(x,z)) continue;
+      const kind=getTerrainTypeAt(x,z);
+      line.push({x,z,kind,cover:TERRAIN_COVER[kind]||0,staging:true});
+    }
+    banks.set(side,line);
+  }
   const commands=[];
   const direction=faction==='orelia' ? -1 : 1;
   for (const u of own) {
@@ -181,7 +207,8 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
     const candidates=bank ? [-14,14,-27,27,-40,40,0].map(dx=>({
       x:vl.x+dx,z:u.z>vl.z ? FORD_BOUNDS.southEntryZ+3 : FORD_BOUNDS.northEntryZ-3,
       cover:Math.abs(dx)===14?.35:dx?.16:0
-    })) : foot ? infantry : support;
+    })) : !foot || (crossFord && railFord(state,vl)) ? support :
+      banks.get(Math.sign(u.z-vl.z)||-direction) ?? infantry;
     for (const site of candidates) {
       const house=houses.get(site.buildingId);
       const home=house && site.buildingId===u.garrisonBuildingId;
@@ -193,6 +220,8 @@ export function planObjectiveDefense(state,vl,units,planned=[]) {
       // Prefer protection on the approach side. A distant house on the
       // enemy side should lose to a trench on this side of the crossroads.
       let score=100*site.cover+(site.unsafe ? -62 : house ? 24 : 0)-.46*range;
+      // Use staging only once all eligible fighting positions are taken.
+      if (site.staging) score-=120;
       if (home || range<2) score+=35;
       if (house && !home) score-=house.count*44;
       if (u.isVehicle) score+=isLaurelGate ? .6*(site.x-vl.x)*direction : .6*(vl.z-site.z)*direction;

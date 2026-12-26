@@ -5,7 +5,7 @@ import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
 import { computeMicroCoverSpots, coverGrade, markSoldierDead, updateSquadMicroCover } from './microCover.js';
-import { controlsObjective, defaultWindowYaw } from './objectiveDefense.js';
+import { controlsObjective, defaultWindowYaw, planObjectiveDefense } from './objectiveDefense.js';
 import { resolveObjectiveOrder } from './objectiveOrders.js';
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 export { isInsideBuilding };
@@ -799,6 +799,20 @@ export function seekCoverPoints(state, group, x, z) {
     u.moraleState !== 'Routed' && u.moraleState !== 'Panicked');
   if (!squads.length) return result;
 
+  // Mid-ford there is no dry position in the local search disk. Share the
+  // bank planner with Hold so the preview, order and replay all agree.
+  if (mapId==='siversk' && state.fordVersion!==1 && isOnFord(x,z)) {
+    const flag=state.vls.find(v=>isOnFord(v.x,v.z));
+    if (flag) {
+      for (const site of planObjectiveDefense(state,flag,squads)) {
+        const cover=infantryCoverAt(state,site.x,site.z);
+        const coverQuality=coverGrade(cover);
+        result.set(site.unitIds[0],{x:site.x,z:site.z,cover,coverQuality,found:coverQuality!=='open'});
+      }
+      return result;
+    }
+  }
+
   const sites = [];
   for (let dz = -SEEK_COVER_RADIUS; dz <= SEEK_COVER_RADIUS; dz += 3) {
     for (let dx = -SEEK_COVER_RADIUS; dx <= SEEK_COVER_RADIUS; dx += 3) {
@@ -1236,6 +1250,14 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
   return state;
 }
 
+// Version 3 saves made before bank defense recorded raw objective clicks.
+// Keep their interpretation when replaying or continuing those campaigns.
+function fordRules(opts) {
+  if (mapId!=='siversk') return {};
+  const legacy=opts.ruleset===RULESET_VERSION && opts.fordVersion===undefined;
+  return {fordVersion:legacy || opts.fordVersion===1 ? 1 : 2};
+}
+
 export function createGameState(opts = {}) {
   const {
     seed = 2026,
@@ -1250,6 +1272,7 @@ export function createGameState(opts = {}) {
 
   const state = {
     version: 1,
+    ...fordRules(opts),
     mapId: isOrchard || isAxle || isLaurelGate ? mapId : 'map01',
     mapName,
     ...(isLaurelGate ? { breakthrough: createBreakthroughState(seed) } : {}),
@@ -2491,9 +2514,16 @@ function applyDeployPreset(state, faction, presetId) {
 // Run only order acceptance on an isolated copy. This includes formation
 // offsets, garrison exits, crossing selection and rejected orders. Advancing
 // even one simulation tick here would reveal new contacts during pause.
-export function projectRoutes(state, commands) {
+export function projectRoutes(state, commands, rejected = null, hover = null) {
   const copy = structuredClone(state);
   processCommands(copy, commands);
+  if (hover) {
+    copy.events = [];
+    processCommands(copy, [hover]);
+    for (const ev of copy.events) {
+      if (ev.type === 'ORDER_REJECTED') rejected?.set(ev.unitId,ev.reason);
+    }
+  }
   return new Map(copy.units.map(u => [u.id, u.waypoints]));
 }
 
@@ -5819,6 +5849,7 @@ export function computeStateHash(state) {
 export function createReplayRecorder(initialOpts = {}) {
   const cleanOpts = {
     mapId, ruleset: RULESET_VERSION,
+    ...fordRules(initialOpts),
     ...(isAxle ? {axleVersion:2} : {}),
     seed: (initialOpts.seed ?? 2026) >>> 0,
     playerFaction: initialOpts.playerFaction || 'orelia',

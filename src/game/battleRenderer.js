@@ -1,3 +1,4 @@
+import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { buildSiverskCrossings } from './siverskCrossings.js';
 import { buildLaurelCamp } from './laurelCamp.js';
 import { buildRoadSpan } from './laurelBridges.js';
@@ -6,6 +7,7 @@ import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
 import { buildLaurelTown, wornTracks } from './laurelTown.js';
 import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
+import { movementPreview } from './movementPreview.js';
 import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
 import { siverskCottage, dressPanelBlock } from './architecture.js';
@@ -960,6 +962,7 @@ export class BattleRenderer {
       polygonOffsetUnits: -2
     });
 
+    this._concreteSpillMat = concreteSpill(this._rubbleCraterMat);
     this._trackRutMat = new THREE.MeshStandardMaterial({
       map: this._terrainPbr.mudroad.albedo,
       normalMap: this._terrainPbr.mudroad.normal,
@@ -1068,10 +1071,12 @@ export class BattleRenderer {
           this._waterUniforms.uRiverNormal.value = nextNrm;
         }
         if (id === 'rubble' && this._rubbleCraterMat) {
-          this._rubbleCraterMat.map = nextAlb;
-          this._rubbleCraterMat.normalMap = nextNrm;
-          this._rubbleCraterMat.roughnessMap = nextRgh;
-          this._rubbleCraterMat.needsUpdate = true;
+          for (const mat of [this._rubbleCraterMat,this._concreteSpillMat]) {
+            mat.map = nextAlb;
+            mat.normalMap = nextNrm;
+            mat.roughnessMap = nextRgh;
+            mat.needsUpdate = true;
+          }
         }
         if (id === 'mudroad' && this._trackRutMat) {
           this._trackRutMat.map = nextAlb;
@@ -2479,7 +2484,7 @@ export class BattleRenderer {
       b.z,
       localW * 1.35,
       localD * 1.35,
-      this._rubbleCraterMat,
+      isConcreteRuin(b) ? this._concreteSpillMat : this._rubbleCraterMat,
       0.16,
       group.rotation.y,
       0.06
@@ -2496,6 +2501,7 @@ export class BattleRenderer {
       localW,
       localD,
       localH,
+      concrete: isConcreteRuin(b),
       motel: b.kind === 'apartment' && b.style === 'motel',
       rotY: b.rotY || 0,
       group,
@@ -4867,8 +4873,8 @@ export class BattleRenderer {
     const coneRadius = 22;
     const coneArc = THREE.MathUtils.degToRad(60);
     const coneGeo = new THREE.CircleGeometry(coneRadius, 28, Math.PI * 0.5 - coneArc * 0.5, coneArc);
-    coneGeo.rotateX(-Math.PI / 2);
-    // CircleGeometry on XZ with thetaStart = PI/2 - arc/2 points along +Z (yaw = 0)!
+    // The fan starts at +Y. Yaw zero faces +Z, matching the outline and the sim.
+    coneGeo.rotateX(Math.PI / 2);
     this._fireConeMat = new THREE.MeshBasicMaterial({
       color: 0x3ef08a,
       transparent: true,
@@ -4990,19 +4996,22 @@ export class BattleRenderer {
   _updateRightDragGizmos() {
     const rd = this._rightDrag;
     // During setup the terrain-clipped HUD fan replaces the flat battle cone.
-    if (!rd || this._latestState?.phase === 'deploy') {
+    if (!rd || rd.blocked || this._latestState?.phase === 'deploy') {
       this._fireConeMesh.visible = false;
       this._fireConeBorder.visible = false;
       for (const d of this._coverDotPool) d.group.visible = false;
       return;
     }
 
-    const y = getSurfaceY(rd.anchorX, rd.anchorZ) + 0.22;
-    this._fireConeMesh.position.set(rd.anchorX, y, rd.anchorZ);
+    const x=rd.destination?.x ?? rd.anchorX, z=rd.destination?.z ?? rd.anchorZ;
+    const y = getSurfaceY(x,z) + 0.22;
+    this._fireConeMat.color.setHex(rd.warning ? 0xf5b82e : 0x3ef08a);
+    this._fireConeBorder.material.color.setHex(rd.warning ? 0xffcd71 : 0x62ffaa);
+    this._fireConeMesh.position.set(x,y,z);
     this._fireConeMesh.rotation.y = rd.facingYaw;
     this._fireConeMesh.visible = true;
 
-    this._fireConeBorder.position.set(rd.anchorX, y + 0.03, rd.anchorZ);
+    this._fireConeBorder.position.set(x,y+.03,z);
     this._fireConeBorder.rotation.y = rd.facingYaw;
     this._fireConeBorder.visible = true;
 
@@ -5034,7 +5043,19 @@ export class BattleRenderer {
     const target = this._unitRecords.get(this._hoverWorld.hoverUnitId);
     const snap = (mode === 'ATTACK_MOVE' || mode === 'ASSAULT') &&
       target?.root.visible && !target.isDead && visibleEnemy(this.playerFaction,target.unitData);
-    const { x, z } = snap ? target.unitData : this._hoverWorld;
+    let point = snap ? target.unitData : this._hoverWorld;
+    if (!snap && ['FAST_MOVE','SNEAK','ATTACK_MOVE'].includes(mode)) {
+      const own = [...this.selectedUnitIds].map(id=>this._unitRecords.get(id))
+        .filter(rec=>rec?.root.visible && !rec.isDead && rec.faction===this.playerFaction)
+        .map(rec=>rec.unitData);
+      const move=movementPreview(this._latestState,own,mode,point,this.plannedOrders,this._shiftHeld);
+      if (!move?.destination) {
+        this._targetRingGroup.visible=false;
+        return;
+      }
+      point=move.destination;
+    }
+    const { x, z } = point;
     this._targetRingMat.color.setHex(col);
     this._targetRingFillMat.color.setHex(col);
     this._targetRingGroup.position.set(x, getSurfaceY(x,z) + 0.22, z);
@@ -5333,7 +5354,7 @@ export class BattleRenderer {
     const sc = clamp(scale, 0.55, 2.2);
     this._atmosphere?.recordImpact(x, z, sc, {
       y: baseY, isEra: Boolean(opts.isEra), isBuildingCollapse: Boolean(opts.isBuildingCollapse),
-      width: opts.width, depth: opts.depth
+      width: opts.width, depth: opts.depth, concrete:opts.concrete
     });
     const pos = new THREE.Vector3(x, baseY + 0.5 * sc, z);
     const seed = Math.random() * 100.0;
@@ -5815,10 +5836,11 @@ export class BattleRenderer {
           }
           break;
         case 'BUILDING_DAMAGED':
-          this._atmosphere?.recordWallDamage(ev);
+          this._atmosphere?.recordWallDamage(ev, this._buildingRecords?.get(ev.buildingId)?.concrete);
           break;
         case 'BUILDING_RUBBLED':
-          this.spawnExplosion(x, z, 1.65, { y: ev.y, isBuildingCollapse: true, width: ev.width, depth: ev.depth });
+          this.spawnExplosion(x, z, 1.65, { y: ev.y, isBuildingCollapse: true, width: ev.width, depth: ev.depth,
+            ...(this._buildingRecords?.get(ev.buildingId)?.concrete ? {concrete:true} : {}) });
           break;
         case 'RICOCHET':
           this.spawnRicochet(x, z);
@@ -6199,9 +6221,14 @@ export class BattleRenderer {
       if (this.targetingMode==='ASSAULT' && enemy && point.isVehicle) {
         const {label,risk}=vehicleAssaultPreview(state,this.playerFaction,own,point);
         drawPath(selected[0],[point],risk?'#ff977c':'#a1edbc',true,label+' · '+meters);
-      } else if (fast) {
-        const travel = Math.ceil(distance / (getUnitDefinition(unit.typeId).moveSpeed * .32));
-        drawPath(selected[0],[point],'#8af1d0',true,sneak ? 'SNEAK · ' + meters + ' · ~' + travel + 's' : 'FAST MOVE  ·  ' + meters);
+      } else if (fast || (this.targetingMode==='ATTACK_MOVE' && !enemy)) {
+        // Ground orders measure the route. Enemy targets still measure line of fire.
+        const move=movementPreview(state,own,this.targetingMode,hover,this.plannedOrders,this._shiftHeld);
+        if (move) {
+          const color=move.warning ? '#ffbe70' : '#8af1d0';
+          if (move.path.length) drawPath(this._unitRecords.get(move.unit.id),move.path,color,true,move.label);
+          else tag(this.worldToScreen(hover.x,getSurfaceY(hover.x,hover.z)+.4,hover.z),move.label,'#ff977c',true);
+        }
       } else {
         const range = engagementRange(unit,point,distance);
         const clear = hasClearShot(state,unit,point);
@@ -6399,12 +6426,20 @@ export class BattleRenderer {
     // 3. Right-Click-Drag Tactical Facing & Cover Readout Tag
     if (this._rightDrag && state?.phase !== 'deploy') {
       const rd = this._rightDrag;
-      const scr = this.worldToScreen(rd.anchorX, getSurfaceY(rd.anchorX, rd.anchorZ) + 1.5, rd.anchorZ);
+      const x=rd.destination?.x ?? rd.anchorX, z=rd.destination?.z ?? rd.anchorZ;
+      const scr = this.worldToScreen(x,getSurfaceY(x,z)+1.5,z);
+      if (rd.warning && rd.destination) {
+        const origin=this.worldToScreen(rd.anchorX,getSurfaceY(rd.anchorX,rd.anchorZ)+.4,rd.anchorZ);
+        ctx.save();
+        ctx.beginPath(); ctx.moveTo(origin.x,origin.y); ctx.lineTo(scr.x,scr.y);
+        ctx.strokeStyle='#ffbf64'; ctx.lineWidth=2; ctx.setLineDash([4,4]); ctx.stroke();
+        ctx.restore();
+      }
       if (scr.visible) {
         const highCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'high').length;
         const medCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'medium').length;
         const deg = Math.round(((THREE.MathUtils.radToDeg(rd.facingYaw) % 360) + 360) % 360);
-        const txt = rd.buildingId
+        const txt = rd.warning ? rd.warning.toUpperCase() : rd.buildingId
           ? (isPostId(rd.buildingId) ? 'WATCH PERIMETER · ' : 'WATCH WINDOWS · ') + deg + '°'
           : highCount > 0
             ? `COVER: HIGH (${highCount}) · HDG ${deg}°`
@@ -6417,7 +6452,7 @@ export class BattleRenderer {
         if (box) {
           ctx.fillStyle = 'rgba(12, 18, 16, 0.92)';
           ctx.fillRect(box.x,box.y,tw,box.h);
-          ctx.strokeStyle = highCount > 0 || rd.buildingId ? '#32f084' : medCount > 0 ? '#f5b82e' : '#e07a48';
+          ctx.strokeStyle = rd.warning ? '#ffbf64' : highCount > 0 || rd.buildingId ? '#32f084' : medCount > 0 ? '#f5b82e' : '#e07a48';
           ctx.lineWidth = 1.2;
           ctx.strokeRect(box.x,box.y,tw,box.h);
           ctx.fillStyle = '#eef6f0';
@@ -6592,6 +6627,19 @@ export class BattleRenderer {
           dragged: false,
           shiftKey: e.shiftKey
         };
+        const rd=this._rightDrag;
+        if (!rd.deploy && !anchor && (MapData.isWaterAt(hit.x,hit.z) || MapData.isOnFord(hit.x,hit.z) || MapData.isOnFootbridge(hit.x,hit.z))) {
+          const group=this._latestState.units.filter(u=>this.selectedUnitIds.has(u.id) && u.faction===this.playerFaction && u.alive);
+          // Drag is precise even at the centre of a flag. Keep the original
+          // mouse anchor for yaw and place the facing cone at the legal stop.
+          const move=movementPreview(this._latestState,group,'MOVE',hit,this.plannedOrders,e.shiftKey,defaultYaw);
+          if (move?.warning) {
+            rd.destination=move.destination;
+            rd.warning=move.warning;
+            rd.blocked=!move.destination;
+            rd.coverSpots=[];
+          }
+        }
         this._updateRightDragGizmos();
         this._emitDeployAim(this._rightDrag, true);
         this.canvas.setPointerCapture?.(e.pointerId);
@@ -6604,6 +6652,7 @@ export class BattleRenderer {
       if (drag ? drag.pointerId !== e.pointerId : e.target !== this.canvas) return;
       this._redraw = true;
       this._pointer = { x: e.clientX, y: e.clientY };
+      this._shiftHeld=!!e.shiftKey;
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -6640,7 +6689,7 @@ export class BattleRenderer {
           this._rightDrag.dragged = true;
           this._rightDrag.facingYaw = Math.atan2(vx, vz);
           const selCount = Math.max(1, this._getSelectedSoldierOrUnitCount());
-          this._rightDrag.coverSpots = this._computeCoverSpots(
+          this._rightDrag.coverSpots = this._rightDrag.warning ? [] : this._computeCoverSpots(
             this._rightDrag.anchorX,
             this._rightDrag.anchorZ,
             this._rightDrag.facingYaw,
@@ -6821,6 +6870,7 @@ export class BattleRenderer {
     };
 
     this._onKeyDown = (e) => {
+      if (e.key==='Shift') this._shiftHeld=true;
       if (e.defaultPrevented || this.inMenu || this.suspended) return;
       const tag = (e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
@@ -6842,11 +6892,13 @@ export class BattleRenderer {
     };
 
     this._onKeyUp = (e) => {
+      if (e.key==='Shift') this._shiftHeld=false;
       const k = e.key.toLowerCase();
       this._keys.delete(k);
     };
 
     this._onBlur = () => {
+      this._shiftHeld=false;
       this._keys.clear();
       this.cancelGesture();
       this._onPointerLeave();
@@ -7942,6 +7994,7 @@ export class BattleRenderer {
         s.normRough?.dispose();
       }
     }
+    this._concreteSpillMat?.dispose();
     this._rubbleCraterMat?.dispose();
     this._forestApronMat?.dispose();
     this._trackRutMat?.dispose();
