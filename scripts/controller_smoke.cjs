@@ -495,6 +495,8 @@ async function run(game) {
   frames();
   assert.equal(state().phase, 'battle');
   assert.ok(el('#game-deploy-bar').hidden);
+  assert.match(el('#game-radio-feed').textContent, /Battle started/);
+  assert.doesNotMatch(el('#game-radio-feed').textContent, /click Start battle|inside your deployment zone/i, 'Deployment prompt was retired on battle start');
   console.log('PASS  Force builder, placement, battle start');
 
   key('q');

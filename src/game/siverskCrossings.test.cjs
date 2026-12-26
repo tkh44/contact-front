@@ -110,3 +110,31 @@ test('a supported eastern probe releases armor only once rifles have mounted and
   find('otf_btr').passengerId = null;
   assert.equal(moves(tank),undefined,'empty transport does not constitute an escort');
 });
+
+test('a quiet tied front releases just one Siversk guard and respects renewed contact', () => {
+  const state=createGameState({seed:9945,autoStartBattle:true,oreliaLoadout:['otf_support','otf_atgm']});
+  const own=state.units.filter(u=>u.faction==='orelia');
+  state.tick=35*350-5;
+  state.timeSec=state.tick/SIM_TICK_RATE;
+  state.scores.orelia=state.scores.severia=65;
+  state.factions.orelia.tickets=120;
+  state.factions.severia.tickets=145;
+  for (const [i,owner] of ['severia','severia','severia','orelia',null,'orelia','orelia'].entries())
+    state.vls[i].owner=owner;
+  for (const [i,id] of ['bldg_house_sw_farm','bldg_silo_main'].entries()) {
+    const b=state.buildings.find(site=>site.id===id);
+    Object.assign(own[i],{x:b.x,z:b.z,garrisonBuildingId:id});
+  }
+  const orders=()=>computeAiCommands(state,'orelia').filter(c=>c.cmd==='ORDER_UNITS');
+  const raid=orders();
+  assert.equal(raid.length,1);
+  assert.deepEqual(raid[0].unitIds,[own[1].id]);
+  state.factions.orelia.tickets=160;
+  assert.deepEqual(orders(),[]);
+  state.factions.orelia.tickets=120;
+  state.scores.severia=45;
+  assert.deepEqual(orders(),[]);
+  state.scores.severia=65;
+  own[0].lastCombatTick=state.tick-20*SIM_TICK_RATE;
+  assert.deepEqual(orders(),[]);
+});

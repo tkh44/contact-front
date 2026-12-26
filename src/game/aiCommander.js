@@ -1264,6 +1264,32 @@ function planCommands(state, faction, opts = null) {
     return cmds;
   }
 
+  // On a quiet, tied front the last squads can all be guarding flags.
+  // Release one rested team, keeping a rear guard. Consider only visible
+  // threats and public flag status when choosing the shortest opening.
+  const other = isSouth ? 'severia' : 'orelia';
+  if (state.timeSec >= 300 && state.scores.orelia === state.scores.severia &&
+      state.factions[faction].tickets < state.factions[other].tickets &&
+      !cmds.some(c => c.cmd === 'ORDER_UNITS') &&
+      myUnits.length >= 2 && !state.vls.some(v => v.attacked || v.contested) &&
+      myUnits.every(a => !a.waypoints.length && state.tick - a.lastCombatTick >= 35 * SIM_TICK_RATE)) {
+    let best = Infinity, team, goal;
+    for (const a of myUnits) {
+      if (a.order !== 'IDLE' || a.isOfficer || !a.ammo || a.immobilized || a.pickupTeamId ||
+          a.boardTargetId || a.passengerId || a.fireOrder || a.moraleState !== 'Stable') continue;
+      for (const v of state.vls) {
+        if (v.owner === faction || controlsObjective(state,v,a) ||
+            spottedEnemies.some(e => distance(e,v) < v.radius + 10)) continue;
+        const cost = distance(a,v);
+        if (cost < best) { best = cost; team = a; goal = v; }
+      }
+    }
+    if (team) {
+      defend(state,goal,team,cmds);
+      busyIds.add(team.id);
+    }
+  }
+
   const forwardFacing = isSouth ? Math.PI : 0;
 
   // 1. Off-Map Smoke Doctrine: blind the Central Bridge killzone before pushing armor & assault squads across!

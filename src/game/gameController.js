@@ -818,7 +818,7 @@ export function initPlayableGame(rootEl) {
     visibleContacts = new Set(enemies.map(u => u.id));
   }
 
-  function pushRadio(text, tone = 'info', position = null, selectId = null) {
+  function pushRadio(text, tone = 'info', position = null, selectId = null, stillRelevant = null) {
     // Keep the reported location fixed even if the contact moves back into fog.
     const located = Number.isFinite(position?.x) && Number.isFinite(position?.z);
     const line = document.createElement(located ? 'button' : 'div');
@@ -837,13 +837,22 @@ export function initPlayableGame(rootEl) {
         }
       };
     }
-    radioFeed.unshift({ line, expiresAt: performance.now() + 6500 });
+    if (state?.phase === 'deploy' && !stillRelevant) stillRelevant = () => state.phase === 'deploy';
+    radioFeed.unshift({ line, expiresAt: performance.now() + 6500, stillRelevant });
     radioFeedEl.prepend(line);
     renderRadioFeed();
   }
 
   function renderRadioFeed() {
     const now = performance.now();
+    // Only retire the transient hint. Preserve incidents and replay events.
+    for (let i = radioFeed.length - 1; i >= 0; i--) {
+      const {line, stillRelevant} = radioFeed[i];
+      if (stillRelevant && !stillRelevant()) {
+        line.remove();
+        radioFeed.splice(i, 1);
+      }
+    }
     while (radioFeed.length && (radioFeed.length > 4 || radioFeed.at(-1).expiresAt <= now)) {
       radioFeed.pop().line.remove();
     }
@@ -1501,7 +1510,7 @@ export function initPlayableGame(rootEl) {
       } else pushRadio(
         autoStartBattle
           ? isAxle ? 'Take the Fork, clear one bend, then secure its pump. Right-click a flag to hold it.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
-          : 'Deployment phase active — arrange formations inside your Setup Zone, then click START BATTLE.',
+          : 'Tactical Deployment · Arrange your units in the setup zone, then click Start battle.',
         'good'
       );
     }
@@ -1643,6 +1652,9 @@ export function initPlayableGame(rootEl) {
       handleGameplayEvents(events);
     }
 
+    if (wasDeploying && state.phase === 'battle' && mode !== 'replay') {
+      pushRadio(mapName + ' · Battle started.', 'good');
+    }
     if (wasDeploying && state.phase === 'battle' && gateOverview && mode !== 'replay') {
       // Leave a manually panned, zoomed or rotated deployment view alone.
       const view = renderer.getCameraFocus();
@@ -1734,7 +1746,8 @@ export function initPlayableGame(rootEl) {
       } else if (t === 'BOARD_APPROACH' && ev.faction === playerFaction) {
         const team = state.units.find(u => u.id === (ev.teamId || ev.unitId));
         const vehicle = state.units.find(u => u.id === ev.vehicleId);
-        if (team && vehicle) pushRadio(`${formatCallsign(team)} moving to board ${formatCallsign(vehicle)}.`, 'info', ev, team.id);
+        if (team && vehicle) pushRadio(`${formatCallsign(team)} moving to board ${formatCallsign(vehicle)}.`, 'info', ev, team.id,
+          () => team.alive && team.boardTargetId === vehicle.id);
       } else if ((t==='BOARDED' || t==='DISEMBARKED') && ev.faction===playerFaction) {
         clearTransportHover();
         const boarded=t==='BOARDED';
@@ -1753,14 +1766,16 @@ export function initPlayableGame(rootEl) {
           primarySelectedId=ev.unitId;
           syncRendererSelection();
         }
-        const label=unitLabel(state.units.find(u=>u.id===(boarded?ev.teamId:ev.unitId)));
+        const team=state.units.find(u=>u.id===(boarded?ev.teamId:ev.unitId));
+        const label=unitLabel(team);
+        const aboard=()=>team?.alive && team.carrierId===ev.unitId;
         const riding=boarded && state.units.find(u=>u.id===ev.unitId)?.autoDeploy;
         if (boarded && state.phase === 'deploy') {
-          pushRadio(label + ' aboard · N to unload', 'good', ev, ev.unitId);
+          pushRadio(label + ' aboard · N to unload', 'good', ev, ev.unitId, () => state.phase==='deploy' && aboard());
           continue;
         }
         pushRadio(label+(riding?' aboard · Dismount on contact or arrival':boarded?' aboard · Q to advance and dismount':ev.emergency?' bailed out · Suppressed':' dismounted'),
-          ev.emergency?'danger':'info',ev,ev.unitId);
+          ev.emergency?'danger':'info',ev,ev.unitId,boarded ? aboard : () => !team?.carrierId);
       } else if (t === 'HULL_DAMAGE') {
         const target = state.units.find(u=>u.id===ev.unitId);
         const ours = ev.faction===playerFaction;
@@ -3826,7 +3841,6 @@ export function initPlayableGame(rootEl) {
     enqueueCommand({ cmd: 'START_BATTLE', faction: playerFaction });
     deployBarEl.hidden = true;
     resetFieldPreviews();
-    pushRadio(mapName + ' · Battle started.', 'good');
   });
   btnOpenReq.addEventListener('click', () => {
     openPlanner(mode);
