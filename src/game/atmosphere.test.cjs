@@ -834,3 +834,20 @@ test('spall is only emitted for a visible, surviving vehicle and each impact is 
   renderer.consumeEvents([ev,ev,{...ev,unitId:'hidden'},{...ev,hp:0}]);
   assert.deepEqual(hits,[[4,1,7,true]]);
 });
+
+test('collapse clears the dense dust promptly and uses shared textured chip clusters', t => {
+  const {a}=field(t);
+  a.recordBuildingCollapse(0,0,38,24);
+  for (const mesh of [a.masonry,a.timber]) {
+    assert.equal(mesh.material.name,'Spalled masonry');
+    const {position,color}=mesh.geometry.attributes;
+    assert.equal(position.count,color.count);
+    assert.ok(position.array.every(Number.isFinite));
+    assert.ok(mesh.count > 0);
+    assert.ok(position.count > 36);
+  }
+  a.update(.1,origin);
+  assert.ok(a.smoke.mesh.count > 0);
+  for (let i=0; i<70; i++) a.update(.1,origin);
+  assert.equal(a.smoke.mesh.count,0);
+});

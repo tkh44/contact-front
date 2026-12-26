@@ -2477,11 +2477,11 @@ export class BattleRenderer {
     const rubbleApron = this._createTerrainConformingPatch(
       b.x,
       b.z,
-      localW * 1.52,
-      localD * 1.52,
+      localW * 1.35,
+      localD * 1.35,
       this._rubbleCraterMat,
       0.16,
-      b.rotY || 0,
+      group.rotation.y,
       0.06
     );
     rubbleApron.visible = (b.state || 'intact') === 'rubbled';
@@ -2505,10 +2505,14 @@ export class BattleRenderer {
       damageStage: 0
     };
 
+    // Allocate the detailed ruin on the first collapse. Keep it across replay
+    // seeks so toggling damage never rebuilds the rubble or fetches a GLB.
+    const ruin = new THREE.Group();
+    ruin.name = 'Collapse · ' + b.id;
     if (rec.motel) {
-      rec.variants = { intact:motelHouse(b), cutaway2:interior(b), rubbled:masonryDebris(b,true) };
+      rec.variants = { intact:motelHouse(b), cutaway2:interior(b), rubbled:ruin };
     } else if (b.kind === 'church') {
-      rec.variants = { intact:churchExterior(), cutaway2:interior(b), rubbled:masonryDebris(b,true) };
+      rec.variants = { intact:churchExterior(), cutaway2:interior(b), rubbled:ruin };
     } else if (b.kind === 'windmill') {
       const { rotor, ...variants } = buildWindmill();
       this._millRotor = rotor;
@@ -2517,29 +2521,34 @@ export class BattleRenderer {
       rec.variants = {
         intact: this._buildProceduralBuilding('bunker', localW, localH, localD, 'intact'),
         cutaway2: bunkerInterior(b),
-        rubbled: masonryDebris(b, true)
+        rubbled: ruin
       };
     } else if (b.kind === 'lodge') {
       rec.variants = {
         intact: this._buildProceduralBuilding('lodge', localW, localH, localD, 'intact'),
         cutaway2: interior(b),
-        rubbled: masonryDebris(b, true)
+        rubbled: ruin
       };
     } else if (b.kind === 'gateway') {
       const archFb = this._buildProceduralBuilding('gateway', localW, localH, localD, 'intact');
       rec.variants = {
         intact: archFb,
         cutaway2: archFb.clone(),
-        rubbled: masonryDebris(b, true)
+        rubbled: ruin
       };
     } else {
       for (const variant of Object.keys(rec.variants)) {
         rec.variants[variant] = b.kind==='house' && variant==='intact' ?
           (isOrchard || isAxle || isLaurelGate ? villageHouse(b) : siverskCottage(b))
           : variant==='cutaway2' && (b.kind==='house'||b.kind==='silo') ?
-          interior(b) : variant==='rubbled' && (b.kind==='house'||b.kind==='silo') ?
-          masonryDebris(b,true) : this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
+          interior(b) : variant==='rubbled' ? ruin : this._buildProceduralBuilding(b.kind, localW, localH, localD, variant);
       }
+    }
+    if (rec.variants.rubbled === ruin) {
+      rec.ensureRuin = () => {
+        ruin.add(masonryDebris(b, true));
+        rec.ensureRuin = null;
+      };
     }
     rec.variants.cutaway2.visible = false;
     rec.variants.rubbled.visible = false;
@@ -2600,7 +2609,7 @@ export class BattleRenderer {
         })
         .catch(() => {});
     } else if (b.kind === 'apartment' && !rec.motel) {
-      // Reference intact dimensions: 12.02m × 10.73m × 8.19m (shared coordinate space across intact/cutaway2/rubbled!)
+      // Reference intact dimensions: 12.02m × 10.73m × 8.19m (intact and cutaway)
       const sx = localW / 12.02;
       const sy = localH / 10.73;
       const sz = localD / 8.19;
@@ -2764,23 +2773,6 @@ export class BattleRenderer {
       girder.rotation.x = 0.16;
       girder.castShadow = true;
       g.add(girder);
-      return this._privateModel(g);
-    }
-
-    if (variant === 'rubbled') {
-      const rubMat = new THREE.MeshStandardMaterial({ color: 0x554d45, roughness: 0.95, metalness: 0.05 });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, h * 0.34, d * 0.96), rubMat);
-      base.position.y = h * 0.17;
-      base.castShadow = true;
-      base.receiveShadow = true;
-      g.add(base);
-      for (let i = 0; i < 8; i++) {
-        const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(Math.min(w, d) * 0.22, 0), rubMat);
-        mound.position.set(((i % 4) - 1.5) * (w * 0.22), h * 0.28, (Math.floor(i / 4) - 0.5) * (d * 0.36));
-        mound.rotation.set(i * 0.7, i * 1.1, 0);
-        mound.castShadow = true;
-        g.add(mound);
-      }
       return this._privateModel(g);
     }
 
@@ -3716,7 +3708,8 @@ export class BattleRenderer {
         else rec.damage.geometry.setDrawRange(roomCount,Infinity);
       }
       if (rec.activeVariant !== desired) {
-        rec.loadVariant?.(desired);
+        if (desired === 'rubbled') rec.ensureRuin?.();
+        else rec.loadVariant?.(desired);
         rec.activeVariant = desired;
         for (const k of ['intact', 'cutaway2', 'rubbled']) {
           if (rec.variants[k]) rec.variants[k].visible = k === desired;

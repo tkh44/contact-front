@@ -1,0 +1,278 @@
+// The remains share the building's frame. Bake the ash bed, walls, ironwork
+// and graded fall together so inspection costs a single shadow-casting draw.
+import * as THREE from 'three';
+import { plotSeed } from './architecture.js';
+import { getGroundElevationAt } from './mapData.js';
+import { createRubbleMaterial } from './rubbleSurface.js';
+
+const grey=[0x88847b,0x655e56,0x938c7d,0x625d58,0xaca398,0x45413c];
+const brick=[0x754331,0x884d38,0x945d44,0x774b3d,0x593c30,0x9d684e];
+const iron=0x503b30, ash=0x37332f;
+const clamp=t=>Math.max(0,Math.min(1,t));
+const tau=Math.PI*2;
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+
+export function collapsedMasonry(b) {
+  let seed=plotSeed(b);
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const pick=a=>a[Math.floor(rand()*a.length)];
+  const W=b.width/2,D=b.depth/2,area=4*W*D;
+  const bunker=b.kind==='bunker', silo=b.kind==='silo', flat=b.kind==='apartment' && b.style!=='motel';
+  const concrete=bunker || flat || silo || b.kind==='gateway';
+  const flip=seed&1?1:-1;
+  const p=[],c=[],idx=[],colors=new Map();
+  function face(color,a,d,e,f=null,light=1) {
+    if(!colors.has(color))colors.set(color,new THREE.Color(color));
+    const tint=colors.get(color),i=p.length/3;
+    for(const v of f?[a,d,e,f]:[a,d,e]) {
+      const k=light*(v.ao??1);
+      p.push(v.x,v.y,v.z); c.push(tint.r*k,tint.g*k,tint.b*k);
+    }
+    idx.push(i,i+1,i+2);
+    if(f)idx.push(i,i+2,i+3);
+  }
+  function rod(a,d,w,color,h=w) {
+    const t=d.clone().sub(a).normalize();
+    const u=V(0,1,0);
+    if(Math.abs(t.y)>.96)u.set(1,0,0);
+    u.cross(t).normalize().multiplyScalar(w/2);
+    const v=t.clone().cross(u).normalize().multiplyScalar(h/2);
+    const end=o=>[o.clone().sub(u).sub(v),o.clone().add(u).sub(v),o.clone().add(u).add(v),o.clone().sub(u).add(v)];
+    const l=end(a),r=end(d);
+    for(let j=0;j<4;j++)face(color,l[j],l[(j+1)%4],r[(j+1)%4],r[j],j===0?.54:1);
+    face(color,...l,.6);face(color,...r,.72);
+  }
+
+  // Sample the actual ground once per patch. Every loose piece seats into
+  // that exact triangulated surface, even on the shoulders of a ridge.
+  const cs=Math.cos(b.rotY||0),sn=Math.sin(b.rotY||0),y0=getGroundElevationAt(b.x,b.z);
+  const X=W+1.4,Z=D+1.4,nx=Math.ceil(2*X/.82),nz=Math.ceil(2*Z/.82);
+  const grid=[],rise=flat||silo?1.53:bunker?.68:1.02;
+  const phase=rand()*tau;
+  const piles=[[-flip*(W-1.45),-D+1.52,1.65],[flip*(W-1.6),-D+2.35,1.2],
+    [-flip*(W-2.34),D-1.73,1.13],[W*.45*Math.cos(phase),D*.48*Math.sin(phase),.86]];
+  function spoil(x,z) {
+    let h=0;
+    for(const [u,v,k] of piles)h+=k*clamp(1-Math.hypot(x-u,z-v)/3.24);
+    return h;
+  }
+  for(let j=0;j<=nz;j++){
+    const row=[];
+    for(let i=0;i<=nx;i++) {
+      const x=(i*2/nx-1)*X,z=(j*2/nz-1)*Z;
+      const base=getGroundElevationAt(b.x+x*cs-z*sn,b.z+z*cs+x*sn)-y0;
+      const edge=Math.min(X-Math.abs(x),Z-Math.abs(z));
+      const corner=clamp((Math.abs(x)/X+Math.abs(z)/Z-1.43)*2.4);
+      const wash=.55*Math.sin(1.45*x+.76*z+phase)+.48*Math.sin(z*2.34-x*.54)+.62*rand();
+      const fade=clamp((edge-.61-corner*.94+wash)*.77)*clamp(edge);
+      const ridge=.52+.18*Math.sin(x*.66+phase+z*.48)+.14*Math.cos(z*.73-x*.28)+.42*rand();
+      const drop=clamp(1-.69*Math.hypot(x/W,z/D));
+      const v=V(x,base-.13+fade*(.25+rise*(.14+drop)*ridge+spoil(x,z)*(.85+.4*rand())),z);
+      v.ao=(.50+rand()*.5)*(.63+drop*.46);
+      row.push(v);
+    }
+    grid.push(row);
+  }
+  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++) {
+    const a=grid[j][i],d=grid[j+1][i],e=grid[j][i+1],f=grid[j+1][i+1];
+    face(0x746c61,a,d,e);face(0x746c61,e,d,f);
+  }
+  function bed(x,z) {
+    const u=clamp((x/X+1)/2)*nx,v=clamp((z/Z+1)/2)*nz;
+    const i=Math.min(nx-1,Math.floor(u)),j=Math.min(nz-1,Math.floor(v)),s=u-i,t=v-j;
+    return s+t<1?grid[j][i].y*(1-s-t)+grid[j][i+1].y*s+grid[j+1][i].y*t:
+      grid[j+1][i+1].y*(s+t-1)+grid[j][i+1].y*(1-t)+grid[j+1][i].y*(1-s);
+  }
+
+  // Strip a facade back to masonry in running bond. Each side has a
+  // surviving return, a breached sill and a falling stepped fracture.
+  function wall(side,span,offset,tall) {
+    const perp=side%2,dir=side<2?1:-1,sgn=perp?1:flip;
+    const local=(u,y,v)=>perp?V(dir*(offset+v),y,sgn*u):V(sgn*u,y,dir*(offset+v));
+    const count=Math.floor(span/.45),pitch=span/count;
+    const peak=(tall?1:.5)*(bunker?1.62:flat?4.55:3.28);
+    const sideLen=Math.min(span,(tall?8.2:5.8)+1.14*Math.sin(phase+side));
+    const sill=bunker?.54:1.04,lintel=bunker?.92:2.34;
+    const windowStart=Math.floor((1.46+.36*Math.sin(phase+side))/pitch),windowEnd=windowStart+Math.ceil(1.52/pitch);
+    const thick=bunker?.74:flat?.43:.32;
+    for(let i=0;i<count;i++) {
+      const a=i*pitch-span/2,d=a+pitch;
+      const gap=tall&&i>=windowStart&&i<windowEnd;
+      const h=Math.max(.08,peak*clamp((sideLen-i*pitch)/(sideLen*.59))+.26*(rand()-.5)+.18*Math.sin(i*.69));
+      if(h<.23 && rand()<.7)continue;
+      const panels=gap?[[0,sill],[lintel,h]]:[[0,h]];
+      for(const [low,top] of panels) {
+        if(top<low+.02)continue;
+        const bottom=low||-.37;
+        const L=top+(gap&&!low?0:.24*(rand()-.5)),R=top+(gap&&!low?0:.24*(rand()-.5));
+        const A=[],B=[];
+        for(const j of [-1,1]){
+          const v=thick*j*.5;
+          const arr=j<0?A:B;
+          arr.push(local(a,bottom,v),local(d,bottom,v),local(d,R,v),local(a,L,v));
+          arr[0].ao=arr[1].ao=low?.81:.28;
+          face(concrete?0x87857e:0x91816f,...arr);
+          if(!concrete) {
+            // Staggered brickwork breaks through the torn stucco.
+            for(let k=Math.max(1,Math.ceil(low/.163));k*.163+ .16<Math.min(L,R);k++) {
+              if(k*.163<top-.46 && Math.sin(k*.58+i*.91+phase)<.52)continue;
+              const x=a+(k%2?.11:.01),right=Math.min(d,x+pitch-.024);
+              const o=v+j*(.008+rand()*.026),y=k*.163;
+              face(pick(brick),local(x,y,o),local(right,y,o),local(right,y+.144,o),local(x,y+.144,o));
+            }
+          }
+        }
+        face(pick(grey),A[2],A[3],B[3],B[2]);
+        for(const k of [0,1])face(concrete?0x635c53:pick(brick),A[k],A[3-k],B[3-k],B[k]);
+        if(low)face(ash,A[0],A[1],B[1],B[0]);
+        if(concrete && h>.87 && rand()<.53 && (!gap||low)) {
+          const foot=local(a+.1,L-.22,0),knee=local(a+.08,L+.25+rand()*.51,.07);
+          rod(foot,knee,.046,iron);
+          rod(knee,local(a+rand()*.59,L+.34+rand()*.49,.29),.044,iron);
+        }
+      }
+    }
+    if(tall) {
+      const a=windowStart*pitch-span/2,d=windowEnd*pitch-span/2;
+      rod(local(a-.13,sill,0),local(d+.12,sill,0),thick+.12,0x9e978c,.1);
+      if(!bunker) {
+        rod(local(a+.05,sill,0),local(a+.05,lintel,0),.09,ash);
+        rod(local(a,lintel-.12,0),local(d-.04,lintel-.29,.15),.08,0x574537);
+        rod(local(a+.04,sill+.13,0),local(d-.52,sill+.29,.24),.066,0x533d30);
+      }
+    }
+  }
+  if(silo) {
+    // The ring silos shear along shuttering seams. Leave the buttresses,
+    // broken hoop rods and a remnant of the bent service platform.
+    const r=Math.min(W/3.3,D/2.6),spacing=r*2.16;
+    for(let bin=0;bin<6;bin++){
+      const x=(bin%3-1)*spacing,z=bin<3?-r:r;
+      const at=(a,high,radius)=>V(x+radius*Math.cos(a),high,z+radius*Math.sin(a));
+      const center=phase+bin*1.95;
+      for(let i=0;i<30;i++){
+        const a=i*tau/30,d=(i+1)*tau/30;
+        const peak=bin<3?4.36:2.23;
+        const top=peak*clamp((Math.cos(a-center)-.11)*1.37)+rand()*.74;
+        if(top<.61)continue;
+        const left=top+.21*rand(),right=top+.34*rand();
+        for(const q of [r,r-.32]) {
+          const l=at(a,-.24,q),u=at(d,-.24,q);
+          l.ao=u.ao=.25;
+          face(0x9e9586,l,u,at(d,right,q),at(a,left,q));
+        }
+        face(0xa0998c,at(a,left,r),at(d,right,r),at(d,right,r-.32),at(a,left,r-.32));
+        for(const j of [a,d])face(0x65605b,at(j,-.24,r),at(j,-.24,r-.32),at(j,j===a?left:right,r-.32),at(j,j===a?left:right,r));
+        for(let y=1.1;y<top;y+=1.26) rod(at(a,y,r+.01),at(d,y,r+.01),.07,iron);
+        if(i%2&&top>1.2)rod(at(a,left-.24,r-.15),at(a+.056,left+.45,r+.04),.05,iron);
+      }
+    }
+  } else {
+    wall(2,2*W-.52,D-.28,true);
+    wall(flip>0?3:1,2*D-.52,W-.28,true);
+    wall(0,2*W-.52,D-.28,false);
+    wall(flip>0?1:3,2*D-.52,W-.28,false);
+  }
+
+  // Jagged polygonal floorplates, with a dark broken section below the
+  // bleached face and a fringe of bent steel anchored into the core.
+  for(let k=0;k<(concrete?8:5);k++) {
+    const theta=phase+k*2.4,x=W*.56*Math.cos(theta),z=D*.54*Math.sin(theta);
+    const y=bed(x,z),r=(.95+rand()*.86)*(concrete?1.66:1),ang=rand()*tau;
+    const local=(u,v,h)=>V(x+u*Math.cos(ang)-v*Math.sin(ang),y+.06+u*.38+v*.17+h,z+u*Math.sin(ang)+v*Math.cos(ang));
+    const center=local(0,0,0),rim=[];
+    for(let i=0;i<13;i++) {
+      const angle=i*tau/13,len=r*(.71+.38*rand());
+      rim.push(local(Math.cos(angle)*len,Math.sin(angle)*len*.69,rand()*.08));
+    }
+    const tint=pick([0x9e998e,0xa8a295,0x79766f,0x877d6e]);
+    for(let i=0;i<rim.length;i++) {
+      const a=rim[i],d=rim[(i+1)%rim.length];
+      const low=a.clone(),end=d.clone();low.y-=.23;end.y-=.23;
+      low.ao=end.ao=.42;
+      face(tint,a,center,d);face(0x6f6558,a,d,end,low);
+      face(0x49413a,low,end,V(x,y-.23,z));
+      if(i<3&&concrete) {
+        const mid=a.clone().lerp(low,.5),tip=mid.clone().add(V(.68*Math.cos(ang),.11,.68*Math.sin(ang)));
+        rod(mid,tip,.044,iron);rod(tip,tip.clone().add(V(.12,-.29,.04)),.04,iron);
+      }
+    }
+  }
+  // Split rafters, or the steel channels of a fallen roof. The ends
+  // bury into the scree, rather than resting on a single global plane.
+  for(let k=0;k<(concrete?8:14);k++){
+    const x=(rand()-.5)*W*1.22,z=(rand()-.5)*D*1.13;
+    const ang=phase+(k%3?0:1.42)+(rand()-.5)*.62;
+    const len=.83+rand()*1.94,dx=Math.cos(ang)*len,dz=Math.sin(ang)*len;
+    const a=V(x-dx,bed(x-dx,z-dz)-.05,z-dz),d=V(x+dx,bed(x+dx,z+dz)+rand()*.66,z+dz);
+    const w=rand()*.14+.095;
+    rod(a,d,w,concrete?0x463d35:pick([0x4b3525,0x534334,0x312924]),w*1.18);
+    const line=V(0,w*.60,0);
+    rod(a.clone().add(line),d.clone().add(line),concrete?w*1.65:w*.33,concrete?0x785746:0x926b45,.028);
+  }
+  // A ripped patch of standing-seam roof, folded over a fallen purlin.
+  // Fluted steel on industrial roofs and dull zinc on the cottages.
+  if(!bunker) {
+    const x=-flip*W*.48,z=D*.16,y=bed(x,z)-.13,angle=phase+.61;
+    const span=concrete?2.6:1.72;
+    const roof=(u,v,lift)=>V(x+u*Math.cos(angle)-v*Math.sin(angle),y+lift+u*.11+v*.24,z+u*Math.sin(angle)+v*Math.cos(angle));
+    for(let j=0;j<15;j++){
+      const a=span*(j/7.5-1),d=a+span/7.5,torn=span*(.5+.29*rand());
+      const tone=pick([0x555b58,0x62635b,0x535754,0x745449]);
+      const fold=.59+.15*Math.sin(j*.47);
+      const center=roof(a,0,fold),next=roof(d,0,fold-.045);
+      face(tone,roof(a,-span*.62,-.18),roof(d,-span*.62,-.18),next,center);
+      face(tone,center,next,roof(d,torn,.12),roof(a,torn,.21));
+      rod(center,roof(a,torn,.21),.039,0x929187);
+    }
+  }
+  // A surviving flight identifies a stair core even from overhead. Its
+  // stringers enter the ash and the handrail is pulled off its last upright.
+  if(flat) {
+    const x=flip*W*.32,z=D*.39,y=bed(x,z)-.32;
+    const stair=(t,w,h)=>V(x+flip*t*.32,y+t*.195+h,z+w+t*.035);
+    for(let i=0;i<10;i++) {
+      const end=i===9?.42:.82;
+      rod(stair(i,-.86,0),stair(i,end,0),.35,0x938979,.21);
+      rod(stair(i,-.86,-.22),stair(i,end,-.22),.29,0x645f58,.25);
+      if(i%2===0)rod(stair(i,-.83,0),stair(i,-.83,.85),.061,iron);
+    }
+    for(const w of [-.68,.34]) rod(stair(-1,w,-.31),stair(9,w,-.31),.15,ash,.24);
+    rod(stair(0,-.83,.85),stair(8,-.83,.85),.076,iron);
+    rod(stair(8,-.83,.85),stair(10,-1.4,.32),.076,iron);
+    rod(stair(9,-.2,-.5),stair(9,-.2,-3),.61,0x645d54,.77);
+  }
+
+  // Mortar chips, aggregate, fired clay and slate. All pieces have an
+  // embedded skirt with dark per-vertex contact and a fractured crown.
+  const count=Math.min(1200,Math.round(area*3.86));
+  for(let k=0;k<count;k++){
+    const clustered=k%3===0, pile=piles[k%4];
+    const x=clustered?pile[0]+(rand()-.5)*3.62:(rand()-.5)*2*(W+1.19);
+    const z=clustered?pile[1]+(rand()-.5)*3.62:(rand()-.5)*2*(D+1.19);
+    const y=bed(x,z);
+    const size=(.071+.43*rand()**3)*(clustered?1.29:Math.abs(x)>W||Math.abs(z)>D?.71:.96);
+    const n=size>.28?5:4,angle=rand()*tau;
+    const top=V(x,y+size*(.39+.54*rand()),z);
+    const tint=pick(rand()<(concrete?.065:clustered?.48:.19)?brick:grey);
+    const ring=[];
+    for(let j=0;j<n;j++){
+      const a=angle+j*tau/n,r=size*(.67+.53*rand());
+      ring.push(V(x+Math.cos(a)*r,y+size*(.04+.51*rand()),z+Math.sin(a)*r*.79));
+    }
+    for(let j=0;j<n;j++){
+      const a=ring[j],d=ring[(j+1)%n];
+      const l=a.clone(),e=d.clone();l.y=e.y=y-size*.72-.036;l.ao=e.ao=.16;
+      face(tint,a,top,d,null,.72+rand()*.33);
+      face(tint,a,d,e,l,.66);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+  geo.setIndex(idx);geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,createRubbleMaterial());
+  mesh.castShadow=mesh.receiveShadow=mesh.userData.privateModel=true;
+  mesh.name=b.name+' • fractured shell';
+  return mesh;
+}

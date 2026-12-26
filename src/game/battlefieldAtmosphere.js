@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRubbleMaterial } from './rubbleSurface.js';
 
 export const WRECK_STAGES = Object.freeze({
   FIRE: 'fire',
@@ -147,6 +148,47 @@ const dust = [.39, .31, .225];
 const spray = [.56, .66, .67];
 const acrid = [.36, .36, .32];
 
+// A stamp is one chipped fragment with a short tail of smaller splinters.
+// The lowest vertices are buried. Bake shadows in the cracks and vary the
+// exposed faces without submitting one draw call per chip.
+function fragmentCluster(timber) {
+  const positions = [], shades = [];
+  function face(a,b,c,k) {
+    for (const v of [a,b,c]) {
+      positions.push(...v);
+      const light = k * (v[1] < 0 ? .21 : .97);
+      shades.push(light,light,light);
+    }
+  }
+  function flake(x,z,w,d,h,angle) {
+    const point = (a,y,b) => [x+a*w*Math.cos(angle)-b*d*Math.sin(angle),y*h,
+      z+a*w*Math.sin(angle)+b*d*Math.cos(angle)];
+    const ring = [point(-1,.36,-.75),point(-.27,.91,-1),point(.94,.62,-.84),
+      point(.6,.33,.67),point(-.41,.49,1),point(-.92,.18,.73)];
+    const peak = point(.15,1,.08);
+    for (let i=0;i<ring.length;i++) {
+      const a=ring[i],b=ring[(i+1)%ring.length],l=[a[0],-h*.68,a[2]],r=[b[0],-h*.68,b[2]];
+      face(a,peak,b,i%3===0?1.3:1);
+      face(a,b,r,.77); face(a,r,l,.72);
+    }
+  }
+  if (timber) {
+    flake(0,0,.57,.068,.09,0);
+    flake(.41,.03,.24,.025,.052,.31);
+  } else {
+    flake(0,0,.21,.13,.145,.14);
+    flake(-.13,-.12,.08,.095,.083,.57);
+    flake(.12,.16,.097,.055,.069,-.75);
+    flake(.29,.24,.044,.042,.054,.33);
+    flake(-.23,.15,.05,.039,.048,.68);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function instances(parent, name, geometry, material, capacity, colored = false) {
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.name = name;
@@ -248,9 +290,9 @@ export class BattlefieldAtmosphere {
       }), 96);
     this._ruinMarks = new Uint8Array(this.scorches.instanceMatrix.count);
     this.masonry = instances(destructibleGroup, 'Broken masonry',
-      new THREE.DodecahedronGeometry(.32, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 }), 260, true);
+      fragmentCluster(false), createRubbleMaterial(), 260, true);
     this.timber = instances(destructibleGroup, 'Splintered timber',
-      new THREE.BoxGeometry(.14, .08, .95), new THREE.MeshStandardMaterial({ roughness: 1 }), 140, true);
+      fragmentCluster(true), createRubbleMaterial(), 140, true);
     this._meshes = [this.smoke.mesh, this.embers.mesh, this.scorches, this.masonry, this.timber];
 
     this.lights = Array.from({ length: 3 }, () => {
@@ -332,9 +374,9 @@ export class BattlefieldAtmosphere {
       const a = TAU * Math.random();
       const r = .53 + Math.random() * .65;
       const px = x + rx * Math.cos(a) * r, pz = z + rz * Math.sin(a) * r;
-      const size = .55 + Math.random() * 1.22;
-      this._pos.set(px, this.getSurfaceY(px, pz) + (isWood ? .06 : .11) * size, pz);
-      this._euler.set((Math.random() - .5) * (isWood ? .25 : 1.5), Math.random() * TAU, Math.random() * .45, 'YXZ');
+      const size = .42 + Math.random() ** 1.6 * 1.03;
+      this._pos.set(px, this.getSurfaceY(px, pz) + .015 * size, pz);
+      this._euler.set((Math.random() - .5) * .16, Math.random() * TAU, (Math.random() - .5) * (isWood ? .06 : .18), 'YXZ');
       this._rotation.setFromEuler(this._euler);
       this._scale.set(size, size * (.46 + Math.random() * .54), size * (.78 + Math.random()));
       const slot = stamp(mesh);
@@ -406,11 +448,11 @@ export class BattlefieldAtmosphere {
 
   recordBuildingCollapse(x, z, w = 10, d = 10, opts = {}) {
     const y = opts.y ?? this.getSurfaceY(x, z);
-    const radius = Math.max(w, d) * .5;
+    const radius = Math.min(8, Math.sqrt(w * d) * .45);
     this._rubbleScars(x, z, w, d);
     for (let i = 0; i < 12; i++) {
       this._puff(x + (Math.random() - .5) * w, y + .7, z + (Math.random() - .5) * d,
-        radius * .72, 12 + Math.random() * 9, dust, .64, .05, .68, radius * .45);
+        radius * .61, 3.4 + Math.random() * 3.2, dust, .46, .05, .53, radius * .52);
     }
   }
 

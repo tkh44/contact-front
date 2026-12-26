@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { collapsedMasonry } from './collapse.js';
+import { createRubbleMaterial } from './rubbleSurface.js';
 import { collapsedShell, ruinProfile } from './ruinKits.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -100,10 +102,10 @@ export function interior(b) {
   return room;
 }
 
-function bake(parts,name) {
+function bake(parts,name,material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94})) {
   const geometry=mergeGeometries(parts);
   for (const g of parts) g.dispose();
-  const mesh = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94}));
+  const mesh = new THREE.Mesh(geometry,material);
   mesh.castShadow=mesh.receiveShadow=true;
   mesh.userData.privateModel=true;
   mesh.name=name;
@@ -113,6 +115,7 @@ function bake(parts,name) {
 // Scorched remnants survive after roofs close. A standing, damaged house
 // keeps its room. A collapse leaves only low cover and a traversable floor.
 export function masonryDebris(b, collapsed) {
+  if (collapsed && !ruinProfile(b)) return collapsedMasonry(b);
   const parts=[];
   let seed = (Math.abs(b.x*397+b.z*11)+977)>>>0;
   const random = ()=> (seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
@@ -133,28 +136,18 @@ export function masonryDebris(b, collapsed) {
     g.setAttribute('color',new THREE.BufferAttribute(cs,3));
     parts.push(g);
   }
-  const w=b.width,d=b.depth;
-  if (collapsed && ruinProfile(b)) {
-    collapsedShell(b,piece,random);
-    return bake(parts,b.name+' • '+ruinProfile(b)+' remnants');
-  }
   if (collapsed) {
-    piece(0x564941,0,-.17,0,w,.52,d);
-    for (const side of [-1,1]) {
-      for (let i=0;i<10;i++) {
-        const height=.15+1.55*random()**2;
-        piece(stone[i%7],w*(i-4.5)*.1,height/2,side*(d*.5-.25),w*.099,height,.45);
-      }
-    }
+    collapsedShell(b,piece,random);
+    return bake(parts,b.name+' • '+ruinProfile(b)+' remnants',createRubbleMaterial());
   }
-  for (let i=0;i<(collapsed?115:29);i++) {
+  const w=b.width,d=b.depth;
+  for (let i=0;i<29;i++) {
     const x=(random()-.5)*w, z=(random()-.5)*d;
-    const h=collapsed ? .25+.75*random() : .12+random()*.24;
-    const y=collapsed ? h*.35 : .64+h*.3;
-    piece(stone[i%7],x,y,z,h*1.68,h*.6,h*1.2,random()-.5,random()*Math.PI,random()-.5);
+    const h=.12+random()*.24;
+    piece(stone[i%7],x,.64+h*.3,z,h*1.68,h*.6,h*1.2,random()-.5,random()*Math.PI,random()-.5);
   }
-  for (let i=0;i<(collapsed?9:3);i++) {
-    piece(i%2 ? 0x49382c:0x413a33,(random()-.5)*w*.7,collapsed?.72:.84,(random()-.5)*d*.7,
+  for (let i=0;i<3;i++) {
+    piece(i%2 ? 0x49382c:0x413a33,(random()-.5)*w*.7,.84,(random()-.5)*d*.7,
       w*(.15+.17*random()),.25,.31,random()*.19,random()*Math.PI);
   }
   return bake(parts,b.name+' • broken masonry');

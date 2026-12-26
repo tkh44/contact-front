@@ -228,3 +228,50 @@ test('eight Broken Axle ruins have unique, repeatable, low profiles in one mesh 
     assert.deepEqual(ruin.geometry.attributes.position.array,masonryDebris(b,true).geometry.attributes.position.array);
   }
 });
+
+test('collapse creates one stable fractured shell on demand and reuses it after replay seeks',async()=>{
+  const source=[...INITIAL_BUILDINGS,...laurel];
+  for(const kind of ['house','apartment','silo','bunker','gateway','lodge']) {
+    const b={...source.find(plot=>plot.kind===kind)};
+    assert.equal(b.kind,kind);
+    const requests=[];
+    const {rec,sync}=await sceneFor(b,url=>{
+      requests.push(url);
+      return Promise.reject(new Error('offline'));
+    });
+    const ruin=rec.variants.rubbled;
+    assert.equal(ruin.children.length,0);
+    b.hp=0;
+    b.rubbled=true;
+    sync();
+    assert.equal(ruin.children.length,1);
+    const [mesh]=ruin.children;
+    assert.ok(mesh.isMesh && !mesh.children.length && mesh.material.vertexColors);
+    const tris=surfaces(ruin);
+    assert.ok(tris>3000 && tris<24000,kind+' triangle count '+tris);
+    mesh.geometry.computeBoundingBox();
+    const bounds=mesh.geometry.boundingBox;
+    assert.ok(bounds.min.y<=0 && bounds.max.y>.8,kind);
+    const {position}=mesh.geometry.attributes;
+    assert.ok(mesh.geometry.index.array.every(i=>i<position.count));
+    for(let i=0;i<position.count;i++) {
+      assert.ok(Math.abs(position.getX(i))<=b.width/2+2);
+      assert.ok(Math.abs(position.getZ(i))<=b.depth/2+2);
+    }
+    const same=masonryDebris(b,true);
+    assert.deepEqual(same.geometry.attributes.position.array,position.array);
+    same.geometry.dispose();
+    same.material.dispose();
+    b.hp=b.maxHp;
+    b.rubbled=false;
+    sync();
+    assert.equal(ruin.visible,false);
+    b.rubbled=true;
+    sync();
+    assert.equal(ruin.children.length,1);
+    assert.equal(ruin.children[0],mesh);
+    assert.ok(requests.every(url=>!url.includes('apartment_rubbled')));
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
+});
