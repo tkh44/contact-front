@@ -257,12 +257,12 @@ test('engineer crews only repair friendly halted armor, bounded by parts and the
   enemy.hp = tank.hp = 80;
   const seconds = n => { for(let i=0; i<n*SIM_TICK_RATE; i++) stepGameState(st); };
   seconds(1);
-  assert.equal(tank.hp,86);
+  assert.equal(tank.hp,98);
   assert.equal(enemy.hp,80);
-  assert.equal(crew.repairParts,84);
+  assert.equal(crew.repairParts,72);
   assert.equal(crew.repairingId,tank.id);
   place(tank,0,230); seconds(1);
-  assert.equal(tank.hp,86);
+  assert.equal(tank.hp,98);
   assert.equal(crew.repairingId,null);
   place(tank,0,220); seconds(16);
   assert.equal(tank.hp,170);
@@ -433,4 +433,59 @@ test('barrage timing, size and impact dispersion agree with the displayed strike
       for(const cloud of st.smokes) assert.ok(Math.hypot(cloud.x,cloud.z)<=profile.scatter);
     } else assert.equal(blasts,profile.shellsCount);
   }
+});
+
+test('engineers prioritize tracks under smoke, then spend a full kit in five seconds',()=>{
+  const s=training(['otf_engineer','otf_tank','otf_btr']);
+  const [crew,tank,btr]=s.units;
+  place(crew,0,210);place(tank,0,216);place(btr,5,210);
+  tank.hp=10;tank.immobilized=true;btr.hp=70;
+  s.smokes.push({x:0,z:215,ttl:900,maxTtl:900,density:1,radius:18,maxRadius:18});
+  const events=[];
+  for(let tick=1;tick<=5*SIM_TICK_RATE;tick++){
+    stepGameState(s);
+    if(s.events.some(e=>e.type==='MOBILITY_RESTORED'))events.push(tick);
+    if(tick<2*SIM_TICK_RATE)assert.ok(tank.immobilized);
+    if(tick===2*SIM_TICK_RATE)assert.deepEqual([tank.immobilized,tank.hp,btr.hp],[false,46,70]);
+  }
+  assert.deepEqual(events,[2*SIM_TICK_RATE]);
+  assert.equal(crew.repairParts,0);
+  assert.equal(tank.hp+btr.hp,170);
+});
+
+test('engineers can restore mobility with six parts, but cannot work through walls or under suppression',()=>{
+  const s=training(['otf_engineer','otf_tank']);
+  const [crew,tank]=s.units;
+  place(crew,0,210);place(tank,0,220);
+  crew.repairParts=6;tank.hp=20;tank.immobilized=true;
+  const run=n=>{for(let i=0;i<n*SIM_TICK_RATE;i++)stepGameState(s)};
+  crew.suppression=80;run(1);
+  assert.equal(crew.repairParts,6);
+  crew.suppression=0;
+  s.buildings.push({...s.buildings[0],x:0,z:215,width:5,depth:2,rotY:0,passable:false,state:'intact',id:'test-wall'});
+  run(1);
+  assert.equal(crew.repairParts,6);
+  s.buildings.pop();
+  run(2);
+  assert.equal(tank.immobilized,false);
+  assert.equal(crew.repairParts,0);
+  assert.equal(tank.hp,26);
+});
+
+test('repairs through smoke require close access, while a clear idle crew works at full range',()=>{
+  const s=training(['otf_engineer','otf_tank']);
+  const [crew,tank]=s.units;
+  place(crew,0,210);place(tank,0,222);
+  tank.hp=50;
+  s.smokes.push({x:0,z:216,ttl:900,maxTtl:900,density:1,radius:18,maxRadius:18});
+  const second=()=>{for(let i=0;i<SIM_TICK_RATE;i++)stepGameState(s)};
+  second();
+  assert.equal(tank.hp,50);
+  place(crew,0,216);
+  second();
+  assert.equal(tank.hp,68);
+  place(crew,0,210);
+  s.smokes.length=0;
+  second();
+  assert.equal(tank.hp,86);
 });

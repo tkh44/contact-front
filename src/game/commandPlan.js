@@ -46,7 +46,7 @@ export class CommandPlan {
 export const objectiveNames = isLaurelGate ? ['Bridgehead','Overlook','Laurel Gate','East Knob','Citadel'] : isAxle ? ['Fork','West Depot','East Silos','Mill Bend','Cottage'] : isOrchard ? ['Junction','Orchard','Depot'] : ['Span','North','Flats','Silo','Ridge','Ford'];
 export const orderProblems = {
   HALT_FIRST: 'Halt both units before boarding.',
-  NO_SEATS: 'Choose one foot squad that fits in the vehicle.',
+  NO_SEATS: 'Choose infantry that fit the remaining seats.',
   BOARD_UNDER_FIRE: 'Wait for the squad to recover before boarding.',
   BOARD_RANGE: 'Stop on clear ground within 18 m of each other.',
   NO_EXIT: 'Halt on dry ground with room to dismount.',

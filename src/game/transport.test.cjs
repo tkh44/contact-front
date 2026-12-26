@@ -237,7 +237,7 @@ test('transport inspection reports the manifest, eligibility and best candidate 
   finishBoarding(s,rifles);
   const loaded = inspectTransport(s, scouts, ifv);
   assert.equal(loaded.reason, 'OCCUPIED');
-  assert.equal(loaded.reasonText, 'Already carrying Rifles (7/8)');
+  assert.equal(loaded.reasonText, 'Need 3 seats · 1 free (7/8)');
   assert.deepEqual([loaded.passengerId,loaded.passengerLabel,loaded.passengerCount,loaded.freeSeats], [rifles.id,'Rifles',7,1]);
   assert.equal(inspectTransport(s, null, ifv).reasonText, 'Carrying Rifles (7/8)');
   assert.equal(inspectTransport(s, rifles, truck).reasonText, 'Already aboard a transport');
@@ -455,4 +455,95 @@ test('AI main column boards while the patrol moves out and departs loaded on its
   for (let i=0;i<2*hz;i++) stepGameState(s,computeAiCommands(s,'orelia'));
   assert.ok(ifv.autoDeploy && ifv.waypoints.length);
   assert.equal(ifv.passengerId,rifles.id);
+});
+
+for (const [side,prefix] of [['orelia','otf'],['severia','sga']]) {
+  for (const kind of (prefix==='otf' ? ['btr','ifv'] : ['ifv'])) {
+    test(side+' '+kind+' shares seats across ATGM, command and MG teams in deployment',()=>{
+      const s=createGameState({[side+'Loadout']:['atgm','command','support',kind].map(t=>prefix+'_'+t)});
+      const [at,hq,mg,car]=s.units.filter(u=>u.faction===side);
+      const load=t=>stepGameState(s,[ride(t,car)]);
+      const inspect=t=>inspectTransport(s,t,car);
+      load(at);
+      assert.equal(inspect(hq).occupied,3);
+      assert.equal(inspect(hq).canBoard,true);
+      load(hq);
+      assert.deepEqual(inspect(mg).passengerIds,[at.id,hq.id]);
+      assert.equal(inspect(mg).freeSeats,1);
+      assert.equal(inspect(mg).canBoard,false);
+      load(mg);
+      assert.equal(mg.carrierId,null);
+      assert.equal(inspect(null).occupied,7);
+      stepGameState(s,[{cmd:'DEPLOY_PLACE',faction:side,unitId:car.id,x:170,z:side==='orelia'?245:-245}]);
+      assert.equal(car.x,170);
+      for(const t of [at,hq])assert.deepEqual([t.x,t.z,t.carrierId],[car.x,car.z,car.id]);
+      stepGameState(s,[ride(hq,car,'DISEMBARK')]);
+      assert.equal(hq.carrierId,null);
+      assert.equal(inspect(mg).freeSeats,5);
+      load(mg);
+      assert.equal(inspect(null).occupied,8);
+      stepGameState(s,[ride(at,car,'DISEMBARK')]);
+      assert.equal(car.passengerId,mg.id);
+      assert.equal(inspect(null).occupied,5);
+      stepGameState(s,[{cmd:'DISEMBARK',faction:side,vehicleId:car.id}]);
+      assert.equal(inspect(null).occupied,0);
+      assert.equal(mg.carrierId,null);
+    });
+  }
+}
+
+function sharedRide() {
+  const opts={oreliaLoadout:['otf_atgm','otf_command','otf_btr'],severiaLoadout:['sga_rifle']};
+  const s=createGameState(opts),[at,hq,car]=s.units;
+  const setup=[at,hq,car].map((u,i)=>({cmd:'DEPLOY_PLACE',faction:'orelia',unitId:u.id,x:[159,181,170][i],z:245}));
+  return {s,opts,at,hq,car,setup};
+}
+
+test('two teams file in during battle, replay the ride and unload in distinct sectors',()=>{
+  const {s,opts,at,hq,car,setup}=sharedRide();
+  const log=createReplayRecorder(opts);
+  log.record(0,setup);
+  stepGameState(s,setup);
+  const start=[{cmd:'START_BATTLE'},ride(at,car),ride(hq,car)];
+  log.record(1,start);
+  stepGameState(s,start);
+  finishBoarding(s,at);finishBoarding(s,hq);
+  assert.equal(inspectTransport(s,null,car).occupied,7);
+  assert.equal(computeStateHash(stepReplayPlayback(log,s.tick)),computeStateHash(s));
+  const travel=[{...deploy(at,car),unitIds:[car.id]}];
+  log.record(s.tick+1,travel);
+  advance(s,10*hz,travel);
+  assert.equal(car.passengerId,null);
+  assert.equal(at.carrierId,null);
+  assert.equal(hq.carrierId,null);
+  assert.ok(Math.hypot(at.x-hq.x,at.z-hq.z)>=5);
+  assert.equal(computeStateHash(stepReplayPlayback(log,s.tick)),computeStateHash(s));
+});
+
+test('ride pickup retains the first team until the added team boards and the trip finishes',()=>{
+  const {s,at,hq,car,setup}=sharedRide();
+  stepGameState(s,[...setup,ride(at,car)]);
+  stepGameState(s,[{cmd:'START_BATTLE'},deploy(hq,car)]);
+  assert.equal(car.pickupTeamId,hq.id);
+  assert.equal(at.carrierId,car.id);
+  finishBoarding(s,hq);
+  assert.equal(inspectTransport(s,null,car).occupied,7);
+  advance(s,10*hz);
+  assert.ok(!at.carrierId && !hq.carrierId && !car.passengerId);
+});
+
+test('a destroyed loaded APC ejects both teams under suppression',()=>{
+  const {s,at,hq,car,setup}=sharedRide();
+  stepGameState(s,[...setup,ride(at,car),ride(hq,car),{cmd:'START_BATTLE'}]);
+  car.hp=1;
+  s.pendingStrikes.push({strikeKind:'he',faction:'severia',x:car.x,z:car.z,caliberMm:120,
+    scatter:0,radius:18,shellsLeft:1,nextShellTick:s.tick+1});
+  stepGameState(s);
+  assert.equal(car.alive,false);
+  assert.equal(car.passengerId,null);
+  for (const t of [at,hq]) {
+    assert.equal(t.carrierId,null);
+    assert.ok(t.suppression>58);
+    assert.ok(s.events.some(e=>e.type==='DISEMBARKED' && e.unitId===t.id && e.emergency));
+  }
 });

@@ -32,10 +32,10 @@ const labels={
   support:['Machine gun team','Suppress infantry from a fixed position'],
   atgm:['Anti-tank missiles','Ambush armor from cover'],
   breach:['Breach team','Clear occupied buildings at close range'],
-  engineer:['Engineers','Repair stationary vehicles within 14 m'],
+  engineer:['Engineers','Repair 18 hull/s within 14 m · tracks in 2 s'],
   tank:['Battle tank','Break through defenses and engage armor'],
-  ifv:['Tracked IFV','Carry one squad and provide covering fire'],
-  btr:['Wheeled carrier','Carry one squad with 30 mm fire support'],
+  ifv:['Tracked IFV','8 seats · tracked fire support'],
+  btr:['Wheeled carrier','8 seats · 30 mm fire support'],
   cavalry:['Light cavalry','Transport three scouts at speed'],
   recon:['Recon vehicle','Scout roads with 295 m sight range'],
   mortar_light:['60 mm light mortar','Smoke or explosive rounds · 45–320 m'],
@@ -61,7 +61,7 @@ function row({u,key,qty},remaining,summary) {
   const [label,role]=labels[key];
   const calls=u.category==='support';
   const spec=calls ? '+'+u.charges+' calls' : u.isVehicle ? u.shortName : u.squadSize+' troops';
-  const description=key==='ifv' && u.mobility==='amphibious' ? 'Cross the ford with one squad aboard' : role;
+  const description=key==='ifv' && u.mobility==='amphibious' ? '8 seats · amphibious crossing' : role;
   const title=(u.name+' · '+summary(u)).replaceAll('"','&quot;');
   const deficit=u.cost-remaining;
   return `

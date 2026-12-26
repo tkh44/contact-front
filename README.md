@@ -38,7 +38,9 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **Return fire.** Units favor visible enemies firing at them and keep their aim through a crossfire. An explicit target or fire mission takes priority. Ambush and Sneak still hold fire, and smoke still blocks direct shots.
 
-A truck carries one team of up to three soldiers. An IFV or wheeled carrier takes one squad of up to eight. Halt both teams within 18 m on clear ground. Riders cannot spot, fire, protect the vehicle or capture a flag until they dismount. If the carrier is destroyed, they bail out under suppression when there is a safe exit. A vehicle lost in deep water can take its passengers with it.
+A truck seats three soldiers. An IFV or wheeled carrier seats eight. Teams can share a vehicle if everyone fits. Right-click with the teams selected or board them one at a time. Select the vehicle and press **N** to unload everyone, or use a team’s ↓ button in the inspector to unload just that team. Halt both teams within 18 m on clear ground. Riders cannot spot, fire, protect the vehicle or capture a flag until they dismount. If the carrier is destroyed, they bail out under suppression when there is a safe exit. A vehicle lost in deep water can take its passengers with it.
+
+Halt engineers within 14 m of a stopped friendly vehicle. They prioritize disabled tracks, restoring mobility in two seconds of work. They carry 90 parts and restore 18 hull points per second up to 85% strength. Within 6 m they can work through smoke at full speed. Farther away they need a clear view and patch only 6 points per second while engaging enemies. Walls and heavy suppression prevent repairs.
 
 ![Orelian and Severian infantry with rifle, reconnaissance and heavy equipment, rendered from the in-game models](./docs/images/field-teams.jpg)
 

@@ -3,7 +3,7 @@
 import { projectedDriver, pumpLabel } from './convoyPanel.js';
 import { assaultSeconds } from './armor.js';
 import { getElevationAt } from './mapData.js';
-import { SIM_TICK_RATE } from './simCore.js';
+import { passengerTeams, SIM_TICK_RATE } from './simCore.js';
 const ink = '#101718';
 const paper = '#fff9e7';
 const font = '700 12px system-ui, sans-serif';
@@ -35,10 +35,14 @@ export function describeTransportBadge(view, u, own) {
   if (!passengerId) {
     return {loaded:false, seats, occupied:0, passengerId:null, passengerName:null, text:`0/${seats}`};
   }
-  const passenger = view._latestState?.units?.find(t => t.id === passengerId)
-    ?? view._unitRecords.get(passengerId)?.unitData;
-  const occupied = passenger ? clamp(passenger.aliveCount ?? passenger.maxCount ?? 0, 0, seats) : seats;
-  const passengerName = passenger ? unitLabel(passenger) : passengerId.split('_').pop();
+  const teams = view._latestState?.units ? passengerTeams(view._latestState,u) : [];
+  if (!teams.length) {
+    const lead=view._unitRecords.get(passengerId)?.unitData;
+    if (lead) teams.push(lead);
+  }
+  const occupied = teams.length ? clamp(teams.reduce((n,t)=>n+(t.aliveCount ?? t.maxCount ?? 0),0),0,seats) : seats;
+  const passengerName = teams.length>1 ? teams.length+' teams' :
+    teams.length ? unitLabel(teams[0]) : passengerId.split('_').pop();
   return {loaded:true, seats, occupied, passengerId, passengerName, text:`${occupied}/${seats} · ${passengerName}`};
 }
 

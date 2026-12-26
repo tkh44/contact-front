@@ -6,7 +6,7 @@ import {
 } from './mapData.js';
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
-import { screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
+import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
 import { isOrchard, isAxle } from './scenario.js';
 import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
@@ -766,8 +766,7 @@ function drawForces(ctx, owner, project, W, H) {
     }
     ctx.restore();
     if (u.alive && u.seats > 0 && u.faction === owner.playerFaction) {
-      const rider = u.passengerId ? state.units.find(r => r.id === u.passengerId && r.alive) : null;
-      const occupied = rider ? (rider.aliveCount ?? rider.soldiers?.filter(s => s.alive).length ?? 0) : 0;
+      const occupied = occupiedSeats(state,u);
       const badge = `${occupied}/${u.seats}`;
       ctx.save();
       ctx.font = '700 10px ui-monospace, monospace';

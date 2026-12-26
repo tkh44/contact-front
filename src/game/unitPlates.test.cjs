@@ -880,3 +880,16 @@ test('smoke leaves a brief fixed report, entrance fights never create targetable
   assert.match(reports.pop(),/IN CONTACT/);
   assert.deepEqual(view._plateHits,[]);
 });
+
+test('a shared APC counts both squads on its compact and expanded seat badge',async()=>{
+  const view=await projectedView(46);
+  const carrier=addPlateRecord(view,{...vehicle,modelKey:'btr',seats:8,passengerId:'atgm'});
+  view._latestState={units:[carrier.unitData,
+    {id:'atgm',carrierId:vehicle.id,alive:true,aliveCount:3,modelKey:'atgm'},
+    {id:'hq',carrierId:vehicle.id,alive:true,aliveCount:4,modelKey:'officer_drone'}]};
+  const {texts,pips}=paintPlates(view);
+  assert.ok(texts.some(t=>t.text==='7/8 · 2 teams'));
+  assert.equal(pips.filter(p=>p.color==='#67f5ba').length,7);
+  view.camHeight=515;
+  assert.ok(paintPlates(view).texts.some(t=>t.text==='7/8'));
+});

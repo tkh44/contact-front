@@ -91,7 +91,7 @@ function specialistTeams(faction) {
     }),
     Object.freeze({
       ...infantry, id: prefix + 'engineer', variant: 'engineer', name: south ? 'Field Engineers' : 'Guards Sappers',
-      shortName: 'Engineers', role: 'Repair halted armor within 14 m · 90 spare parts', weapons: 'Rifles, repair kit, 3× smoke',
+      shortName: 'Engineers', role: 'Repair within 14 m · 18 hull/s · 90 parts', weapons: 'Rifles, repair kit, 3× smoke',
       cost: 100, squadSize: 5, roles: Object.freeze(['leader', 'engineer', 'engineer', 'rifle', 'rifle']),
       moveSpeed: 3.05, sprintSpeed: 5.05, sightRange: 178, maxAmmo: 100, smokeCharges: 3,
       rifleRange: 150, rifleDps: 3.65, suppressionPower: 5.5, stealth: 0.23, repairParts: 90
@@ -116,7 +116,7 @@ function specialistTeams(faction) {
     }),
     ...(south ? [Object.freeze({
       id:'otf_ifv', faction, category:'vehicle', modelKey:'ifv', mobility:'tracked', isVehicle:true,
-      name:'Marten Tracked IFV', shortName:'Marten IFV', role:'Tracked fire support · carries one squad',
+      name:'Marten Tracked IFV', shortName:'Marten IFV', role:'Tracked fire support · 8 passenger seats',
       weapons:'30mm autocannon, 2× ATGM', cost:215, squadSize:1, baseMorale:78,
       moveSpeed:8.3, sprintSpeed:9.4, reverseSpeed:5.2, sightRange:230, maxHp:184, seats:8,
       armor:Object.freeze({front:55,side:28,rear:16}), eraBlocks:1, turretTraverse:1.7,
@@ -255,7 +255,7 @@ export const UNIT_CATALOG = Object.freeze({
       faction: 'orelia',
       name: 'BTR-V4 "Korsar" 8x8 30mm IFV',
       shortName: 'BTR-V4 30mm',
-      role: 'Wheeled fire support · carries one squad', seats:8,
+      role: 'Wheeled fire support · 8 passenger seats', seats:8,
       weapons: '30mm Autocannon + Coax MG',
       category: 'vehicle',
       isVehicle: true,
@@ -468,7 +468,7 @@ export const UNIT_CATALOG = Object.freeze({
       faction: 'severia',
       name: 'BMP-9 "Viper" Amphibious IFV',
       shortName: 'BMP-9 IFV',
-      role: 'Amphibious fire support · carries one squad', seats:8,
+      role: 'Amphibious fire support · 8 passenger seats', seats:8,
       weapons: '30mm Autocannon + 2× ATGM',
       category: 'vehicle',
       isVehicle: true,
@@ -1817,10 +1817,23 @@ function clearBoarding(state, team) {
   for (const s of team.soldiers) s.embarking = false;
 }
 
+// Each team's carrierId is its seat assignment. Keep passengerId as the
+// lead rider for legacy saves, AI destination choices and quick empty checks.
+export function passengerTeams(state, vehicle) {
+  if (!vehicle?.passengerId) return [];
+  return state.units.filter(t=>t.alive!==false &&
+    (t.carrierId===vehicle.id || t.id===vehicle.passengerId));
+}
+
+export function occupiedSeats(state, vehicle) {
+  if (!vehicle?.passengerId) return 0;
+  return passengerTeams(state,vehicle).reduce((n,t)=>n+t.aliveCount,0);
+}
+
 export function boardingProblem(state,team,vehicle) {
   if (!vehicle?.seats || !vehicle.alive || !team?.alive || team.faction!==vehicle.faction ||
       !canEnter(team) || team.abandoned || team.carrierId || team.garrisonBuildingId ||
-      team.aliveCount>vehicle.seats || vehicle.passengerId ||
+      team.aliveCount+occupiedSeats(state,vehicle)>vehicle.seats ||
       (vehicle.pickupTeamId && vehicle.pickupTeamId!==team.id)) return 'NO_SEATS';
   if (team.moraleState!=='Stable' || team.assaultTicks) return 'BOARD_UNDER_FIRE';
   if (vehicle.speed>.3 || team.speed>.3 || vehicle.waypoints.length || team.waypoints.length) return 'HALT_FIRST';
@@ -1838,13 +1851,12 @@ const ROLE_LABELS = {
 export function inspectTransport(state, teamOrUnits, vehicle) {
   const veh = resolveUnit(state, vehicle);
   const seats = veh?.seats || 0;
-  const passenger = veh?.passengerId && state.units.find(u => u.id === veh.passengerId && u.alive);
-  const occupied = passenger ? passenger.aliveCount : 0;
-  const passengerLabel = passenger
-    ? ROLE_LABELS[passenger.variant || passenger.modelKey] || passenger.shortName || passenger.name : null;
+  const passengers = passengerTeams(state,veh);
+  const occupied = passengers.reduce((n,t)=>n+t.aliveCount,0);
+  const passengerLabel = passengers.map(t=>ROLE_LABELS[t.variant || t.modelKey] || t.shortName || t.name).join(' + ') || null;
   const manifest = {
     seats, occupied, freeSeats: Math.max(0, seats - occupied),
-    passengerId: passenger?.id ?? null, passengerLabel, passengerCount: occupied
+    passengerId: veh?.passengerId ?? null, passengerIds: passengers.map(t=>t.id), passengerLabel, passengerCount: occupied
   };
   const candidates = (Array.isArray(teamOrUnits) ? teamOrUnits : [teamOrUnits])
     .map(t => resolveUnit(state, t)).filter(t => t?.alive && t.id !== veh?.id);
@@ -1857,12 +1869,13 @@ export function inspectTransport(state, teamOrUnits, vehicle) {
     });
     if (!seats) return deny('NOT_TRANSPORT', 'Not a transport vehicle');
     if (!veh.alive) return deny('VEHICLE_DEAD', 'Vehicle destroyed');
-    if (!team) return deny('NO_TEAM', passenger ? `Carrying ${passengerLabel} (${occupied}/${seats})` : `Empty · 0/${seats} seats`);
+    if (!team) return deny('NO_TEAM', occupied ? `Carrying ${passengerLabel} (${occupied}/${seats})` : `Empty · 0/${seats} seats`);
     if (team.faction !== veh.faction) return deny('ENEMY_VEHICLE', 'Enemy vehicle');
     if (!canEnter(team) || team.abandoned || team.carrierId)
       return deny('INELIGIBLE_UNIT', team.carrierId ? 'Already aboard a transport' : 'Unit cannot board transports');
     if (veh.pickupTeamId && veh.pickupTeamId !== team.id) return deny('OCCUPIED', 'Picking up another squad');
-    if (passenger) return deny('OCCUPIED', `Already carrying ${passengerLabel} (${occupied}/${seats})`);
+    if (occupied && team.aliveCount>manifest.freeSeats)
+      return deny('OCCUPIED', `Need ${team.aliveCount} seats · ${manifest.freeSeats} free (${occupied}/${seats})`);
     if (team.aliveCount > seats) return deny('TOO_LARGE', `Too full: ${team.aliveCount} soldiers > ${seats} seats`);
     if (state.phase === 'deploy') {
       if (!isInSetupZone(veh.faction, veh.x, veh.z) || !isInSetupZone(team.faction, team.x, team.z))
@@ -1891,16 +1904,18 @@ function boardTeam(state,team,vehicle) {
   team.speed=team.vx=team.vz=0;
   team.autoTargetId=team.repairingId=team.breach=null;
   team.carrierId=vehicle.id;
-  vehicle.passengerId=team.id;
+  vehicle.passengerId ??= team.id;
   team.spottedByOrelia=team.spottedBySeveria=false;
   if (state.phase === 'deploy') syncPassenger(state, team, vehicle);
   state.events.push({type:'BOARDED',unitId:vehicle.id,teamId:team.id,faction:vehicle.faction,x:vehicle.x,z:vehicle.z});
 }
 
-function unloadTeam(state,vehicle,emergency) {
-  const team=state.units.find(u=>u.id===vehicle.passengerId);
+function unloadTeams(state,vehicle,emergency,teamId=null) {
   const deploy = state.phase === 'deploy';
-  if (!team || (!deploy && !emergency && (vehicle.speed>.3 || vehicle.waypoints.length))) return false;
+  if (!deploy && !emergency && (vehicle.speed>.3 || vehicle.waypoints.length)) return false;
+  const passengers=passengerTeams(state,vehicle);
+  const leaving=teamId ? passengers.filter(t=>t.id===teamId) : passengers;
+  if (!leaving.length) return false;
   // Prefer the ramp behind the vehicle. Check the flanks on bridges and in streets.
   const exits = [Math.PI,2.4,-2.4,1.57,-1.57,.78,-.78,0].map(offset => {
     const yaw=vehicle.hullYaw+offset;
@@ -1908,13 +1923,26 @@ function unloadTeam(state,vehicle,emergency) {
     return { x, z, inside: deploy && isInSetupZone(vehicle.faction, x, z) };
   });
   if (deploy) exits.sort((a, b) => b.inside - a.inside);
-  for (const { x, z } of exits) {
-    if (deploy && isWaterAt(x, z)) continue;
-    if (Math.abs(x)>MAP_BOUNDS.maxX-5 || Math.abs(z)>MAP_BOUNDS.maxZ-5 ||
-        !getSpeedMultiplierAt(x,z,team) || state.units.some(u=>u!==vehicle && u.isVehicle && u.alive && dist2D(u.x,u.z,x,z)<4) ||
-        state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
-          (isInsideBuilding(b,x,z,2) || segmentIntersectsBox2D(x,z,vehicle.x,vehicle.z,b,0)))) continue;
-    vehicle.passengerId=team.carrierId=null;
+  // Find every exit before changing ownership. Prefer separate sectors so
+  // teams don't spawn on top of one another. A narrow bridge may have just
+  // one safe ramp, which is still preferable to losing a team in a wreck.
+  const landings=[];
+  for (const team of leaving) {
+    const legal=exits.filter(({x,z})=>
+      !(deploy && isWaterAt(x,z)) && Math.abs(x)<=MAP_BOUNDS.maxX-5 && Math.abs(z)<=MAP_BOUNDS.maxZ-5 &&
+      getSpeedMultiplierAt(x,z,team) && !state.units.some(u=>u!==vehicle && u.isVehicle && u.alive && dist2D(u.x,u.z,x,z)<4) &&
+      !state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+        (isInsideBuilding(b,x,z,2) || segmentIntersectsBox2D(x,z,vehicle.x,vehicle.z,b,0))));
+    if (!legal.length) return false;
+    const options=deploy && legal[0].inside ? legal.filter(p=>p.inside) : legal;
+    const exit=options.find(p=>landings.every(q=>dist2D(p.x,p.z,q.x,q.z)>=5)) ||
+      options.find(p=>!landings.includes(p)) || options[0];
+    landings.push(exit);
+  }
+  vehicle.passengerId=passengers.find(t=>!leaving.includes(t))?.id ?? null;
+  for (const [i,team] of leaving.entries()) {
+    const {x,z}=landings[i];
+    team.carrierId=null;
     team.boardTargetId = null;
     vehicle.autoDeploy=false;
     team.x=x; team.z=z; team.y=getElevationAt(x,z);
@@ -1922,9 +1950,8 @@ function unloadTeam(state,vehicle,emergency) {
     if (emergency) team.suppression=Math.max(70,team.suppression);
     evaluateUnitCover(state, team);
     state.events.push({type:'DISEMBARKED',unitId:team.id,vehicleId:vehicle.id,faction:team.faction,emergency,x,z});
-    return true;
   }
-  return false;
+  return true;
 }
 
 function atRamp(state, team, vehicle) {
@@ -1990,9 +2017,9 @@ function updateBoardApproach(state, unit) {
     rejectOrder(state, unit, reason, vehicle?.id);
   }
   if (!vehicle?.alive) return cancel('VEHICLE_DEAD');
-  if (vehicle.passengerId || (vehicle.pickupTeamId && vehicle.pickupTeamId !== unit.id)) return cancel('NO_SEATS');
+  if (unit.aliveCount+occupiedSeats(state,vehicle)>vehicle.seats || (vehicle.pickupTeamId && vehicle.pickupTeamId !== unit.id)) return cancel('NO_SEATS');
   if (vehicle.pickupTeamId && vehicle.immobilized) return cancel('IMMOBILIZED');
-  if (vehicle.faction !== unit.faction || unit.aliveCount > vehicle.seats ||
+  if (vehicle.faction !== unit.faction ||
       unit.moraleState !== 'Stable' || unit.assaultTicks || unit.immobilized || unit.carrierId)
     return cancel('BOARD_UNDER_FIRE');
   if (atRamp(state, unit, vehicle)) {
@@ -2018,7 +2045,7 @@ function updateBoardApproach(state, unit) {
 // An advance with passengers ends at contact. Keep crossing until the
 // ramp can open on dry ground. A plain Move always keeps the team aboard.
 function updateDeployment(state,vehicle) {
-  if (!vehicle.passengerId || !vehicle.autoDeploy) return;
+  if (!vehicle.passengerId || !vehicle.autoDeploy || vehicle.pickupTeamId) return;
   if (vehicle.waypoints.length) {
     if (isOnBridge(vehicle.x,vehicle.z) || isOnFord(vehicle.x,vehicle.z)) return;
     const contact=state.units.some(t=>hasContact(vehicle.faction,t) &&
@@ -2029,7 +2056,7 @@ function updateDeployment(state,vehicle) {
     vehicle.targetFacingYaw=vehicle.hullYaw;
   }
   if (vehicle.speed>.3) return;
-  if (!unloadTeam(state,vehicle,false)) {
+  if (!unloadTeams(state,vehicle,false)) {
     vehicle.autoDeploy=false;
     rejectOrder(state,vehicle,'NO_EXIT');
   }
@@ -2262,10 +2289,7 @@ function placeUnitInDeploy(state, unit, x, z, facingYaw, opts = {}) {
       if (unit.crewWeapon) unit.weaponYaw = unit.hullYaw;
     }
     if (typeof opts.setProne === 'boolean' && canEnter(unit)) setDeployProne(unit, opts.setProne);
-    if (unit.passengerId) {
-      const team = state.units.find(u => u.id === unit.passengerId);
-      if (team) syncPassenger(state, team, unit);
-    }
+    for (const team of passengerTeams(state,unit)) syncPassenger(state,team,unit);
   }
   evaluateDeployCover(state, unit);
   return true;
@@ -2395,7 +2419,7 @@ function processCommands(state, commands) {
       const vehicle = resolveUnit(state, cmdObj.vehicleId ||
         (Array.isArray(cmdObj.unitIds) ? cmdObj.unitIds.find(id => resolveUnit(state, id)?.seats) : null));
       if (vehicle?.alive && vehicle.faction === cmdObj.faction && vehicle.passengerId &&
-          !unloadTeam(state, vehicle, false)) rejectOrder(state, vehicle, 'NO_EXIT');
+          !unloadTeams(state, vehicle, false, cmdObj.teamId)) rejectOrder(state, vehicle, 'NO_EXIT');
       continue;
     }
 
@@ -2605,11 +2629,11 @@ function processCommands(state, commands) {
         const car=selected.find(u=>u.seats);
         if (!car || state.phase!=='battle' || !cmdObj.faction || cmdObj.queue ||
             !Number.isFinite(cmdObj.x) || !Number.isFinite(cmdObj.z)) continue;
-        if (!car.passengerId) {
+        if (!car.passengerId || selected.length>1) {
           pickup=selected.find(u=>!u.isVehicle);
           const problem=boardingProblem(state,pickup,car);
           if (problem || selected.length!==2) { rejectOrder(state,car,problem || 'NO_SEATS'); continue; }
-        } else if (selected.length!==1) { rejectOrder(state,car,'NO_SEATS'); continue; }
+        }
         selected=[car];
       }
       const sites = seeking && seekCoverPoints(state, selected, baseX, baseZ);
@@ -3447,6 +3471,7 @@ function closeAssault(state,u,wp) {
   u.weaponCooldown=Math.max(u.weaponCooldown,2);
   skipLeg(state,u);
   vehicle.immobilized=true;
+  vehicle.trackService=0;
   vehicle.waypoints.length=0;
   vehicle.order='IDLE';
   vehicle.targetFacingYaw=vehicle.hullYaw;
@@ -4034,14 +4059,17 @@ function destroyUnit(state, unit, attacker) {
   if (unit.isVehicle) {
     recordCasualties(state, unit);
     state.factions[unit.faction].stats.vehiclesLost += 1;
-    if (unit.passengerId && !unloadTeam(state,unit,true)) {
+    if (unit.passengerId && !unloadTeams(state,unit,true)) {
       // No safe exit (for instance an amphibious vehicle lost midriver).
-      const team=state.units.find(u=>u.id===unit.passengerId);
-      unit.passengerId=team.carrierId=null;
-      recordCasualties(state, team, team.aliveCount);
-      state.factions[team.faction].stats.soldiersLost+=team.aliveCount;
-      for (const soldier of team.soldiers) { soldier.alive=false; soldier.hp=0; }
-      destroyUnit(state,team,attacker);
+      const trapped=passengerTeams(state,unit);
+      unit.passengerId=null;
+      for (const team of trapped) {
+        team.carrierId=null;
+        recordCasualties(state, team, team.aliveCount);
+        state.factions[team.faction].stats.soldiersLost+=team.aliveCount;
+        for (const soldier of team.soldiers) { soldier.alive=false; soldier.hp=0; }
+        destroyUnit(state,team,attacker);
+      }
     }
     if (attacker && attacker.faction!==unit.faction) {
       state.factions[attacker.faction].stats.killsVehicles += 1;
@@ -5308,28 +5336,55 @@ function stepVictoryLocationsAndWinConditions(state) {
   }
 }
 
-// A stopped crew can patch one nearby hull. No repair through walls, while
-// suppressed, or beyond 85% hull strength. Parts are spent once per second.
+const SERVICE_INTERVAL = SIM_TICK_RATE / 3;
+const HULL_PER_SERVICE = 6;
+const HANDS_ON_RANGE = 6;
+const TRACK_STEPS = 2 * SIM_TICK_RATE / SERVICE_INTERVAL;
+const fieldLimit = vehicle => Math.floor(vehicle.maxHp * .85);
+
+export function repairEstimate(crew,target) {
+  const tracks = target.immobilized ? TRACK_STEPS - (target.trackService || 0) : 0;
+  // Reserve one part per remaining track step, even on a near-empty kit.
+  const hull = Math.min(crew.repairParts,Math.max(0,fieldLimit(target)-target.hp));
+  const steps = tracks || Math.ceil(hull/HULL_PER_SERVICE);
+  // Only one section can work from a distance while the rest are firing.
+  // Getting beside the hull or holding fire frees the entire crew.
+  const covering = !tracks && !!(crew.autoTargetId || crew.fireOrder) && !crew.holdFire &&
+    dist2D(crew.x,crew.z,target.x,target.z)>HANDS_ON_RANGE;
+  return { tracks, covering, seconds:covering ? steps : Math.ceil(steps*SERVICE_INTERVAL/SIM_TICK_RATE),
+    short:tracks>crew.repairParts, limited:hull<fieldLimit(target)-target.hp };
+}
+
+// Crews beside a hull can work through smoke. Farther away they need
+// sight of the vehicle. Repair mobility independently of hull strength.
 function serviceArmor(state, crew) {
   crew.repairingId = null;
-  if (!crew.repairParts || crew.speed > 0.1 || crew.suppression > 25 || crew.garrisonBuildingId ||
-      crew.moraleState !== 'Stable' || crew.waypoints.length) return;
-  let target = null;
-  let nearest = 14;
+  if (!crew.repairParts || crew.speed > .1 || crew.suppression > 25 || crew.garrisonBuildingId ||
+      crew.moraleState !== 'Stable' || crew.waypoints.length || crew.boardTargetId) return;
+  let target = null, best = Infinity;
   for (const u of state.units) {
-    if (!u.alive || !u.isVehicle || u.faction !== crew.faction || u.speed > 0.1 ||
-        u.hp >= Math.floor(u.maxHp * 0.85) || u.waypoints.length) continue;
+    if (!u.alive || !u.isVehicle || u.faction !== crew.faction || u.speed > .1 ||
+        (!u.immobilized && u.hp >= fieldLimit(u)) || u.waypoints.length) continue;
     const range = dist2D(u.x, u.z, crew.x, crew.z);
-    if (range > nearest || !hasClearShot(state, crew, u)) continue;
-    nearest = range;
-    target = u;
+    const score = range + (u.immobilized ? 0 : 15);
+    if (range>14 || score>=best) continue;
+    if (range>HANDS_ON_RANGE ? !hasClearShot(state,crew,u) :
+        terrainObstruction(state,crew,u)==='RIDGE' || state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+          segmentIntersectsBox2D(crew.x,crew.z,u.x,u.z,b))) continue;
+    best=score;
+    target=u;
   }
   if (!target) return;
   crew.repairingId = target.id;
-  const restored = Math.min(6, crew.repairParts, Math.floor(target.maxHp * 0.85) - target.hp);
+  const {tracks,covering} = repairEstimate(crew,target);
+  if (covering && state.tick % SIM_TICK_RATE) return;
+  const available = tracks ? Math.max(1,crew.repairParts-tracks+1) : crew.repairParts;
+  const restored = Math.min(HULL_PER_SERVICE,available,Math.max(0,fieldLimit(target)-target.hp));
   target.hp += restored;
-  crew.repairParts -= restored;
-  if (target.immobilized && target.hp>=target.maxHp*.55) {
+  crew.repairParts -= Math.max(tracks ? 1 : 0,restored);
+  if (tracks) target.trackService=(target.trackService || 0)+1;
+  if (target.trackService >= TRACK_STEPS) {
+    target.trackService=0;
     target.immobilized=false;
     state.events.push({type:'MOBILITY_RESTORED',unitId:target.id,faction:target.faction,x:target.x,z:target.z});
   }
@@ -5376,7 +5431,7 @@ export function stepGameState(state, commands = []) {
     updateUnitMovement(state, u);
     if (u.deployProne && u.speed > 0) u.deployProne = false;
     updateSupplies(state, u);
-    if (u.variant === 'engineer' && state.tick % SIM_TICK_RATE === 0) serviceArmor(state, u);
+    if (u.variant === 'engineer' && state.tick % SERVICE_INTERVAL === 0) serviceArmor(state, u);
   }
 
   // Check ramps after every vehicle has moved, independent of roster order.
@@ -5536,6 +5591,7 @@ export function computeStateHash(state) {
       mixInt(u.fireOrder?.roundsLeft || 0);
       mixInt(u.fireOrder?.orderType === 'SMOKE_FIRE' ? 1 : 0);
     }
+    if (u.trackService) mixInt(15000+u.trackService);
     if (u.variant === 'engineer') mixInt(Math.round(u.repairParts * 10));
   }
 
@@ -5576,6 +5632,7 @@ export function createReplayRecorder(initialOpts = {}) {
     record(tick, commands) {
       if (Array.isArray(commands) && commands.length > 0) {
         this.frames.push([tick, structuredClone(commands)]);
+        delete this._frameMap;
       }
     },
     finalize(state) {

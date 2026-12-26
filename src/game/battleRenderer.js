@@ -47,7 +47,7 @@ import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
-import { isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
+import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
@@ -3721,7 +3721,7 @@ export class BattleRenderer {
       if (!rec.motion) rec.displayCenter.copy(rec.root.position);
       if (rec.isVehicle) {
         if (rec.riders) {
-          const count=u.passengerId ? state.units.find(t=>t.id===u.passengerId)?.aliveCount : 0;
+          const count=occupiedSeats(state,u);
           rec.riders.forEach((mesh,i)=>{ mesh.visible=i<count; });
         }
         if (isDead && !rec.markedWreck) {
@@ -3981,7 +3981,7 @@ export class BattleRenderer {
         rec.rig = rigVehicle(clone,key);
         if (key==='cavalry') {
           rec.riders=[0,1,2].map(i=>clone.getObjectByName('Passenger_'+i)).filter(Boolean);
-          const riders=rec.unitData.passengerId ? this._latestState?.units.find(u=>u.id===rec.unitData.passengerId)?.aliveCount : 0;
+          const riders=this._latestState ? occupiedSeats(this._latestState,rec.unitData) : 0;
           rec.riders.forEach((mesh,i)=>{mesh.visible=i<riders;});
         }
         this._vehicleStores ??= new Map();
