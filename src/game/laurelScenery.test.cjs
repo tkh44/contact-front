@@ -8,7 +8,7 @@ const { INITIAL_FORESTS, CROSSINGS } = require('./mapData.js');
 const { createWoodlandKit } = require('./worldModels.js');
 const { EARTHWORKS, nearEarthwork, earthworkSpots } = require('./earthworks.js');
 const { roads, trails, sampleRiver } = require('./laurelGateData.js');
-const { buildRoadSpan } = require('./laurelBridges.js');
+const { buildRoadSpan, buildFootbridge } = require('./laurelBridges.js');
 
 test('Laurel trees leave paths, river banks, earthwork rims and fighting bays clear', async () => {
   const { Group, Matrix4 } = await import('three');
@@ -68,6 +68,30 @@ test('both secondary crossings preserve the authored deck, clear lanes and groun
       assert.ok(Number.isFinite(p.getY(i)));
       if (p.getY(i) > c.deckY + .05) assert.ok(Math.abs(p.getZ(i)) >= c.halfWidth - .85);
     }
+  }
+});
+
+test('West Prong footbridge keeps the authored walking plane and an open infantry corridor', async () => {
+  const { Group, Box3, Vector3, Triangle } = await import('three');
+  const c = CROSSINGS.find(c => c.footOnly), parent = new Group();
+  buildFootbridge(parent, c);
+  assert.equal(parent.children.length, 2);
+  const deck = new Box3().setFromObject(parent.getObjectByName('bridge-deck'));
+  assert.equal(deck.max.x, c.halfLength);
+  assert.equal(deck.min.x, -c.halfLength);
+  assert.equal(deck.max.z, c.halfWidth);
+  assert.equal(deck.min.z, -c.halfWidth);
+  assert.ok(Math.abs(deck.min.y-c.deckY) < .001 && Math.abs(deck.max.y-c.deckY) < .001);
+  const truss = parent.getObjectByName('west-prong-truss');
+  assert.ok(new Box3().setFromObject(truss).min.y < sampleRiver(c.x,c.z).bedY-.65);
+  const p = truss.geometry.attributes.position;
+  assert.ok(p.array.every(Number.isFinite));
+  const corridor = new Box3(new Vector3(-c.halfLength,c.deckY+.01,-1.8),
+    new Vector3(c.halfLength,c.deckY+2.6,1.8));
+  const face = new Triangle(), indices = truss.geometry.index.array;
+  for (let i=0; i<indices.length; i+=3) {
+    face.setFromAttributeAndIndices(p,indices[i],indices[i+1],indices[i+2]);
+    assert.ok(!corridor.intersectsTriangle(face));
   }
 });
 
