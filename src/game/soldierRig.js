@@ -875,6 +875,17 @@ function sprintAdvance(phase, distance, modelSpeed) {
   return Math.floor(end / span) * .5 + Math.min(tail,contact) + Math.max(0,tail-contact) / flight - start;
 }
 
+// The GLB has 12 equal intervals. During stance the ankle moves back
+// 64 mm per walk interval or 93 mm per sprint interval.
+function setGaitRate(rig, action, dt, travel, speed) {
+  const duration = action.getClip().duration;
+  const scale = rig.root.scale.z || 1;
+  const stride = (rig.currentClip === 'walk' ? .768 : 1.116) * scale;
+  let advance = travel / stride;
+  if (rig.currentClip === 'sprint') advance = sprintAdvance(action.time / duration, advance, speed / scale);
+  action.setEffectiveTimeScale(advance * duration / dt);
+}
+
 function transitionToClip(rig, nextClip, fadeSeconds = rig.crossfadeSeconds) {
   if (!nextClip || rig.currentClip === nextClip) return;
   const nextAct = rig.actions.get(nextClip);
@@ -980,6 +991,7 @@ export function updateSoldierRig(rig, params = {}) {
   }
 
   // Overview altitude AnimationMixer throttling (only when dt > 0; dt <= 0 stays 100% frozen).
+  let pendingDt = 0, pendingTravel = 0;
   let effectiveDt = dt;
   const stepTravel = params.travel !== undefined ? params.travel : speed * dt;
   let effectiveTravel = stepTravel;
@@ -1011,9 +1023,9 @@ export function updateSoldierRig(rig, params = {}) {
       }
     }
 
-    if (clipChanged) {
-      effectiveDt = dt;
-      effectiveTravel = stepTravel;
+    if (clipChanged || shotTriggered) {
+      pendingDt = rig._lodAccumDt;
+      pendingTravel = rig._lodAccumTravel;
     } else {
       effectiveDt = (rig._lodAccumDt || 0) + dt;
       effectiveTravel = (rig._lodAccumTravel || 0) + stepTravel;
@@ -1031,6 +1043,18 @@ export function updateSoldierRig(rig, params = {}) {
       rest.active = false;
     }
     rig._poseAdjusted = false;
+  }
+
+  // Skipped time belongs to the outgoing action. Flush it before starting
+  // the blend so a new gait, shot or death never inherits earlier frames.
+  if (pendingDt > 0) {
+    const gait = rig.currentClip === 'walk' || rig.currentClip === 'sprint';
+    const action = gait && rig.actions.get(rig.currentClip);
+    if (action) setGaitRate(rig, action, pendingDt, pendingTravel, pendingTravel / pendingDt);
+    rig.mixer.update(pendingDt);
+    if (action) rig.stepPhase = action.time / action.getClip().duration;
+    rig._recoilTimer = Math.max(0, rig._recoilTimer - pendingDt);
+    rig._recoilCooldown = Math.max(0, rig._recoilCooldown - pendingDt);
   }
 
   if (targetClip === 'death') {
@@ -1083,9 +1107,6 @@ export function updateSoldierRig(rig, params = {}) {
     transitionToClip(rig, targetClip, rig.crossfadeSeconds);
   }
 
-  // The GLB has 12 equal intervals. During stance the ankle moves back
-  // 64 mm per walk interval or 93 mm per sprint interval. The rendered
-  // scale changes with camera height, so the distance per cycle does too.
   const activeAct = rig.currentClip ? rig.actions.get(rig.currentClip) : null;
   if (activeAct) {
     if (watchPhase != null && previousClip !== rig.currentClip && !NON_LOOPING_CLIPS.has(rig.currentClip)) {
@@ -1093,14 +1114,11 @@ export function updateSoldierRig(rig, params = {}) {
     }
     if (rig.currentClip === 'walk' || rig.currentClip === 'sprint') {
       const duration = activeAct.getClip().duration;
-      const stride = (rig.currentClip === 'walk' ? .768 : 1.116) * (rig.root.scale.z || 1);
       if (effectiveDt > 0) {
         // Carry the leading foot through a gait change. Independent first
         // steps keep a squad from snapping into lockstep on a group order.
         if (previousClip !== rig.currentClip) activeAct.time = (rig.stepPhase ?? params.stepOffset ?? 0) * duration;
-        let advance = effectiveTravel / stride;
-        if (rig.currentClip === 'sprint') advance = sprintAdvance(activeAct.time/duration, advance, speed/(rig.root.scale.z || 1));
-        activeAct.setEffectiveTimeScale(advance * duration / effectiveDt);
+        setGaitRate(rig, activeAct, effectiveDt, effectiveTravel, speed);
       }
     } else if (rig.currentClip === 'crawl') {
       activeAct.setEffectiveTimeScale(speed > 0.04 ? clamp(speed / 0.85, 0.45, 1.65) : 0);

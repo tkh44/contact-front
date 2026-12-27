@@ -167,6 +167,10 @@ function syncSoldierPose(rig, rec, m, alive, initial, paused) {
   m.poseStance = stance;
   m.pinned = pinned;
   m.alive = alive;
+  // A live stance change must finish blending even if the camera pans away.
+  if (changed && !initial && !paused) {
+    m.poseUntil = rig.mixer.time + rig._lodAccumDt + rig.crossfadeSeconds;
+  }
   // Repeated paused syncs must preserve the current stride, aim and recoil.
   if (!initial && !(paused && changed)) return;
   const previous = rig.currentClip;
@@ -5071,42 +5075,25 @@ export class BattleRenderer {
       const cullRadius = (this.camHeight ?? 100) > 180 ? 22 : SQUAD_FRUSTUM_RADIUS;
       inFrustum = isSquadInFrustum(center, cullRadius);
     }
-    if (rec.bodyGroup) rec.bodyGroup.visible = inFrustum;
-    rec._frustumCulled = !inFrustum;
+    // The marker tracks survivors. Fallen members share their render group
+    // but can be far behind, still in view even when the squad is culled.
+    let showBodies = inFrustum;
+    if (!inFrustum && rec.useSkeletalRig) {
+      for (let i = 0; i < rec.motion.length; i++) {
+        const m = rec.motion[i];
+        if (m?.alive !== false || !rec.soldierSlots[i].visible) continue;
+        const point = this._fallenCenter ??= new THREE.Vector3();
+        if (isSquadInFrustum(point.set(m.wx, m.wy, m.wz))) {
+          showBodies = true;
+          break;
+        }
+      }
+    }
+    if (rec.bodyGroup) rec.bodyGroup.visible = showBodies;
+    rec._frustumCulled = !showBodies;
     if (!dt) return;
     const root = rec.root.position;
     const u = rec.unitData;
-    if (!inFrustum) {
-      // Off-screen squad: hide meshes (bodyGroup.visible = false) and skip updateSoldierRig(),
-      // while keeping lightweight slot/displayCenter tracking so re-entry never jumps.
-      let offX = 0, offZ = 0, offCount = 0;
-      for (let i = 0; i < rec.soldierSlots.length; i++) {
-        const slot = rec.soldierSlots[i];
-        const m = rec.motion[i];
-        if (!m || !slot.visible || rec.isDead || u.soldiers?.[i]?.alive === false) continue;
-        const dx = m.tx - m.x, dz = m.tz - m.z;
-        const distance = Math.hypot(dx, dz);
-        const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
-        const moveRate = m.leaving ? 6.5 : boundingMove ? 4.8 : (u.speed > .35 ? 2.8 : 4.1);
-        const fraction = u.boardFile ? 1 : Math.min(1, moveRate * dt / Math.max(distance, .0001));
-        if (fraction === 1) m.leaving = false;
-        m.x += dx * fraction;
-        m.z += dz * fraction;
-        m.wx = root.x + m.x;
-        m.wz = root.z + m.z;
-        slot.position.set(m.x, (m.wy ?? root.y) - root.y, m.z);
-        if (m.firePulse > 0) m.firePulse = Math.max(0, m.firePulse - dt);
-        offX += m.x;
-        offZ += m.z;
-        offCount++;
-      }
-      if (offCount) {
-        rec.displayCenter.set(root.x + offX / offCount, root.y, root.z + offZ / offCount);
-      } else {
-        rec.displayCenter.copy(root);
-      }
-      return;
-    }
     const marching = rec.activePose === 'march';
     const crawling = rec.activePose === 'prone' && u.order === 'SNEAK' && u.speed > .05;
     const sprint = u.pose === 'sprint';
@@ -5134,13 +5121,14 @@ export class BattleRenderer {
       const rig = rigs?.[i];
       if (rig && (rec.isDead || rec.unitData.soldiers?.[i]?.alive === false)) {
         if (m) placeFallenSoldier(slot, m, root);
+        if (rig._deadFrozen) continue;
         deadParams.dt = dt;
         deadParams.camHeight = camHeight;
         deadParams.lodStagger = rec._lodStagger;
         updateSoldierRig(rig, deadParams);
         continue;
       }
-      if (!slot.visible) continue;
+      if (!m || !slot.visible) continue;
       const dx = m.tx - m.x, dz = m.tz - m.z;
       const distance = Math.hypot(dx, dz);
       const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
@@ -5154,12 +5142,19 @@ export class BattleRenderer {
       m.z += dz * fraction;
       const wx = root.x + m.x, wz = root.z + m.z;
       const vx = wx - m.wx, vz = wz - m.wz;
-      const travel = Math.hypot(vx, vz);
       m.wx = wx;
       m.wz = wz;
       sumX += m.x;
       sumZ += m.z;
       count++;
+      // Keep slot tracking and one-shot transitions live, but let settled
+      // offscreen soldiers sleep even when a casualty remains on camera.
+      if (!inFrustum && !(rig && rig.mixer.time < m.poseUntil)) {
+        slot.position.set(m.x, (m.wy ?? root.y) - root.y, m.z);
+        if (m.firePulse > 0) m.firePulse = Math.max(0, m.firePulse - dt);
+        continue;
+      }
+      const travel = Math.hypot(vx, vz);
       const soldierCrawling = m.animStance === 'crawl' || crawling;
       const soldierMarching = m.animStance === 'walk' || m.animStance === 'sprint' || marching || boundingMove;
       // Filter the clip decision only. Feed the mixer exact displacement,
@@ -5254,10 +5249,9 @@ export class BattleRenderer {
     // Keep the squad marker on its surviving members.
     if (count) {
       const x = sumX / count, z = sumZ / count;
-      const y = rec.inBuilding ? root.y : getSurfaceY(root.x + x, root.z + z);
+      const y = !inFrustum || rec.inBuilding ? root.y : getSurfaceY(root.x + x, root.z + z);
       rec.displayCenter.set(root.x + x, y, root.z + z);
-
-    }
+    } else if (!inFrustum) rec.displayCenter.copy(root);
   }
 
   // ============================================================================

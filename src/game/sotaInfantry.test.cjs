@@ -213,7 +213,7 @@ test('dt <= 0 paused-frame 0.0000 deg spine-drift invariant holds even mid-throt
   disposeRoleKitCache();
 });
 
-test('squad-level frustum culling skips off-screen AnimationMixer ticks, hides meshes, pads edges, and reveals on paused pan', async (t) => {
+async function squadFixture(t) {
   const tpl = await loadRigTemplate('orelia');
   const cam = new THREE.PerspectiveCamera(32, 16 / 9, 1.5, 1100);
   cam.position.set(0, 60, 80);
@@ -275,6 +275,11 @@ test('squad-level frustum culling skips off-screen AnimationMixer ticks, hides m
   const recOn = view._unitRecords.get('sq_on');
   const recOff = view._unitRecords.get('sq_off');
 
+  return { view, cam, onScreenUnit, offScreenUnit, recOn, recOff };
+}
+
+test('squad-level frustum culling skips off-screen AnimationMixer ticks, hides meshes, pads edges, and reveals on paused pan', async (t) => {
+  const { view, cam, recOn, recOff } = await squadFixture(t);
   let onMixerCalls = 0;
   let offMixerCalls = 0;
   for (const rig of recOn.soldierRigs) {
@@ -324,6 +329,85 @@ test('squad-level frustum culling skips off-screen AnimationMixer ticks, hides m
   recOff.soldierRigs[0].skeleton.bones.forEach((b, i) => {
     assert.ok(b.quaternion.angleTo(offQuatsBefore[i]) < 1e-7, 'paused reveal must preserve 0 deg bone drift');
   });
+});
+
+test('offscreen casualties and stance changes settle before a paused reveal', async (t) => {
+  const { view, cam, offScreenUnit: unit, recOff: rec } = await squadFixture(t);
+  const sync = () => view._syncUnits({ phase: 'battle', units: [unit] });
+  // Pan out just before an overview sample is due. The pending idle
+  // frames must not shorten the new stance's crossfade.
+  view.camHeight = 200;
+  for (const rig of rec.soldierRigs) {
+    for (let i = 0; i < 5; i++) updateSoldierRig(rig, { stance: 'idle', dt: 1 / 60, camHeight: 200 });
+  }
+  view._animateFormation(rec, 1 / 60);
+  unit.aliveCount--;
+  unit.soldiers[0].alive = false;
+  unit.soldiers[1].animStance = 'crawl';
+  unit.soldiers[2].animStance = 'pinned';
+  unit.soldiers[3].animStance = 'crouch';
+  for (let i = 0; i < 150; i++) {
+    if (i % 2 === 0) sync();
+    view._animateFormation(rec, 1 / 60);
+  }
+  assert.equal(rec.bodyGroup.visible, false);
+  const times = rec.soldierRigs.map(r => r.mixer.time);
+  view._animateFormation(rec, 1 / 60);
+  assert.deepEqual(rec.soldierRigs.map(r => r.mixer.time), times, 'settled rigs stay dormant');
+  view.timeScale = 0;
+  sync();
+  cam.position.set(unit.x, 60, 80);
+  cam.lookAt(unit.x, 0, 0);
+  view._animateFormation(rec, 0);
+  assert.equal(rec.bodyGroup.visible, true);
+  assert.deepEqual(rec.soldierRigs.map(r => r.currentClip), ['death', 'crawl', 'pinned_duck', 'crouch_idle']);
+  assert.equal(rec.soldierRigs[0]._deadFrozen, true, 'death completed while culled');
+  for (const rig of rec.soldierRigs) {
+    assert.equal(rig.actions.get(rig.currentClip).getEffectiveWeight(), 1, 'crossfade finished');
+  }
+  assert.deepEqual(rec.soldierRigs.map(r => r.mixer.time), times, 'paused reveal must not tick');
+});
+
+test('fallen soldiers stay visible and anchored after survivors leave the frustum', async (t) => {
+  const { view, cam, onScreenUnit: unit, recOn: rec } = await squadFixture(t);
+  unit.aliveCount--;
+  unit.soldiers[0].alive = false;
+  const sync = () => view._syncUnits({ phase: 'battle', units: [unit] });
+  sync();
+  const fallen = rec.soldierSlots[0];
+  const position = fallen.getWorldPosition(new THREE.Vector3());
+  for (let i = 0; i < 200; i++) {
+    unit.x = rec.root.position.x = i;
+    if (i % 2 === 0) sync();
+    view._animateFormation(rec, 1 / 60);
+  }
+  assert.equal(isSquadInFrustum(rec.displayCenter), false);
+  assert.equal(isSquadInFrustum(position), true);
+  assert.equal(rec.bodyGroup.visible, true);
+  assert.ok(fallen.getWorldPosition(new THREE.Vector3()).distanceTo(position) < 1e-6);
+  assert.equal(rec.soldierRigs[0]._deadFrozen, true);
+  cam.position.set(380, 60, 80);
+  cam.lookAt(380, 0, 0);
+  view._animateFormation(rec, 0);
+  assert.equal(rec.bodyGroup.visible, false, 'still cull when nobody is in view');
+});
+
+test('overview clip transitions preserve elapsed mixer time and outgoing foot travel', async (t) => {
+  const tpl = await loadRigTemplate();
+  const rig = createSoldierRig(tpl, 'orelia', 'rifle');
+  t.after(() => { disposeSoldierRig(rig); disposeRoleKitCache(); });
+  const step = speed => updateSoldierRig(rig, {
+    stance: speed ? 'walk' : 'idle', speed, dt: 1 / 60, camHeight: 200,
+  });
+  const start = rig.mixer.time;
+  for (let i = 1; i <= 60; i++) step(i % 6 === 0 ? 1.7 : 0);
+  assert.ok(Math.abs(rig.mixer.time - start - 1) < 1e-6, 'no skipped time at transitions');
+  const phase = rig.stepPhase;
+  step(1.7);
+  step(0);
+  const expected = (phase + 1.7 / 60 / (.768 * rig.root.scale.z)) % 1;
+  assert.ok(Math.abs(rig.stepPhase - expected) < 1e-6, 'last skipped walk step precedes idle');
+  assert.ok(Math.abs(rig.mixer.time - start - 62 / 60) < 1e-6);
 });
 
 test('zero NaN bone transforms across full tactical & overview stance lifecycle', async () => {
