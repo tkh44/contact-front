@@ -46,6 +46,66 @@ export function dressHouse(group, library) {
   }
 }
 
+// Five split doors, a braced hayloft, and paired louvred ridge vents. All
+// parts use the existing house batches so breaches also cut the front.
+function stableFront({box,rail},W,D,high) {
+  const wood=(c,x,y,z,...size)=>box('wood',c,x,y,D+z,...size);
+  const end=(x,y,z)=>v(x,y,D+z);
+  const bay=(2*W-.4)/5;
+  wood(dark,0,2.84,-.15,W*2,4.99,.28);
+  for(let i=-2;i<=2;i++) {
+    const x=i*bay;
+    for(let j=-3;j<=3;j++) {
+      wood(tint(oak,j%2?.92:1.09),x+j*.282,1.02,.034,.277,1.24,.11);
+      wood(tint(red,j%2?.58:.51),x+j*bay/7,4.09,.046,bay/7-.009,2.38,.13);
+    }
+    for(const side of [-1,1]) {
+      wood(cream,x+side*1.05,1.6,.115,.121,2.46,.19);
+      wood(oak,x,1.02+side*.526,.121,1.98,.124,.123);
+    }
+    rail('wood',cream,end(x-.93,.52,.18),end(x+.93,1.53,.18),.113);
+    for(let n=-3;n<=3;n++) wood(iron,x+n*.24,2.2,.069,.042,1.06,.05);
+    wood(cream,x,1.67,.13,2.14,.13,.21);
+    if(i) {
+      wood(dark,x,4.18,.145,1.23,.84,.079);
+      for(let n=-2;n<=2;n++) wood(oak,x,4.18+n*.142,.208,1.21,.057,.18);
+    }
+  }
+  for(let i=-2;i<=3;i++) {
+    const x=(i-.5)*bay;
+    wood(oak,x,2.73,.127,.21,5.22,.32);
+    rail('wood',oak,end(x,2.31,.22),end(x,2.86,.58),.16);
+  }
+  for(const s of [-1,1]) {
+    wood(oak,.63*s,4.06,.226,1.22,1.99,.136);
+    rail('wood',cream,end(s*1.13,3.19,.32),end(s*.09,4.91,.32),.135);
+    const x=s*3.52;
+    box('wood',dark,x,high+.27,0,1.46,1.39,1.44);
+    for(let j=0;j<4;j++)box('wood',cream,x,high+.14+j*.204,0,1.57,.079,1.54);
+    for(const d of [-1,1]) box('roof',slate,x+d*.49,high+1.03,0,1.1,.11,1.99,0,0,-d*.38);
+  }
+  box('roof',zinc,0,2.93,D+.3,W*2+.2,.09,.78,0,.19);
+  wood(oak,0,2.81,.64,W*2+.22,.13,.14);
+  // Shallow, ribbed aprons carry each stall across the foundation sill.
+  for(let j=-2;j<=2;j++)
+    box('cast',tint(oak,1.46),j*bay,.115,D+.69,bay-.028,.19,1.61,0,.268);
+}
+
+// A shared deep veranda, with posts set in stone and a clear central bay.
+function timberPorch({box,rail},D,half,roof,paint) {
+  for(const s of [-1,1]) {
+    for(const x of [s*half,s*1.61]) {
+      box('wood',paint,x,1.65,D+1.29,.2,2.36,.22);
+      box('cast',chalk,x,.27,D+1.29,.43,.72,.42);
+      rail('wood',oak,v(x,1.98,D+1.29),v(x-Math.sign(x)*.59,2.69,D+1.29),.14);
+    }
+    for(const y of [.62,1.24]) box('wood',paint,s*(half+1.61)/2,y,D+1.29,half-1.61,.12,.18);
+    for(let j=1;j<10;j++) box('wood',oak,s*(1.61+(half-1.61)*j/10),.92,D+1.29,.069,.62,.074);
+  }
+  box('wood',oak,0,2.64,D+1.29,half*2+.49,.21,.24);
+  box('roof',roof,0,2.86,D+.73,half*2+.77,.14,1.83,0,.19);
+}
+
 export function villageHouse(b) {
   const id=b.id.replace(/^bldg_/,''), type=b.style || types[id] || 'croft';
   const shopfront={
@@ -55,9 +115,14 @@ export function villageHouse(b) {
     parkway_diner:[zinc,2.1,red,chalk,0],
     town_shop_w1:[tile,0,oak,[1.12,.89,.58],1]
   }[id];
-  // Axle reuses village trades across several hamlets. Keep the surveyed
-  // house and openings, but give each repeated trade its own roof profile.
+  const chalet={
+    town_chalet_n1:[honey,1.34,oak,[1.04,.86,.67],2],
+    town_chalet_w2:[slate,0,oak,[.86,.72,.57],0],
+    town_cabin_e1:[copper,3.15,green,cream,1]
+  }[id];
+  // Keep the common footprint and openings while varying repeated trades.
   const frontage={
+    shepherd:[zinc,0,red,[1.14,.97,.73],0],
     square:[sienna,2.3,green,[1.09,1.05,.86],2],
     shop:[blue,3.2,navy,chalk,1],
     lock:[zinc,1.8,navy,cream,2],
@@ -65,13 +130,13 @@ export function villageHouse(b) {
     wheel:[slate,3.1,oak,cream,1],
     weigh:[blue,2.6,navy,cream,1],
     gate:[sienna,0,green,cream,2],
-    stables:[zinc,0,oak,cream,0],
+    stables:[zinc,0,oak,[.52,.195,.135],0],
     pear:[copper,1.8,oak,chalk,1]
   }[id];
-  const [roof,hip,paint,lime,dormers]=shopfront || frontage || styles[type];
+  const [roof,hip,paint,lime,dormers]=shopfront || chalet || frontage || styles[type];
   const tiled=roof===tile || roof===sienna || roof===honey;
   const timber=['mill','lodge','croft','garden','dovecote'].includes(type);
-  const masonry=['post','depot','station','baker','cider'].includes(type);
+  const masonry=id==='stables'||['post','depot','station','baker','cider'].includes(type);
   const W=b.width/2, D=b.depth/2, eave=5.35, high=b.height-.12, peak=high-eave;
   const kit=houseKit(b,type);
   const {box,face,rail,rand}=kit;
@@ -79,6 +144,10 @@ export function villageHouse(b) {
   box('cast',chalk,0,.34,0,2*W+.19,.18,2*D+.19);
   box('wood',dark,0,eave-.06,0,2*W+.66,.21,2*D+.6);
   for (let side=0;side<4;side++) {
+    if(!side && id==='stables') {
+      stableFront(kit,W,D,high);
+      continue;
+    }
     const yaw=side*Math.PI/2,co=Math.cos(yaw),si=Math.sin(yaw);
     const along=side%2?D:W,front=side%2?W:D;
     const at=(x,y,z)=>v(co*x+si*(front+z),y,-si*x+co*(front+z));
@@ -210,6 +279,7 @@ export function villageHouse(b) {
     }
     face('wood',paint,v(x-1.1,y,z),v(x+1.1,y,z),v(x,y+.51,z),v(x,y+.51,z));
   }
+  if(id==='stables') return kit.finish();
   for(const s of type==='baker'||type==='post'?[-1,1]:[1]){
     const x=(type==='post' ? .52:.62)*s*W, z=-D*.32, h=high+.62+(type==='baker' ? .54:0);
     box('brick',chalk,x,h-1.51,z,.88,3,.78);
@@ -221,7 +291,10 @@ export function villageHouse(b) {
   }
   // Street-level fittings are kept shallow to preserve vehicle clearance.
   for(let i=0;i<3;i++) box('cast',chalk,0,.06+i*.138,D+.87-i*.32,2.78-i*.18,.18,1.02-i*.18);
-  if (id==='square') {
+  if (chalet || id==='shepherd') {
+    const half=id==='town_chalet_w2'?W-.64:id==='shepherd'?3.31:W*.67;
+    timberPorch(kit,D,half,tiled?zinc:roof,paint);
+  } else if (id==='square') {
     // The Bell Inn has a weathered copper bellcote and a deep, timbered
     // gallery. All of it shares the six cottage batches and fractures.
     box('brick',chalk,0,high-.19,0,1.66,1.04,1.53);

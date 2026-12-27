@@ -343,3 +343,47 @@ test('the chart margin is one non-pickable ring strictly outside the Siversk ter
   margin.raycast(null,hits);
   assert.deepEqual(hits,[]);
 });
+
+test('rail-quarter roof fittings stay in one private exterior batch without altering shared roof assets',async()=>{
+  const {Box3,BoxGeometry,Group,Mesh,MeshStandardMaterial}=await import('three');
+  const {dressPanelBlock}=require('./architecture.js');
+  const library=new Group(),cap=new Group();
+  cap.name='Roof_kit';
+  library.add(cap);
+  for(const name of ['Stack_Brick_1K','Concrete_Panel_1K','Brick_Roof_1K']) {
+    const part=new Mesh(new BoxGeometry(),new MeshStandardMaterial());
+    part.material.name=name;
+    cap.add(part);
+  }
+  const forms=new Set();
+  for(const plot of ['sq_west','sq_north','river_east','depot']) {
+    const model=library.clone();
+    const b=INITIAL_BUILDINGS.find(b=>b.id==='bldg_apt_'+plot);
+    dressPanelBlock(model,b);
+    const [roof,detail]=model.children;
+    assert.equal(model.children.length,2);
+    assert.deepEqual(roof.children.map(m=>m.visible),[false,false,true]);
+    assert.ok(detail.userData.privateModel && surfaces(detail)<2300);
+    const box=new Box3().setFromObject(detail);
+    assert.ok(box.max.y<=13.13 && box.min.x>=-6.01 && box.max.x<=6.01);
+    forms.add(box.max.y);
+  }
+  assert.equal(forms.size,4);
+  assert.ok(cap.children.every(m=>m.visible));
+});
+
+test('chalet roofs, the croft and stable retain fitted, individually readable profiles',async()=>{
+  const {Box3}=await import('three');
+  const {buildings:orchard}=require('./orchardData.js');
+  const plots=[...laurel,...orchard,...axle];
+  const roofCount=id=>{
+    const b=plots.find(b=>b.id===id),house=villageHouse(b);
+    const box=new Box3().setFromObject(house);
+    assert.ok(house.children.length<=6 && surfaces(house)<18000,id);
+    assert.ok(box.max.y<=b.height+1.99 && box.max.z<=b.depth/2+1.8,id);
+    return house.getObjectByName('roof').geometry.index.count;
+  };
+  assert.equal(new Set(['town_chalet_n1','town_chalet_w2','town_cabin_e1'].map(roofCount)).size,3);
+  assert.notEqual(roofCount('bldg_shepherd'),roofCount('bldg_orchard'));
+  assert.notEqual(roofCount('bldg_stables'),roofCount('bldg_south'));
+});

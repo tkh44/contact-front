@@ -198,3 +198,24 @@ test('streaming trestle meets the south shoes and dives below water at the broke
   }
   assert.equal(contacts,4);
 });
+
+test('the south freight stop straddles both rails and shares the existing ballast and hardware batches',async()=>{
+  const {Group,Matrix4}=await import('three');
+  const parent=new Group(), matrix=new Matrix4();
+  buildSiverskCrossings(parent);
+  const rail=parent.getObjectByName('western-freight-line');
+  assert.equal(rail.children.length,1);
+  const bed=rail.children[0].geometry;
+  assert.ok(bed.attributes.position.array.every(Number.isFinite));
+  assert.ok(bed.index.array.every(i=>i<bed.attributes.position.count));
+  const shoes=[],boards=[];
+  for(let i=0;i<rail.count;i++) {
+    rail.getMatrixAt(i,matrix);
+    const m=matrix.elements;
+    if(Math.abs(m[14]-192.52)<.01 && m[10]>2.8) shoes.push(m[12]);
+    if(Math.abs(m[14]-192.15)<.01 && m[0]>3.8) boards.push(m[13]);
+    if(m[14]>173 && m[12]<-329) assert.ok(m[14]<202 && m[12]>-341);
+  }
+  assert.ok(shoes.length===2 && shoes.every(x=>Math.abs(Math.abs(x+326)-.81)<.001));
+  assert.ok(boards.length===2 && boards.every(y=>y>getGroundElevationAt(-326,192)+1));
+});
