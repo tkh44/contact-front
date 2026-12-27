@@ -53,14 +53,30 @@ export function missileTripod(p) {
 }
 
 export function foldingStand(p) {
-  const parts = [];
+  const parts = [
+    ['tube',p.gunMetal,0,.184,-.255,.126,.304,.126,0,0,halfPi],
+    ['tube',p.packTrim,0,.237,-.255,.169,.065,.169],
+    ['tube',p.webbing,0,.277,-.255,.201,.026,.201],
+    ['tube',p.gunMetal,0,.299,-.255,.09,.028,.09],
+    ['box',p.packTrim,0,-.19,-.255,.261,.066,.116],
+    ['box',p.tape,0,-.19,-.316,.161,.042,.011],
+    ['box',p.gunMetal,.095,-.19,-.323,.053,.052,.024]
+  ];
   for (let i=-1; i<=1; i++) {
-    parts.push(['tube',p.gunSteel,i*.071,-.13,-.255,.055,.743,.055],
-      ['tube',p.webbing,i*.071,.078,-.255,.068,.366,.068],
-      ['box',p.packTrim,i*.071,-.508,-.255,.072,.05,.086]);
+    const x=i*.082;
+    parts.push(['tube',p.gunSteel,x,-.144,-.255,.047,.68,.047],
+      ['tube',p.webbing,x,-.012,-.255,.066,.315,.066],
+      ['tube',p.gunMetal,x,-.105,-.255,.073,.034,.073],
+      ['tube',p.packTrim,x,-.426,-.255,.063,.065,.063],
+      ['box',p.gunSteel,x,-.486,-.255,.072,.034,.128,i*.25],
+      ['tube',p.pack,x,.169,-.255,.108,.064,.108,0,0,halfPi]);
   }
-  parts.push(['box',p.pack,0,.21,-.244,.248,.162,.157],
-    ['box',p.tape,0,-.19,-.259,.227,.048,.084]);
+  for (const side of [-1,1]) {
+    parts.push(['tube',p.webbing,side*.149,.184,-.255,.091,.039,.091,0,0,halfPi],
+      ['tube',0xb0aa92,side*.171,.184,-.255,.05,.019,.05,0,0,halfPi]);
+  }
+  parts.push(['tube',p.gunMetal,.14,.249,-.255,.032,.158,.032,0,0,halfPi],
+    ['tube',p.packTrim,.208,.209,-.255,.047,.106,.047]);
   return parts;
 }
 
@@ -90,13 +106,35 @@ export function assistantPack(p, kind) {
     for (const s of [-1,1]) parts.push(['box',p.webbing,0,-.17+s*.09,-.302,.285,.141,.092],
       ['box',p.gunSteel,0,-.115+s*.09,-.306,.292,.022,.098],
       ['box',p.brass,0,-.139+s*.09,-.358,.045,.042,.011]);
+    for (const side of [-1,1]) parts.push(
+      ['tube',p.packTrim,side*.177,-.154,-.223,.084,.292,.084],
+      ['tube',p.webbing,side*.177,-.019,-.223,.093,.055,.093],
+      ['box',p.packTrim,side*.098,-.169,-.357,.021,.351,.016],
+      ['box',p.tape,side*.098,-.075,-.369,.023,.048,.01]);
   } else if (kind==='drone') {
     parts.push(['box',p.gunMetal,0,-.126,-.291,.35,.41,.116],
       ['box',p.webbing,0,-.126,-.35,.331,.38,.013],
       ['box',p.tape,0,-.13,-.36,.255,.031,.015]);
-    for (const s of [-1,1]) parts.push(['box',p.packTrim,s*.107,-.126,-.37,.026,.4,.026]);
+    // Folded quadrotor on the hard case. The four exposed rotor hubs give
+    // the operator a different top silhouette from a radio or rifle pack.
+    for (const s of [-1,1]) {
+      parts.push(['box',p.packTrim,s*.107,-.126,-.37,.026,.4,.026],
+        ['box',p.gunMetal,0,-.122,-.395,.43,.037,.039,0,0,s*.79]);
+      for (const end of [-1,1]) {
+        const x=s*.15, y=-.122+end*.152;
+        parts.push(['tube',p.packTrim,x,y,-.418,.073,.061,.073,halfPi],
+          ['box',p.gunSteel,x,y,-.454,.036,.171,.013,0,0,s*.25],
+          ['tube',p.tape,x,y,-.466,.032,.018,.032,halfPi]);
+      }
+    }
+    parts.push(['box',p.webbing,0,-.122,-.431,.109,.216,.066],
+      ['tube',p.gunMetal,0,-.009,-.435,.078,.068,.078],
+      ['tube',p.lens,0,.03,-.435,.052,.016,.052]);
   } else {
     parts.push(['box',p.gunMetal,.019,-.061,-.254,.221,.274,.123],
+      ['box',p.webbing,.019,-.099,-.32,.193,.146,.018],
+      ['box',p.lens,.019,-.004,-.322,.158,.03,.013],
+      ['tube',p.packTrim,.027,.084,-.251,.059,.069,.059],
       ['tube',p.gunSteel,.098,.081,-.254,.027,.085,.027],
       ['tube',0x1a1c18,.099,.438,-.257,.012,.688,.012],
       ['tube',p.gunSteel,-.074,.263,-.257,.017,.434,.017,0,0,.08]);

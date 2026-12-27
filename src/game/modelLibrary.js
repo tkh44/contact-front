@@ -138,6 +138,10 @@ for(const [id,name,module,factory,notes] of [
   ['axle','Broken Axle landscape','axleLandscape','addAxleLandscape','Roads, battlefield debris and convoy scenery in map coordinates.']
 ]) kit(id,name,land,module,factory,notes,id==='boats');
 
+for (const [role,name] of [['ammo','Ammunition'],['drone','Drone operator'],['radio','Radio operator']])
+  kit('pack_'+role,name+' pack','Infantry','specialistModels','assistantPack',
+    'Back socket accessory. Pass the faction palette and role '+role+'.',true);
+
 export const GLB_MODELS = Object.freeze(files);
 export const MODEL_KITS = Object.freeze(kits);
 export const MODEL_LIBRARY = Object.freeze([...files,...kits]);
