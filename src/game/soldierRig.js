@@ -32,8 +32,13 @@ export const ROLE_KIT_NAMES = Object.freeze([
 ]);
 
 export const DEFAULT_CROSSFADE_SECONDS = 0.18;
+export const SQUAD_FRUSTUM_RADIUS = 18;
+export const OVERVIEW_LOD_HEIGHT = 95;
+export const OVERVIEW_MOVING_LOD_INTERVAL = 3; // ~20 Hz at 60 FPS
+export const OVERVIEW_IDLE_LOD_INTERVAL = 6;   // ~10 Hz at 60 FPS
 
 const NON_LOOPING_CLIPS = new Set(['death', 'fire_recoil']);
+const STATIONARY_STANCES = new Set(['idle', 'crouch', 'crouch_idle', 'crouch_aim', 'crew']);
 const _kitCache = new Map();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpQuat2 = new THREE.Quaternion();
@@ -41,6 +46,60 @@ const _tmpAxisY = new THREE.Vector3(0, 1, 0);
 const _tmpAxisX = new THREE.Vector3(1, 0, 0);
 const _tmpAxisZ = new THREE.Vector3(0, 0, 1);
 const _tmpVec = new THREE.Vector3();
+const _frustum = new THREE.Frustum();
+const _frustumProjScreen = new THREE.Matrix4();
+const _frustumSphere = new THREE.Sphere();
+let _frustumReady = false;
+
+/**
+ * Refresh the reusable squad-culling frustum from the active camera (zero allocations).
+ */
+export function updateSquadFrustum(camera) {
+  if (!camera || !camera.projectionMatrix || !camera.matrixWorldInverse) {
+    _frustumReady = false;
+    return false;
+  }
+  const el = camera.projectionMatrix.elements;
+  if (!el || (el[0] === 0 && el[5] === 0)) {
+    _frustumReady = false;
+    return false;
+  }
+  if (typeof camera.updateMatrixWorld === 'function') {
+    camera.updateMatrixWorld();
+  }
+  _frustumProjScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _frustum.setFromProjectionMatrix(_frustumProjScreen);
+  _frustumReady = true;
+  return true;
+}
+
+/**
+ * Clear the cached squad-culling frustum state (e.g. between tests or teardown).
+ */
+export function resetSquadFrustum() {
+  _frustumReady = false;
+}
+
+/**
+ * Test a squad's padded world bounding sphere against the active camera frustum.
+ * Reuses a module-level scratch Sphere (zero per-frame allocations).
+ */
+export function isSquadInFrustum(center, radius = SQUAD_FRUSTUM_RADIUS) {
+  if (!_frustumReady || !center) return true;
+  _frustumSphere.center.copy(center);
+  _frustumSphere.radius = radius;
+  return _frustum.intersectsSphere(_frustumSphere);
+}
+
+/**
+ * Resolve AnimationMixer update stride from camera altitude and movement state.
+ * Tactical close-up (<= 95m): every frame (1).
+ * Overview (> 95m): ~20 Hz (3) when moving, ~10 Hz (6) when idle/stationed.
+ */
+export function resolveInfantryLodInterval(camHeight, moving) {
+  if (!(camHeight > OVERVIEW_LOD_HEIGHT)) return 1;
+  return moving ? OVERVIEW_MOVING_LOD_INTERVAL : OVERVIEW_IDLE_LOD_INTERVAL;
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -126,7 +185,9 @@ function buildKitGeometryMesh(parts, name) {
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
-  mesh.castShadow = true;
+  // Sub-30cm bone-socketed kit meshes are invisible in a 2048 shadow map spanning 200m+;
+  // body SkinnedMesh keeps castShadow = true while disabling kit shadows saves 100-200 shadow draw calls.
+  mesh.castShadow = false;
   mesh.receiveShadow = true;
   return finishEquipment(mesh,1.85);
 }
@@ -510,6 +571,7 @@ function getCachedKit(cacheKey, parts, meshName) {
   const clone = base.clone();
   clone.geometry = base.geometry;
   clone.material = base.material;
+  clone.castShadow = false;
   return clone;
 }
 
@@ -738,6 +800,12 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
     _recoilCooldown: 0,
     _deadFrozen: false,
     _disposed: false,
+    _poseRest: new Map(),
+    _poseAdjusted: false,
+    _lodAccumDt: 0,
+    _lodAccumTravel: 0,
+    _lodSkipCount: 0,
+    _lodStaggerApplied: false,
     getMuzzleWorldPosition(target = new THREE.Vector3()) {
       return getMuzzleWorldPosition(rig, target);
     },
@@ -749,9 +817,32 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
   return rig;
 }
 
-function resolveTargetClip(rig, { stance = 'idle', speed = 0, firing = false, pinned = false, alive = true }) {
+function normalizeStance(stance) {
+  if (typeof stance !== 'string' || !stance) return 'idle';
+  // Fast-path common lowercase stance tokens with zero string allocation.
+  switch (stance) {
+    case 'idle':
+    case 'walk':
+    case 'sprint':
+    case 'crouch':
+    case 'crouch_idle':
+    case 'crouch_aim':
+    case 'crawl':
+    case 'prone':
+    case 'pinned':
+    case 'pinned_duck':
+    case 'crew':
+    case 'death':
+    case 'dead':
+      return stance;
+    default:
+      return stance.toLowerCase();
+  }
+}
+
+function resolveTargetClip(rig, stance, speed, firing, pinned, alive) {
   if (!alive) return 'death';
-  const s = String(stance || 'idle').toLowerCase();
+  const s = normalizeStance(stance);
   if (s === 'death' || s === 'dead') return 'death';
   if (s === 'prone' || s === 'crawl' || s === 'sneak') return 'crawl';
   if (pinned || s === 'pinned' || s === 'pinned_duck' || s === 'suppressed' || s === 'duck') {
@@ -864,10 +955,14 @@ export function updateSoldierRig(rig, params = {}) {
     pinned = false,
     alive = true,
     aimYaw = 0,
-    dt = 0,
+    dt: rawDt = 0,
+    camHeight = null,
+    lodInterval = null,
+    lodStagger = null,
   } = params;
 
-  const stationary = speed < .35 && ['idle','crouch','crouch_idle','crouch_aim','crew'].includes(stance);
+  const dt = Number.isFinite(rawDt) ? rawDt : 0;
+  const stationary = speed < .35 && STATIONARY_STANCES.has(stance);
   const serving = alive && !pinned && stationary && rig.visualRole === 'crew';
   const mortar = rig.variant === 'mortar_light' || rig.variant === 'mortar_medium';
   const deploying = alive && !pinned && stationary && rig.launcher && !inBuilding;
@@ -878,11 +973,56 @@ export function updateSoldierRig(rig, params = {}) {
   }
   if (rig.visualRole === 'crew' && !serving) rig.weaponHolder.visible = false;
   const firing = wantsFire && !serving && !deploying && !(rig.throwTime > 0);
-  let targetClip = resolveTargetClip(rig, { stance, speed, firing, pinned, alive });
+  let targetClip = resolveTargetClip(rig, stance, speed, firing, pinned, alive);
   if (deploying || (serving && rig.role === 'gunner')) targetClip = 'crouch_aim';
   if (serving && rig.role === 'loader') {
     targetClip = mortar && reloadProgress > .29 && reloadProgress < .9 ? 'idle' : 'crouch_idle';
   }
+
+  // Overview altitude AnimationMixer throttling (only when dt > 0; dt <= 0 stays 100% frozen).
+  let effectiveDt = dt;
+  const stepTravel = params.travel !== undefined ? params.travel : speed * dt;
+  let effectiveTravel = stepTravel;
+  if (dt > 0) {
+    if (targetClip === 'death' && rig.currentClip === 'death' && rig._deadFrozen) {
+      return;
+    }
+    const moving = speed > 0.15 || targetClip === 'walk' || targetClip === 'sprint' || targetClip === 'crawl';
+    const interval = lodInterval != null
+      ? Math.max(1, lodInterval | 0)
+      : resolveInfantryLodInterval(camHeight, moving);
+    const recoilActCheck = rig.currentClip === 'fire_recoil' ? rig.actions.get('fire_recoil') : null;
+    const clipChanged = rig.currentClip === 'fire_recoil' && targetClip === 'idle'
+      ? (!recoilActCheck || recoilActCheck.time >= recoilActCheck.getClip().duration - 1e-4)
+      : targetClip !== rig.currentClip;
+    const shotTriggered = firing && rig._recoilCooldown <= 0;
+    const deathStart = targetClip === 'death' && rig.currentClip !== 'death';
+
+    if (interval > 1 && !clipChanged && !shotTriggered && !deathStart) {
+      if (!rig._lodStaggerApplied && Number.isFinite(lodStagger)) {
+        rig._lodSkipCount = ((lodStagger | 0) % interval + interval) % interval;
+        rig._lodStaggerApplied = true;
+      }
+      rig._lodSkipCount = (rig._lodSkipCount || 0) + 1;
+      if (rig._lodSkipCount < interval) {
+        rig._lodAccumDt = (rig._lodAccumDt || 0) + dt;
+        rig._lodAccumTravel = (rig._lodAccumTravel || 0) + stepTravel;
+        return;
+      }
+    }
+
+    if (clipChanged) {
+      effectiveDt = dt;
+      effectiveTravel = stepTravel;
+    } else {
+      effectiveDt = (rig._lodAccumDt || 0) + dt;
+      effectiveTravel = (rig._lodAccumTravel || 0) + stepTravel;
+    }
+    rig._lodAccumDt = 0;
+    rig._lodAccumTravel = 0;
+    rig._lodSkipCount = 0;
+  }
+
   // The mixer skips writes on constant tracks. Always give it the clean
   // clip pose, including when deployment re-samples a new stance on pause.
   if (rig._poseAdjusted && (dt > 0 || (params.resample && targetClip !== rig.currentClip))) {
@@ -898,9 +1038,9 @@ export function updateSoldierRig(rig, params = {}) {
       transitionToClip(rig, 'death', 0.12);
       rig._deadFrozen = false;
     }
-    if (dt > 0 && !rig._deadFrozen) {
+    if (effectiveDt > 0 && !rig._deadFrozen) {
       const deathAct = rig.actions.get('death');
-      rig.mixer.update(dt);
+      rig.mixer.update(effectiveDt);
       if (deathAct && deathAct.time >= deathAct.getClip().duration - 1e-4) {
         rig._deadFrozen = true;
       }
@@ -918,7 +1058,7 @@ export function updateSoldierRig(rig, params = {}) {
     (targetClip === 'idle' || rig.currentClip === 'fire_recoil') &&
     speed < 0.15;
 
-  if (dt > 0 && firing && rig._recoilCooldown <= 0) {
+  if (effectiveDt > 0 && firing && rig._recoilCooldown <= 0) {
     rig._recoilTimer = 0.24;
     rig._recoilCooldown = 0.26;
     if (canUseRecoilClip) {
@@ -953,14 +1093,14 @@ export function updateSoldierRig(rig, params = {}) {
     }
     if (rig.currentClip === 'walk' || rig.currentClip === 'sprint') {
       const duration = activeAct.getClip().duration;
-      const stride = (rig.currentClip === 'walk' ? .768 : 1.116) * rig.root.scale.z;
-      if (dt > 0) {
+      const stride = (rig.currentClip === 'walk' ? .768 : 1.116) * (rig.root.scale.z || 1);
+      if (effectiveDt > 0) {
         // Carry the leading foot through a gait change. Independent first
         // steps keep a squad from snapping into lockstep on a group order.
         if (previousClip !== rig.currentClip) activeAct.time = (rig.stepPhase ?? params.stepOffset ?? 0) * duration;
-        let advance = (params.travel ?? speed*dt) / stride;
-        if (rig.currentClip === 'sprint') advance = sprintAdvance(activeAct.time/duration, advance, speed/rig.root.scale.z);
-        activeAct.setEffectiveTimeScale(advance * duration / dt);
+        let advance = effectiveTravel / stride;
+        if (rig.currentClip === 'sprint') advance = sprintAdvance(activeAct.time/duration, advance, speed/(rig.root.scale.z || 1));
+        activeAct.setEffectiveTimeScale(advance * duration / effectiveDt);
       }
     } else if (rig.currentClip === 'crawl') {
       activeAct.setEffectiveTimeScale(speed > 0.04 ? clamp(speed / 0.85, 0.45, 1.65) : 0);
@@ -974,14 +1114,14 @@ export function updateSoldierRig(rig, params = {}) {
   // the skeleton already holds its exact frozen clip + aimYaw + recoil pose (0.000 deg drift).
   if (dt <= 0) return;
 
-  rig.mixer.update(dt);
+  rig.mixer.update(effectiveDt);
   if (rig.currentClip === 'walk' || rig.currentClip === 'sprint') {
     rig.stepPhase = activeAct.time / activeAct.getClip().duration;
   }
-  rig._recoilTimer = Math.max(0, rig._recoilTimer - dt);
-  rig._recoilCooldown = Math.max(0, rig._recoilCooldown - dt);
+  rig._recoilTimer = Math.max(0, rig._recoilTimer - effectiveDt);
+  rig._recoilCooldown = Math.max(0, rig._recoilCooldown - effectiveDt);
   const desiredAim = clamp(Number.isFinite(aimYaw) ? aimYaw : 0, -0.78, 0.78);
-  rig._aimYaw += (desiredAim - rig._aimYaw) * (1 - Math.exp(-14 * dt));
+  rig._aimYaw += (desiredAim - rig._aimYaw) * (1 - Math.exp(-14 * effectiveDt));
 
   // Apply upper-body aimYaw tracking across spine, chest & head
   if (Math.abs(rig._aimYaw) > 1e-4) {
@@ -1004,7 +1144,7 @@ export function updateSoldierRig(rig, params = {}) {
     return;
   }
   if (rig.throwTime > 0) {
-    rig.throwTime = Math.max(0, rig.throwTime-dt);
+    rig.throwTime = Math.max(0, rig.throwTime-effectiveDt);
     const t = 1 - rig.throwTime/.54;
     // The release event starts the forward cast. Leave the rifle down in
     // the support hand while the throwing arm comes back to the grip.
