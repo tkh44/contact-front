@@ -72,6 +72,7 @@ import {
 import {
   batchStaticProps, freezeStaticMatrices, prepareCanopyMeshes, setCanopyFade, precompileSceneAsync
 } from './renderBatching.js';
+import { attachModelDecoders } from './modelDecoders.js';
 
 const hasRiver = !isOrchard && !isAxle;
 const hasSiverskRiver = hasRiver && !isLaurelGate;
@@ -419,6 +420,7 @@ export class BattleRenderer {
     this._modelSettles = [];
     this._soldierTemplates = new Map(); // key: `${faction}_${pose}` -> THREE.Object3D[]
     this._soldierRigTemplates = new Map();
+    this._modelDecoders = attachModelDecoders(this.gltfLoader, this.renderer);
 
     // Scene layer groups
     this.worldGroup = new THREE.Group();
@@ -9135,6 +9137,7 @@ export class BattleRenderer {
     }
     this._disposeEnvironmentIBL();
     this._disposePostProcessing();
+    this._modelDecoders?.dispose?.();
     this.renderer?.dispose?.();
   }
 }
