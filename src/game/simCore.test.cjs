@@ -435,20 +435,21 @@ test('barrage timing, size and impact dispersion agree with the displayed strike
   }
 });
 
-test('engineers prioritize tracks under smoke, then spend a full kit in five seconds',()=>{
+test('engineers prioritize tracks under smoke, then spend a full kit in 4.37 seconds',()=>{
   const s=training(['otf_engineer','otf_tank','otf_btr']);
   const [crew,tank,btr]=s.units;
   place(crew,0,210);place(tank,0,216);place(btr,5,210);
   tank.hp=10;tank.immobilized=true;btr.hp=70;
   s.smokes.push({x:0,z:215,ttl:900,maxTtl:900,density:1,radius:18,maxRadius:18});
   const events=[];
-  for(let tick=1;tick<=5*SIM_TICK_RATE;tick++){
+  for(let tick=1;tick<=131;tick++){
     stepGameState(s);
+    if(tick<131)assert.ok(crew.repairParts>0);
     if(s.events.some(e=>e.type==='MOBILITY_RESTORED'))events.push(tick);
-    if(tick<2*SIM_TICK_RATE)assert.ok(tank.immobilized);
-    if(tick===2*SIM_TICK_RATE)assert.deepEqual([tank.immobilized,tank.hp,btr.hp],[false,46,70]);
+    if(tick<53)assert.ok(tank.immobilized);
+    if(tick===53)assert.deepEqual([tank.immobilized,tank.hp,btr.hp],[false,46,70]);
   }
-  assert.deepEqual(events,[2*SIM_TICK_RATE]);
+  assert.deepEqual(events,[53]);
   assert.equal(crew.repairParts,0);
   assert.equal(tank.hp+btr.hp,170);
 });
@@ -487,5 +488,83 @@ test('repairs through smoke require close access, while a clear idle crew works 
   place(crew,0,210);
   s.smokes.length=0;
   second();
-  assert.equal(tank.hp,86);
+  assert.equal(tank.hp,92);
+});
+
+
+function autoRepairLane(range=21) {
+  const s=training(['otf_engineer','otf_tank']);
+  const [crew,tank]=s.units;
+  place(crew,0,210);place(tank,0,210+range);
+  crew.holdFire=false;
+  tank.hp=50;
+  const advance=n=>{for(let i=0;i<n;i++)stepGameState(s);};
+  return {s,crew,tank,advance};
+}
+
+test('idle engineers close a short gap, automatically repair, and never pursue moving vehicles',()=>{
+  const {s,crew,tank,advance}=autoRepairLane();
+  advance(10);
+  assert.equal(crew.waypoints[0]?.repairApproach,tank.id);
+  assert.equal(tank.hp,50);
+  const copy=JSON.parse(JSON.stringify(s));
+  advance(210);
+  assert.ok(tank.hp>50);
+  assert.ok(crew.z>216 && crew.z<221);
+  stepGameState(copy,[order(copy.units[1],0,260)]);
+  assert.equal(copy.units[0].waypoints.length,0);
+  assert.equal(copy.units[0].repairParts,90);
+});
+
+test('Halt keeps an engineer in place while allowing repairs in reach and a new move overrides the assist',()=>{
+  const {s,crew,tank,advance}=autoRepairLane();
+  advance(10);
+  stepGameState(s,[order(crew,0,210,'STOP')]);
+  advance(40);
+  assert.equal(crew.waypoints.length,0);
+  assert.equal(crew.z,210);
+  place(tank,0,221);
+  advance(30);
+  assert.ok(tank.hp>50);
+  place(tank,0,232);
+  stepGameState(s,[order(crew,0,211)]);
+  advance(53);
+  assert.equal(crew.waypoints[0]?.repairApproach,tank.id);
+  stepGameState(s,[order(crew,0,190)]);
+  assert.equal(crew.waypoints.at(-1).z,190);
+  assert.ok(!crew.waypoints[0].repairApproach);
+});
+
+test('automatic approaches respect ambush, smoke, hard cover, faction and the 24 m limit',()=>{
+  for(const condition of ['ambush','smoke','wall','enemy','far','suppressed']){
+    const {s,crew,tank,advance}=autoRepairLane(condition==='far' ? 25 : 21);
+    if(condition==='ambush')crew.holdFire=true;
+    if(condition==='suppressed')crew.suppression=80;
+    if(condition==='enemy')tank.faction='severia';
+    if(condition==='smoke')s.smokes.push({x:0,z:220,ttl:900,maxTtl:900,density:1,radius:18,maxRadius:18});
+    if(condition==='wall')s.buildings.push({...s.buildings[0],x:0,z:215,width:5,depth:2,rotY:0,passable:false,state:'intact',id:'test-wall'});
+    advance(30);
+    assert.equal(crew.z,210,condition);
+    assert.equal(crew.waypoints.length,0,condition);
+    assert.equal(crew.repairParts,90,condition);
+  }
+});
+
+test('replays retain original stationary repairs at 18 hull/s, new games gain 15% over 20 service intervals',()=>{
+  const {initialOpts}=createReplayRecorder();
+  assert.equal(initialOpts.repairVersion,2);
+  const {repairVersion,...old}=initialOpts;
+  const previous=createGameState(old);
+  assert.equal(previous.repairVersion,1);
+  for(const version of [previous.repairVersion,repairVersion]){
+    const {s,crew,tank,advance}=autoRepairLane(10);
+    s.repairVersion=version;
+    crew.repairParts=150;
+    advance(200);
+    assert.equal(tank.hp-50,version===1 ? 120 : 138);
+    assert.equal(crew.repairParts,version===1 ? 30 : 12);
+    place(tank,0,230);
+    advance(30);
+    assert.equal(!!crew.waypoints[0]?.repairApproach,version===2);
+  }
 });

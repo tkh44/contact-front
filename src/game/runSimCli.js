@@ -225,17 +225,21 @@ async function runHeadlessSuite(battleCount = 100) {
         `Replay playback hash mismatch: ${replayHash} vs ${runA.replayJson.finalHash}`
       );
       if (scenMod.mapId === 'siversk') {
-        // Occupants can now switch windows automatically. Keep the previous
-        // game available to tapes recorded before the garrison version flag.
-        assert(runA.hash==='0xAC8CF7D0', `Siversk missile guidance changed: ${runA.hash}`);
-        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1,missileVersion:1});
+        // Keep the original simulation for recordings made before each rule change.
+        assert(runA.hash==='0xAA0FD7B9', `Siversk engineer behavior changed: ${runA.hash}`);
+        const stationary = runSingleBattle(testSeed,true,{repairVersion:1});
+        delete stationary.replayJson.initialOpts.repairVersion;
+        assert(stationary.hash==='0xAC8CF7D0' &&
+          computeStateHash(stepReplayPlayback(stationary.replayJson,stationary.state.tick))===stationary.hash,
+          `Siversk stationary repair replay changed: ${stationary.hash}`);
+        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1,missileVersion:1,repairVersion:1});
         delete legacy.replayJson.initialOpts.garrisonVersion;
         const previous = stepReplayPlayback(legacy.replayJson,legacy.state.tick);
         assert(legacy.hash==='0xC0F4F4D9' && computeStateHash(previous)===legacy.hash,
           `Legacy Siversk garrison replay changed: ${legacy.hash}`);
         // Tapes recorded before guidance was versioned still fly the original
         // perfect pursuit trajectories and do not roll component faults.
-        const perimeter=runSingleBattle(testSeed,true,{missileVersion:1});
+        const perimeter=runSingleBattle(testSeed,true,{missileVersion:1,repairVersion:1});
         delete perimeter.replayJson.initialOpts.missileVersion;
         assert(perimeter.hash==='0x4E28EECF' &&
           computeStateHash(stepReplayPlayback(perimeter.replayJson,perimeter.state.tick))===perimeter.hash,

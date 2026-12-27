@@ -2542,8 +2542,18 @@ export function initPlayableGame(rootEl) {
     if (!crew.repairParts) return 'Out of spare parts';
     const target=crew.repairingId && state.units.find(t=>t.id===crew.repairingId && t.alive);
     const parts=crew.repairParts+' parts';
-    if (!target) return (crew.suppression>25 ? 'Repair paused · under fire' : 'Halt within 14 m · 6 m in smoke')+' · '+parts;
-    const {tracks,component,seconds,limited,short,covering}=repairEstimate(crew,target);
+    if (!target) {
+      const assist=crew.waypoints[0]?.repairApproach;
+      const vehicle=assist && state.units.find(t=>t.id===assist && t.alive);
+      const inPlace=crew.repairInPlace || crew.holdFire || crew.deployProne || !(state.repairVersion>=2);
+      const status=crew.suppression>25 ? 'Repair paused · under fire'
+        : vehicle ? 'Moving to repair '+unitLabel(vehicle)
+        : crew.garrisonBuildingId ? 'Leave building to repair'
+        : inPlace ? 'Auto-repair in place · 14 m · 6 m in smoke'
+        : 'Auto-repair · 24 m response · 6 m in smoke';
+      return status+' · '+parts;
+    }
+    const {tracks,component,seconds,limited,short,covering}=repairEstimate(crew,target,state.repairVersion);
     if (covering) return 'Repairing under fire · Move within 6 m for full speed';
     const action=tracks ? 'Tracks' : component ? componentInfo(target).label+' · Service in' : limited ? 'Parts run out in' : 'Hull to 85% in';
     return unitLabel(target)+' · '+(short ? 'Need more parts' : action+' '+seconds+'s')+' · '+parts;

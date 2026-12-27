@@ -102,7 +102,7 @@ function specialistTeams(faction) {
     }),
     Object.freeze({
       ...infantry, id: prefix + 'engineer', variant: 'engineer', name: south ? 'Field Engineers' : 'Guards Sappers',
-      shortName: 'Engineers', role: 'Repair within 14 m · 18 hull/s · 90 parts', weapons: 'Rifles, repair kit, 3× smoke',
+      shortName: 'Engineers', role: 'Auto-repair · 20.7 hull/s · 90 parts', weapons: 'Rifles, repair kit, 3× smoke',
       cost: 100, squadSize: 5, roles: Object.freeze(['leader', 'engineer', 'engineer', 'rifle', 'rifle']),
       moveSpeed: 3.05, sprintSpeed: 5.05, sightRange: 178, maxAmmo: 100, smokeCharges: 3,
       rifleRange: 150, rifleDps: 3.65, suppressionPower: 5.5, stealth: 0.23, repairParts: 90
@@ -1343,6 +1343,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    repairVersion: opts.repairVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     // Earlier tapes steer missiles to the exact live position every tick.
     missileVersion: opts.missileVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     combatVersion: opts.combatVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -3139,6 +3140,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         if (onlyUnitId && u.id !== onlyUnitId && orderType !== 'GARRISON' && !clickedBuilding) continue;
 
         if (orderType === 'STOP') {
+          if (state.repairVersion>=2 && u.variant==='engineer') u.repairInPlace=true;
           replaceBoardOrder(state,u,true);
           u.autoDeploy=false;
           u.fireOrder = null;
@@ -3334,6 +3336,8 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
         // Only the short fallback toward home is legal while pinned.
         // Arbitrary map destinations and automatic rout paths must still stop.
+        if (state.repairVersion>=2 && u.variant==='engineer')
+          u.repairInPlace = ['SNEAK','SEEK_COVER','FALLBACK'].includes(effectiveOrder);
         if (stormVehicle) for (const wp of newWps) wp.vehicleId=enemy.id;
         if (closeContact) for (const wp of newWps) wp.contactId=enemy.id;
         if (localRetreat) for (const wp of newWps) wp.breakContact = true;
@@ -4188,6 +4192,15 @@ function updateUnitMovement(state, unit) {
   const def = getUnitDefinition(unit.typeId);
   if (!def) return;
 
+  const approach=unit.waypoints[0]?.repairApproach;
+  if (approach) {
+    const vehicle=resolveUnit(state,approach);
+    // A local assist is never a follow order. Yield to combat and player orders.
+    if (!needsRepair(unit,vehicle) || !canApproachRepair(unit) ||
+        dist2D(unit.x,unit.z,vehicle.x,vehicle.z)>AUTO_REPAIR_RANGE || !hasClearShot(state,unit,vehicle)) {
+      skipLeg(state,unit);
+    }
+  }
   if (!unit.waypoints[0]?.vehicleId) unit.assaultTicks=0;
   if (unit.immobilized) {
     unit.waypoints.length=0;
@@ -6252,7 +6265,27 @@ const HANDS_ON_RANGE = 6;
 const TRACK_STEPS = 2 * SIM_TICK_RATE / SERVICE_INTERVAL;
 const fieldLimit = vehicle => Math.floor(vehicle.maxHp * .85);
 
-export function repairEstimate(crew,target) {
+// 23 service cycles in the time previously taken by 20. Use the simulation
+// clock so a save in the middle of a repair needs no fractional timer.
+const SERVICE_RATE = 23/20;
+const AUTO_REPAIR_RANGE = 24;
+function serviceDue(state,interval) {
+  if (!(state.repairVersion>=2)) return state.tick%interval===0;
+  return Math.floor(state.tick*23/(20*interval)) !== Math.floor((state.tick-1)*23/(20*interval));
+}
+
+function needsRepair(crew,u) {
+  return u?.alive && u.isVehicle && u.faction===crew.faction && u.speed<=.1 && !u.waypoints.length &&
+    (u.immobilized || u.damagedComponent || u.hp<fieldLimit(u));
+}
+
+function canApproachRepair(crew) {
+  return !crew.repairInPlace && !crew.holdFire && !crew.deployProne && !crew.autoTargetId &&
+    !crew.fireOrder && !crew.targetUnitId && !crew.boardTargetId && !crew.assaultSupport &&
+    crew.suppression<=5 && crew.moraleState==='Stable' && !crew.stunnedTicks && crew.repairParts>0;
+}
+
+export function repairEstimate(crew,target,repairVersion=2) {
   const tracks = target.immobilized ? TRACK_STEPS - (target.trackService || 0) : 0;
   // Reserve one part per remaining track step, even on a near-empty kit.
   const hull = Math.min(crew.repairParts,Math.max(0,fieldLimit(target)-target.hp));
@@ -6262,7 +6295,7 @@ export function repairEstimate(crew,target) {
   // Getting beside the hull or holding fire frees the entire crew.
   const covering = !tracks && !!(crew.autoTargetId || crew.fireOrder) && !crew.holdFire &&
     dist2D(crew.x,crew.z,target.x,target.z)>HANDS_ON_RANGE;
-  return { tracks, ...(component ? {component} : {}), covering, seconds:covering ? steps : Math.ceil(steps*SERVICE_INTERVAL/SIM_TICK_RATE),
+  return { tracks, ...(component ? {component} : {}), covering, seconds:Math.ceil(steps*(covering ? 1 : SERVICE_INTERVAL/SIM_TICK_RATE)/(repairVersion>=2 ? SERVICE_RATE : 1)),
     short:(tracks || component)>crew.repairParts, limited:hull<fieldLimit(target)-target.hp };
 }
 
@@ -6273,12 +6306,13 @@ function serviceArmor(state, crew) {
   if (!crew.repairParts || crew.speed > .1 || crew.suppression > 25 || crew.garrisonBuildingId ||
       crew.moraleState !== 'Stable' || crew.waypoints.length || crew.boardTargetId) return;
   let target = null, best = Infinity;
+  const walk = state.repairVersion>=2 && crew.order==='IDLE' && canApproachRepair(crew);
   for (const u of state.units) {
-    if (!u.alive || !u.isVehicle || u.faction !== crew.faction || u.speed > .1 ||
-        (!u.immobilized && !u.damagedComponent && u.hp >= fieldLimit(u)) || u.waypoints.length) continue;
+    if (!needsRepair(crew,u)) continue;
     const range = dist2D(u.x, u.z, crew.x, crew.z);
-    const score = range + (u.immobilized ? 0 : 15);
-    if (range>14 || score>=best) continue;
+    // Finish jobs in reach before leaving cover for another vehicle.
+    const score = range + (u.immobilized ? 0 : 25) + (range>14 ? 50 : 0);
+    if (range>(walk ? AUTO_REPAIR_RANGE : 14) || score>=best) continue;
     if (range>HANDS_ON_RANGE ? !hasClearShot(state,crew,u) :
         terrainObstruction(state,crew,u)==='RIDGE' || state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
           segmentIntersectsBox2D(crew.x,crew.z,u.x,u.z,b))) continue;
@@ -6286,9 +6320,22 @@ function serviceArmor(state, crew) {
     target=u;
   }
   if (!target) return;
+  const distance=dist2D(crew.x,crew.z,target.x,target.z);
+  if (distance>14) {
+    // Only a short direct walk. Never take a detour or pursue a moving hull.
+    const t=1-12/distance;
+    const x=crew.x+(target.x-crew.x)*t, z=crew.z+(target.z-crew.z)*t;
+    const path=buildTacticalWaypoints(state,crew,x,z,'MOVE',null);
+    if (path.length===1 && dist2D(x,z,path[0].x,path[0].z)<.1) {
+      path[0].repairApproach=target.id;
+      crew.waypoints=path;
+      activateLeg(crew,'MOVE',null);
+    }
+    return;
+  }
   crew.repairingId = target.id;
-  const {tracks,covering} = repairEstimate(crew,target);
-  if (covering && state.tick % SIM_TICK_RATE) return;
+  const {tracks,covering} = repairEstimate(crew,target,state.repairVersion);
+  if (covering && !serviceDue(state,SIM_TICK_RATE)) return;
   const service = tracks || componentSteps(target);
   const available = service ? Math.max(1,crew.repairParts-service+1) : crew.repairParts;
   const restored = Math.min(HULL_PER_SERVICE,available,Math.max(0,fieldLimit(target)-target.hp));
@@ -6348,7 +6395,7 @@ export function stepGameState(state, commands = []) {
     updateUnitMovement(state, u);
     if (u.deployProne && u.speed > 0) u.deployProne = false;
     updateSupplies(state, u);
-    if (u.variant === 'engineer' && state.tick % SERVICE_INTERVAL === 0) serviceArmor(state, u);
+    if (u.variant === 'engineer' && serviceDue(state,SERVICE_INTERVAL)) serviceArmor(state, u);
   }
 
   // Check ramps after every vehicle has moved, independent of roster order.
@@ -6536,7 +6583,11 @@ export function computeStateHash(state) {
     }
     if (u.missileReviewUntil>state.tick) mixInt(u.missileReviewUntil);
     if (u.trackService) mixInt(15000+u.trackService);
-    if (u.variant === 'engineer') mixInt(Math.round(u.repairParts * 10));
+    if (u.variant === 'engineer') {
+      mixInt(Math.round(u.repairParts * 10));
+      if (u.repairInPlace) mixInt(7421);
+      if (u.waypoints[0]?.repairApproach) mixInt(7422);
+    }
   }
 
   for (const prop of state.props) if (prop.kind==='crates') mixInt(prop.ammoRemaining);

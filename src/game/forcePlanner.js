@@ -33,7 +33,7 @@ const labels={
   support:['Machine gun team','Suppress infantry from a fixed position'],
   atgm:['Anti-tank missiles','Ambush armor from cover'],
   breach:['Breach team','Clear occupied buildings at close range'],
-  engineer:['Engineers','Repair 18 hull/s within 14 m · tracks in 2 s'],
+  engineer:['Engineers','Auto-repair · 20.7 hull/s · responds within 24 m'],
   tank:['Battle tank','Break through defenses and engage armor'],
   ifv:['Tracked IFV','Tracked fire support'],
   btr:['Wheeled carrier','30 mm fire support'],
