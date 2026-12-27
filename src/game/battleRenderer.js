@@ -46,8 +46,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
 import { StaticShadowCache } from './shadowCache.js';
+import { AssetPriorityLoader, classifyAssetTier, createPriorityGltfFetcher } from './assetPriority.js';
 import { convoyLocation } from './convoyPanel.js';
-import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { mapId, isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
 import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
 import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
@@ -409,10 +410,13 @@ export class BattleRenderer {
     this._bufW = 0;
     this._bufH = 0;
 
-    // Async GLTFLoader & smart normalized model pool
+    // Async GLTFLoader, camera-first tiered priority queue & smart normalized model pool
     this.gltfLoader = new GLTFLoader();
     this._gltfPromises = new Map();
     this._sharedTextureCache = new Map();
+    this._assetPriority = new AssetPriorityLoader({ mapId, paceTier2: this.isWebGL });
+    this._priorityFetchGltf = createPriorityGltfFetcher(this.gltfLoader, loadModel);
+    this._modelSettles = [];
     this._soldierTemplates = new Map(); // key: `${faction}_${pose}` -> THREE.Object3D[]
     this._soldierRigTemplates = new Map();
 
@@ -1117,10 +1121,20 @@ export class BattleRenderer {
     });
 
     // Async hot-upgrade from baked 1024×1024 ./assets/textures/terrain/{id}_{albedo,normal,roughness}.jpg
+    // Start right after Tier 0 hero GLBs settle so 18 terrain JPEGs never head-of-line block
+    // preview landmarks on HTTP/1.1 connection pools.
     if (typeof Image !== 'undefined') {
-      for (const id of ['asphalt', 'mudroad', 'cobblestone', 'forest', 'rubble', 'river']) {
-        if (!hasRiver && id === 'river') continue;
-        this._upgradeTerrainPbrFromDisk(id);
+      const upgradeTerrains = () => {
+        if (this._disposed) return;
+        for (const id of ['asphalt', 'mudroad', 'cobblestone', 'forest', 'rubble', 'river']) {
+          if (!hasRiver && id === 'river') continue;
+          this._upgradeTerrainPbrFromDisk(id);
+        }
+      };
+      if (this._assetPriority) {
+        this._assetPriority.whenTier0Ready().then(upgradeTerrains);
+      } else {
+        upgradeTerrains();
       }
     }
   }
@@ -1144,6 +1158,7 @@ export class BattleRenderer {
       new Promise((resolve, reject) => {
         const img = new Image();
         img.decoding = 'async';
+        if ('fetchPriority' in img) img.fetchPriority = 'high';
         img.onload = () => resolve(img);
         img.onerror = reject;
         img.src = textureSource(url);
@@ -2520,9 +2535,65 @@ export class BattleRenderer {
     for (const dup of duplicates) dup.dispose();
   }
 
+  getAssetLoader() {
+    return this._assetPriority || null;
+  }
+
+  notifyBattleStart() {
+    this._assetPriority?.notifyBattleStart?.();
+  }
+
+  _registerModelSettle(target, url) {
+    if (!target || !this.isWebGL || this._disposed) return;
+    if (classifyAssetTier(url, mapId) === 0) return;
+    if (!this._assetPriority?.getProgress?.().ready) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    const baseScale = target.scale.clone();
+    target.scale.set(baseScale.x * 0.96, baseScale.y * 0.9, baseScale.z * 0.96);
+    target.updateMatrix();
+    this._modelSettles ??= [];
+    this._modelSettles.push({
+      target,
+      baseScale,
+      startMs: performance.now(),
+      durationMs: 180
+    });
+    this._redraw = true;
+  }
+
+  _updateModelSettles(now) {
+    const list = this._modelSettles;
+    if (!list || list.length === 0) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const s = list[i];
+      if (!s.target || !s.target.parent) {
+        list.splice(i, 1);
+        continue;
+      }
+      const t = clamp((now - s.startMs) / s.durationMs, 0, 1);
+      const ease = 1 - (1 - t) * (1 - t) * (1 - t);
+      const sx = s.baseScale.x * (0.96 + 0.04 * ease);
+      const sy = s.baseScale.y * (0.9 + 0.1 * ease);
+      const sz = s.baseScale.z * (0.96 + 0.04 * ease);
+      if (t >= 1) {
+        s.target.scale.copy(s.baseScale);
+        s.target.updateMatrix();
+        s.target.updateMatrixWorld(true);
+        list.splice(i, 1);
+      } else {
+        s.target.scale.set(sx, sy, sz);
+        s.target.updateMatrix();
+      }
+    }
+    this._redraw = true;
+  }
+
   _loadGltf(url) {
     if (!this._gltfPromises.has(url)) {
-      const p = loadModel(this.gltfLoader, url)
+      const rawLoad = this._assetPriority && this._priorityFetchGltf
+        ? this._assetPriority.load(url, (u, ctx) => this._priorityFetchGltf(u, ctx))
+        : loadModel(this.gltfLoader, url);
+      const p = rawLoad
         .then((gltf) => {
           if (!this._disposed) this._dedupeGltfSharedTextures(gltf);
           return gltf;
@@ -2877,6 +2948,7 @@ export class BattleRenderer {
             wrap.add(skirt);
           }
           replaceVariant('intact',wrap);
+          this._registerModelSettle(wrap, url);
         })
         .catch(() => {});
     } else if (b.kind === 'apartment' && !rec.motel) {
@@ -2897,6 +2969,7 @@ export class BattleRenderer {
             dressFlats(clone,b,stateKey);
             if (stateKey === 'intact') dressPanelBlock(clone,b);
             replaceVariant(stateKey,clone);
+            this._registerModelSettle(clone, `./assets/models/apartment_${stateKey}.glb`);
           })
           .catch(() => requested.delete(stateKey));
       };
@@ -2946,6 +3019,7 @@ export class BattleRenderer {
           // The cutaway is independently modeled. Hiding the roof alone
           // leaves a solid attic, and a grain silo has no removable roof.
           replaceVariant('intact',wrap);
+          this._registerModelSettle(wrap, url);
         })
         .catch(() => {});
     }
@@ -4703,6 +4777,7 @@ export class BattleRenderer {
         }
         rec.bodyGroup.add(clone);
         rec.turretObj = turretObj;
+        this._registerModelSettle(clone, url);
         if (rec.markedWreck) {
           this._applyWreckChar(rec.bodyGroup);
         }
@@ -8358,7 +8433,7 @@ export class BattleRenderer {
   // ============================================================================
 
   _canDeferFrame(deltaMs) {
-    if (this._redraw || this._transportHover || this._deployPreview) return false;
+    if (this._redraw || this._transportHover || this._deployPreview || this._modelSettles?.length > 0) return false;
     // The briefing covers the world. Render changes to streamed assets once
     // and animate only when the player opens the live bridge camera.
     if (this.inMenu) return !this.liveCamera || deltaMs < 65;
@@ -8396,6 +8471,7 @@ export class BattleRenderer {
     const t = this._elapsed;
     if (this._millRotor) this._millRotor.rotation.z = .61 - .32 * t;
     if (this._waterWheel) this._waterWheel.rotation.z = -.31 * t;
+    if (this._modelSettles?.length) this._updateModelSettles(now);
 
     // 1. Smooth WASD / Arrow-Key Camera Panning & Zoom Damping
     if (this._keys.size > 0) {
@@ -8996,6 +9072,8 @@ export class BattleRenderer {
       Object.values(this._vfxGeos).forEach((g) => g.dispose());
     }
     if (this._fowTexture) this._fowTexture.dispose();
+    if (this._modelSettles) this._modelSettles.length = 0;
+    this._assetPriority?.dispose?.();
     if (this._sharedTextureCache) {
       for (const tex of this._sharedTextureCache.values()) tex.dispose();
       this._sharedTextureCache.clear();

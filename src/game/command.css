@@ -1225,3 +1225,127 @@
   align-items: center;
 }
 #practice-history .practice-entry span { margin-inline-end: auto; }
+
+/* Tactical Recon Reveal Veil: masks cold-load hero placeholders without blocking briefing controls. */
+.recon-reveal-veil {
+  --recon-night: oklch(16% 0.014 208);
+  --recon-slate: oklch(24% 0.016 205);
+  --recon-amber: oklch(83.5% 0.137 83);
+  --recon-pale: oklch(94% 0.014 93);
+  --recon-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding-block: clamp(1.25rem, 3cqb, 2.5rem);
+  padding-inline: clamp(1.25rem, 3cqi, 2.5rem);
+  overflow: clip;
+  pointer-events: none;
+  opacity: 1;
+  background-color: color-mix(in oklch, var(--recon-night) 92%, transparent);
+  background-image:
+    radial-gradient(ellipse at 65% 42%, color-mix(in oklch, var(--recon-slate) 55%, transparent), transparent 68%),
+    linear-gradient(to right, color-mix(in oklch, var(--recon-pale) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklch, var(--recon-pale) 7%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+  transition: opacity 450ms var(--recon-ease);
+}
+.recon-reveal-veil[hidden] {
+  display: none;
+}
+.recon-reveal-veil[data-briefing="open"] {
+  padding-inline-start: clamp(28rem, 35cqi, 40rem);
+}
+@media (max-width: 56rem) {
+  .recon-reveal-veil[data-briefing="open"] {
+    padding-inline-start: clamp(1.25rem, 3cqi, 2.5rem);
+  }
+}
+.recon-reveal-mist {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklch, var(--recon-amber) 7%, transparent) 0%,
+    transparent 34%,
+    color-mix(in oklch, var(--recon-night) 52%, transparent) 100%
+  );
+  opacity: 0.9;
+  transition: opacity 450ms var(--recon-ease);
+}
+.recon-reveal-telemetry {
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+  inline-size: min(100%, clamp(21.5rem, 30cqi, 26.5rem));
+  padding-block: 0.65rem 0.75rem;
+  padding-inline: 1rem;
+  background: color-mix(in oklch, var(--recon-night) 88%, transparent);
+  border: 1px solid color-mix(in oklch, var(--recon-amber) 34%, transparent);
+  box-shadow: 0 12px 32px oklch(0% 0 none / 0.42);
+  color: var(--recon-pale);
+  opacity: 1;
+  transition: opacity 320ms var(--recon-ease);
+}
+.recon-reveal-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font: 500 clamp(0.68rem, 0.62rem + 0.14cqi, 0.76rem)/1.25 var(--mono, monospace);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--recon-amber);
+}
+.recon-reveal-label {
+  white-space: nowrap;
+}
+.recon-reveal-dot {
+  inline-size: 0.42rem;
+  block-size: 0.42rem;
+  flex: none;
+  background: var(--recon-amber);
+  box-shadow: 0 0 8px color-mix(in oklch, var(--recon-amber) 75%, transparent);
+}
+.recon-reveal-track {
+  inline-size: 100%;
+  block-size: 2px;
+  overflow: clip;
+  background: color-mix(in oklch, var(--recon-pale) 16%, transparent);
+}
+.recon-reveal-fill {
+  inline-size: 100%;
+  block-size: 100%;
+  transform-origin: 0 50%;
+  scale: var(--recon-progress, 0.08) 1;
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--recon-amber) 70%, var(--recon-pale)),
+    var(--recon-amber)
+  );
+}
+.recon-reveal-veil[data-state="revealing"] {
+  opacity: 0;
+}
+.recon-reveal-veil[data-state="revealing"] .recon-reveal-mist,
+.recon-reveal-veil[data-state="revealing"] .recon-reveal-telemetry {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recon-reveal-fill {
+    transition: scale 180ms var(--recon-ease);
+  }
+  .recon-reveal-mist {
+    transition: opacity 450ms var(--recon-ease), transform 450ms var(--recon-ease);
+  }
+  .recon-reveal-telemetry {
+    transition: opacity 320ms var(--recon-ease), transform 380ms var(--recon-ease);
+  }
+  .recon-reveal-veil[data-state="revealing"] .recon-reveal-mist {
+    transform: translateY(-3%);
+  }
+  .recon-reveal-veil[data-state="revealing"] .recon-reveal-telemetry {
+    transform: translateY(-0.5rem);
+  }
+}
