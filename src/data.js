@@ -24,7 +24,7 @@ export const GAME_CONCEPT = {
     {
       code: 'COMMAND',
       title: 'Plan the next bound',
-      summary: 'Each team opens one reserve at 15% ammo. On the command map, right-click a green crate to resupply. Commanders rally infantry within 55 m.',
+      summary: 'Each team opens one reserve at 15% ammo. On the command map, right-click a green crate to resupply. Commanders rally infantry within 55 m. Click a missile warning to select the vehicle. Press G to screen the threat and move. A missile can still hit the last position. Halt engineers within 14 m to service damaged equipment.',
       specs: ['Y · Rally', 'I · Next idle', 'P · Opening plans', 'Space · Pause', 'Backspace · Undo order', 'Shift · Queue', 'Z · Select all']
     }
   ],

@@ -227,6 +227,7 @@ async function runHeadlessSuite(battleCount = 100) {
       if (scenMod.mapId === 'siversk') {
         // Occupants can now switch windows automatically. Keep the previous
         // game available to tapes recorded before the garrison version flag.
+        assert(runA.hash==='0xAC8CF7D0', `Siversk missile guidance changed: ${runA.hash}`);
         const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1,missileVersion:1});
         delete legacy.replayJson.initialOpts.garrisonVersion;
         const previous = stepReplayPlayback(legacy.replayJson,legacy.state.tick);

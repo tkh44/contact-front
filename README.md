@@ -30,6 +30,12 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 ![Old Post Office and Village Bakery at the Junction, captured in the game](./docs/images/junction-houses.jpg)
 
+**Missile incoming.** Click the radio warning to select the threatened vehicle. Press **G** to throw smoke toward the detected missile, then move off the line of fire. The time shown is an estimate. A concealed launch may give little warning. Even after the tracker loses sight, the missile can still hit its last aim point. Crossing the firing line at speed makes tracking harder than driving straight at the launcher.
+
+**Firing missiles.** Automatic launchers normally wait for a friendly shot to land or lose its track. A tank actively firing can draw a staggered second shot. Select multiple launchers and press **F** on the same contact for a deliberate salvo. Pinned crews cannot launch. The Rubezh and vehicle launchers need an operator throughout flight. The Spear-2 guides itself after release. Smoke, terrain, buildings and crossing vehicles can spoil a shot from either side.
+
+**Damage and recovery.** The inspector explains equipment faults. A vehicle can carry one fault at a time. Halt engineers nearby to service it, even above the normal hull repair limit. In the after-action report, expand your vehicle losses to see the final hit and replay its approach. Earlier recordings retain the original guidance rules.
+
 **If you lose your tank.** Select rifles (**2**) or scouts (**3**), press **F** and click a spotted vehicle to fire from your position. Rifles carry two AT rounds and scouts carry one. These are separate from magazines and can be replenished at crates. Side and rear hits do more damage. With the mortar (**6**), use **F** on stopped armor. A direct HE hit damages the hull and briefly stuns the crew. The rounds land where they were aimed, so moving vehicles can escape.
 
 **Reading a building.** A lifted roof lets you inspect the interior. It says nothing about structural damage. Check the condition label instead. Protection falls with every hit, even at **Light damage**. **Damaged** means at most 62% of the structure remains. **Critical** means less than 30%. Once the building collapses, survivors must leave and nobody can garrison it again.
@@ -299,7 +305,7 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | P, O, L | Preview opening orders, toggle the command map, focus the last alert |
 | F, then click | Fire from here. Infantry suppress ground for 12 seconds. Guns and mortars fire up to two HE rounds at ground. |
 | Shift+F | Toggle hold fire for an ambush |
-| G | Pop unit smoke or aim smoke with a selected mortar |
+| G | Screen a detected incoming missile, pop unit smoke or aim smoke with a selected mortar |
 | Shift+E, Shift+B | Aim HE or smoke from an available mortar crew |
 | E, B | Aim an off-map HE barrage or smoke screen |
 | WASD or arrows, wheel, [ and ], N | Pan, zoom, rotate, face north |
