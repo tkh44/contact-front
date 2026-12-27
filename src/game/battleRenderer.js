@@ -1,4 +1,5 @@
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
+import { mapSurround } from './mapSurround.js';
 import { buildSiverskCrossings, buildTrestleFallback } from './siverskCrossings.js';
 import { buildLaurelCamp } from './laurelCamp.js';
 import { buildRoadSpan, buildFootbridge } from './laurelBridges.js';
@@ -10,7 +11,7 @@ import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { movementPreview } from './movementPreview.js';
 import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
-import { siverskCottage, dressPanelBlock } from './architecture.js';
+import { siverskCottage, dressPanelBlock, dressGranary } from './architecture.js';
 import { fractureExterior, restoreExterior, fallenMasonry } from './architectureDamage.js';
 import { buildingDamageStage } from './buildingDamage.js';
 import { garrisonSite, isPostId } from './garrison.js';
@@ -1950,6 +1951,7 @@ export class BattleRenderer {
     this.terrainMesh.receiveShadow = true;
     this.terrainMesh.name = 'battlefield-terrain';
     this.worldGroup.add(this.terrainMesh);
+    if (hasSiverskRiver) this.worldGroup.add(mapSurround(geo,bounds));
 
     if (!hasRiver) {
       if (this.isWebGL) this._scatterVerges();
@@ -2842,6 +2844,7 @@ export class BattleRenderer {
             -((box.min.z + box.max.z) * 0.5) * (localD / bd)
           );
           clone.scale.set(localW / bw, modelH / bh, localD / bd);
+          if (b.kind === 'silo') dressGranary(clone,b);
 
           const wrap = new THREE.Group();
           wrap.add(clone);
@@ -7805,8 +7808,9 @@ export class BattleRenderer {
   focusWorldPos(x, z, height = null) {
     this.followId = null;
     const bounds = getMapBounds();
-    const cx = clamp(Number(x) || 0, bounds.minX + 20, bounds.maxX - 20);
-    const cz = clamp(Number(z) || 0, bounds.minZ + 20, bounds.maxZ - 20);
+    const inset = hasSiverskRiver ? 0 : 20;
+    const cx = clamp(Number(x) || 0, bounds.minX + inset, bounds.maxX - inset);
+    const cz = clamp(Number(z) || 0, bounds.minZ + inset, bounds.maxZ - inset);
     this._desiredCamTarget.set(cx, getSurfaceY(cx, cz), cz);
     if (Number.isFinite(height)) {
       this._desiredCamHeight = clamp(height, 9, this._cameraCeiling());
@@ -7847,8 +7851,9 @@ export class BattleRenderer {
     this.followId = null;
     const bounds = getMapBounds();
     const c = Math.cos(this.camYaw), s = Math.sin(this.camYaw);
-    const nx = clamp(this._desiredCamTarget.x + dx * c + dz * s, bounds.minX + 18, bounds.maxX - 18);
-    const nz = clamp(this._desiredCamTarget.z + dz * c - dx * s, bounds.minZ + 18, bounds.maxZ - 18);
+    const inset = hasSiverskRiver ? 0 : 18;
+    const nx = clamp(this._desiredCamTarget.x + dx * c + dz * s, bounds.minX + inset, bounds.maxX - inset);
+    const nz = clamp(this._desiredCamTarget.z + dz * c - dx * s, bounds.minZ + inset, bounds.maxZ - inset);
     this._desiredCamTarget.set(nx, getSurfaceY(nx, nz), nz);
   }
 
@@ -7910,6 +7915,51 @@ export class BattleRenderer {
     this._desiredCamTarget.y += ((opponent.y ?? unit.y) - unit.y)*.5*fit*fit;
   }
 
+  // Intersect HUD-safe screen rays with the focus plane. The near edge
+  // leaves room for the order tray and minimap. In overhead mode the
+  // rays are parallel. Split the available span between the rotated map
+  // axes so even a corner stays reachable when both limits engage.
+  _fitSiverskCamera(pitch) {
+    const bounds = getMapBounds();
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * .5));
+    const sin = Math.sin(pitch), cos = this.renderStyle === 'cc2' ? 0 : Math.cos(pitch);
+    const distance = this.camHeight / sin;
+    const w = this._viewW, h = this._viewH;
+    // Use the HUD's cached panel bounds, never force layout on camera motion.
+    let left = .85, top = .76;
+    for (const panel of this.hudObstacles || []) {
+      if (panel.x < .1*w && panel.h > .32*h)
+        left = Math.min(left, Math.max(.35, 1-2*(panel.x+panel.w+16)/w));
+      if (panel.y < .14*h && panel.w > .38*w)
+        top = Math.min(top, Math.max(.28, 1-2*(panel.y+panel.h+16)/h));
+    }
+    const near = .43 * tan * distance / (sin + .43 * tan * cos);
+    const far = top * tan * distance / (sin - top * tan * cos);
+    const across = tan * this.perspCamera.aspect * (distance - near * cos);
+    const margin = Math.max(far,near,across);
+    if (Math.max(Math.abs(this.camTarget.x),Math.abs(this._desiredCamTarget.x))+margin < bounds.maxX &&
+        Math.max(Math.abs(this.camTarget.z),Math.abs(this._desiredCamTarget.z))+margin < bounds.maxZ) return;
+    const c = Math.cos(this.camYaw), s = Math.sin(this.camYaw);
+    const limit = (right, back) => Math.min(across * (right<0 ? left : .85) / Math.abs(right),
+      (back > 0 ? near : far) / Math.abs(back));
+    const west = limit(-c,-s), east = limit(c,s), north = limit(s,-c), south = limit(-s,c);
+    // Rotated views can reach two limits at once. Fit the four resulting
+    // offsets into the usable rectangle, including the asymmetric depth.
+    let scale = 1;
+    for (const x of [-west,east]) for (const z of [-north,south]) {
+      const back = x*s + z*c, right = x*c-z*s;
+      scale = Math.max(scale, Math.abs(right)/(across*(right<0 ? left : .85)), back/near, -back/far);
+    }
+    const minX = bounds.minX + Math.min(bounds.width / 2, west/scale);
+    const maxX = bounds.maxX - Math.min(bounds.width / 2, east/scale);
+    const minZ = bounds.minZ + Math.min(bounds.depth / 2, north/scale);
+    const maxZ = bounds.maxZ - Math.min(bounds.depth / 2, south/scale);
+    for (const target of [this.camTarget, this._desiredCamTarget]) {
+      const x = clamp(target.x, minX, maxX), z = clamp(target.z, minZ, maxZ);
+      if (x !== target.x || z !== target.z) target.set(x, getSurfaceY(x,z), z);
+    }
+  }
+
   _updateCameraTransform() {
     // Shift only the briefing camera. The gate stays centered in the area
     // beside the orders, and normal aiming keeps a symmetric frustum.
@@ -7933,6 +7983,7 @@ export class BattleRenderer {
       this.perspCamera.zoom = zoom;
       this.perspCamera.updateProjectionMatrix();
     }
+    if (hasSiverskRiver && !this.followId) this._fitSiverskCamera(pitch);
     const horizBack = altitude / Math.tan(pitch);
 
     const camX = this.camTarget.x + Math.sin(this.camYaw) * horizBack;

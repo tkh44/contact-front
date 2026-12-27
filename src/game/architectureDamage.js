@@ -4,6 +4,15 @@ import { architecturalBatch, plotSeed } from './architecture.js';
 
 const strikePlane=[0,1.50,1.24,.87];
 
+// Share a plot-specific strike plane between the fractured shell and
+// exposed floor timbers. Steep rakes split a gable, shallow ones strip
+// the street frontage. Successive hits always enlarge the same breach.
+function strike(b,stage) {
+  const seed=plotSeed(b);
+  const rake=b.kind==='house' ? .69+((seed>>>14)%9)*.105 : 1.12;
+  return {side:seed%2?1:-1, plane:strikePlane[stage], rake, front:2-rake};
+}
+
 // Clip actual triangles, including their UVs, so shadows and silhouettes
 // agree. Only touched meshes get private buffers. No material clipping,
 // render passes or per-pixel work on the rest of the map.
@@ -96,9 +105,8 @@ export function fractureExterior(rec,b,stage) {
   rec.exteriorStage=stage;
   model.updateWorldMatrix(true,true);
   const inverse=rec.group.matrixWorld.clone().invert();
-  const side=plotSeed(b)%2?1:-1;
-  const plane=strikePlane[stage];
-  const distance=(x,y,z)=>plane-y/b.height-side*1.12*x/b.width-.88*z/b.depth
+  const {side,plane,rake,front}=strike(b,stage);
+  const distance=(x,y,z)=>plane-y/b.height-side*rake*x/b.width-front*z/b.depth
     +.035*Math.sin(x*3+z*2.7)+.022*Math.sin(z*6-y*3.3);
   rec.fractures=[];
   model.traverse(mesh=>{
@@ -124,7 +132,8 @@ export function fallenMasonry(b,stage) {
   const {box,finish}=batch;
   let seed=plotSeed(b);
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const side=seed%2?1:-1,W=b.width/2,D=b.depth/2;
+  const {side,plane,rake,front:fall}=strike(b,stage);
+  const W=b.width/2,D=b.depth/2;
   const flat=b.kind==='apartment' && b.style!=='motel';
   const stone=isConcreteRuin(b);
   const shades=stone?[0x78756d,0x55524e,0xaba598,0x454341]:[0x844e39,0x53463a,0x9b785d,0x51362a];
@@ -162,7 +171,7 @@ export function fallenMasonry(b,stage) {
     for(const y of decks) {
       for(let u=W-(flat?1.4:.55);u>-W;u-=spacing) {
         // Project the strike onto each storey, bridging back into the slab.
-        const edge=(strikePlane[stage]-y/b.height-1.12*u/b.width)*b.depth/.88;
+        const edge=(plane-y/b.height-rake*u/b.width)*b.depth/fall;
         if(edge>front+.4) break;
         const x=side*u, end=Math.min(front-.21,edge+.12+rand()*1.72);
         const start=flat ? edge-2.6 : -D+.23;
