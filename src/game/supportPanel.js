@@ -19,6 +19,7 @@ export function mountSupportPanel(cmdBarEl, onAction) {
         <strong>Fire support</strong>
         <button type="button" class="support-close" aria-label="Close fire support" title="Close [Esc]">Esc <span aria-hidden="true">×</span></button>
       </header>
+      <p></p>
       <button type="button" class="cmd-btn is-danger" data-cmd="MORTAR_HE"
         title="Fire up to two explosive rounds from one available mortar in range">
         <strong>Mortar HE</strong><span class="support-status"></span>
@@ -27,11 +28,11 @@ export function mountSupportPanel(cmdBarEl, onAction) {
         title="Fire one smoke round from an available mortar in range">
         <strong>Mortar smoke</strong><span class="support-status"></span>
       </button>
-      <p>Mortar crews are assigned automatically when you aim.</p>
     </section>`);
   const trigger = cmdBarEl.querySelector('#cmd-support');
   const mapTrigger = cmdBarEl.closest('.game-hud-layer')?.querySelector('#map-support');
   const panel = cmdBarEl.querySelector('#fire-support-panel');
+  const help = panel.querySelector('p');
   const closeBtn = panel.querySelector('.support-close');
   const mortarHE = panel.querySelector('[data-cmd="MORTAR_HE"]');
   const mortarSmoke = panel.querySelector('[data-cmd="MORTAR_SMOKE"]');
@@ -79,6 +80,10 @@ export function mountSupportPanel(cmdBarEl, onAction) {
   }
 
   function update({he,smoke,mortarHE:highExplosive,mortarSmoke:obscurant,active,disabled}) {
+    const guidance = highExplosive.total
+      ? 'Aim to assign one free crew. Your selection stays put.'
+      : 'Add a mortar team under Crew weapons before battle.';
+    if (help.textContent!==guidance) help.textContent=guidance;
     trigger.disabled = disabled;
     if (disabled && !panel.hidden) close();
     trigger.classList.toggle('is-active',buttons.some(b => b.dataset.cmd===active));
@@ -93,8 +98,8 @@ export function mountSupportPanel(cmdBarEl, onAction) {
         : info.ready ? info.ready+' of '+info.total+' ready' : info.reason || 'No crew ready';
       set(button,label,info.ready>0);
     }
-    set(barrage,he,parseInt(he,10)>0);
-    set(screen,smoke,parseInt(smoke,10)>0);
+    set(barrage,he.label,he.ready);
+    set(screen,smoke.label,smoke.ready);
   }
   return {toggle,close,isOpen:()=>!panel.hidden,update};
 }

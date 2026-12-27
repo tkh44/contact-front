@@ -20,7 +20,7 @@ function firstLight(faction) {
       { vl: 0, label: 'Junction', detail: 'Hold the Junction from the houses and trenches overlooking the road.' },
       { vl: south ? 2 : 1, label: far + ' · Optional', detail: 'If the center stalls, circle behind the trees.' }
     ],
-    intel: 'Six teams. Mortar (6) fires smoke with G or HE with F. Rifles and scouts carry AT rounds. Use X against isolated armor. Start paused.'
+    intel: 'Six teams. Use Fire support for mortar smoke or HE. Rifles and scouts carry AT rounds. Use X against isolated armor. Start paused.'
   };
 }
 

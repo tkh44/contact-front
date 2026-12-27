@@ -569,17 +569,12 @@ export function initPlayableGame(rootEl) {
   coach.querySelector('#coach-close').onclick = endGuide;
   const coachMortar = coach.querySelector('#coach-mortar');
   function readyMortar() {
-    return state.units.find(u=>u.alive && u.faction === playerFaction && u.crewWeapon === 'mortar' &&
-      !u.abandoned && u.crewSmoke > 0 && !['Routed','Panicked'].includes(u.moraleState));
+    return mortarSupport(state,playerFaction,supportOrders(),'MORTAR_SMOKE').crew;
   }
   coachMortar.onclick = () => {
-    const tube = readyMortar();
-    if (!tube) return;
+    if (!readyMortar()) return;
     if (!paused) btnPause.click();
-    selectPlatoon([tube.id]);
-    renderer.followId = null;
-    renderer.focusWorldPos(0,playerFaction === 'orelia' ? -32 : 32,155);
-    executeCommandAction('POP_SMOKE');
+    executeCommandAction('MORTAR_SMOKE');
     renderGuide();
   };
   // Offer a decision while both units are still in view. Never take over
@@ -638,7 +633,7 @@ export function initPlayableGame(rootEl) {
       ][step];
       coach.querySelector('#coach-step').textContent = (step+1) + ' / 6   ' + title;
       const screen = pendingLocalCmds.some(c=>c.orderType === 'SMOKE_FIRE');
-      const aimingSmoke = targetingMode === 'SMOKE_FIRE';
+      const aimingSmoke = targetingMode === 'SMOKE_FIRE' || targetingMode === 'MORTAR_SMOKE';
       const armorThreat = firstEngagement && !friendly.some(u=>u.modelKey==='tank') &&
         state.units.some(u=>u.isVehicle && hasContact(playerFaction,u));
       const incoming = state.units.find(u=>u.assaultTicks && u.faction!==playerFaction &&
@@ -668,7 +663,7 @@ export function initPlayableGame(rootEl) {
     const step = guideStarted ? 3 : !smoke ? 0 : !moving ? 1 : 2;
     const reserves = availableReserves(openings[0].id).length > 0;
     const [heading, hint] = [
-      ['Screen the crossing', 'Press B, then left-click Span at the top. Smoke blocks fire in both directions.'],
+      ['Screen the crossing', 'Choose Fire support → Off-map screen (B), then click Span. Smoke blocks both sides.'],
       ['Move under cover', 'Select the tank with 6. Press Q, then left-click Span to advance and engage.'],
       ['Start the clock', 'Press Space to run your orders at half speed. T follows your selected unit.'],
       reserves ? ['Bring up support', 'Press P to choose orders for your reserves. Your tank keeps its route. Confirm the plan, then press Space to resume.']
@@ -949,7 +944,8 @@ export function initPlayableGame(rootEl) {
     const label=formatCallsign(crew)+' · '+(smoke?'Smoke ×1':'HE ×'+Math.min(2,crew.ammo));
     enqueueCommand({cmd:'ORDER_UNITS',faction:playerFaction,unitIds:[crew.id],
       orderType:smoke?'SMOKE_FIRE':'FIRE',x,z,queue:false},false,false);
-    renderer?.acknowledgeOrder(x,z,(paused?'PLANNED · ':'')+label);
+    // The paused plan already has a labeled impact ring.
+    if (!paused) renderer?.acknowledgeOrder(x,z,label);
     pushRadio((paused?'Planned · ':'')+label,'info');
     audio.playRadioClick?.('artillery');
     setTargetingMode(null);
@@ -2574,14 +2570,16 @@ export function initPlayableGame(rootEl) {
     const anyHoldFire = ownUnits.some(u => plan.project(u).hold);
 
     function callStatus(kind) {
-      const delay=charges[kind+'Cooldown'];
-      if (delay===Infinity) return paused ? 'Planned' : 'Requested';
-      if (!charges[kind]) return 'No calls';
-      if (delay>0) return 'Wait '+Math.ceil(delay)+' s';
-      return charges[kind]+(charges[kind]===1?' call':' calls');
+      const delay=charges[kind+'Cooldown'], count=charges[kind];
+      const label=delay===Infinity ? paused ? 'Planned' : 'Requested'
+        : count<=0 ? 'No calls' : delay>0 ? 'Wait '+Math.ceil(delay)+' s'
+        : count+(count===1?' call':' calls');
+      return {label,ready:count>0 && !delay};
     }
     cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
       const cmd = btn.dataset.cmd;
+      // Support readiness is independent of the selected squads.
+      if (isMortarCall(cmd) || cmd.startsWith('OFFMAP_')) return;
       let isActiveBtn = false;
       let disabled = false;
 
@@ -2617,12 +2615,6 @@ export function initPlayableGame(rootEl) {
         btn.lastElementChild.textContent = mortarOnly ? 'Lay smoke' : 'Smoke';
       } else if (cmd === 'FALLBACK' || cmd === 'STOP') {
         disabled = ownUnits.length === 0;
-      } else if (cmd === 'OFFMAP_SMOKE') {
-        isActiveBtn = targetingMode === 'OFFMAP_SMOKE';
-        disabled = charges.smokeCooldown > 0 || charges.smoke <= 0 || state.phase !== 'battle';
-      } else if (cmd === 'OFFMAP_HE') {
-        isActiveBtn = targetingMode === 'OFFMAP_HE';
-        disabled = charges.heCooldown > 0 || charges.he <= 0 || state.phase !== 'battle';
       } else if (cmd === 'ALERT') {
         disabled = !lastIncident;
       } else if (cmd === 'FOLLOW') {

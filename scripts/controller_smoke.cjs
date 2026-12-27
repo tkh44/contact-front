@@ -712,6 +712,20 @@ async function run(game) {
   }
   const guideStep = n => assert.ok(el('#coach-step').textContent.startsWith(n + ' / 4'), el('#coach-step').textContent);
   guideStep(1);
+  click('#cmd-support');
+  assert.ok(el('[data-cmd="MORTAR_HE"]').disabled);
+  click('[data-cmd="OFFMAP_HE"]');
+  renderer.callbacks.onWorldClick({x:20,z:-40});
+  assert.equal(renderer.plannedOrders[0].strikeKind,'he');
+  click('#cmd-support');
+  assert.equal(el('#cmd-label-he').textContent,'Planned');
+  assert.ok(el('[data-cmd="OFFMAP_HE"]').disabled);
+  key('Backspace');
+  assert.ok(!el('[data-cmd="OFFMAP_HE"]').disabled);
+  key('Escape');
+  key('e');
+  assert.equal(renderer.targetingMode,'OFFMAP_HE');
+  key('Escape');
   key('b');
   click('[data-focus-vl="0"]');
   frames();
