@@ -1,4 +1,4 @@
-import { movementPreview } from './movementPreview.js';
+import { movementPreview, assaultRoutePreview } from './movementPreview.js';
 import { convoyLocation } from './convoyPanel.js';
 import { isAxle, mapId } from './scenario.js';
 import { PONTOON_BOUNDS } from './mapData.js';
@@ -146,33 +146,64 @@ export function drawOperations(ctx, state, controls, project) {
     tag(tx,ty ?? y,caption,color,vl,task);
   }
 
-  // The engineer crossing has no victory ring. Use a survey leader, not
-  // a capture tag. Reserve its space without adding a clickable objective.
+  // The engineer crossing has no victory ring. Render its deck crisply against
+  // the river and add a subtle survey label matching Span / Ford without a capture ring.
   if (mapId === 'siversk') {
     const pontoon = PONTOON_BOUNDS;
+    const [x0,y0] = project(pontoon.minX,pontoon.minZ);
+    const [x1,y1] = project(pontoon.maxX,pontoon.maxZ);
     const [x,y] = project(pontoon.centerX,(pontoon.minZ+pontoon.maxZ)/2);
+    const rx = Math.min(x0,x1), ry = Math.min(y0,y1);
+    const rw = Math.max(4,Math.abs(x1-x0)), rh = Math.max(8,Math.abs(y1-y0));
     ctx.save();
+    ctx.fillStyle = '#6c7e6a';
+    ctx.fillRect(rx,ry,rw,rh);
+    ctx.fillStyle = '#293a35';
+    for (let z=pontoon.minZ+8; z<pontoon.maxZ-4; z+=8) {
+      const [,py] = project(pontoon.centerX,z);
+      ctx.fillRect(rx+1,py-0.7,rw-2,1.4);
+    }
+    ctx.strokeStyle = '#daf4ec';
+    ctx.lineWidth = Math.max(1.5,1.6*scale);
+    ctx.beginPath();
+    ctx.moveTo(rx,ry); ctx.lineTo(rx,ry+rh);
+    ctx.moveTo(rx+rw,ry); ctx.lineTo(rx+rw,ry+rh);
+    ctx.stroke();
+    ctx.fillStyle = '#d4eee5';
+    ctx.fillRect(rx-2,ry-1.5,rw+4,3);
+    ctx.fillRect(rx-2,ry+rh-1.5,rw+4,3);
+
     ctx.font = 'bold '+Math.round(14*scale)+'px system-ui, sans-serif';
-    const text = 'East pontoon', hw = ctx.measureText(text).width/2 + 5*scale, hh = 11*scale;
+    const text = 'Pontoon', hw = ctx.measureText(text).width/2 + 6*scale, hh = 11*scale;
     const occupied = state.units.filter(u=>u.alive && !u.carrierId &&
       (u.faction===side || visibleEnemy(side,u))).map(u=>project(u.x,u.z));
-    for (const sign of [1,-1]) {
-      const cx = x + sign*(hw+23*scale);
-      if (cx-hw<2 || cx+hw>width-2 || occupied.some(([ux,uy])=>
-          Math.abs(cx-ux)<hw+14*scale && Math.abs(y-uy)<hh+11*scale) ||
-          labels.some(l=>Math.abs(cx-l.x)<hw+l.hw && Math.abs(y-l.y)<hh+l.hh)) continue;
-      ctx.lineWidth = 1.5*scale;
-      ctx.strokeStyle = '#afe1d7';
-      ctx.beginPath();
-      ctx.moveTo(x+sign*9*m,y);
-      ctx.lineTo(cx-sign*hw,y);
-      ctx.stroke();
-      ctx.fillStyle = '#102825ed';
-      ctx.fillRect(cx-hw,y-hh,2*hw,2*hh);
-      ctx.fillStyle = '#bef5e9';
-      ctx.fillText(text,cx-hw+5*scale,y);
-      labels.push({x:cx,y,hw,hh});
-      break;
+    let placed = false;
+    for (const dy of [0,-26,26]) {
+      const cy = y + dy*scale;
+      if (cy-hh < 2 || cy+hh > ctx.canvas.height-2) continue;
+      for (const sign of [1,-1]) {
+        const cx = x + sign*(hw+21*scale);
+        if (cx-hw<2 || cx+hw>width-2 || occupied.some(([ux,uy])=>
+            Math.abs(cx-ux)<hw+14*scale && Math.abs(cy-uy)<hh+11*scale) ||
+            labels.some(l=>Math.abs(cx-l.x)<hw+l.hw && Math.abs(cy-l.y)<hh+l.hh)) continue;
+        ctx.lineWidth = 1.4*scale;
+        ctx.strokeStyle = '#afe1d7cc';
+        ctx.beginPath();
+        ctx.moveTo(x+sign*(rw*.5+2),y);
+        ctx.lineTo(cx-sign*hw,cy);
+        ctx.stroke();
+        ctx.fillStyle = '#101717ef';
+        ctx.fillRect(cx-hw,cy-hh,2*hw,2*hh);
+        ctx.strokeStyle = '#9ce4d588';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx-hw+0.5,cy-hh+0.5,2*hw-1,2*hh-1);
+        ctx.fillStyle = '#cef6ec';
+        ctx.fillText(text,cx-hw+6*scale,cy);
+        labels.push({x:cx,y:cy,hw,hh});
+        placed = true;
+        break;
+      }
+      if (placed) break;
     }
     ctx.restore();
   }
@@ -286,20 +317,26 @@ export function drawOperations(ctx, state, controls, project) {
         Math.abs(cx-l.x)<hw+l.hw+2 && Math.abs(cy-l.y)<13*scale+l.hh));
     tag(cx,free ?? y+(y<40*scale?29:-29)*scale,label,color);
   }
-  if (pointer && !controls.proposal && ['FAST_MOVE','ATTACK_MOVE','SNEAK'].includes(targeting) &&
-      !(targeting==='ATTACK_MOVE' && mapFireTarget(state,side,pointer.x,pointer.z))) {
+  const strokeRoute = (origin, routePath, color) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(...project(origin.x,origin.z));
+    for (const p of routePath) ctx.lineTo(...project(p.x,p.z));
+    ctx.setLineDash([6,4]);
+    ctx.strokeStyle=color;
+    ctx.lineWidth=2;
+    ctx.stroke();
+    ctx.restore();
+  };
+  const mapTarget = pointer && (targeting==='ATTACK_MOVE' || targeting==='ASSAULT')
+    ? mapFireTarget(state,side,pointer.x,pointer.z) : null;
+  if (pointer && !controls.proposal && ['FAST_MOVE','ATTACK_MOVE','SNEAK','ASSAULT'].includes(targeting) &&
+      !((targeting==='ATTACK_MOVE' || targeting==='ASSAULT') && mapTarget) &&
+      !(targeting==='ASSAULT' && hover)) {
     const move=movementPreview(state,group,targeting,pointer,controls.pending,!!pointer.shiftKey);
     if (move) {
       const color=move.warning || !move.destination ? '#ffb357' : '#8af1d0';
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(...project(move.unit.x,move.unit.z));
-      for (const p of move.path) ctx.lineTo(...project(p.x,p.z));
-      ctx.setLineDash([6,4]);
-      ctx.strokeStyle=color;
-      ctx.lineWidth=2;
-      ctx.stroke();
-      ctx.restore();
+      if (move.path.length) strokeRoute(move.unit,move.path,color);
       if (!move.cmd.objectiveId || move.warning) {
         const dest=move.destination||pointer;
         const [x,y]=project(dest.x,dest.z);
@@ -314,13 +351,25 @@ export function drawOperations(ctx, state, controls, project) {
       tag(p.x,p.y+(p.y<offset+16*scale ? offset : -offset),label,color);
     });
   if (targeting==='ASSAULT' && pointer && !controls.proposal) {
-    const target = mapFireTarget(state,side,pointer.x,pointer.z);
+    const target = mapTarget;
     if (target?.isVehicle) {
       const {label,risk} = vehicleAssaultPreview(state,side,group,target);
-      previewTag(...project(target.x,target.z),label,risk?'#ff977c':'#a1edbc');
+      const route = assaultRoutePreview(state,group,target,controls.pending,!!pointer.shiftKey,false);
+      if (route?.path.length) {
+        const color = risk ? '#ff977c' : '#a1edbc';
+        strokeRoute(route.unit,route.path,color);
+        const dest = route.destination || target;
+        previewTag(...project(dest.x,dest.z),label+' · '+Math.round(route.distance)+' m',color);
+      } else {
+        previewTag(...project(target.x,target.z),risk ? label : 'NO ROUTE','#ff977c');
+      }
     } else if (target && !target.garrisonBuildingId && !hover && group.length) {
-      const {label,color} = contactAssaultPreview(state,side,group,target,pointer.shiftKey);
-      previewTag(...project(target.x,target.z),label,color);
+      const preview = contactAssaultPreview(state,side,group,target,pointer.shiftKey);
+      if (preview.lead) {
+        const route = assaultRoutePreview(state,[preview.lead],target,controls.pending,!!pointer.shiftKey,true);
+        if (route?.path.length) strokeRoute(preview.lead,route.path,preview.color);
+      }
+      previewTag(...project(target.x,target.z),preview.label,preview.color);
     }
   }
   drawFireLanes(ctx,state,shooters,pending,aim,(x,z) => {
