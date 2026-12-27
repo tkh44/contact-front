@@ -1,3 +1,5 @@
+import { stepMissile } from './missileGuidance.js';
+import { componentInfo, componentSteps, damageComponent, serviceComponent } from './vehicleDamage.js';
 import { RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
@@ -954,6 +956,20 @@ function rally(state, officer) {
 }
 
 function smokeScreenPoint(state, unit) {
+  // The quick command follows the nearest detected threat, including when
+  // the launcher's position is unknown. A manually placed screen still wins.
+  if (state.missileVersion>=2 && unit.isVehicle) {
+    let nearest=Infinity, approach;
+    for (const p of state.projectiles) {
+      if (p.kind!=='atgm' || p.targetUnitId!==unit.id || !p.warned || p.guidanceLost) continue;
+      const d=dist2D(unit.x,unit.z,p.x,p.z);
+      if (d<nearest) { nearest=d; approach=p; }
+    }
+    if (approach) {
+      const t=Math.min(.55,14/(nearest || 1));
+      return {x:unit.x+(approach.x-unit.x)*t,z:unit.z+(approach.z-unit.z)*t};
+    }
+  }
   let threat = null, best = Infinity;
   for (const enemy of state.units) {
     if (!enemy.alive || enemy.faction === unit.faction ||
@@ -1327,6 +1343,8 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    // Earlier tapes steer missiles to the exact live position every tick.
+    missileVersion: opts.missileVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     combatVersion: opts.combatVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     garrisonVersion: opts.garrisonVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     // Earlier tapes rejected a directed shot across smoke, even with a spotter.
@@ -2918,7 +2936,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         if (u.smokeCharges <= 0 || u.smokeCooldown > 0) continue;
 
         u.smokeCharges -= 1;
-        u.smokeCooldown = 8.0;
+        u.smokeCooldown = 8 * (componentInfo(u)?.smoke ?? 1);
         u.lastSmokeTick = state.tick;
         const withdrawal = state.events.find(e => e.type === 'AI_SMOKE_WITHDRAW' && e.unitId === u.id);
         if (withdrawal) withdrawal.smokeUsed = true;
@@ -3444,7 +3462,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
   }
   const distance = dist2D(unit.x, unit.z, target.x, target.z);
   if (isOrdnance(unit)) {
-    const solution = crewSolution(unit, def, target, distance, orderType);
+    const solution = crewSolution(unit, def, target, distance, orderType, state.missileVersion);
     if (direct && (!target.alive || unit.faction === target.faction ||
         !(unit.faction === 'orelia' ? target.spottedByOrelia : target.spottedBySeveria))) solution.reason = 'NO_CONTACT';
     else if (!solution.reason && unit.crewWeapon === 'gun') solution.reason = shotObstruction(state, unit, target);
@@ -3516,7 +3534,7 @@ function hasLineOfSight(state, viewer, target, targetCache = null) {
   const dx = target.x - viewer.x;
   const dz = target.z - viewer.z;
   const distSq = dx * dx + dz * dz;
-  let maxSight = viewer.sightRange || 190;
+  let maxSight = (viewer.sightRange || 190) * (componentInfo(viewer)?.sight ?? 1);
   // Upper-bound distance rejection before canWatch/watching/getTerrainTypeAt:
   // effectiveSight = maxSight * (1 - conceal) is strictly <= maxSight (and <= maxSight + 35 in buildings).
   const upperSight = viewer.garrisonBuildingId ? maxSight + 35 : maxSight;
@@ -4428,7 +4446,7 @@ function updateUnitMovement(state, unit) {
   if (unit.moraleState === 'Pinned') condMult *= 0.38;
   else if (unit.moraleState === 'Cowering') condMult *= 0.65;
 
-  const cruiseSpeed = baseSpeed * terrMult * condMult;
+  const cruiseSpeed = baseSpeed * terrMult * condMult * (componentInfo(unit)?.speed ?? 1);
   const dirX = dx / dist;
   const dirZ = dz / dist;
 
@@ -4676,7 +4694,9 @@ function damageHull(state,target,attacker,damage,source,arc,seconds) {
   }
   target.stunnedTicks=Math.max(target.stunnedTicks,seconds*SIM_TICK_RATE);
   target.suppression=Math.min(100,target.suppression+(seconds?12:0));
+  const component=state.missileVersion>=2 && damageComponent(target,source,arc,amount,state.tick);
   state.events.push({type:'HULL_DAMAGE',unitId:target.id,faction:target.faction,
+    ...(component ? {component} : {}),
     hp:target.hp,maxHp:target.maxHp,condition,immobilized:target.immobilized,
     attackerId:attacker?.id,source,arc,amount,seconds,x:target.x,y:target.y,z:target.z});
   if (target.hp<=0) destroyUnit(state,target,attacker);
@@ -4971,6 +4991,20 @@ function recordShots(state,shooter,target,count) {
   target.returnUntilTick=state.tick+5*SIM_TICK_RATE;
 }
 
+// Friendly launchers wait for an in-flight shot and a short damage report.
+// Return fire against an active tank can justify a staggered second shot.
+// Deliberate Fire orders bypass the reservation, never suppression or LOS.
+function coveredByMissile(state,unit,foe) {
+  if (foe.missileReviewUntil>state.tick) return true;
+  let inbound=0;
+  for (const p of state.projectiles) {
+    if (p.kind!=='atgm' || p.faction!==unit.faction || p.targetUnitId!==foe.id || p.guidanceLost) continue;
+    if (++inbound>=2 || foe.modelKey!=='tank' || !foe.firingRevealTicks ||
+        foe.hp<=foe.maxHp*.6 || state.tick-p.launchTick < 1.6*SIM_TICK_RATE) return true;
+  }
+  return false;
+}
+
 function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
   const enemyFaction = unit.faction === 'orelia' ? 'severia' : 'orelia';
   const isSpotted = (foe) => (unit.faction === 'orelia' ? foe.spottedByOrelia : foe.spottedBySeveria);
@@ -5010,6 +5044,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
     if (foe.id===previous) score+=14;
     if (foe.isVehicle) {
       if (unit.atgmAmmo > 0 || def.mainWeapon === 'cannon_125mm' || unit.variant === 'at_gun') score += 160;
+      if (state.missileVersion>=2 && unit.atgmAmmo && coveredByMissile(state,unit,foe)) score-=185;
       else if (def.mainWeapon === 'autocannon_30mm') score += foe.modelKey === 'tank' ? -40 : 95;
       else if (def.lightAtRange && d <= def.lightAtRange) score += 75;
       else score -= 110; // Rifles don't waste magazines plinking MBT front glacis when infantry are near
@@ -5397,7 +5432,7 @@ function updateUnitCombat(state, unit) {
   if (!target) {
     // Return turret gently toward hull forward when out of combat
     if (unit.isVehicle) {
-      unit.turretYaw = rotateToward(unit.turretYaw, unit.hullYaw, (def.turretTraverse || 1.4) * 0.7 * SIM_DT);
+      unit.turretYaw = rotateToward(unit.turretYaw, unit.hullYaw, (def.turretTraverse || 1.4) * 0.7 * SIM_DT * (componentInfo(unit)?.traverse ?? 1));
     }
     return;
   }
@@ -5430,7 +5465,7 @@ function updateUnitCombat(state, unit) {
     unit.aimReadyTick = state.tick + Math.ceil((delay + turn + shift) * SIM_TICK_RATE);
   }
   if (unit.isVehicle) {
-    unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT);
+    unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT * (componentInfo(unit)?.traverse ?? 1));
     if (!unit.immobilized && unit.speed < 0.25) {
       // Stationary tanks subtly angle frontal armor toward heavy threats
       if (target.isVehicle || target.modelKey === 'atgm') {
@@ -5474,14 +5509,20 @@ function updateUnitCombat(state, unit) {
 
   // 1. Guided ATGM Launch (Spear-2 / Rubezh / BMP-9 ATGM against enemy vehicles)
   const condition=unit.isVehicle && vehicleCondition(unit);
-  const reloadFactor=condition==='critical' ? 1.4 : condition==='damaged' ? 1.15 : 1;
+  const hullReload=condition==='critical' ? 1.4 : condition==='damaged' ? 1.15 : 1;
+  const fault=componentInfo(unit);
+  const reloadFactor=Math.max(hullReload,fault?.reload ?? 1);
   if (
     target.isVehicle &&
     unit.atgmAmmo > 0 &&
     unit.atgmCooldown <= 0 &&
     dist >= 32 &&
     dist <= (def.atgmRange || 285) &&
-    (unit.isVehicle || unit.speed < 0.3)
+    (unit.isVehicle || unit.speed < 0.3) &&
+    (!(state.missileVersion>=2) || (
+      unit.moraleState!=='Pinned' && unit.suppression<70 &&
+      (unit.fireOrder?.targetUnitId===target.id || unit.targetUnitId===target.id || !coveredByMissile(state,unit,target))
+    ))
   ) {
     unit.atgmAmmo -= 1;
     unit.atgmCooldown = 6.5 * reloadFactor;
@@ -5511,6 +5552,7 @@ function updateUnitCombat(state, unit) {
       penMm: def.atgmPen || 700,
       damage: def.atgmDamage || 125,
       launchRange: dist,
+      ...(state.missileVersion>=2 ? {launchTick:state.tick} : {}),
       topAttack: Boolean(def.topAttack),
       ttl: Math.ceil((dist / speed + 1.5) * SIM_TICK_RATE)
     });
@@ -5604,7 +5646,7 @@ function updateUnitCombat(state, unit) {
       } else {
         if (!unit.coaxAmmo || state.tick<(unit.coaxReadyTick || 0)) return;
         unit.coaxAmmo--;
-        unit.coaxReadyTick=state.tick+Math.ceil(1.1*reloadFactor*SIM_TICK_RATE);
+        unit.coaxReadyTick=state.tick+Math.ceil(1.1*Math.max(hullReload,fault?.secondary ?? 1)*SIM_TICK_RATE);
       }
       unit.firingRevealTicks = Math.max(unit.firingRevealTicks,SIM_TICK_RATE * 2);
       recordShots(state,unit,target,3);
@@ -5870,6 +5912,43 @@ function updateUnitCombat(state, unit) {
   } else applyInfantryDamage(state, target, rawDmg, supp, unit);
 }
 
+function missileNotice(state,p,target,type) {
+  const dx=p.x-target.x, dz=p.z-target.z;
+  state.events.push({type,unitId:target.id,faction:target.faction,projectileId:p.id,
+    x:target.x,y:target.y,z:target.z,bearing:Math.atan2(dx,dz),
+    eta:Math.hypot(dx,dz,p.y-target.y-1.5)/p.speed,
+    smokeReady:target.smokeCharges>0 && target.smokeCooldown<=0});
+}
+
+function advanceMissile(state,p,target) {
+  const shooter=state.units.find(u=>u.id===p.attackerId);
+  const wasLost=p.guidanceLost;
+  // A shared sighting of the launcher gives early notice. A hidden launch
+  // is only detected by an alert crew with a view of the approaching round.
+  if (target && !p.warned && !target.isConvoy && state.tick>p.launchTick &&
+      (hasContact(target.faction,shooter) || (!target.stunnedTicks &&
+        dist2D(p.x,p.z,target.x,target.z)<=120*(componentInfo(target)?.sight ?? 1) && hasClearShot(state,target,p)))) {
+    p.warned=true;
+    missileNotice(state,p,target,'MISSILE_WARNING');
+  }
+  const impact=stepMissile(state,p,target,shooter,SIM_DT);
+  if (!impact) {
+    if (target && p.warned && p.guidanceLost && !wasLost && !p.lossReported) {
+      missileNotice(state,p,target,'GUIDANCE_LOST');
+      p.lossReported=true;
+    }
+    return false;
+  }
+  const hit=impact.kind==='vehicle' && target;
+  if (hit) {
+    applyVehicleHit(state,target,p.x-p.vx,p.z-p.vz,p.penMm,p.damage,true,shooter,p.topAttack);
+    target.missileReviewUntil=state.tick+Math.ceil(1.25*SIM_TICK_RATE);
+  }
+  state.events.push({type:'EXPLOSION',kind:hit?'atgm_hit':'atgm_miss',faction:p.faction,
+    x:impact.x,y:impact.y,z:impact.z,radius:hit?6.5:5.5,intensity:hit?1.1:.85,caliberMm:hit?130:100});
+  return true;
+}
+
 function stepProjectiles(state) {
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const p = state.projectiles[i];
@@ -5888,6 +5967,10 @@ function stepProjectiles(state) {
       ? state.units.find((u) => u.id === p.targetUnitId && u.alive)
       : null;
 
+    if (p.kind==='atgm' && state.missileVersion>=2) {
+      if (advanceMissile(state,p,target)) state.projectiles.splice(i,1);
+      continue;
+    }
     if (p.kind === 'atgm' && target) {
       // Smooth SACLOS laser/wire guidance toward moving tank
       const tx = target.x;
@@ -6161,13 +6244,14 @@ export function repairEstimate(crew,target) {
   const tracks = target.immobilized ? TRACK_STEPS - (target.trackService || 0) : 0;
   // Reserve one part per remaining track step, even on a near-empty kit.
   const hull = Math.min(crew.repairParts,Math.max(0,fieldLimit(target)-target.hp));
-  const steps = tracks || Math.ceil(hull/HULL_PER_SERVICE);
+  const component=componentSteps(target);
+  const steps = tracks || Math.max(component,Math.ceil(hull/HULL_PER_SERVICE));
   // Only one section can work from a distance while the rest are firing.
   // Getting beside the hull or holding fire frees the entire crew.
   const covering = !tracks && !!(crew.autoTargetId || crew.fireOrder) && !crew.holdFire &&
     dist2D(crew.x,crew.z,target.x,target.z)>HANDS_ON_RANGE;
-  return { tracks, covering, seconds:covering ? steps : Math.ceil(steps*SERVICE_INTERVAL/SIM_TICK_RATE),
-    short:tracks>crew.repairParts, limited:hull<fieldLimit(target)-target.hp };
+  return { tracks, ...(component ? {component} : {}), covering, seconds:covering ? steps : Math.ceil(steps*SERVICE_INTERVAL/SIM_TICK_RATE),
+    short:(tracks || component)>crew.repairParts, limited:hull<fieldLimit(target)-target.hp };
 }
 
 // Crews beside a hull can work through smoke. Farther away they need
@@ -6179,7 +6263,7 @@ function serviceArmor(state, crew) {
   let target = null, best = Infinity;
   for (const u of state.units) {
     if (!u.alive || !u.isVehicle || u.faction !== crew.faction || u.speed > .1 ||
-        (!u.immobilized && u.hp >= fieldLimit(u)) || u.waypoints.length) continue;
+        (!u.immobilized && !u.damagedComponent && u.hp >= fieldLimit(u)) || u.waypoints.length) continue;
     const range = dist2D(u.x, u.z, crew.x, crew.z);
     const score = range + (u.immobilized ? 0 : 15);
     if (range>14 || score>=best) continue;
@@ -6193,10 +6277,16 @@ function serviceArmor(state, crew) {
   crew.repairingId = target.id;
   const {tracks,covering} = repairEstimate(crew,target);
   if (covering && state.tick % SIM_TICK_RATE) return;
-  const available = tracks ? Math.max(1,crew.repairParts-tracks+1) : crew.repairParts;
+  const service = tracks || componentSteps(target);
+  const available = service ? Math.max(1,crew.repairParts-service+1) : crew.repairParts;
   const restored = Math.min(HULL_PER_SERVICE,available,Math.max(0,fieldLimit(target)-target.hp));
   target.hp += restored;
-  crew.repairParts -= Math.max(tracks ? 1 : 0,restored);
+  crew.repairParts -= Math.max(service ? 1 : 0,restored);
+  if (!tracks && target.damagedComponent) {
+    const component=serviceComponent(target);
+    if (component) state.events.push({type:'COMPONENT_RESTORED',unitId:target.id,faction:target.faction,
+      component,x:target.x,y:target.y,z:target.z});
+  }
   if (tracks) target.trackService=(target.trackService || 0)+1;
   if (target.trackService >= TRACK_STEPS) {
     target.trackService=0;
@@ -6428,12 +6518,27 @@ export function computeStateHash(state) {
       mixInt(u.fireOrder?.roundsLeft || 0);
       mixInt(u.fireOrder?.orderType === 'SMOKE_FIRE' ? 1 : 0);
     }
+    if (u.damagedComponent) {
+      mixInt(16200+componentInfo(u).code);
+      mixInt(u.componentService || 0);
+    }
+    if (u.missileReviewUntil>state.tick) mixInt(u.missileReviewUntil);
     if (u.trackService) mixInt(15000+u.trackService);
     if (u.variant === 'engineer') mixInt(Math.round(u.repairParts * 10));
   }
 
   for (const prop of state.props) if (prop.kind==='crates') mixInt(prop.ammoRemaining);
   for (const p of state.projectiles) {
+    if (p.kind==='atgm' && state.missileVersion>=2) {
+      mixInt(p.launchTick);
+      mixInt(p.guidance?.broken ? 1 : 0);
+      mixInt(Math.round((p.guidance?.blind || 0)*SIM_TICK_RATE));
+      mixInt(Number(p.targetUnitId?.split('_').at(-1)) || 0);
+      for (const value of [p.x,p.y,p.z,p.vx,p.vy,p.vz]) mixInt(Math.round(value*100));
+      mixInt(p.warned ? 1 : 0);
+      mixInt(p.guidanceLost ? 1 : 0);
+      continue;
+    }
     if (p.kind === 'grenade') {
       mixInt(7414);
       mixInt(Number(p.attackerId.split('_').pop()));

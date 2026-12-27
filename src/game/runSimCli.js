@@ -227,12 +227,18 @@ async function runHeadlessSuite(battleCount = 100) {
       if (scenMod.mapId === 'siversk') {
         // Occupants can now switch windows automatically. Keep the previous
         // game available to tapes recorded before the garrison version flag.
-        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1});
+        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1,missileVersion:1});
         delete legacy.replayJson.initialOpts.garrisonVersion;
         const previous = stepReplayPlayback(legacy.replayJson,legacy.state.tick);
         assert(legacy.hash==='0xC0F4F4D9' && computeStateHash(previous)===legacy.hash,
           `Legacy Siversk garrison replay changed: ${legacy.hash}`);
-        assert(runA.hash==='0x4E28EECF', `Siversk perimeter watch changed: ${runA.hash}`);
+        // Tapes recorded before guidance was versioned still fly the original
+        // perfect pursuit trajectories and do not roll component faults.
+        const perimeter=runSingleBattle(testSeed,true,{missileVersion:1});
+        delete perimeter.replayJson.initialOpts.missileVersion;
+        assert(perimeter.hash==='0x4E28EECF' &&
+          computeStateHash(stepReplayPlayback(perimeter.replayJson,perimeter.state.tick))===perimeter.hash,
+          `Siversk perimeter replay changed: ${perimeter.hash}`);
       }
       var sampleReplayBytes = replayBytes;
       var sampleDeterministicHash = runA.hash;
