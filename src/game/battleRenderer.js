@@ -65,6 +65,9 @@ import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
   disposeSoldierRig, disposeRoleKitCache
 } from './soldierRig.js';
+import {
+  batchStaticProps, freezeStaticMatrices, prepareCanopyMeshes, setCanopyFade, precompileSceneAsync
+} from './renderBatching.js';
 
 const hasRiver = !isOrchard && !isAxle;
 const hasSiverskRiver = hasRiver && !isLaurelGate;
@@ -576,6 +579,10 @@ export class BattleRenderer {
     this._onWindowResize = () => this.resize();
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', this._onWindowResize);
+    }
+
+    if (this.isWebGL) {
+      precompileSceneAsync(this.renderer, this.scene, this.activeCamera);
     }
 
     this._lastTime = performance.now();
@@ -2310,6 +2317,8 @@ export class BattleRenderer {
             }
             clone.position.y = c.deckY - deckMaxY;
             grp.add(clone);
+            freezeStaticMatrices(grp);
+            this._shadowCache?.invalidate?.();
             this._redraw = true;
           })
           .catch(() => {});
@@ -2416,6 +2425,8 @@ export class BattleRenderer {
           cap.castShadow = cap.receiveShadow = true;
           this.bridgeGroup.add(pier, cap);
         }
+        freezeStaticMatrices(this.bridgeGroup);
+        this._shadowCache?.invalidate?.();
       })
       .catch(() => {
         // Keep clean procedural bridge fallback
@@ -2644,6 +2655,9 @@ export class BattleRenderer {
         dressEarthworks(this.worldGroup);
         buildHedgerows(this._woodlandKit, this.worldGroup);
       }
+      for (const screen of this._woodlandScreens || []) {
+        prepareCanopyMeshes(screen.canopyMeshes);
+      }
     }
 
     // 1. Buildings (with automatic roof cutaway & rubble hot-swapping!)
@@ -2677,6 +2691,15 @@ export class BattleRenderer {
       if (!this._vlRecords.has(vl.id)) {
         this._createVlRecord(vl, idx);
       }
+    }
+
+    // Freeze immutable static scene subtrees (world terrain/dressing, forests, props)
+    // while keeping animated surfaces/rotors and async bridge/building subtrees unfrozen.
+    const freezeExcludes = [this.waterMesh, this.bridgeGroup, this._millRotor, this._waterWheel].filter(Boolean);
+    freezeStaticMatrices(this.worldGroup, { exclude: freezeExcludes });
+    freezeStaticMatrices(this.forestsGroup);
+    if (!this._propBatchHandle && this._propRecords.size > 0) {
+      this._schedulePropBatching();
     }
   }
 
@@ -3639,23 +3662,42 @@ export class BattleRenderer {
       if (isLaurelGate) this._buildLaurelGateForest(group, f, rec.canopyMeshes);
       else buildWoodland(this._woodlandKit, group, f, rec.canopyMeshes);
     }
+    prepareCanopyMeshes(rec.canopyMeshes);
     this._forestRecords.set(f.id, rec);
   }
 
   _setForestCanopyFade(rec, fade, force = false) {
     if (!force && rec.faded === fade) return;
     rec.faded = fade;
-    for (const mesh of rec.canopyMeshes) {
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if (!m) continue;
-        m.transparent = fade;
-        m.opacity = fade ? .052 : 1;
-        m.alphaTest = fade ? .019 : .36;
-        m.depthWrite = !fade;
-        m.needsUpdate = true;
-      }
-      mesh.castShadow = !fade;
+    setCanopyFade(rec.canopyMeshes, fade);
+    this._shadowCache?.invalidate?.();
+  }
+
+  _schedulePropBatching() {
+    if (this._propBatchPending || this._disposed) return;
+    this._propBatchPending = true;
+    Promise.resolve().then(() => {
+      this._propBatchPending = false;
+      if (this._disposed) return;
+      this._rebuildPropBatches();
+    });
+  }
+
+  _rebuildPropBatches() {
+    if (this._propBatchHandle) {
+      this._propBatchHandle.dispose();
+      this._propBatchHandle = null;
+    }
+    if (!this._propRecords.size) return;
+    this._propBatchHandle = batchStaticProps(this.propsGroup, {
+      sourceRoots: this._propRecords.values(),
+      camHeight: this.camHeight
+    });
+    freezeStaticMatrices(this.propsGroup);
+    this._shadowCache?.invalidate?.();
+    this._redraw = true;
+    if (this.isWebGL && this.activeCamera) {
+      precompileSceneAsync(this.renderer, this.scene, this.activeCamera);
     }
   }
 
@@ -3666,6 +3708,7 @@ export class BattleRenderer {
     const y = getSurfaceY(p.x, p.z);
     group.position.set(p.x, y, p.z);
     group.rotation.y = p.rotY || 0;
+    group.userData.propKind = p.kind;
     this.propsGroup.add(group);
     this._propRecords.set(p.id, group);
 
@@ -3698,6 +3741,7 @@ export class BattleRenderer {
             (this._supplyStacks ??= []).push(group);
             updatePropDetail(group,this.camHeight);
           }
+          this._schedulePropBatching();
         })
         .catch(() => {});
     }
@@ -8130,6 +8174,10 @@ export class BattleRenderer {
     this.orthoCamera.right = frustumH * 0.5 * aspect;
     this.orthoCamera.updateProjectionMatrix();
 
+    if (this._propBatchHandle?.updateForCameraHeight(this.camHeight)) {
+      this._shadowCache?.invalidate?.();
+    }
+
     this._updateShadowFrustum();
   }
 
@@ -8287,7 +8335,7 @@ export class BattleRenderer {
       this._updateFogOfWarTexture();
     }
 
-    if (this._supplyStacks && this.camHeight!==this._lastDetailHeight) {
+    if (!this._propBatchHandle && this._supplyStacks && this.camHeight!==this._lastDetailHeight) {
       for (const stack of this._supplyStacks) updatePropDetail(stack,this.camHeight);
       this._lastDetailHeight=this.camHeight;
     }
@@ -8759,6 +8807,15 @@ export class BattleRenderer {
     if (this._shadowCache) {
       this._shadowCache.dispose();
       this._shadowCache = null;
+    }
+    if (this._propBatchHandle) {
+      this._propBatchHandle.dispose();
+      this._propBatchHandle = null;
+    }
+    if (this._propRecords) {
+      for (const grp of this._propRecords.values()) {
+        if (!grp.parent) this._disposeTree(grp, true);
+      }
     }
 
     while (this.vfxItems.length) {
