@@ -387,3 +387,64 @@ test('chalet roofs, the croft and stable retain fitted, individually readable pr
   assert.notEqual(roofCount('bldg_shepherd'),roofCount('bldg_orchard'));
   assert.notEqual(roofCount('bldg_stables'),roofCount('bldg_south'));
 });
+
+test('regional roofs retain the six PBR slots and stay within each map’s exterior budget',async()=>{
+  const {Box3}=await import('three');
+  const {buildings:orchard}=require('./orchardData.js');
+  // 51087b5 exterior totals, including fallback houses and pre-damaged
+  // plots. Keep draw counts flat and cap the extra triangles at five percent.
+  const maps=[
+    [INITIAL_BUILDINGS,siverskCottage,151,233303],
+    [orchard,villageHouse,77,132482],
+    [axle,villageHouse,173,293282],
+    [laurel,villageHouse,121,199766]
+  ];
+  const stations=[];
+  for(const [buildings,build,draws,budget] of maps) {
+    const forms=new Set();
+    let calls=0,triangles=0;
+    for(const b of buildings.filter(b=>b.kind==='house')) {
+      const model=build(b);
+      const box=new Box3().setFromObject(model);
+      if(b.id==='bldg_station') stations.push(model.userData.roofForm);
+      if(model.userData.roofForm) forms.add(model.userData.roofForm);
+      assert.ok(box.min.x>=-b.width/2-.65 && box.max.x<=b.width/2+.65,b.id);
+      assert.ok(box.min.z>=-b.depth/2-.65 && box.max.z<=b.depth/2+1.8,b.id);
+      assert.ok(box.max.y<=b.height+(b.id==='bldg_square'?2.4:2),b.id);
+      const names=new Set();
+      model.traverse(m=>{
+        if(!m.isMesh)return;
+        assert.ok(!Array.isArray(m.material) && !names.has(m.name),b.id);
+        names.add(m.name);
+        assert.ok(m.userData.privateModel && m.material.vertexColors,b.id);
+        calls++;
+      });
+      assert.ok(names.size<=(build===villageHouse?6:7),b.id);
+      triangles+=surfaces(model);
+    }
+    assert.ok(forms.size>=3);
+    assert.ok(calls<=draws && triangles<=budget*1.05,JSON.stringify({calls,triangles,draws,budget}));
+  }
+  assert.deepEqual(stations,['loft','monitor']);
+});
+
+test('foundation wear follows the rotated porch while road channels and plot order stay independent',()=>{
+  const {bakeHousePlots}=require('./housePlots.js');
+  const bounds={minX:-22,minZ:-22,width:44,depth:44};
+  const cottage={id:'bldg_farm',kind:'house',x:.5,z:.5,width:14,depth:6,rotY:Math.PI/2};
+  const neighbour={...cottage,x:18.5,rotY:-.82};
+  const mask=buildings=>{
+    const data=new Uint8Array(44*44*4).fill(255);
+    for(let i=0;i<data.length;i+=4)data.set([45,128,202],i);
+    bakeHousePlots(data,bounds,buildings,[{x1:-13,z1:-3,x2:-13,z2:4}]);
+    for(let i=0;i<data.length;i+=4)assert.ok(data[i]===45&&data[i+1]===128&&data[i+2]===202);
+    return data;
+  };
+  const data=mask([cottage]);
+  const sample=(x,z)=>data[((z+22)*44+x+22)*4+3];
+  assert.equal(sample(0,6),0);
+  assert.ok(sample(6,0)>65);
+  assert.ok(sample(-8,0)<sample(8,0)*.6);
+  assert.equal(sample(-16,0),255);
+  assert.deepEqual(mask([cottage,neighbour]),mask([neighbour,cottage]));
+});

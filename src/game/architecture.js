@@ -91,14 +91,19 @@ function dressCottage(model,b,cross) {
   const x=-side*(cross?D:W)*.26,z=-(cross?W:D)*.49,y=H+z*Math.tan(pitch);
   const patch=(color,x,y,z,w,h,d,pitch=0)=>box(color,cross?z:x,y,cross?-x:z,w,h,d,cross?Math.PI/2:0,pitch);
   // A folded patch on the back slope with side seams and a rain cap.
-  for(let j=-1;j<=1;j++) {
+  // A ventilated clerestory already exhausts at the ridge. Older repairs
+  // on the side streets keep the folded sheets without a second flue.
+  const hasVent=model.userData.roofForm==='monitor';
+  for(let j=-1;j<=(hasVent?0:1);j++) {
     patch(j===0?steel:zinc,x+j*.53,y+.115,z,.52,.052,1.88,-pitch);
     patch(tar,x+j*.53-.24,y+.15,z,.034,.054,1.88,-pitch);
   }
-  patch(tar,x,y+.61,z,.35,1.14,.35);
-  patch(zinc,x,y+1.2,z,.45,.09,.45);
-  patch(steel,x,y+1.46,z,.22,.47,.22);
-  patch(tar,x,y+1.69,z,.56,.087,.56);
+  if(!hasVent && seed%4!==0) {
+    patch(tar,x,y+.61,z,.35,1.14,.35);
+    patch(zinc,x,y+1.2,z,.45,.09,.45);
+    patch(steel,x,y+1.46,z,.22,.47,.22);
+    patch(tar,x,y+1.69,z,.56,.087,.56);
+  }
   const step=(b.width-.74)/(W>=6.4?5:3);
   for(const s of [-1,1]) {
     const bay=s*step;

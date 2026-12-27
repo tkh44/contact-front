@@ -53,6 +53,7 @@ import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
 import { buildGristmill } from './laurelGristmill.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
+import { bakeHousePlots } from './housePlots.js';
 import { fieldMap, harvestShader, clearTreeMargins } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
@@ -1333,21 +1334,7 @@ export class BattleRenderer {
         }
       }
     }
-    // The spare channel stores distance from foundations. Keep contact darkening
-    // around the footprint when the standing building changes to a rubble pile.
-    for (const b of MapData.INITIAL_BUILDINGS) {
-      const rx = b.width * 0.5;
-      const rz = b.depth * 0.5;
-      for (let z = Math.floor(b.z - rz) - 10; z < b.z + rz + 10; z++) {
-        for (let x = Math.floor(b.x - rx) - 10; x < b.x + rx + 10; x++) {
-          if (x < minX || x >= minX + width || z < minZ || z >= minZ + depth) continue;
-          const dx = Math.max(0, Math.abs(x + 0.5 - b.x) - rx);
-          const dz = Math.max(0, Math.abs(z + 0.5 - b.z) - rz);
-          const i = ((z - minZ) * width + x - minX) * 4 + 3;
-          data[i] = Math.min(data[i], Math.round(Math.sqrt(dx * dx + dz * dz) * 25.5));
-        }
-      }
-    }
+    bakeHousePlots(data, bounds, MapData.INITIAL_BUILDINGS, MapData.ROAD_SEGMENTS);
     const mask = new THREE.DataTexture(data, width, depth, THREE.RGBAFormat);
     mask.minFilter = mask.magFilter = THREE.LinearFilter;
     mask.needsUpdate = true;
@@ -1907,9 +1894,27 @@ export class BattleRenderer {
           ` : ''}
           vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
           colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);
+          // Rain scours the dripline. Foot traffic exposes lighter aggregate
+          // between the stoop and the lane. Let turf close over the outer
+          // edges in ragged patches and keep road paint and riverbanks clear.
+          float plotWear = 0.;
+          if (network.a < .99) {
+            float apron = network.a + wear*.123 + (microN-.5)*.061;
+            float stones = smoothstep(.33,.79,microN+.19*wear);
+            float broken = smoothstep(.17,.58,apron);
+            float turf = smoothstep(.28,.58,apron+.22*(macroN-.5)+.18*wear);
+            vec3 screenings = mix(texMud * vec3(.86,.82,.76),texCobble*1.12,urban*.49+.19);
+            vec3 fines = mix(vec3(.161,.124,.088),vec3(.224,.193,.146),stones) * grain;
+            vec3 packed = mix(screenings,fines,.62+.16*stones);
+            vec3 weeds = mix(meadow*grain*.83,texForest*.79,.39);
+            float clear = (1.-bank)*(1.-smoothstep(.04,.18,1.-vNormalY));
+            plotWear = (1.-smoothstep(.24,.56,apron)) * clear;
+            float margin = (1.-smoothstep(.25,.68,apron)) * clear;
+            base = mix(base,mix(packed,weeds,turf),margin*(.86-.38*broken));
+          }
           vec3 blended = mix(mix(mix(base, colMud, trail), colCobble, cobble), colAsphalt, road);
           ${isLaurelGate ? 'blended = mix(blended, colBank * (.76 + .31 * chipsMask), vGroundDetail.x);' : ''}
-          blended *= mix(0.39, 1.0, smoothstep(0.0, 0.47, network.a));
+          blended *= mix(0.39, 1.0, smoothstep(0.0, 0.215, network.a));
           ${isAxle ? `
             float blast = vBiomeB.y;
             float ash = smoothstep(.15,.88,blast+blast*(.91*wear+.41*(macroN-.5)));
@@ -1920,7 +1925,7 @@ export class BattleRenderer {
           blended *= mix(vec3(.73,.79,.84), vec3(1.10,1.055,.99), smoothstep(.17,.82,shade));
 
           vec3 nrBase = mix(nrForest, nrAsphalt, urban);
-          nrBase = mix(nrBase, nrMud, max(bank, trail));
+          nrBase = mix(nrBase, nrMud, max(max(bank, trail), plotWear));
           vec3 nr = mix(mix(nrBase, nrCobble, cobble), nrAsphalt, road);
           vec2 pbrNormalXZ = (nr.xy * 2.0 - 1.0) * mix(0.59, .75, cobble);
           float wet = ${isLaurelGate ? 'max(bank * 0.82, rut * trail)' : 'max(bank * (1.0 - smoothstep(0.04, 0.5, vWorldPos.y)), rut * trail)'};

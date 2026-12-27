@@ -1,6 +1,7 @@
 // Two-storey exteriors dimensioned to the garrison footprint. Bake surfaces
 // by material, sharing the six physical texture sets of the original cottage.
 import * as THREE from 'three';
+import { roofProfile, regionalRoof } from './regionalHomes.js';
 import { motorCourt } from './motorCourt.js';
 
 const types = {
@@ -95,7 +96,7 @@ function stableFront({box,rail},W,D,high) {
 function timberPorch({box,rail},D,half,roof,paint) {
   for(const s of [-1,1]) {
     for(const x of [s*half,s*1.61]) {
-      box('wood',paint,x,1.65,D+1.29,.2,2.36,.22);
+      box('wood',paint,x,1.58,D+1.29,.2,2.22,.22);
       box('cast',chalk,x,.27,D+1.29,.43,.72,.42);
       rail('wood',oak,v(x,1.98,D+1.29),v(x-Math.sign(x)*.59,2.69,D+1.29),.14);
     }
@@ -116,7 +117,7 @@ export function villageHouse(b) {
     town_shop_w1:[tile,0,oak,[1.12,.89,.58],1]
   }[id];
   const chalet={
-    town_chalet_n1:[honey,1.34,oak,[1.04,.86,.67],2],
+    town_chalet_n1:[copper,1.34,oak,[.94,.76,.58],0],
     town_chalet_w2:[slate,0,oak,[.86,.72,.57],0],
     town_cabin_e1:[copper,3.15,green,cream,1]
   }[id];
@@ -133,7 +134,28 @@ export function villageHouse(b) {
     stables:[zinc,0,oak,[.52,.195,.135],0],
     pear:[copper,1.8,oak,chalk,1]
   }[id];
-  const [roof,hip,paint,lime,dormers]=shopfront || chalet || frontage || styles[type];
+  // Local finishes distinguish the park's cedar and painted metal from
+  // the clay pantiles of the vale and weathered slate in the canal parish.
+  const local={
+    town_river_inn:[slate,1.8,green,[.91,.73,.57],0],
+    hq_ranger_annex:[copper,1.56,green,[.75,.7,.58],0],
+    park_gatehouse:[copper,1.31,green,[.99,.9,.73],0],
+    ravine_watch_cabin:[zinc,0,oak,[.72,.55,.39],0],
+    bypass_overlook_post:[blue,1.64,navy,[.86,.95,.9],0],
+    hq_motor_pool:[zinc,0,green,chalk,0],
+    porter:[sienna,1.31,green,[1.03,.98,.75],0],
+    rectory:[slate,2.1,navy,[1.04,1.01,.83],0],
+    vestry:[sienna,3.62,oak,[1.12,1.03,.92],0],
+    apothecary:[tile,2.35,green,cream,0],
+    smithy:[slate,0,oak,[.72,.7,.63],0],
+    gatehouse:[copper,2.71,navy,[.91,1.03,.87],0],
+    south:[sienna,1.49,red,[.94,.86,.74],0]
+  }[id];
+  const [roof,hip,paint,lime,dormers]=local || shopfront || chalet || frontage || styles[type];
+  // The orchard weigh station and Axle freight office share a simulation id.
+  const profile=roofProfile(id==='station' && !b.style ? 'vale_station' : id);
+  const park=/^(town_|park_|parkway_|bypass_|gorge_|ravine_|hq_|riverfront_)/.test(id);
+  const gallery=['town_river_inn','hq_ranger_annex','ravine_watch_cabin','porter','rectory','house_stock'].includes(id);
   const tiled=roof===tile || roof===sienna || roof===honey;
   const timber=['mill','lodge','croft','garden','dovecote'].includes(type);
   const masonry=id==='stables'||['post','depot','station','baker','cider'].includes(type);
@@ -267,7 +289,8 @@ export function villageHouse(b) {
   box(surface,tint(roof,1.18),0,high+.075,0,2*R+.17,.18,.24);
   // Front dormers and flashed chimney stacks give landmarks a distinct
   // silhouette at the normal overhead play distance.
-  for(let i=0;i<dormers;i++){
+  if(profile) regionalRoof(kit,profile,high,D,paint);
+  else for(let i=0;i<dormers;i++){
     const x=(i-(dormers-1)*.5)*W*.85,z=D*.66,y=high-.39;
     box('wood',paint,x,y-.52,z-1.03,2.18,1.12,2.13);
     box('glass',chalk,x,y-.48,z+.07,1.6,.83,.09);
@@ -280,8 +303,18 @@ export function villageHouse(b) {
     face('wood',paint,v(x-1.1,y,z),v(x+1.1,y,z),v(x,y+.51,z),v(x,y+.51,z));
   }
   if(id==='stables') return kit.finish();
-  for(const s of type==='baker'||type==='post'?[-1,1]:[1]){
-    const x=(type==='post' ? .52:.62)*s*W, z=-D*.32, h=high+.62+(type==='baker' ? .54:0);
+  const stacks=type==='baker'||type==='post' ? [-1,1] : [profile?.[2]>0||id==='town_river_inn'?-1:1];
+  for(const s of stacks){
+    const x=(profile ? .69:type==='post' ? .52:.62)*s*W, z=-D*(profile ? .49:.32);
+    const h=high+(park ? .39:.62)+(type==='baker' ? .54:0);
+    if(park && !shopfront) {
+      // Broad fieldstone stacks with a slate rain hood.
+      box('cast',iron,x,h-1.52,z,1.16,3,.94);
+      for(let i=0;i<7;i++)box('cast',tint(iron,i%2?1.82:1.46),x,h-.18-i*.224,z,1.21,.202,1.02);
+      for(const dir of [-1,1])box('cast',iron,x+dir*.46,h+.073,z,.14,.23,.73);
+      box('roof',slate,x,h+.24,z,1.39,.126,1.27);
+      continue;
+    }
     box('brick',chalk,x,h-1.51,z,.88,3,.78);
     for (const [y,w] of [[-.37,.96],[-.17,1.05],[-.04,1.15]]) box('cast',chalk,x,h+y,z,w,.14,w-.12);
     for (const t of [-1,1]){
@@ -289,9 +322,55 @@ export function villageHouse(b) {
       box('cast',dark,x+t*.24,h+.401,z,.28,.02,.29);
     }
   }
+  // Split-face stone bases and deep skirting on raised ranger buildings.
+  // Follow the existing foundation below grade at sloped doorways.
+  if(park || gallery) {
+    for(const s of [-1,1]) {
+      const n=Math.ceil(W/1.32), unit=(W-1.47)/n;
+      for(let j=0;j<n;j++)box('cast',tint(iron,1.22+rand()*.72),s*(1.47+(j+.5)*unit),-.083,D+.075,unit-.028,.74,.19);
+    }
+  }
+  // Low herb beds beside farmhouse steps. Keep paths open, and draw
+  // leaves and blooms as sloped faces in the same timber texture batch.
+  const garden=['dovecote','orchard','garden','apiary','apothecary','cottage','pear','nursery','house_green','house_gardens','house_nb_east'].includes(id);
+  if(garden) {
+    const bedWidth=W-2.96;
+    for(const s of [-1,1]) {
+      const bx=s*(W-.83-bedWidth*.5),bz=D+.79;
+      box('wood',dark,bx,-.024,bz,bedWidth,.61,.93);
+      box('wood',tint(oak,1.56),bx,.14,bz+.47,bedWidth+.05,.39,.118);
+      for(const t of [-1,1])box('wood',oak,bx+t*bedWidth*.5,.16,bz,.122,.49,1.09);
+      for(let j=0;j<17;j++) {
+        const x=bx+(j/17-.47)*bedWidth,z=bz+(rand()-.5)*.53,h=.43+.43*rand();
+        const leaf=tint([.21,.44,.102],.57+rand()*.67);
+        const angle=rand()*Math.PI,dx=Math.cos(angle)*.23,dz=Math.sin(angle)*.23;
+        for(const t of [-1,1]) {
+          const q=v(x+t*dx,h,z+t*dz);
+          face('wood',leaf,v(x-dz,.26,z+dx),v(x+dz,.26,z-dx),q,q);
+          face('wood',leaf,v(x+dz,.26,z-dx),v(x-dz,.26,z+dx),q,q);
+        }
+        if(rand()<.41)box('wood',s>0?[1.92,1.27,.27]:[1.74,.22,.09],x+dx,h-.04,z+dz,.13,.12,.14,j);
+      }
+    }
+  }
   // Street-level fittings are kept shallow to preserve vehicle clearance.
-  for(let i=0;i<3;i++) box('cast',chalk,0,.06+i*.138,D+.87-i*.32,2.78-i*.18,.18,1.02-i*.18);
-  if (chalet || id==='shepherd') {
+  for(let i=0;i<3;i++) box('cast',park?tint(iron,1.64):chalk,0,-.164+i*.199,D+.87-i*.32,2.78-i*.18,.63-i*.122,1.02-i*.18);
+  if (gallery) {
+    timberPorch(kit,D,W-.74,roof,paint);
+    // Projecting gallery with turned pickets and an open central bay.
+    for(const s of [-1,1]){
+      for(const x of [s*(W-.74),s*1.61]) {
+        box('wood',paint,x,3.95,D+1.29,.17,2.42,.18);
+        rail('wood',oak,v(x,4.42,D+1.29),v(x-s*.62,5.07,D+1.29),.136);
+      }
+      box('wood',paint,s*(W-.74),3.43,D+.67,.12,.115,1.3);
+    }
+    box('wood',paint,0,3.45,D+1.29,b.width-1.24,.14,.19);
+    box('wood',oak,0,5.07,D+1.29,b.width-1.16,.17,.19);
+    const n=Math.ceil((W-.74)/.31);
+    for(let i=1-n;i<n;i++) box('wood',i%2?cream:paint,i*(W-.74)/n,3.06,D+1.29,.105,.78,.1);
+    box('roof',roof,0,5.26,D+.78,b.width-.73,.17,1.84,0,.18);
+  } else if (chalet || id==='shepherd') {
     const half=id==='town_chalet_w2'?W-.64:id==='shepherd'?3.31:W*.67;
     timberPorch(kit,D,half,tiled?zinc:roof,paint);
   } else if (id==='square') {
