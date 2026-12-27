@@ -506,6 +506,32 @@ function lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, stateFlag
   }
 }
 
+// A flag under friendly recapture is also marked "attacked". Only alarms
+// on our own flags and contested fights call for immediate relief.
+function laurelReserveThreats(state, enemies, fallback) {
+  const [, highline, arch, shoulder, citadel] = state.vls;
+  const underAttack = vl => vl.contested || (vl.owner === 'severia' && vl.attacked);
+  if (underAttack(citadel) || enemies.some(e => e.x > 275)) {
+    return [{ lane: 'citadel', vl: citadel, urgent: true }];
+  }
+  const threats = [
+    ['ravine', shoulder], ['bypass', highline], ['center', arch]
+  ].map(([lane, vl]) => {
+    const alarm = underAttack(vl);
+    const pressure = Math.min(4, enemies.filter(e => distance(e, vl) <= vl.radius + 64).length);
+    // An active screen reinforces a local alarm or sighting. A lone smoke
+    // cloud never reveals a unit or draws the reserve away from its post.
+    const screened = (alarm || pressure > 0) && state.smokes.some(s =>
+      s.faction === 'orelia' && s.ttl > 3 * SIM_TICK_RATE && distance(s, vl) <= vl.radius + s.radius);
+    const score = (alarm ? 6 : 0) + pressure + (screened ? 4 : 0) +
+      (vl.owner === 'orelia' && pressure ? 2 : 0);
+    return { lane, vl, score, screened, alarm, urgent: alarm || pressure >= 2 };
+  });
+  threats.sort((a, b) => b.score - a.score);
+  if (!threats[0].score) return [threats.find(t => t.lane === fallback) || threats.find(t => t.lane === 'center')];
+  return threats;
+}
+
 function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyIds) {
   const faction = 'severia';
   const cmds = [];
@@ -593,52 +619,58 @@ function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyI
     busyIds.add(u.id);
   }
 
-  // Chapter 3: Triggered seed & 1 Adaptive Mobile Counterattack Reserve
+  // Redirect the relief column while still in the rear. Once engaged or
+  // committed to the last approach, let it finish the attack before retasking.
   if (bt.reserveTriggered) {
-    const reserveUnits = myUnits.filter((u) => u.isReserve && !busyIds.has(u.id) && !u.waypoints.length && u.moraleState === 'Stable');
-    if (reserveUnits.length) {
-      const citadelThreat = vl5.contested || vl5.attacked || enemies.some((e) => e.x > 275);
-      // A newly contested flank takes priority over an already lost flag.
-      // Keep moving teams on their route, then reassess at the next stop.
-      const lane = citadelThreat ? 'citadel'
-        : vl4.attacked || vl4.contested ? 'ravine'
-        : vl2.attacked || vl2.contested ? 'bypass'
-        : vl3.attacked || vl3.contested ? 'center'
-        : vl4.owner === 'orelia' && enemies.some(e => e.z > 90 && e.x > 95) ? 'ravine'
-        : bt.reserveTargetLane || 'center';
-
-      const smokeSpot = lane === 'bypass' ? { x: 256, z: -120 }
-        : lane === 'ravine' ? { x: 210, z: 118 }
-        : lane === 'citadel' ? { x: 324, z: 14 }
-        : { x: 118, z: 12 };
-      lgRequestSmoke(state, faction, allies, cmds, offmap, smokeSpot, flags);
-
-      const laneVl = lane === 'citadel' ? vl5 : lane === 'bypass' ? vl2 : lane === 'ravine' ? vl4 : vl3;
-      const laneQuiet = laneVl.owner === faction && !laneVl.contested && !laneVl.attacked;
-      for (const u of reserveUnits) {
-        let route;
-        if (lane === 'citadel') {
-          route = [{ x: 360, z: 14, objectiveId: 'vl5' }];
-        } else if (lane === 'bypass') {
-          route = u.x > 290
-            ? [{ x: 278, z: -92 }, { x: 35, z: -192, objectiveId: 'vl2' }]
-            : [{ x: 35, z: -192, objectiveId: 'vl2' }];
-        } else if (lane === 'ravine') {
-          route = u.mobility === 'wheeled'
-            ? [{ x: 175, z: 24 }]
-            : [{ x: 178, z: 54 }, { x: 135, z: 114, objectiveId: 'vl4' }];
-        } else {
-          route = u.x > 160
-            ? [{ x: 155, z: 12 }, { x: 12, z: 6, objectiveId: 'vl3' }]
-            : [{ x: 12, z: 6, objectiveId: 'vl3' }];
-        }
-        const goal = route.at(-1);
-        const holdDist = laneQuiet ? 58 : 38;
-        if (distance(u, goal) > holdDist && !controlsObjective(state, laneVl, u)) {
-          cmds.push(...lgWaypointsOrder(faction, [u.id], route, 'ATTACK_MOVE', { aiTag: 'regroup_counterattack' }));
-          busyIds.add(u.id);
-        }
+    const threats = laurelReserveThreats(state, enemies, bt.reserveTargetLane);
+    const primary = threats[0];
+    const ready = myUnits.filter(u => u.isReserve && !busyIds.has(u.id) && u.moraleState === 'Stable');
+    // Infantry can clear an obscured approach while armor covers a second,
+    // exposed attack. Stay together if the dismounts are unavailable.
+    const flank = primary.screened && ready.some(u => !u.isVehicle) &&
+      threats.find(t => t.alarm && !t.screened);
+    let screenRequested = false;
+    for (const u of ready) {
+      const next = u.isVehicle && flank ? flank : primary;
+      const { lane, vl: laneVl } = next;
+      if (u.waypoints.length) {
+        if (!next.urgent || u.order !== 'ATTACK_MOVE' || u.x <= 220 || u.autoTargetId || u.targetUnitId ||
+            state.tick - t.lastCounterTick < 20 * SIM_TICK_RATE) continue;
+        // Objective orders resolve to nearby cover, not the flag center.
+        // The wheeled ravine overwatch position is 98 m from its flag.
+        const current = threats.find(t => distance(u.waypoints.at(-1), t.vl) <= 100);
+        if (current === next || (current && next.score < current.score + 2)) continue;
       }
+      const laneQuiet = laneVl.owner === faction && !laneVl.contested && !laneVl.attacked;
+      let route;
+      if (lane === 'citadel') {
+        route = [{ x: 360, z: 14, objectiveId: 'vl5' }];
+      } else if (lane === 'bypass') {
+        route = u.x > 290
+          ? [{ x: 278, z: -92 }, { x: 35, z: -192, objectiveId: 'vl2' }]
+          : [{ x: 35, z: -192, objectiveId: 'vl2' }];
+      } else if (lane === 'ravine') {
+        route = u.mobility === 'wheeled'
+          ? [{ x: 175, z: 24 }]
+          : [{ x: 178, z: 54 }, { x: 135, z: 114, objectiveId: 'vl4' }];
+      } else {
+        route = u.x > 160
+          ? [{ x: 155, z: 12 }, { x: 12, z: 6, objectiveId: 'vl3' }]
+          : [{ x: 12, z: 6, objectiveId: 'vl3' }];
+      }
+      const goal = route.at(-1);
+      const holdDist = laneQuiet ? 58 : 38;
+      if (!u.waypoints.length && (distance(u, goal) <= holdDist || controlsObjective(state, laneVl, u))) continue;
+      if (!next.screened && !screenRequested) {
+        const smokeSpot = lane === 'bypass' ? { x: 256, z: -120 }
+          : lane === 'ravine' ? { x: 210, z: 118 }
+          : lane === 'citadel' ? { x: 324, z: 14 }
+          : { x: 118, z: 12 };
+        lgRequestSmoke(state, faction, allies, cmds, offmap, smokeSpot, flags);
+        screenRequested = true;
+      }
+      cmds.push(...lgWaypointsOrder(faction, [u.id], route, 'ATTACK_MOVE', { aiTag: 'regroup_counterattack' }));
+      busyIds.add(u.id);
     }
   }
 
@@ -665,6 +697,14 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   if (doctrine === 'frontal_charge') {
     for (const u of myUnits) {
       if (busyIds.has(u.id) || u.waypoints.length || u.moraleState === 'Pinned' || u.moraleState === 'Cowering') continue;
+      // Secure the near-side bridgehead on the approach, then rejoin the
+      // same unscreened push. No flanking maneuver or indirect support.
+      if (u.variant === 'scout' && u.x < -135 && vl1.owner !== faction) {
+        if (!controlsObjective(state, vl1, u)) {
+          cmds.push(...lgWaypointsOrder(faction, [u.id], [vl1], 'ATTACK_MOVE', { objectiveId: vl1.id }));
+        }
+        continue;
+      }
       const goal = vl3.owner !== faction ? vl3 : vl5;
       if (distance(u, goal) <= 28) continue;
       const route = u.x < -40
@@ -1198,6 +1238,7 @@ function planCommands(state, faction, opts = null) {
   // Give all planners (including objective placement and screening) the
   // same contact picture. Never read a hidden unit's position or orders.
   state = {...state, units:state.units.filter(u => u.faction === faction || isSpottedToFaction(u,faction))};
+  if (isLaurelGate && faction === 'severia') state.pendingStrikes = state.pendingStrikes.filter(s => s.faction === faction);
   const allies = state.units.filter(u => u.faction === faction && u.alive && !u.carrierId);
   const spottedEnemies = state.units.filter(u => u.faction !== faction && u.alive && !u.carrierId);
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
