@@ -4,11 +4,22 @@ const assert = require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP = 'laurelgate';
 require('./runSimCli.js');
 const { BattleRenderer } = require('./battleRenderer.js');
-const { INITIAL_FORESTS, CROSSINGS } = require('./mapData.js');
+const { INITIAL_FORESTS, CROSSINGS, MAP_BOUNDS } = require('./mapData.js');
 const { createWoodlandKit } = require('./worldModels.js');
 const { EARTHWORKS, nearEarthwork, earthworkSpots } = require('./earthworks.js');
 const { roads, trails, sampleRiver } = require('./laurelGateData.js');
 const { buildRoadSpan, buildFootbridge } = require('./laurelBridges.js');
+
+test('Smoky Motor Inn ruts meet the service loop clear of the rear windows', async () => {
+  const { Texture } = await import('three');
+  const fow = new Texture();
+  const mask = BattleRenderer.prototype._buildRoadMask.call({ _fowTexture:fow }, MAP_BOUNDS);
+  const { width, minX, minZ } = MAP_BOUNDS;
+  const rut = (x,z) => mask.image.data[((z-minZ)*width+x-minX)*4+2];
+  for (let x=-320; x<-300; x++) assert.equal(rut(x,51), 255);
+  assert.ok(rut(-301,61)<64);
+  fow.dispose();
+});
 
 test('Laurel trees leave paths, river banks, earthwork rims and fighting bays clear', async () => {
   const { Group, Matrix4 } = await import('three');

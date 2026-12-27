@@ -125,13 +125,21 @@ export function buildLaurelCheckpoint(parent, ground) {
   }
   // Galvanized double shoulder rails follow the grade, with alternating reflectors.
   function guardrail(a,b,n) {
+    const yaw=Math.atan2(a[1]-b[1],b[0]-a[0]);
     let prior;
     for(let i=0;i<=n;i++){
       const t=i/n,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,y=ground(x,z);
-      part(box,iron,x,y+.36,z,.16,1.32,.17);
-      if(i%2===0)part(box,0xf5a437,x,y+1.02,z,.19,.14,.21);
-      const here=v(x,y+.78,z);
-      if(prior)for(const h of [0,.155])beam(prior.clone().add(v(0,h,0)),here.clone().add(v(0,h,0)),.15,.155,0x9c9b8b);
+      // Distinct block-outs and a dark lower flange keep the rail from
+      // reading as a second lane stripe at the tactical camera height.
+      const end=i===0 || i===n;
+      part(box,0x43392e,x,y+.38,z,.23,1.35,.33,yaw);
+      part(box,0x605948,x,y+.82,z,.28,.31,.46,yaw);
+      if(end || i%2===0)part(box,end ? 0xd98e2c : 0xeeb95a,x,y+1.045,z,end ? .37 : .18,.16,.31,yaw);
+      const here=v(x,y+.74,z);
+      if(prior){
+        beam(prior,here,.18,.18,0x4e504b);
+        beam(prior.clone().add(v(0,.15,0)),here.clone().add(v(0,.15,0)),.12,.125,0x797b72);
+      }
       prior=here;
     }
   }

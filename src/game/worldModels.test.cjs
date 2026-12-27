@@ -242,6 +242,21 @@ test('specialist kit follows its role on both factions and never leaks into the 
   }
 });
 
+test('Siversk farm and pump approaches show wheel wear without changing vehicle terrain', async () => {
+  const { Texture } = await import('three');
+  const { MAP_BOUNDS } = require('./mapData.js');
+  const { hedgeAt } = require('./hedges.js');
+  const fow = new Texture();
+  const mask = BattleRenderer.prototype._buildRoadMask.call({ _fowTexture:fow }, MAP_BOUNDS);
+  const { width, minX, minZ } = MAP_BOUNDS;
+  for (const [x,z] of [[305,-251],[246,81],[258,84]]) {
+    assert.equal(getTerrainTypeAt(x,z), 'field');
+    assert.equal(hedgeAt(x,z,2.5), false);
+    assert.ok(mask.image.data[((z-minZ)*width+x-minX)*4+2] < 90);
+  }
+  fow.dispose();
+});
+
 test('the live farm, river and settlement use finite terrain-aligned geometry in spatial batches', () => {
   const THREE = require('three');
   const map = require('./mapData.js');
@@ -256,7 +271,9 @@ test('the live farm, river and settlement use finite terrain-aligned geometry in
   const {width, minX, minZ} = map.MAP_BOUNDS;
   for (const [x,z,,,angle,kind] of parcels) {
     const at = ((z-minZ)*width+x-minX)*4;
-    assert.equal(tex.image.data[at], 255);
+    const toTrees = Math.min(...INITIAL_FORESTS.map(f => Math.hypot(x+.5-f.x,z+.5-f.z)-f.radius));
+    if (toTrees > 17) assert.equal(tex.image.data[at], 255);
+    if (toTrees < 12) assert.ok(tex.image.data[at] < 255, 'woodland interrupts the headland');
     assert.equal(tex.image.data[at+1], Math.round(128 + Math.sin(angle)*510));
     assert.equal(tex.image.data[at+2], kind*100);
   }

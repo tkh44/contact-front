@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP = 'orchard';
 require('./runSimCli.js');
 const { BattleRenderer } = require('./battleRenderer.js');
-const { createInitialMapObjects, getTerrainTypeAt } = require('./mapData.js');
+const { createInitialMapObjects, getTerrainTypeAt, MAP_BOUNDS } = require('./mapData.js');
 const { EARTHWORKS } = require('./earthworks.js');
 const { orchardRows } = require('./farmland.js');
 const { buildWoodland, createWoodlandKit } = require('./worldModels.js');
@@ -17,6 +17,21 @@ test('Vale terrain has no bridge row or wet banks and follows the actual setup a
   renderer._initTerrainPbrTextures();
   renderer._buildTerrainAndRiver();
   assert.equal(renderer.waterMesh, undefined);
+  // Ruts pass through each existing hedge gap. They carry no speed bonus.
+  const { hedgeAt } = require('./hedges.js');
+  const { width, minX, minZ } = MAP_BOUNDS;
+  const offset = (x,z) => ((z-minZ)*width+x-minX)*4;
+  const { uFieldMap, uRoadMask } = renderer._terrainUniforms;
+  for (const [x,z] of [[266,177],[-284,-187]]) {
+    assert.equal(hedgeAt(x,z,2.5), false);
+    assert.equal(getTerrainTypeAt(x,z), 'field');
+    assert.ok(uRoadMask.value.image.data[offset(x,z)+2] < 50);
+  }
+  // A cultivated parcel straddles the Outer Windbreak. The plough must
+  // stop short of the tree line, then resume out in the working field.
+  const fields = uFieldMap.value.image.data;
+  assert.ok(fields[offset(-229,-266)] < 128);
+  assert.equal(fields[offset(-207,-266)], 255);
   const { position, aBiomeB } = renderer.terrainMesh.geometry.attributes;
   const {widthSegments:nx,heightSegments:nz,height} = renderer.terrainMesh.geometry.parameters;
   for (let i = 0; i < position.count; i++) {

@@ -358,6 +358,19 @@ function makeTree(pine) {
       }
     }
   }
+  // The outer branches leave a hollow ring around the pale leader from
+  // overhead. Cross the leader with shorter, staggered sprays at the top.
+  if (!pine) {
+    const tint = new THREE.Color(isOrchard ? 0x94ad5a : siversk ? 0xaaa477 : 0xb8a370);
+    for (let i=0; i<9; i++) {
+      const a = i*2.4 + rand()*.62;
+      const root = stem(.91 + i*.01);
+      root.x -= .64*cos(a);
+      root.z -= .64*sin(a);
+      leaves.spray(root, a, 1.89+rand()*.55, .73+rand()*.4, 1.72+rand()*.86,
+        .94+rand()*.68, tint.clone().multiplyScalar(.99+rand()*.46), .79*rand()-.39);
+    }
+  }
   return { trunk: trunk.geometry(), crown: leaves.geometry(), map: leafTexture(pine) };
 }
 
