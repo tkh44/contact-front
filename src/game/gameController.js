@@ -14,7 +14,7 @@ import { reviewPanel } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
-import { mountSupportPanel } from './supportPanel.js';
+import { mountSupportCommands } from './supportCommands.js';
 import { mortarSupport } from './fireSupport.js';
 import { forcePlanner } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
@@ -317,12 +317,6 @@ export function initPlayableGame(rootEl) {
             <button type="button" class="cmd-btn" data-cmd="POP_SMOKE" title="Pop Unit Smoke [G]">
               <span class="cmd-key">G</span><span>Smoke</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="OFFMAP_SMOKE" title="Off-Map Smoke Barrage [B]">
-              <span class="cmd-key">B</span><span id="cmd-label-smoke">Screen (0)</span>
-            </button>
-            <button type="button" class="cmd-btn is-danger" data-cmd="OFFMAP_HE" title="Off-Map HE Mortar Barrage [E]">
-              <span class="cmd-key">E</span><span id="cmd-label-he">Mortar (0)</span>
-            </button>
             <button type="button" class="cmd-btn" data-cmd="FALLBACK" title="Reverse / Tactical Fallback [R]">
               <span class="cmd-key">R</span><span>Fallback</span>
             </button>
@@ -352,7 +346,6 @@ export function initPlayableGame(rootEl) {
         <div class="game-hud-minimap hud-interactive" aria-label="Tactical Minimap">
           <div class="minimap-head">
             <button type="button" id="map-toggle" aria-expanded="false" aria-controls="game-minimap-canvas">Expand [O]</button>
-            <button type="button" id="map-support" aria-controls="fire-support-panel" hidden aria-expanded="false" title="Fire support [Shift+B]">Fire support</button>
             <button type="button" id="opening-toggle" title="Pause and plan orders for unassigned units [P]" aria-controls="orders-desk" aria-expanded="false" hidden>Plans [P]</button>
             <span>N ↑</span>
             <span id="minimap-coords">0, 0</span>
@@ -397,22 +390,13 @@ export function initPlayableGame(rootEl) {
   const aarModalEl = rootEl.querySelector('#game-aar-modal');
 
   const btnPause = rootEl.querySelector('#btn-hud-pause');
+  const updateSupportCommands = mountSupportCommands(cmdBarEl);
   equipCommands(cmdBarEl);
-  cmdBarEl.insertAdjacentHTML('beforeend', `
+  cmdBarEl.querySelector('.fire-support').insertAdjacentHTML('beforebegin', `
     <button type="button" class="cmd-btn cmd-transport" data-cmd="TRANSPORT" hidden>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 16V8h13l4 4v4h-2m-12 0h8M6 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0M9 4v6m-3-3 3 3 3-3"/></svg>
       <span class="cmd-key">N</span><span id="cmd-label-transport">Board</span>
     </button>`);
-  const supportPanel = mountSupportPanel(cmdBarEl,executeCommandAction);
-  const mapSupport = rootEl.querySelector('#map-support');
-  mapSupport.onclick = () => executeCommandAction('SUPPORT');
-  rootEl.addEventListener('pointerdown', dismissSupport, true);
-  function dismissSupport(event) {
-    if (supportPanel.isOpen() && !cmdBarEl.contains(event.target) && !mapSupport.contains(event.target)) {
-      supportPanel.close();
-      mapSupport.setAttribute('aria-expanded','false');
-    }
-  }
   const btnSlow = rootEl.querySelector('#btn-hud-slow');
   const btnSpeed1 = rootEl.querySelector('#btn-hud-speed1');
   const btnSpeed2 = rootEl.querySelector('#btn-hud-speed2');
@@ -663,7 +647,7 @@ export function initPlayableGame(rootEl) {
     const step = guideStarted ? 3 : !smoke ? 0 : !moving ? 1 : 2;
     const reserves = availableReserves(openings[0].id).length > 0;
     const [heading, hint] = [
-      ['Screen the crossing', 'Choose Fire support → Off-map screen (B), then click Span. Smoke blocks both sides.'],
+      ['Screen the crossing', 'Choose Screen (B) on the command bar, then click Span. Smoke blocks both sides.'],
       ['Move under cover', 'Select the tank with 6. Press Q, then left-click Span to advance and engage.'],
       ['Start the clock', 'Press Space to run your orders at half speed. T follows your selected unit.'],
       reserves ? ['Bring up support', 'Press P to choose orders for your reserves. Your tank keeps its route. Confirm the plan, then press Space to resume.']
@@ -952,7 +936,6 @@ export function initPlayableGame(rootEl) {
   }
 
   function setTargetingMode(nextMode) {
-    supportPanel.close();
     mapSupportAim=null;
     if (renderer) renderer.supportAim=null;
     targetingMode = nextMode;
@@ -970,8 +953,8 @@ export function initPlayableGame(rootEl) {
     const mortarOnly = selection.every(u=>u.crewWeapon === 'mortar');
     const gunOnly = selection.every(u=>u.crewWeapon === 'gun');
     const labels = {
-      MORTAR_HE: 'Mortar HE · Click ground for one crew to fire · O for ranges · Esc cancels',
-      MORTAR_SMOKE: 'Mortar smoke · Click ground for one smoke round · O for ranges · Esc cancels',
+      MORTAR_HE: 'Mortar HE · Click ground · Esc cancels',
+      MORTAR_SMOKE: 'Mortar smoke · Click ground · Esc cancels',
       SMOKE_FIRE: 'Mortar smoke · Click to screen both ways · O for range map · Esc cancels',
       SNEAK: 'Sneak · Crawl quietly and hold fire until arrival · Click ground · Esc cancels',
       SEEK_COVER: 'Seek cover · Click near trees, rubble or defenses · Infantry only · Esc cancels',
@@ -986,8 +969,8 @@ export function initPlayableGame(rootEl) {
         : 'Advance · Click ground or an enemy to move and engage · Esc cancels',
       ASSAULT: 'ASSAULT — Click a building or spotted vehicle · Two teams can cover each other on entry [Esc to cancel]',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
-      OFFMAP_SMOKE: 'OFF-MAP SMOKE BARRAGE — Click a drop zone [ESC to cancel]',
-      OFFMAP_HE: 'OFF-MAP HE MORTAR — Click target coordinates for salvo [ESC to cancel]'
+      OFFMAP_SMOKE: 'Screen · Aim off-map smoke · Esc cancels',
+      OFFMAP_HE: 'Barrage · Aim off-map HE · Esc cancels'
     };
     if (nextMode && labels[nextMode]) {
       targetingBannerEl.textContent = labels[nextMode];
@@ -2632,24 +2615,14 @@ export function initPlayableGame(rootEl) {
       btn.disabled = disabled || (!viewControl && (mode === 'replay' || (state.phase !== 'battle' && !deployOrder)));
     });
     const disabled=state.phase!=='battle' || state.done || mode==='replay';
-    supportPanel.update({he:callStatus('he'),smoke:callStatus('smoke'),
+    updateSupportCommands({he:callStatus('he'),smoke:callStatus('smoke'),
       mortarHE:mortarSupport(state,playerFaction,orders,'MORTAR_HE'),
       mortarSmoke:mortarSupport(state,playerFaction,orders,'MORTAR_SMOKE'),
       active:targetingMode,disabled});
-    mapSupport.hidden=!mapOpen || disabled || Boolean(proposal);
-    mapSupport.setAttribute('aria-expanded',String(supportPanel.isOpen()));
   }
 
   function executeCommandAction(cmd) {
     audio.unlock?.();
-    if (cmd==='SUPPORT') {
-      if (!state || state.phase!=='battle' || state.done || mode==='replay' || proposal) return;
-      if (targetingMode) setTargetingMode(null);
-      supportPanel.toggle();
-      updateCommandBarState();
-      return;
-    }
-    supportPanel.close();
     if (cmd === 'ALERT') return focusIncident(lastIncident);
     if (cmd === 'FOLLOW') {
       const unit = getSelectedOwnUnits().find(u => u.id === primarySelectedId);
@@ -2866,6 +2839,10 @@ export function initPlayableGame(rootEl) {
       mapHelp.textContent=(targetingMode==='MORTAR_HE'?'Mortar HE':'Mortar smoke')+' · Click ground to call one crew · Esc cancels';
       return;
     }
+    if (targetingMode === 'OFFMAP_HE' || targetingMode === 'OFFMAP_SMOKE') {
+      mapHelp.textContent = targetingBannerEl.textContent;
+      return;
+    }
     const indirect = (targetingMode==='SMOKE_FIRE'||targetingMode==='FIRE') &&
       getSelectedOwnUnits().some(u=>u.crewWeapon==='mortar');
     const supply = !targetingMode && getSelectedOwnUnits().some(u => lowAmmo(u) || u.reserveUsed || (u.crewWeapon==='mortar' && !u.crewSmoke));
@@ -2877,7 +2854,6 @@ export function initPlayableGame(rootEl) {
   function setMapOpen(open) {
     if (!open && proposal) closeProposal();
     if (mapOpen === open) return;
-    supportPanel.close();
     mapOpen = open;
     mapSupportAim = null;
     mapPointer = null;
@@ -3986,11 +3962,6 @@ export function initPlayableGame(rootEl) {
       return;
     }
     if (k === 'escape') {
-      if (supportPanel.isOpen()) {
-        supportPanel.close();
-        updateCommandBarState();
-        return;
-      }
       if (mapOpen && !targetingMode) {
         setMapOpen(false);
         return;
@@ -4069,8 +4040,8 @@ export function initPlayableGame(rootEl) {
     }
 
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const legacy = e.shiftKey && { b:'SUPPORT', f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
-    if (legacy || actions[k]) executeCommandAction(legacy || actions[k]);
+    const shifted = e.shiftKey && { b: 'MORTAR_SMOKE', e: 'MORTAR_HE', f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
+    if (shifted || actions[k]) executeCommandAction(shifted || actions[k]);
   }
 
   function onVisibilityChange() {
@@ -4205,7 +4176,6 @@ export function initPlayableGame(rootEl) {
       isActive = false;
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      rootEl.removeEventListener('pointerdown', dismissSupport, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointermove', dragMap);
       window.removeEventListener('pointerup', releaseMap);

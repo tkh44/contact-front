@@ -16,7 +16,7 @@ In this checkout, new players start on **First Light · Intro**. The browser rem
 
 Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**, then click **Orchard** as Orelia or **Depot** as Severia in the top bar. Press **P**, confirm **Secure two** for four more units, and press **Space** to start at half speed. Follow the scouts with **T**. The guide pauses once when a unit gets a shot, selects it and follows the fight. Press **F** and click the enemy to fire from here, or **Space** to let the crew choose a target. Your tank can arrive half a minute ahead of its infantry. The mortar stays back.
 
-**Screen the crossing.** At first contact, choose **Screen the road with mortar smoke** and click the blue marker up the road. Press **Space** and wait for the cloud. Smoke cuts visibility in both directions. Putting it beyond the Junction keeps the flag visible to your own defenders. To do this yourself, select **6**, press **G** and click the road. **O** shows the inner and outer range limits.
+**Screen the crossing.** At first contact, choose **Screen the road with mortar smoke** and click the blue marker up the road. Press **Space** and wait for the cloud. Smoke cuts visibility in both directions. Putting it beyond the Junction keeps the flag visible to your own defenders. To do this yourself, click **Mortar smoke** on the command bar, then click the road. **O** shows the inner and outer range limits.
 
 **Hold from cover.** Select a squad or group and right-click a flag, or press **Q** and click its name to advance and engage. The order spreads squads across nearby buildings, trenches and craters. Armor takes separate supporting positions. Pause to see destinations, or right-drag to choose an exact location and facing.
 
@@ -131,6 +131,8 @@ With at least three crew members, a guard covers the gunner and loader with a se
 | Machine-gun team | Stop to brace for faster bursts and suppression. |
 | Engineers | Halt within 14 m of a friendly stopped vehicle. Each team carries 90 parts and can restore up to 85% hull strength. |
 | Recon car | Scout roads with a sensor mast and a light autocannon. Its armor is thin. |
+
+**Fire support.** Choose **Mortar HE** or **Mortar smoke** on the command bar, then click the battlefield or command map. The preview shows which idle crew can reach that point. **Barrage** and **Screen** use separate off-map calls. All four keep your current squad selected. Press **Esc** to cancel targeting.
 
 Press **O** to plan from the command map. Click a numbered marker to select a squad, then right-click an objective label. Hold **Shift** to queue another destination. The map shows routes, smoke, spotted enemies and friendly strike areas. Opening it leaves the clock running. In solo play, **Space** pauses and **Backspace** undoes a planned order.
 
@@ -290,7 +292,9 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | P, O, L | Preview opening orders, toggle the command map, focus the last alert |
 | F, then click | Fire from here. Infantry suppress ground for 12 seconds. Guns and mortars fire up to two HE rounds at ground. |
 | Shift+F | Toggle hold fire for an ambush |
-| G, B, E | Unit smoke or aimed mortar smoke, off-map smoke, off-map HE |
+| G | Pop unit smoke or aim smoke with a selected mortar |
+| Shift+E, Shift+B | Aim HE or smoke from an available mortar crew |
+| E, B | Aim an off-map HE barrage or smoke screen |
 | WASD or arrows, wheel, [ and ], N | Pan, zoom, rotate, face north |
 | T | Follow a unit or release the camera |
 | C, V, M | Cutaway, overhead view, mute |

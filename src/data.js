@@ -18,8 +18,8 @@ export const GAME_CONCEPT = {
     {
       code: 'CONTACT',
       title: 'Break the sightline',
-      summary: 'Press F on ground for 12 seconds of suppression. Fire support calls an idle mortar or an off-map strike without changing selection. With a mortar selected, F fires HE and G lays smoke. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
-      specs: ['Shift+B · Fire support', 'G · Unit or mortar smoke', 'B · Smoke barrage', 'E · HE barrage', 'F · Fire', 'Shift+F · Hold fire']
+      summary: 'Press F on ground for 12 seconds of suppression. Use Mortar HE or Mortar smoke on the command bar to aim an idle mortar without changing selection. Barrage and Screen use off-map calls. With a mortar selected, F fires HE and G lays smoke. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
+      specs: ['Shift+E · Mortar HE', 'Shift+B · Mortar smoke', 'G · Unit or selected mortar smoke', 'B · Screen', 'E · Barrage', 'F · Fire', 'Shift+F · Hold fire']
     },
     {
       code: 'COMMAND',
