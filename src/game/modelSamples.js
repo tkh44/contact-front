@@ -13,14 +13,14 @@ import { buildWindmill } from './windmill.js';
 import { churchExterior, fuelTruck } from './axleModels.js';
 import { makeCrewWeapon } from './crewWeaponModels.js';
 import { sensorParts, chassisParts, bustleParts } from './vehicleKits.js';
-import { foldingStand, missileTripod, mortarRound } from './specialistModels.js';
+import { assistantPack, foldingStand, missileTripod, mortarRound } from './specialistModels.js';
 import { equipmentMesh, createWoodlandKit } from './worldModels.js';
 import { buildLaurelCamp } from './laurelCamp.js';
 import { addRiverCraft } from './riverCraft.js';
 
 const plot = id => buildings.find(b=>b.id===id);
 const kitPaint = {
-  east:false, webbing:0x746b49, pack:0x5d573e, packTrim:0x35392d, tape:0xebb63e,
+  east:false, brass:0xd4a652, webbing:0x746b49, pack:0x5d573e, packTrim:0x35392d, tape:0xebb63e,
   gunMetal:0x262925, gunSteel:0x353933, lens:0x67b2bd, hazard:0xe28334
 };
 
@@ -57,6 +57,8 @@ export function modelSample(id) {
     case 'tank_stores': return equipmentMesh(chassisParts('tank','severia',false));
     case 'bustle': return equipmentMesh(bustleParts());
     case 'missile_tripod': return equipmentMesh(missileTripod(kitPaint));
+    case 'pack_ammo': case 'pack_drone': case 'pack_radio':
+      return equipmentMesh(assistantPack(kitPaint,id.slice(5)));
     case 'weapon_stand': return equipmentMesh(foldingStand(kitPaint));
     case 'round': return equipmentMesh(mortarRound(kitPaint,true));
     case 'crew_weapon': case 'field_gun': case 'mortar_light': case 'mortar_medium':

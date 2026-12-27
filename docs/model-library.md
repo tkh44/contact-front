@@ -2,7 +2,7 @@
 
 Run `npm start` from the project root and open the [local model library](http://127.0.0.1:4173/tools/model-library/). Search by name, faction, material or factory. Drag to orbit, scroll to zoom and use **Reset view** to reframe the object. Copy the URL to point another worker to a specific model, such as the [West Prong gristmill](http://127.0.0.1:4173/tools/model-library/#gristmill).
 
-The library indexes **48 GLBs and 52 procedural kits**. The gallery can render all 48 files and 27 isolated kit samples. The 25 guide entries name the exact module and factory for features that need a battle, terrain, placement data or a parent model. A sample shows the underlying geometry at its authored scale. A live scene can add material maps, animation, dressing, terrain cuts and damage.
+The library indexes **48 GLBs and 55 procedural kits**. The gallery can render all 48 files and 30 isolated kit samples. The 25 guide entries name the exact module and factory for features that need a battle, terrain, placement data or a parent model. A sample shows the underlying geometry at its authored scale. A live scene can add material maps, animation, dressing, terrain cuts and damage.
 
 ## Find an asset before building one
 

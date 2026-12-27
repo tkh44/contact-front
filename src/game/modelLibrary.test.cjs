@@ -87,3 +87,27 @@ test('template references are live and each advertised isolated sample has finit
   }
   assert.equal(modelSample('missing'),null);
 });
+
+test('specialist equipment keeps distinct profiles within the original draw budgets',async()=>{
+  const { Box3, Vector3 }=await import('three');
+  const { modelSample }=require('./modelSamples.js');
+  function profile(id,drawBudget) {
+    const root=modelSample(id);
+    let draws=0;
+    const box=new Box3();
+    root.traverseVisible(node=>{
+      if (!node.isMesh) return;
+      node.updateWorldMatrix(true,false);
+      box.expandByObject(node);
+      assert.ok(node.geometry.attributes.color.array.every(Number.isFinite),id);
+      draws++;
+    });
+    assert.equal(draws,drawBudget,id);
+    return box.getSize(new Vector3());
+  }
+  const light=profile('mortar_light',3),medium=profile('mortar_medium',3);
+  assert.ok(medium.x>light.x+.15 && medium.y>light.y+.2);
+  assert.ok(profile('weapon_stand',1).x>.34);
+  const radio=profile('pack_radio',1), drone=profile('pack_drone',1), ammo=profile('pack_ammo',1);
+  assert.ok(radio.y>drone.y && drone.z>ammo.z);
+});

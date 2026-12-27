@@ -151,8 +151,31 @@ export function buildLaurelCamp(parent, getSurfaceY) {
         y+peak+(1.51-peak)*u - .085*sin(PI*u) - (.035+.072*u)*sag,
         z-2.68+v*1.34];
     };
+    // Follow the roof tessellation so the weather fly and canvas repairs
+    // keep their sag and never intersect a ridge or a guy line.
+    function fly(s, u0, u1, v0, v1, lift, shade) {
+      const corner = (u,v) => {
+        const a = roof(s,u,v);
+        a[1] += lift;
+        a[0] += s*lift*.32;
+        return a;
+      };
+      for (let i=v0; i<v1; i+=.25) for (let j=u0; j<u1; j+=.25) {
+        solid.quad(corner(j,i),corner(j+.25,i),corner(j+.25,i+.25),corner(j,i+.25),
+          shade,[2*j,i,2*j+.5,i+.25]);
+      }
+    }
     for (const s of sides) {
       const edge = x+s*1.7;
+      if (number === 1) {
+        fly(s,.25,.75,s>0 ? .5 : 2.25,s>0 ? 1.25 : 2.75,.024,0x534936);
+      } else if (number === 2) {
+        fly(s,0,.75,0,4,.064,0x474f39);
+        for (let i=0; i<=4; i++) {
+          const a=roof(s,.75,i);
+          rod([a[0]+s*.02,a[1]+.069,a[2]],roof(s,1,i),.03,rope);
+        }
+      }
       const wallTop = v => {
         const u = 1.7 / (1.85 - .055*sin(v*PI)**2);
         return [edge,roof(s,u,v)[1],z-2.55+v*1.275];
@@ -190,16 +213,46 @@ export function buildLaurelCamp(parent, getSurfaceY) {
       }
       solid.quad([x+s*.97,y+1.67,front],[edge,y+1.44,front],
         [edge,y-.04,front],[x+s*.97,y-.04,front],fabric);
-      const tie = [x+s*1.14,y+.69,front+.135];
-      solid.quad([x+s*.26,y+1.86,front+.03],[x+s*1.04,y+1.49,front+.03],tie,
-        [x+s*.92,y+.71,front+.17],fabric);
-      solid.quad([x+s*.92,y+.71,front+.17],tie,[x+s*1.01,y-.03,front+.04],
-        [x+s*.65,y-.03,front+.12],fabric);
-      rod([x+s*.26,y+1.86,front+.04],[x+s*.92,y+.71,front+.18],.034,rope);
-      box(x+s*1.04,y+.7,front+.17,.27,.065,.055,webbing);
+      if (number === 3) {
+        // The sleeping tent is buttoned down. Two slightly overlapping
+        // panels give the entrance a seam and an uneven hem.
+        const f = front + (s>0 ? .062 : .041);
+        solid.quad([x-s*.032,y+1.965,f],[x+s*1.02,y+1.64,f],
+          [x+s*1.02,y-.03,f+.05],[x-s*.032,y+.034,f+.11],fabric);
+        rod([x+s*.054,y+1.93,f+.021],[x+s*.054,y+.04,f+.133],.019,webbing);
+      } else {
+        const tie = [x+s*1.14,y+.69,front+.135];
+        solid.quad([x+s*.26,y+1.86,front+.03],[x+s*1.04,y+1.49,front+.03],tie,
+          [x+s*.92,y+.71,front+.17],fabric);
+        solid.quad([x+s*.92,y+.71,front+.17],tie,[x+s*1.01,y-.03,front+.04],
+          [x+s*.65,y-.03,front+.12],fabric);
+        rod([x+s*.26,y+1.86,front+.04],[x+s*.92,y+.71,front+.18],.034,rope);
+        box(x+s*1.04,y+.7,front+.17,.27,.065,.055,webbing);
+      }
       box(x+s*1.02,y+.3,z+.6,.73,.13,1.99,webbing);
       for (const dz of [-.28,1.48]) box(x+s*1.02,y+.12,z+dz,.62,.29,.05,steel);
       rod([x+s*1.32,y+.48,z-.15],[x+s*.72,y+.48,z-.15],.14,0x786d52);
+    }
+    if (number === 2) {
+      // An open-fronted dispatch porch inside the existing guy-line apron.
+      const high = [x,y+2.37,front+.14], low = [x,y+2.03,front+1.32];
+      for (const s of sides) {
+        const a = [x+s*1.29,y+1.87,front+.14], b = [x+s*1.29,y+1.73,front+1.32];
+        solid.quad(high,a,b,low,0x565d40);
+        rod(a,b,.034,webbing);
+        rod(b,[b[0],getSurfaceY(b[0],b[2])-.03,b[2]],.034,steel);
+        rod(b,low,.028,army);
+        rod(a,[a[0],a[1]-.3,front],.032,steel);
+      }
+      rod(high,low,.038,webbing);
+    }
+    if (number === 3) {
+      // Stove jack and capped flue on the far end of the closed tent.
+      const [px,py,pz] = roof(1,.5,1);
+      fly(1,.25,.75,.75,1.25,.032,0x504b3a);
+      rod([px,py-.35,pz],[px,y+peak+.58,pz],.103,steel);
+      rod([px,y+peak+.58,pz],[px,y+peak+.66,pz],.152,black);
+      rod([px,y+peak+.67,pz],[px,y+peak+.713,pz],.201,steel);
     }
     box(x,y+.73,z-2.55,3.43,1.55,.04,army);
     box(x,y+.031,z,3.42,.045,5.1,0x393528);
@@ -217,7 +270,7 @@ export function buildLaurelCamp(parent, getSurfaceY) {
   }
 
   for (const [i, x] of [434.8,440,445.2].entries()) {
-    tent(x,93.7,[0x858254,0x71784b,0x92905e][i],[2.77,2.93,2.72][i],i+1);
+    tent(x,93.7,[0x8c7351,0x71784b,0x979364][i],[2.60,3.12,2.78][i],i+1);
   }
 
   function pallet(x,z) {

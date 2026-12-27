@@ -48,10 +48,12 @@ function buildMortar(rig,c,heavy) {
   const {root}=rig;
   const length = heavy ? 1.68 : 1.29;
   const width = heavy ? .18 : .131;
-  const disk = heavy ? .86 : .65;
+  const disk = heavy ? .94 : .65;
   const angle = heavy ? .52 : .45;
   const foot = -.28;
   const height=.125;
+  const legSpread = heavy ? .645 : .412;
+  const legReach = heavy ? .92 : .64;
   const parts=[
     ['tube',steel,0,.046,foot,disk,.078,disk],
     ['tube',c.paint,0,.093,foot,disk*.87,.053,disk*.87],
@@ -64,7 +66,7 @@ function buildMortar(rig,c,heavy) {
   const anchor=length*.69;
   const ay=height+Math.cos(angle)*anchor, az=foot+Math.sin(angle)*anchor;
   for(const side of [-1,1]){
-    const x = side*(heavy ? .48 : .412), z = heavy ? .82 : .64;
+    const x = side*legSpread, z = legReach;
     parts.push(rod(c.paint,.064,x,.055,z,side*.087,ay-.16,az+.14),
       rod(edge,.032,x*.51,ay*.425,z*.73,side*.087,ay-.16,az+.14),
       ['box',steel,x,.035,z,.17,.07,.214],
@@ -84,7 +86,7 @@ function buildMortar(rig,c,heavy) {
   }
   // Coarse and fine adjusters, bipod collars, base lugs and traverse drive.
   for(const side of [-1,1]) {
-    const x=side*(heavy ? .48 : .412), z=heavy?.82:.64;
+    const x=side*legSpread, z=legReach;
     const collar=(t,d,length,tint)=>{
       const a=t-length/2,b=t+length/2;
       parts.push(rod(tint,d, x+(.087*side-x)*a,.055+(ay-.215)*a,z+(az+.14-z)*a,
@@ -100,7 +102,37 @@ function buildMortar(rig,c,heavy) {
     ['tube',rubber,.31,ay,az+.067,.034,.111,.034,0,0,rightAngle],
     ['tube',edge,-.23,ay+.195,az-.068,.112,.033,.112,rightAngle],
     ['tube',rubber,-.23,ay+.195,az-.108,.074,.067,.074,rightAngle]);
+  // The section weapon has braced legs, a ribbed soil plate, and a
+  // traverse wheel. Leave the light tube open between its two feet.
+  if (heavy) {
+    for (const side of [-1,1]) {
+      parts.push(rod(c.shade,.052,side*legSpread,.1,legReach,0,.26,.44),
+        ['box',c.paint,side*.29,.103,foot,.34,.09,.56],
+        ['box',edge,side*.365,.15,foot,.044,.03,.55],
+        ['tube',steel,side*legSpread,.13,legReach,.117,.082,.117]);
+    }
+    parts.push(rod(steel,.048,0,.26,.44,0,ay-.16,az+.14),
+      ['rim',c.light,0,.47,az+.14,.30,.30,.30,rightAngle],
+      ['tube',steel,0,.47,az+.14,.064,.30,.064,0,0,rightAngle],
+      ['tube',steel,0,.47,az+.14,.035,.30,.035,rightAngle],
+      ['tube',rubber,0,.52,az+.275,.046,.124,.046]);
+  }
   const stores=[];
+  if (heavy) {
+    // Open three-cell fibre canister rack, alongside the closed ready box.
+    const cx=.64, cz=-.97;
+    stores.push(['box',c.shade,cx,.044,cz,.37,.082,.72]);
+    for (const dz of [-.225,0,.225]) {
+      stores.push(['tube',rubber,cx,.27,cz+dz,.192,.43,.192],
+        ['tube',c.light,cx,.43,cz+dz,.207,.051,.207],
+        ['tube',dark,cx,.489,cz+dz,.159,.015,.159],
+        ['taper',c.paint,cx,.521,cz+dz,.142,.081,.142],
+        ['tube',brass,cx,.572,cz+dz,.047,.033,.047]);
+    }
+    for (const side of [-1,1]) stores.push(
+      ['box',c.paint,cx+side*.132,.21,cz,.051,.29,.704],
+      ['box',edge,cx+side*.132,.368,cz,.054,.031,.714]);
+  }
   ammoBox(stores,c,1.09,-.97,heavy ? .733 : .562);
   for(const x of [1.006,1.174]) {
     stores.push(['tube',c.paint,x,.389,-.98,.107,.199,.107,rightAngle],
@@ -122,6 +154,10 @@ function buildMortar(rig,c,heavy) {
   ];
   for(const y of [length-.091,anchor-.084,.209])barrel.push(['tube',c.shade,0,y,0,width*1.27,.024,width*1.27]);
   for(let i=0;i<4;i++)barrel.push(['box',edge,0,length-.148-i*.038,width*.5,.059,.012,.009]);
+  if (heavy) {
+    barrel.push(['tube',c.band,0,anchor+.205,0,width*1.1,.045,width*1.1],
+      ['taper',c.paint,0,length-.182,0,width*1.62,.162,width*1.62]);
+  }
   for(let i=0;i<(heavy?9:4);i++) barrel.push(['tube',c.shade,0,.31+.042*i,0,width*1.37,.021,width*1.37]);
   rig.tube=batch(root,'Mortar tube',barrel);
   rig.tube.position.set(0,height,foot);
@@ -132,6 +168,8 @@ function buildMortar(rig,c,heavy) {
     ['tube',steel,0,0,0,width,length,width],
     ['tube',dark,0,length*.5,0,width*1.21,.061,width*1.21],
     ['tube',c.band,0,length*.35,0,width*1.12,.048,width*1.12],
+    ...(heavy ? [['tube',c.band,0,length*.35-.084,0,width*1.12,.042,width*1.12],
+      ['box',c.paint,-.19,-.21,-.19,disk*.91,.085,.064]] : []),
     ['tube',c.paint,.127,0,0,.077,length*.79,.077],
     ['tube',c.paint,.127,0,-.084,.077,length*.79,.077],
     ['box',c.shade,.062,.305,0,.288,.089,.18],
