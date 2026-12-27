@@ -3,7 +3,7 @@ import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
-import { RULESET_VERSION, mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
@@ -19,7 +19,10 @@ import { mortarSupport } from './fireSupport.js';
 import { forcePlanner } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { missionFor, dispatchFor } from './mission.js';
-import { readSave, restoreSave, writeSave } from './soloSave.js';
+import { replaySession, forkCheckpoint, SKIP, saveAttempt } from './replaySession.js';
+import { mountReplayLibrary, downloadReplay } from './replayLibrary.js';
+import { mountReplayTimeline } from './replayTimeline.js';
+import { makeCheckpoint, readSave, restoreSave, writeSave } from './soloSave.js';
 import { openingOrders, openings } from './openingOrders.js';
 import { drawOrderTerrain, relaySeconds } from './fieldMap.js';
 import { drawOperations, mapFireTarget } from './operationsMap.js';
@@ -180,6 +183,13 @@ export function initPlayableGame(rootEl) {
   let lastFinishedReplay = null;
   let activeReplay = null;
   let returnReport = null;
+  let viewer = null;
+  let pendingSeek = null;
+  let seekError = '';
+  let practice = null;
+  let bookmark = null;
+  let verification = null;
+  const changes = new WeakMap();
 
   // Pending commands for next local tick
   const plan = new CommandPlan();
@@ -296,6 +306,7 @@ export function initPlayableGame(rootEl) {
 
         <!-- Bottom-Center QWER Tactical Command Bar -->
         <div class="game-hud-cmdwrap">
+          <section id="replay-timeline" class="replay-timeline hud-interactive" aria-label="Replay controls" hidden></section>
           <div class="field-hint" id="field-hint"></div>
           <div class="targeting-banner" id="hud-targeting-banner" hidden></div>
           <div class="game-hud-cmdbar hud-interactive" id="game-hud-cmdbar" role="group" aria-label="Tactical Commands">
@@ -390,6 +401,10 @@ export function initPlayableGame(rootEl) {
   const aarModalEl = rootEl.querySelector('#game-aar-modal');
 
   const btnPause = rootEl.querySelector('#btn-hud-pause');
+  const timelineEl = rootEl.querySelector('#replay-timeline');
+  const timeline = mountReplayTimeline(timelineEl, {
+    seek: seekReplay, toggle: toggleReplay, fork: playFromHere, cancel: cancelSeek, clock: formatClock
+  });
   const updateSupportCommands = mountSupportCommands(cmdBarEl);
   equipCommands(cmdBarEl);
   cmdBarEl.querySelector('.fire-support').insertAdjacentHTML('beforebegin', `
@@ -522,6 +537,8 @@ export function initPlayableGame(rootEl) {
   }
 
   function closePlanner() {
+    verification?.cancel();
+    verification = null;
     if (mp.ws) disconnectMp();
     loadoutOpen = false;
     briefingModalEl.classList.remove('field-menu');
@@ -810,7 +827,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function checkContacts() {
-    if (state.phase !== 'battle' || state.done || briefingOpen) return;
+    if (state.phase !== 'battle' || state.done || briefingOpen || (viewer && paused)) return;
     const enemies = state.units.filter(u => u.alive && u.faction !== playerFaction &&
       (playerFaction === 'orelia' ? u.spottedByOrelia : u.spottedBySeveria));
     const sighting = enemies.find(u => !visibleContacts.has(u.id));
@@ -1493,10 +1510,100 @@ export function initPlayableGame(rootEl) {
     }
   }
 
+  // A seek never mutates the displayed state. A newer request cancels its predecessor.
+  function cancelSeek() {
+    if (pendingSeek === null) return false;
+    viewer?.cancel();
+    pendingSeek = null;
+    updateTopHud();
+    return true;
+  }
+
+  function seekReplay(request, resume = false) {
+    if (!viewer || !Number.isSafeInteger(request)) return;
+    paused = true;
+    accumulator = 0;
+    seekError = '';
+    pendingSeek = clamp(request, 0, activeReplay.finalTick);
+    audio.updateMovement([], playerFaction, null, false);
+    updateTopHud();
+    viewer.seek(pendingSeek, state, next => {
+      pendingSeek = null;
+      state = next;
+      paused = !resume || state.done;
+      aarShown = Boolean(state.done);
+      lastFrameMs = 0;
+      lastIncident = null;
+      pinAlerts.clear();
+      visibleContacts.clear();
+      lastIncidentTick = -Infinity;
+      radioFeed.length = minimapFlashes.length = 0;
+      radioFeedEl.replaceChildren();
+      audio.resetWrecks?.();
+      resetFieldPreviews();
+      selectedUnitIds = new Set(state.units.filter(u => u.alive && u.faction === playerFaction && selectedUnitIds.has(u.id)).map(u => u.id));
+      primarySelectedId = [...selectedUnitIds][0] || null;
+      buildRoster();
+      syncRendererFull();
+      updateAllHud();
+    }, () => {
+      pendingSeek = null;
+      seekError = 'Seek failed';
+      updateTopHud();
+    });
+  }
+
+  function toggleReplay() {
+    if (!viewer || pendingSeek !== null) return;
+    if (state.done) return seekReplay(0, true);
+    paused = !paused;
+    updateTopHud();
+  }
+
+  function playFromHere() {
+    if (!viewer || mode !== 'replay' || pendingSeek !== null || state.done || state.phase !== 'battle' ||
+        state.tick >= activeReplay.finalTick || seekError) return;
+    const checkpoint = forkCheckpoint(activeReplay, state, selectedUnitIds);
+    const attempt = {id: crypto.getRandomValues(new Uint32Array(4)).join('-'), source:activeReplay, tick:state.tick, hash:checkpoint.hash,
+      camera:renderer?.getCameraFocus(), speed:simSpeed, created:Date.now(), parentId:practice?.id};
+    const recovered = structuredClone(state);
+    bookmark = {state, returnReport, practice, selection:selectedUnitIds, primary:primarySelectedId};
+    disconnectMp();
+    mode = 'ai';
+    startNewMatch({checkpoint, recovered, attempt});
+  }
+
+  function returnToOriginal() {
+    const {source, tick, speed, camera} = practice;
+    const previous = bookmark;
+    startNewMatch({replayData:source, recovered:previous?.state, attempt:previous?.practice, reviewAt:tick});
+    returnReport = previous?.returnReport ?? null;
+    simSpeed = [.5, 1, 2].includes(speed) ? speed : 1;
+    if (camera) renderer?.framePosition(camera.x, camera.z, camera.height, camera.yaw);
+    if (previous?.selection) {
+      selectedUnitIds = previous.selection;
+      primarySelectedId = previous.primary;
+      updateRoster();
+      syncRendererFull();
+    }
+    updateTopHud();
+  }
+
   // --- Start / Reset Match ---
-  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null } = {}) {
+  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null } = {}) {
     setMapOpen(false);
-    returnReport = highlight ? {state, mode, activeReplay} : null;
+    returnReport = highlight ? {state, mode, activeReplay, practice} : null;
+    viewer?.cancel();
+    verification?.cancel();
+    verification = null;
+    viewer = replayData ? session || replaySession(replayData) : null;
+    pendingSeek = null;
+    seekError = '';
+    if (!attempt || (attempt !== practice && !checkpoint)) bookmark = null;
+    practice = attempt;
+    proposal = null;
+    audio.updateMovement([], playerFaction, null, false);
+    audio.resetWrecks?.();
     guide = guided;
     guideStarted = false;
     firstEngagement = null;
@@ -1514,7 +1621,7 @@ export function initPlayableGame(rootEl) {
     lastFrameMs = accumulator = 0;
     aarShown = false;
     aarModalEl.hidden = true;
-    paused = guided || Boolean(checkpoint) || (isAxle && autoStartBattle && !replayData);
+    paused = reviewAt !== null || guided || Boolean(checkpoint) || (isAxle && autoStartBattle && !replayData);
     drivers?.expand();
     if (guided) simSpeed = .5;
     targetingMode = null;
@@ -1537,8 +1644,8 @@ export function initPlayableGame(rootEl) {
       const opts = replayData.initialOpts || {};
       playerFaction = opts.playerFaction || 'orelia';
       replayRecorder = null;
-      const startTick = highlight ? Math.max(0,highlight.tick - 10 * SIM_TICK_RATE) : 0;
-      state = stepReplayPlayback(activeReplay, startTick);
+      state = recovered || stepReplayPlayback(activeReplay, 0);
+      timeline.bind(activeReplay, changes.get(activeReplay), getVls(state));
       pushRadio(highlight ? 'Replay · ' + highlight.flag.name + ' at ' + formatClock(highlight.tick/SIM_TICK_RATE)
         : 'Replay started.', 'good');
     } else {
@@ -1570,7 +1677,7 @@ export function initPlayableGame(rootEl) {
         plan.starts.push(...checkpoint.plan.starts);
         plan.commands.push(...checkpoint.plan.commands);
         for (const id of checkpoint.committed) committed.add(id);
-        pushRadio('Saved battle restored. Press Space to resume.', 'good');
+        pushRadio(practice ? 'Practice · Original preserved. Give orders and press Space.' : 'Saved battle restored. Press Space to resume.', 'good');
       } else pushRadio(
         autoStartBattle
           ? isAxle ? 'Take the Fork, clear one bend, then secure its pump. Right-click a flag to hold it.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
@@ -1630,12 +1737,17 @@ export function initPlayableGame(rootEl) {
       primarySelectedId = [...selectedUnitIds][0] || null;
       for (const [digit, units] of checkpoint.groups) controlGroups.set(digit, units);
       updateRoster();
-      frameSelection();
+      if (practice?.camera) {
+        const {x,z,height,yaw} = practice.camera;
+        renderer?.framePosition(x,z,height,yaw);
+      } else frameSelection();
     }
     syncRendererFull();
     resetFieldPreviews();
     if (renderer) renderer.plannedOrders = paused ? pendingLocalCmds : null;
     updateAllHud();
+    if (highlight) seekReplay(Math.max(0,highlight.tick - 10 * SIM_TICK_RATE), true);
+    else if (reviewAt !== null && !recovered) seekReplay(reviewAt);
   }
 
   // --- Simulation Fixed-Step Execution ---
@@ -1650,6 +1762,7 @@ export function initPlayableGame(rootEl) {
         const nextState = stepReplayPlayback(activeReplay, nextTick, state);
         if (nextState) {
           state = nextState.state || nextState;
+          viewer.remember(state);
         }
       } else {
         state = stepGameState(state, []);
@@ -1750,7 +1863,7 @@ export function initPlayableGame(rootEl) {
       returnReport = null;
       aarShown = true;
       if (replayRecorder) {
-        lastFinishedReplay =
+        const finished =
           typeof replayRecorder.finalize === 'function'
             ? replayRecorder.finalize(state)
             : {
@@ -1758,6 +1871,12 @@ export function initPlayableGame(rootEl) {
                 finalTick: state.tick,
                 finalHash: computeStateHash(state)
               };
+        changes.set(finished, state.controlHistory || []);
+        if (practice) {
+          practice.result = finished;
+          try { saveAttempt(window.localStorage, practice); }
+          catch { practice.unsaved = true; }
+        } else lastFinishedReplay = finished;
       }
       renderAarModal();
     }
@@ -2059,7 +2178,10 @@ export function initPlayableGame(rootEl) {
     if (!state) return;
     if (!paused && proposal) setMapOpen(false);
     openingToggle.hidden = !availableReserves(openings[0].id).length;
-    const phaseLabel =
+    timelineEl.hidden = !viewer;
+    cmdBarEl.hidden = Boolean(viewer);
+    if (viewer) timeline.render(state, paused, pendingSeek, seekError);
+    const phaseLabel = practice && mode === 'ai' ? (paused ? 'PRACTICE · PAUSED' : 'PRACTICE') :
       mode === 'replay'
         ? 'REPLAY'
         : mode === 'mp'
@@ -2183,6 +2305,7 @@ export function initPlayableGame(rootEl) {
     const hints = rootEl.querySelector('#field-hint');
     const waiting = state.convoy && state.units.find(t=>t.convoyStatus==='staged');
     hints.textContent = state.done ? 'Battle ended · Open report to review or play again'
+      : practice && mode === 'ai' && paused ? 'Practice · ' + playerFaction.toUpperCase() + ' · Original preserved · Space resumes'
       : mode === 'replay' && paused ? 'Replay paused · Space resumes playback'
       : isAxle && paused && !state.tick && !plan.starts.length ? 'P  Plan escort  ·  Space  Start  ·  Take the Fork first'
       : paused ? `Paused  /  ${plan.starts.length} planned  ·  Backspace undo  ·  Space resume`
@@ -2193,9 +2316,9 @@ export function initPlayableGame(rootEl) {
       : waiting ? 'Drivers waiting  ·  Select escorts and right-click '+waiting.waitFor+'  ·  Trucks resume automatically'
       : !selectedUnitIds.size ? 'Select a squad or drag a box  ·  Z selects the platoon'
       : 'Right-click move  ·  F fire  ·  K seek cover  ·  I idle unit  ·  WASD pan';
-    hints.hidden = Boolean(targetingMode) || (state.phase === 'deploy' && !deployBarEl.hidden);
+    hints.hidden = Boolean(viewer) || Boolean(targetingMode) || (state.phase === 'deploy' && !deployBarEl.hidden);
     renderGuide();
-    btnPause.disabled = mode === 'mp' || state.phase !== 'battle';
+    btnPause.disabled = mode === 'mp' || pendingSeek !== null || (state.phase !== 'battle' && !viewer);
     btnBriefing.textContent = state.done || returnReport ? 'Report' : 'Menu';
     btnSlow.classList.toggle('is-active', simSpeed === 0.5);
     btnSlow.disabled = btnSpeed2.disabled = mode === 'mp';
@@ -2835,6 +2958,10 @@ export function initPlayableGame(rootEl) {
   };
   function mapOrderHelp() {
     if (!mapOpen || proposal) return;
+    if (viewer) {
+      mapHelp.textContent = 'Replay · Click a unit to inspect · O closes map';
+      return;
+    }
     if (isMortarCall(targetingMode)) {
       mapHelp.textContent=(targetingMode==='MORTAR_HE'?'Mortar HE':'Mortar smoke')+' · Click ground to call one crew · Esc cancels';
       return;
@@ -3115,7 +3242,7 @@ export function initPlayableGame(rootEl) {
     // Units (respecting Fog-of-War!)
     for (const u of state.units || []) {
       if (u.alive === false || u.carrierId) continue;
-      const isFriendly = u.faction === playerFaction || mode === 'replay';
+      const isFriendly = u.faction === playerFaction;
       const isSpotted =
         playerFaction === 'orelia' ? u.spottedByOrelia !== false : u.spottedBySeveria !== false;
       if (!isFriendly && !isSpotted) continue;
@@ -3431,6 +3558,12 @@ export function initPlayableGame(rootEl) {
     briefingModalEl.querySelector('#btn-close-briefing').onclick = closePlanner;
     briefingModalEl.querySelector('#save-battle')?.addEventListener('click', e => {
       try {
+        if (practice) {
+          const checkpoint = makeCheckpoint(state, replayRecorder, plan, selectedUnitIds, controlGroups, committed);
+          saveAttempt(window.localStorage, practice, checkpoint);
+          returnToOriginal();
+          return;
+        }
         writeSave(window.localStorage, state, replayRecorder, plan, selectedUnitIds, controlGroups, committed);
       } catch {
         e.currentTarget.textContent = 'Save failed · check browser storage';
@@ -3442,6 +3575,10 @@ export function initPlayableGame(rootEl) {
   }
 
   function returnToBoard() {
+    viewer?.cancel();
+    verification?.cancel();
+    verification = viewer = activeReplay = returnReport = practice = bookmark = null;
+    pendingSeek = null;
     if (mp.ws) disconnectMp();
     if (savedSession) playerFaction = savedSession.playerFaction;
     savedSession = null;
@@ -3459,17 +3596,20 @@ export function initPlayableGame(rootEl) {
     const own = state.factions[playerFaction];
     const elapsed = formatClock(state.tick / SIM_TICK_RATE);
     const saved = savedBattle();
+    const practicing = practice && mode === 'ai';
     briefingModalEl.innerHTML = `
       <section class="game-modal-card pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
-        <div class="operation-name">${mode === 'replay' ? 'Replay paused' : 'Battle paused'} · ${elapsed}</div>
+        <div class="operation-name">${practicing ? 'Practice · Original preserved' : mode === 'replay' ? 'Replay paused' : 'Battle paused'} · ${elapsed}</div>
         <h2 id="pause-heading">${missionFor(playerFaction).operation}</h2>
         <p class="muted">${side} · ${isAxle ? state.convoy.delivered+' of 2 delivered · '+state.convoy.lost+' lost' : (own.vlsHeld ?? 0)+' of '+state.vls.length+' objectives · '+Math.ceil(own.tickets)+' tickets'}</p>
         <button class="btn btn-primary" id="btn-close-briefing">${paused ? 'Back to paused field' : 'Resume'} <kbd>Esc</kbd></button>
         <button class="btn" id="review-mission">Mission brief · ${missionFor(playerFaction).heading}</button>
         <div class="pause-choices">
-          ${mode === 'ai' ? `<button class="btn" type="button" id="save-battle" title="One save in this browser">${saved ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
-          <button class="btn" id="btn-change-battle">New battle</button>
-          <button class="btn" id="btn-main-menu">End session</button>
+          ${practicing ? `<button class="btn" id="save-battle">Save &amp; return to original</button>
+          <button class="btn" id="discard-attempt">Discard changes &amp; return</button>` :
+          mode === 'ai' ? `<button class="btn" type="button" id="save-battle" title="One save in this browser">${saved ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
+          <button class="btn" id="btn-change-battle" ${practicing ? 'hidden' : ''}>New battle</button>
+          <button class="btn" id="btn-main-menu" ${practicing ? 'hidden' : ''}>End session</button>
         </div>
         <label class="mix-slider">Volume
           <input type="range" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
@@ -3486,6 +3626,7 @@ export function initPlayableGame(rootEl) {
         </dl>
       </section>`;
     bindSessionActions();
+    briefingModalEl.querySelector('#discard-attempt')?.addEventListener('click', returnToOriginal);
     briefingModalEl.querySelector('#review-mission').onclick = () => {
       briefingModalEl.classList.add('field-menu');
       briefingModalEl.innerHTML = boardMarkup(playerFaction, '', getVls(state));
@@ -3506,6 +3647,8 @@ export function initPlayableGame(rootEl) {
   }
 
   function renderBriefingModal(section) {
+    verification?.cancel();
+    verification = null;
     const focus = document.activeElement;
     const field = ['data-req-add', 'data-req-remove', 'data-force', 'data-set-mode', 'data-set-faction'].find(attr => focus?.hasAttribute(attr));
     const previous = briefingModalEl.querySelector('.force-planner');
@@ -3590,6 +3733,8 @@ export function initPlayableGame(rootEl) {
                 Watch Last Recorded Match
               </button>
             </div>
+            <p id="replay-message" role="status">Drag the timeline to review a moment. Play from here starts a separate solo practice battle.</p>
+            <div id="practice-history"></div>
           </div>`
             : ''
         }
@@ -3709,54 +3854,34 @@ export function initPlayableGame(rootEl) {
         mp.ws.send(JSON.stringify({ type: 'SET_LOADOUT', loadout: loadouts[playerFaction], ready: true }));
       }
     });
-    // Replays controls
-    briefingModalEl.querySelector('#btn-play-last-replay')?.addEventListener('click', () => {
-      if (lastFinishedReplay) startNewMatch({ replayData: lastFinishedReplay });
-    });
-    briefingModalEl.querySelector('#replay-file-input')?.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const input = e.target;
-      input.setCustomValidity('');
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(String(reader.result));
-          if (parsed?.format !== 'contact-front-replay-v1' || !Array.isArray(parsed.frames) ||
-              !['orelia', 'severia'].includes(parsed.initialOpts?.playerFaction)) throw new Error('Unsupported replay');
-          if (!input.isConnected) return;
-          if (parsed.frames.some(f => !Array.isArray(f) || !Number.isSafeInteger(f[0]) || f[0] < 0 ||
-            !Array.isArray(f[1]) || f[1].some(c => typeof c?.cmd !== 'string'))) throw new Error('Invalid replay frame');
-          if ((parsed.initialOpts.mapId ?? 'siversk') !== mapId) {
-            input.setCustomValidity('Open the matching mission before loading this replay.');
-            input.reportValidity();
-            return;
+    if (mode === 'replay') {
+      verification = mountReplayLibrary(briefingModalEl, {
+        lastFinishedReplay, clock:formatClock,
+        watch(replayData, attempt, reviewAt, session, history, parent) {
+          if (history) changes.set(replayData, history);
+          startNewMatch({replayData, session, attempt, reviewAt});
+          if (parent) {
+            changes.set(attempt.source, parent.history);
+            bookmark = parent;
           }
-          if (isAxle && parsed.initialOpts.axleVersion!==2) {
-            input.setCustomValidity('This replay uses a different version of Broken Axle.');
-            input.reportValidity();
-            return;
-          }
-          if (parsed.initialOpts.ruleset !== RULESET_VERSION) {
-            input.setCustomValidity('This match uses different battle rules. Open it in the version that recorded it.');
-            input.reportValidity();
-            return;
-          }
-          delete parsed._frameMap;
-          stepReplayPlayback(parsed, 0);
-          startNewMatch({ replayData: parsed });
-        } catch {
-          input.setCustomValidity('Select a Contact Front replay JSON file.');
-          input.reportValidity();
+        },
+        resume(attempt, checkpoint, recovered, parent) {
+          playerFaction = attempt.source.initialOpts.playerFaction;
+          mode = 'ai';
+          changes.set(attempt.source, parent.history);
+          bookmark = parent;
+          startNewMatch({checkpoint, recovered, attempt});
         }
-      };
-      reader.readAsText(file);
-    });
+      });
+    }
   }
 
   // --- After-Action Report (AAR) Modal ---
   function restoreReport() {
-    ({state, mode, activeReplay} = returnReport);
+    viewer?.cancel();
+    pendingSeek = null;
+    ({state, mode, activeReplay, practice} = returnReport);
+    viewer = activeReplay ? replaySession(activeReplay) : null;
     returnReport = null;
     aarShown = true;
     paused = false;
@@ -3776,7 +3901,7 @@ export function initPlayableGame(rootEl) {
     const winner = state.winner || 'draw';
     setTargetingMode(null);
     setMapOpen(false);
-    const reportReplay = mode === 'replay' ? activeReplay : lastFinishedReplay;
+    const reportReplay = mode === 'replay' ? activeReplay : practice?.result || lastFinishedReplay;
     const winnerTitle = winner === 'draw' ? 'Stalemate' :
       (winner === playerFaction ? 'Victory' : 'Defeat') + ' · ' + (winner === 'orelia' ? 'Orelia wins' : 'Severia wins');
     const loser = winner === 'orelia' ? 'Severia' : 'Orelia';
@@ -3808,13 +3933,14 @@ export function initPlayableGame(rootEl) {
       <div class="game-modal-card review-card" role="dialog" aria-modal="true" aria-label="After-Action Report">
         <div class="card-meta">
           <span class="badge ${winner === 'orelia' ? 'badge-orelia' : winner === 'severia' ? 'badge-severia' : 'badge-accent'}">
-            AFTER-ACTION REPORT · ${missionFor(playerFaction).operation.toUpperCase()}
+            ${practice ? 'PRACTICE' : 'AFTER-ACTION REPORT'} · ${missionFor(playerFaction).operation.toUpperCase()}
           </span>
           <span class="badge">${duration}</span>
         </div>
         <h2>${winnerTitle}</h2>
         <p class="dispatch">${dispatchFor(winner)}</p>
         <p class="muted">${reason}</p>
+        ${practice?.unsaved ? '<p role="alert">Storage full. Download this attempt before leaving.</p>' : ''}
         ${mismatch ? '<p role="alert">This playback differs from the recording. Use the original game build to reproduce the result.</p>' : ''}
 
         ${review.html}
@@ -3833,6 +3959,8 @@ export function initPlayableGame(rootEl) {
         <div class="report-actions">
           <button type="button" class="btn" id="btn-aar-inspect">Inspect field</button>
           <button type="button" class="btn" id="btn-aar-watch" ${reportReplay ? '' : 'disabled'}>Watch replay</button>
+          ${reportReplay && !mismatch ? '<button type="button" class="btn" id="btn-aar-rewind">Back 5 s</button>' : ''}
+          ${practice ? '<button type="button" class="btn" id="btn-aar-original">Return to original</button>' : ''}
           <button type="button" class="btn" id="btn-aar-download" ${reportReplay ? '' : 'disabled'}>Download replay</button>
           <button type="button" class="btn" id="btn-aar-again">Mission board</button>
           ${mode === 'ai' && reportReplay ? '<button type="button" class="btn btn-primary" id="btn-aar-rematch">Rematch</button>' : ''}
@@ -3849,7 +3977,7 @@ export function initPlayableGame(rootEl) {
       };
     }
     for (const button of aarModalEl.querySelectorAll('[data-watch]')) {
-      button.onclick = () => startNewMatch({replayData:reportReplay, highlight:review.choices[button.dataset.watch]});
+      button.onclick = () => startNewMatch({replayData:reportReplay, attempt:practice, highlight:review.choices[button.dataset.watch]});
     }
 
     aarModalEl.querySelector('#btn-aar-rematch')?.addEventListener('click', () => {
@@ -3862,22 +3990,20 @@ export function initPlayableGame(rootEl) {
     });
     aarModalEl.querySelector('#btn-aar-again').addEventListener('click', returnToBoard);
     aarModalEl.querySelector('#btn-aar-watch')?.addEventListener('click', () => {
-      if (reportReplay) startNewMatch({ replayData: reportReplay });
+      if (reportReplay) startNewMatch({ replayData: reportReplay, attempt:practice });
+    });
+    aarModalEl.querySelector('#btn-aar-original')?.addEventListener('click', returnToOriginal);
+    aarModalEl.querySelector('#btn-aar-rewind')?.addEventListener('click', () => {
+      startNewMatch({replayData:reportReplay, attempt:practice, reviewAt:Math.max(0, reportReplay.finalTick - SKIP)});
     });
     aarModalEl.querySelector('#btn-aar-download')?.addEventListener('click', () => {
-      if (!reportReplay) return;
-      const blob = new Blob([JSON.stringify(reportReplay, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `contact-front-${mapId}-${finalHash.toLowerCase()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      if (reportReplay) downloadReplay(reportReplay);
     });
   }
 
   // --- Top HUD & Deploy Bar Button Wiring ---
   btnPause.addEventListener('click', () => {
+    if (viewer) return toggleReplay();
     if (mode === 'mp' || state.phase !== 'battle') return;
     paused = !paused;
     updateTopHud();
@@ -3901,9 +4027,10 @@ export function initPlayableGame(rootEl) {
     updateTopHud();
   });
   btnBriefing.addEventListener('click', () => {
+    cancelSeek();
     if (returnReport) restoreReport();
     else if (state.done) renderAarModal();
-    else openPlanner(mode, state.phase === 'battle');
+    else openPlanner(mode, Boolean(viewer) || state.phase === 'battle');
   });
   function setActiveDeployPreset(presetId) {
     activeDeployPreset = presetId;
@@ -3962,6 +4089,7 @@ export function initPlayableGame(rootEl) {
       return;
     }
     if (k === 'escape') {
+      if (cancelSeek()) return;
       if (mapOpen && !targetingMode) {
         setMapOpen(false);
         return;
@@ -3978,6 +4106,11 @@ export function initPlayableGame(rootEl) {
       return;
     }
     if (k === ' ') {
+      if (viewer) {
+        if (e.target?.closest?.('#replay-timeline button')) return;
+        e.preventDefault();
+        return toggleReplay();
+      }
       if (mode !== 'mp' && state.phase === 'battle') {
         e.preventDefault();
         paused = !paused;
@@ -4173,6 +4306,8 @@ export function initPlayableGame(rootEl) {
       startNewMatch({ autoStartBattle: true });
     },
     destroy() {
+      viewer?.cancel();
+      verification?.cancel();
       isActive = false;
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);

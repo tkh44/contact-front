@@ -122,6 +122,15 @@ function frames(count = 3) {
     check();
   }
 }
+async function settled() {
+  const deadline = performance.now() + 10000;
+  while (el('#replay-timeline').getAttribute('aria-busy') === 'true') {
+    assert.ok(performance.now() < deadline, 'Replay seek timed out');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  check();
+}
+
 async function upload(replay) {
   const input = el('#replay-file-input');
   const file = new window.File([JSON.stringify(replay)], 'fixture.json', { type: 'application/json' });
@@ -463,9 +472,37 @@ async function run(game) {
     assert.ok(el('#game-aar-modal').hidden);
     click('#btn-hud-briefing');
     click('[data-watch="0"]');
+    await settled();
     assert.equal(state().tick,420);
     assert.equal(el('#hud-phase-badge').textContent,'REPLAY');
     assert.ok(el('[data-cmd="FIRE"]').disabled);
+    assert.ok(el('#game-hud-cmdbar').hidden);
+    assert.equal(el('#replay-time').max,'901');
+    click('[data-skip="-1"]');
+    await settled();
+    assert.equal(state().tick,270);
+    click('[data-skip="1"]');
+    await settled();
+    const source = state();
+    const snapshot = structuredClone(source);
+    click('#replay-fork');
+    frames();
+    assert.equal(state().tick,420);
+    assert.notEqual(state(), source);
+    assert.deepEqual(state(),snapshot);
+    assert.match(el('#hud-phase-badge').textContent,/PRACTICE/);
+    assert.ok(el('#replay-timeline').hidden);
+    key('2');
+    click('[data-cmd="STOP"]');
+    assert.equal(renderer.plannedOrders.at(-1).orderType,'STOP');
+    key(' ');
+    frames(4);
+    assert.ok(state().tick>420);
+    click('#btn-hud-briefing');
+    click('#discard-attempt');
+    frames();
+    assert.equal(state(),source);
+    assert.deepEqual(state(),snapshot);
     key('Escape');
     assert.equal(state(),final);
     assert.ok(!el('#game-aar-modal').hidden);
@@ -652,6 +689,9 @@ async function run(game) {
   assert.equal(state().phase, 'preview');
   await upload({...replay, initialOpts:{...replay.initialOpts, ruleset:0}});
   assert.match(el('#replay-file-input').validationMessage,/different battle rules/);
+  await upload({...replay,finalHash:'0xFFFFFFFF'});
+  assert.match(el('#replay-message').textContent,/does not reproduce/);
+  assert.equal(state().phase,'preview');
   await upload(replay);
   assert.ok(!el('#replay-file-input').validity.customError);
   frames();
@@ -672,10 +712,56 @@ async function run(game) {
   click('#btn-aar-watch');
   frames();
   assert.equal(computeStateHash(state()), replay.finalHash, 'Watch again must use the imported match');
+  click('#btn-aar-rewind');
+  await settled();
+  assert.equal(state().tick,0);
+  const normalSlot = window.localStorage.getItem('contact-front.siversk.solo.3');
+  click('#replay-fork');
+  frames();
+  assert.equal(state().tick,0);
+  click('#btn-hud-briefing');
+  click('#save-battle');
+  const slot = Object.keys(window.localStorage).find(k=>k.includes('.practice.'));
+  assert.deepEqual(JSON.parse(window.localStorage.getItem(slot)).source, replay);
+  assert.equal(window.localStorage.getItem('contact-front.siversk.solo.3'), normalSlot);
+  click('#btn-hud-briefing');
+  click('#btn-main-menu');
+  const originalAttempt = window.localStorage.getItem(slot);
+  for (const issue of ['plan','seed','hash','groups','commands','winner']) {
+    const changed = JSON.parse(originalAttempt);
+    if (issue === 'plan') delete changed.checkpoint.plan;
+    if (issue === 'groups') changed.checkpoint.groups = [null];
+    if (issue === 'commands') changed.checkpoint.plan.commands = [null];
+    if (issue === 'seed') changed.source.initialOpts.seed = 2001;
+    if (issue === 'winner') changed.source.winner = 'draw';
+    if (issue === 'hash') changed.hash = '0x00000000';
+    window.localStorage.setItem(slot, JSON.stringify(changed));
+    click('[data-choice="replay"]');
+    click('.practice-entry button');
+    assert.equal(state().phase,'preview');
+    assert.match(el('#replay-message').textContent,/Unable to restore|bookmark has changed/);
+    key('Escape');
+    assert.ok(el('.brief-board'));
+  }
+  window.localStorage.setItem(slot, originalAttempt);
+  click('[data-choice="replay"]');
+  click('.practice-entry button');
+  frames();
+  assert.equal(state().tick,0);
+  key(' ');
+  frames();
+  assert.equal(state().phase,'ended');
+  assert.ok(JSON.parse(window.localStorage.getItem(slot)).result);
+  click('#btn-aar-original');
+  await settled();
+  assert.equal(state().tick,0);
+  click('#replay-play');
+  frames();
+  assert.equal(computeStateHash(state()), replay.finalHash);
   click('#btn-aar-again');
   assert.equal(state().phase, 'preview');
   assert.ok(el('.brief-board'));
-  console.log('PASS  Invalid import, valid import and Watch Again');
+  console.log('PASS  Import checks, rewind, practice, save, resume, finish and Watch Again');
 
   click('#guided-battle');
   frames();
