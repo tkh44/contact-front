@@ -44,6 +44,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { StaticShadowCache } from './shadowCache.js';
 import { convoyLocation } from './convoyPanel.js';
 import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
@@ -751,11 +752,38 @@ export class BattleRenderer {
     this.rimLight = new THREE.DirectionalLight(isLaurelGate ? 0xbacde2 : 0x7a9ec4, isLaurelGate ? 0.58 : 0.52);
     this.rimLight.position.set(isLaurelGate ? -160 : -140, isLaurelGate ? 110 : 95, isLaurelGate ? -140 : -120);
     this.scene.add(this.rimLight);
+
+    this._shadowCache = this.isWebGL
+      ? new StaticShadowCache({
+          renderer: this.renderer,
+          sun: this.sun,
+          staticGroups: [this.worldGroup, this.buildingsGroup, this.forestsGroup, this.propsGroup],
+          dynamicGroups: [this.unitsGroup],
+          getDynamicSubtrees: () => [this._millRotor, this._waterWheel],
+          getCameraState: () => ({
+            target: this.camTarget,
+            height: this.camHeight,
+            sunDir: this._sunDir,
+            mapSize: this._shadowMapSize
+          }),
+          getStaticSources: () => ({
+            worldGroup: this.worldGroup,
+            bridgeGroup: this.bridgeGroup,
+            buildingsGroup: this.buildingsGroup,
+            forestsGroup: this.forestsGroup,
+            propsGroup: this.propsGroup,
+            buildingRecords: this._buildingRecords,
+            forestRecords: this._forestRecords,
+            woodlandScreens: this._woodlandScreens
+          })
+        })
+      : null;
   }
 
   // Updates directional shadow frustum to tightly track camera target & zoom height (texel-snapped for zero shimmer!)
   _updateShadowFrustum() {
     if (!this.sun) return;
+    if (this._shadowCache?.updateFrustum(this.camTarget, this.camHeight, this._sunDir, this._shadowMapSize)) return;
     const span = clamp(this.camHeight * 1.10, 17, 495);
     const texelWorld = (span * 2) / this._shadowMapSize;
     const snapX = Math.round(this.camTarget.x / texelWorld) * texelWorld;
@@ -777,6 +805,10 @@ export class BattleRenderer {
       sc.bottom = -span;
       sc.updateProjectionMatrix();
     }
+  }
+
+  invalidateShadowCache(reason = 'manual') {
+    this._shadowCache?.invalidate(reason);
   }
 
   // ============================================================================
@@ -8722,6 +8754,11 @@ export class BattleRenderer {
 
     if (this.hudCanvas && this.hudCanvas.parentElement) {
       this.hudCanvas.parentElement.removeChild(this.hudCanvas);
+    }
+
+    if (this._shadowCache) {
+      this._shadowCache.dispose();
+      this._shadowCache = null;
     }
 
     while (this.vfxItems.length) {
