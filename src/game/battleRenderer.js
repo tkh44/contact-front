@@ -7895,7 +7895,6 @@ export class BattleRenderer {
     // 9. Render 3D WebGL HDR Bloom Pipeline + 2D Tactical HUD Overlay
     if (this.composer && this.isWebGL && this.renderStyle !== 'cc2' &&
         (this._atmosphere?.hasActiveFire?.() ||
-          this._combatVfx?.hasActiveBloom?.() ||
           this.vfxItems.some(item => item.kind === 'flash' || item.kind === 'fireball'))) {
       this.renderPass.camera = this.activeCamera;
       this.composer.render();
@@ -7984,11 +7983,28 @@ export class BattleRenderer {
   }
 
   _stepVfxItems(dt, t) {
-    this._combatVfx?.update(dt, t, this.activeCamera, this._viewW, this._viewH, (ex, ez, terrain, heavy) => {
-      this._atmosphere?.recordStrike(ex, ez, terrain, heavy);
-    });
+    if (this._combatVfx) {
+      this._combatVfx.update(dt, t, this.activeCamera, this._viewW, this._viewH, (ex, ez, terrain, heavy) => {
+        this._atmosphere?.recordStrike(ex, ez, terrain, heavy);
+      });
+      const wantBloom = this._combatVfx.hasActiveBloom();
+      let sentinelIdx = -1;
+      for (let i = 0; i < this.vfxItems.length; i++) {
+        if (this.vfxItems[i]._combatVfxBloom) {
+          sentinelIdx = i;
+          break;
+        }
+      }
+      if (wantBloom && sentinelIdx === -1) {
+        this._combatVfxBloomSentinel ??= { kind: 'flash', age: 0, maxAge: 1, _combatVfxBloom: true };
+        this.vfxItems.push(this._combatVfxBloomSentinel);
+      } else if (!wantBloom && sentinelIdx !== -1) {
+        this.vfxItems.splice(sentinelIdx, 1);
+      }
+    }
     for (let i = this.vfxItems.length - 1; i >= 0; i--) {
       const item = this.vfxItems[i];
+      if (item._combatVfxBloom) continue;
       item.age += dt;
       if (item.age < 0) {
         item.mesh.visible = false;
