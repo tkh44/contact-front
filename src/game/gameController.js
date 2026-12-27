@@ -2539,9 +2539,9 @@ export function initPlayableGame(rootEl) {
 
   function engineerStatus(crew) {
     if (crew.faction!==playerFaction) return 'Field engineers';
-    if (!crew.repairParts) return 'Out of spare parts';
+    if (!crew.repairParts && !(state.trafficVersion>=2)) return 'Out of spare parts';
     const target=crew.repairingId && state.units.find(t=>t.id===crew.repairingId && t.alive);
-    const parts=crew.repairParts+' parts';
+    const parts=crew.repairParts ? crew.repairParts+' parts' : 'Tracks only';
     if (!target) {
       const assist=crew.waypoints[0]?.repairApproach;
       const vehicle=assist && state.units.find(t=>t.id===assist && t.alive);
@@ -2553,7 +2553,7 @@ export function initPlayableGame(rootEl) {
         : 'Auto-repair · 24 m response · 6 m in smoke';
       return status+' · '+parts;
     }
-    const {tracks,component,seconds,limited,short,covering}=repairEstimate(crew,target,state.repairVersion);
+    const {tracks,component,seconds,limited,short,covering}=repairEstimate(crew,target,state.repairVersion,state.trafficVersion);
     if (covering) return 'Repairing under fire · Move within 6 m for full speed';
     const action=tracks ? 'Tracks' : component ? componentInfo(target).label+' · Service in' : limited ? 'Parts run out in' : 'Hull to 85% in';
     return unitLabel(target)+' · '+(short ? 'Need more parts' : action+' '+seconds+'s')+' · '+parts;
@@ -2656,7 +2656,8 @@ export function initPlayableGame(rootEl) {
           }
         </div>
         ${part ? `<div class="crew-hint">${part.label} · ${part.effect}</div>` : ''}
-        ${repairCrew ? `<div class="crew-hint">${engineerStatus(repairCrew)}</div>` : ''}
+        ${repairCrew ? `<div class="crew-hint">${engineerStatus(repairCrew)}</div>`
+          : primary.immobilized && primary.faction===playerFaction ? '<div class="crew-hint">Tracks out · Bring engineers within 14 m</div>' : ''}
       `;
     } else {
       // Even and odd indices are the two alternating rifle elements.

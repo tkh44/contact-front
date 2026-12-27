@@ -568,3 +568,81 @@ test('replays retain original stationary repairs at 18 hull/s, new games gain 15
     assert.equal(!!crew.waypoints[0]?.repairApproach,version===2);
   }
 });
+
+test('infantry walk and rush around a parked recon car without braking to a crawl',()=>{
+  for (const kind of ['otf_engineer','otf_rifle','otf_scout']) for (const mode of ['MOVE','FAST_MOVE']) {
+    const s=training([kind,'otf_recon']);
+    const [team,car]=s.units;
+    place(team,0,210); place(car,0,214);
+    let nearest=Infinity, lateral=0;
+    for(let i=0;i<150;i++){
+      stepGameState(s,i ? [] : [order(team,0,219,mode,{allowGarrison:false})]);
+      nearest=Math.min(nearest,Math.hypot(team.x-car.x,team.z-car.z));
+      lateral=Math.max(lateral,Math.abs(team.x));
+      if(!team.waypoints.length)break;
+    }
+    assert.ok(nearest>2.6 && lateral>2.6,kind+' clears the hull by '+nearest);
+    assert.ok(s.tick<=(mode==='MOVE'?135:105),kind+' '+mode+' took '+s.tick+' ticks');
+    assert.ok(Math.hypot(team.x,team.z-219)<.23);
+  }
+});
+
+test('an empty kit can recover disabled tracks through friendly traffic without granting free hull or component repairs',()=>{
+  for (const hp of [65,300]) {
+    const s=training(['otf_engineer','otf_tank','otf_recon']);
+    const [crew,tank,car]=s.units;
+    place(crew,0,210);place(tank,0,231);place(car,0,214);
+    Object.assign(crew,{holdFire:false,repairParts:0});
+    Object.assign(tank,{hp,immobilized:true});
+    car.hp=30;car.damagedComponent='engine';
+    const events=[];
+    for(let i=0;i<230;i++){
+      stepGameState(s);
+      if(s.events.some(e=>e.type==='MOBILITY_RESTORED' && e.unitId===tank.id))events.push(s.tick);
+    }
+    assert.equal(events.length,1);
+    assert.ok(events[0]<=195);
+    assert.deepEqual([tank.hp,tank.immobilized,crew.repairParts,car.hp,car.damagedComponent],[hp,false,0,30,'engine']);
+    stepGameState(s,[order(tank,0,248)]);
+    assert.ok(tank.waypoints.length);
+  }
+});
+
+test('auto-repair reaches a disabled vehicle before spending the kit on a nearer dented hull',()=>{
+  const s=training(['otf_engineer','otf_tank','otf_recon']);
+  const [crew,tank,car]=s.units;
+  place(crew,0,210);place(tank,0,231);place(car,6,210);
+  crew.holdFire=false; crew.repairParts=3;
+  tank.hp=70;tank.immobilized=true;car.hp=30;
+  for(let i=0;i<210;i++)stepGameState(s);
+  assert.deepEqual([tank.hp,tank.immobilized,car.hp,crew.repairParts],[73,false,30,0]);
+});
+
+test('old recordings keep their original separation and spare parts rules',()=>{
+  const {trafficVersion,...old}=createReplayRecorder().initialOpts;
+  assert.equal(trafficVersion,2);
+  const s=createGameState({...old,autoStartBattle:true,oreliaLoadout:['otf_engineer','otf_tank','otf_recon'],severiaLoadout:['sga_command']});
+  const [crew,tank,car]=s.units;
+  place(crew,0,210);place(tank,0,231);place(car,0,214);
+  crew.repairParts=0;tank.immobilized=true;
+  for(let i=0;i<150;i++)stepGameState(s,i?[]:[order(crew,0,219)]);
+  assert.equal(s.trafficVersion,1);
+  assert.ok(crew.z<214);
+  assert.ok(tank.immobilized);
+});
+
+test('a wall on the preferred passing side sends the squad around the open flank',()=>{
+  const s=training(['otf_engineer','otf_recon']);
+  const [crew,car]=s.units;
+  place(crew,0,210); place(car,0,214);
+  s.buildings.push({...s.buildings[0],x:5,z:214,width:2,depth:10,rotY:0,passable:false,state:'intact',id:'flank-wall'});
+  let left=0;
+  for(let tick=0;tick<150;tick++){
+    stepGameState(s,tick?[]:[order(crew,0,219,'MOVE',{allowGarrison:false})]);
+    left=Math.min(left,crew.x);
+    assert.ok(crew.x<2);
+    if (!crew.waypoints.length)break;
+  }
+  assert.ok(left<-2.6);
+  assert.ok(Math.hypot(crew.x,crew.z-219)<.23);
+});

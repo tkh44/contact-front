@@ -1343,6 +1343,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    trafficVersion: opts.trafficVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     repairVersion: opts.repairVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     // Earlier tapes steer missiles to the exact live position every tick.
     missileVersion: opts.missileVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -4188,6 +4189,44 @@ function closeOnContact(state,u,wp) {
   return true;
 }
 
+// Pick a tangent to the nearest friendly hull on this leg. The normal
+// separation force points straight backwards in a nose-on encounter. Using
+// that reduced displacement as next tick's speed can stall an entire file.
+function hullClearance(vehicle) {
+  return vehicle.modelKey==='tank' ? 3.1 : 2.7;
+}
+
+function passFriendlyHull(state,unit,vehicle,dirX,dirZ) {
+  const dx=vehicle.x-unit.x, dz=vehicle.z-unit.z;
+  const ahead=dx*dirX+dz*dirZ, side=dx*dirZ-dz*dirX;
+  const radius=hullClearance(vehicle);
+  if (ahead<=0 || Math.abs(side)>=radius) return null;
+  const distance=Math.hypot(dx,dz);
+  const angle=Math.asin(Math.min(1,radius/distance));
+  const bearing=Math.atan2(side,ahead);
+  // Choose the shorter path first. On the centre line keep right.
+  const preferred=side>0 ? -1 : 1;
+  for (const sign of [preferred,-preferred]) {
+    const turn=bearing+sign*angle;
+    if (Math.abs(turn)>Math.PI/2+.01) continue;
+    const x=dirX*Math.cos(turn)+dirZ*Math.sin(turn);
+    const z=dirZ*Math.cos(turn)-dirX*Math.sin(turn);
+    const reach=Math.min(4,Math.max(1.5,distance));
+    const endX=unit.x+x*reach, endZ=unit.z+z*reach;
+    if (state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+        segmentIntersectsBox2D(unit.x,unit.z,endX,endZ,b,2))) continue;
+    let clear=true;
+    for (let n=1;n<=4;n++) {
+      const px=unit.x+x*reach*n/4, pz=unit.z+z*reach*n/4;
+      if (isWaterAt(px,pz) || (isLaurelGate && !getLgTraversable('infantry')(px,pz))) {
+        clear=false; break;
+      }
+    }
+    if (clear) return {x,z};
+  }
+  return null;
+}
+
 function updateUnitMovement(state, unit) {
   const def = getUnitDefinition(unit.typeId);
   if (!def) return;
@@ -4196,7 +4235,8 @@ function updateUnitMovement(state, unit) {
   if (approach) {
     const vehicle=resolveUnit(state,approach);
     // A local assist is never a follow order. Yield to combat and player orders.
-    if (!needsRepair(unit,vehicle) || !canApproachRepair(unit) ||
+    if (!needsRepair(unit,vehicle) || !canApproachRepair(unit,state) ||
+        (!unit.repairParts && !vehicle.immobilized) ||
         dist2D(unit.x,unit.z,vehicle.x,vehicle.z)>AUTO_REPAIR_RANGE || !hasClearShot(state,unit,vehicle)) {
       skipLeg(state,unit);
     }
@@ -4501,17 +4541,42 @@ function updateUnitMovement(state, unit) {
   let sepX = 0;
   let sepZ = 0;
   const minSep = unit.isVehicle ? 7.2 : 5.2;
+  const footTraffic=state.trafficVersion>=2 && !unit.isVehicle;
+  let blocker=null, nearest=Infinity;
   for (let i = 0; i < state.units.length; i++) {
     const other = state.units[i];
     if (other.id === unit.id || !other.alive || other.garrisonBuildingId) continue;
     const ox = unit.x - other.x;
     const oz = unit.z - other.z;
     const odSq = ox * ox + oz * oz;
+    if (footTraffic && other.isVehicle && other.faction===unit.faction && other.id!==unit.boardTargetId &&
+        other.speed<1 && odSq<minSep*minSep) {
+      // Only divert for head-on obstructions. Ordinary glancing encounters
+      // already have a lateral separation vector. Finish an initiated pass
+      // even after the heading opens up, until the original leg is clear.
+      const ahead=-(ox*dirX+oz*dirZ), lateral=Math.abs(ox*dirZ-oz*dirX);
+      if (ahead>0 && ahead<dist && odSq<nearest &&
+          (wp.passingHull===other.id || lateral<ahead*.4) &&
+          lateral<hullClearance(other) &&
+          Math.hypot(other.x-wp.x,other.z-wp.z)>3.2) {
+        blocker=other;
+        nearest=odSq;
+      }
+    }
     if (odSq > 1e-4 && odSq < minSep * minSep) {
       const od = Math.sqrt(odSq);
       const push = ((minSep - od) / minSep) * 0.48 * Math.min(1, dist / minSep);
       sepX += (ox / od) * push;
       sepZ += (oz / od) * push;
+    }
+  }
+  if (wp.passingHull && wp.passingHull!==blocker?.id) delete wp.passingHull;
+  if (blocker) {
+    const pass=passFriendlyHull(state,unit,blocker,dirX,dirZ);
+    if (pass) {
+      wp.passingHull=blocker.id;
+      sepX=pass.x-dirX;
+      sepZ=pass.z-dirZ;
     }
   }
   // movementVersion >= 2: damp lateral separation across narrow crossings so vehicles stay off curbs.
@@ -6279,13 +6344,14 @@ function needsRepair(crew,u) {
     (u.immobilized || u.damagedComponent || u.hp<fieldLimit(u));
 }
 
-function canApproachRepair(crew) {
+function canApproachRepair(crew,state) {
   return !crew.repairInPlace && !crew.holdFire && !crew.deployProne && !crew.autoTargetId &&
     !crew.fireOrder && !crew.targetUnitId && !crew.boardTargetId && !crew.assaultSupport &&
-    crew.suppression<=5 && crew.moraleState==='Stable' && !crew.stunnedTicks && crew.repairParts>0;
+    crew.suppression<=5 && crew.moraleState==='Stable' && !crew.stunnedTicks &&
+    (crew.repairParts>0 || state.trafficVersion>=2);
 }
 
-export function repairEstimate(crew,target,repairVersion=2) {
+export function repairEstimate(crew,target,repairVersion=2,trafficVersion=2) {
   const tracks = target.immobilized ? TRACK_STEPS - (target.trackService || 0) : 0;
   // Reserve one part per remaining track step, even on a near-empty kit.
   const hull = Math.min(crew.repairParts,Math.max(0,fieldLimit(target)-target.hp));
@@ -6296,22 +6362,24 @@ export function repairEstimate(crew,target,repairVersion=2) {
   const covering = !tracks && !!(crew.autoTargetId || crew.fireOrder) && !crew.holdFire &&
     dist2D(crew.x,crew.z,target.x,target.z)>HANDS_ON_RANGE;
   return { tracks, ...(component ? {component} : {}), covering, seconds:Math.ceil(steps*(covering ? 1 : SERVICE_INTERVAL/SIM_TICK_RATE)/(repairVersion>=2 ? SERVICE_RATE : 1)),
-    short:(tracks || component)>crew.repairParts, limited:hull<fieldLimit(target)-target.hp };
+    short:!(tracks && trafficVersion>=2) && (tracks || component)>crew.repairParts, limited:hull<fieldLimit(target)-target.hp };
 }
 
 // Crews beside a hull can work through smoke. Farther away they need
 // sight of the vehicle. Repair mobility independently of hull strength.
 function serviceArmor(state, crew) {
   crew.repairingId = null;
-  if (!crew.repairParts || crew.speed > .1 || crew.suppression > 25 || crew.garrisonBuildingId ||
+  const recovery=state.trafficVersion>=2;
+  if ((!crew.repairParts && !recovery) || crew.speed > .1 || crew.suppression > 25 || crew.garrisonBuildingId ||
       crew.moraleState !== 'Stable' || crew.waypoints.length || crew.boardTargetId) return;
   let target = null, best = Infinity;
-  const walk = state.repairVersion>=2 && crew.order==='IDLE' && canApproachRepair(crew);
+  const walk = state.repairVersion>=2 && crew.order==='IDLE' && canApproachRepair(crew,state);
   for (const u of state.units) {
-    if (!needsRepair(crew,u)) continue;
+    if (!needsRepair(crew,u) || (!crew.repairParts && !u.immobilized)) continue;
     const range = dist2D(u.x, u.z, crew.x, crew.z);
-    // Finish jobs in reach before leaving cover for another vehicle.
-    const score = range + (u.immobilized ? 0 : 25) + (range>14 ? 50 : 0);
+    // A thrown track takes priority over routine hull work, including
+    // when an idle team must take a few steps to reach it.
+    const score = range + (u.immobilized ? 0 : 25) + (!recovery && range>14 ? 50 : 0);
     if (range>(walk ? AUTO_REPAIR_RANGE : 14) || score>=best) continue;
     if (range>HANDS_ON_RANGE ? !hasClearShot(state,crew,u) :
         terrainObstruction(state,crew,u)==='RIDGE' || state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
@@ -6334,13 +6402,15 @@ function serviceArmor(state, crew) {
     return;
   }
   crew.repairingId = target.id;
-  const {tracks,covering} = repairEstimate(crew,target,state.repairVersion);
+  const {tracks,covering} = repairEstimate(crew,target,state.repairVersion,state.trafficVersion);
   if (covering && !serviceDue(state,SIM_TICK_RATE)) return;
   const service = tracks || componentSteps(target);
-  const available = service ? Math.max(1,crew.repairParts-service+1) : crew.repairParts;
+  // Reusable track tools can restore mobility with an empty kit. They
+  // never grant free hull HP or repair other damaged components.
+  const available = !crew.repairParts ? 0 : service ? Math.max(1,crew.repairParts-service+1) : crew.repairParts;
   const restored = Math.min(HULL_PER_SERVICE,available,Math.max(0,fieldLimit(target)-target.hp));
   target.hp += restored;
-  crew.repairParts -= Math.max(service ? 1 : 0,restored);
+  crew.repairParts -= Math.max(service && crew.repairParts ? 1 : 0,restored);
   if (!tracks && target.damagedComponent) {
     const component=serviceComponent(target);
     if (component) state.events.push({type:'COMPONENT_RESTORED',unitId:target.id,faction:target.faction,
@@ -6544,6 +6614,10 @@ export function computeStateHash(state) {
       mixInt(u.immobilized ? 1 : 0);
     }
     for (const wp of u.waypoints) {
+      if (wp.passingHull) {
+        mixInt(7532);
+        mixInt(Number(wp.passingHull.split('_').pop()));
+      }
       if (wp.vehicleId) mixInt(Number(wp.vehicleId.split('_').pop()));
       if (wp.contactId) {
         mixInt(7531);
