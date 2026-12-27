@@ -5,22 +5,48 @@ import { isAxle, isOrchard } from './scenario.js';
 import { subscribeRadioChatter } from './radioChatter.js';
 
 export const SOUND_RATE = 32000;
+export const SPEED_OF_SOUND = 343;
+export const MAX_MUZZLE_BOOM_DELAY = .28;
+export const MAX_STEREO_PAN = .78;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const TAU = Math.PI * 2;
 const valleyReports = new Set(['heavy', 'collapse', 'cannon', 'fieldgun']);
+const highVelocityFire = new Set(['rifle', 'mg', 'autocannon', 'cannon', 'fieldgun']);
 const burstReports = new Set(['rifle', 'mg', 'autocannon']);
-const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'armor_pen']);
+const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'ricochet', 'armor_pen', 'infantry_hit']);
+
+export function muzzleBoomDelay(dist) {
+  const d = Number.isFinite(dist) ? Math.max(0, dist) : 0;
+  return clamp(d / SPEED_OF_SOUND, 0, MAX_MUZZLE_BOOM_DELAY);
+}
+
+export function distanceLowpassHz(dist, listenerHeight = 95, distantBuffer = false) {
+  const d = Number.isFinite(dist) ? Math.max(0, dist) : 0;
+  const alt = Math.max(0, (Number.isFinite(listenerHeight) ? listenerHeight : 95) - 50);
+  const eff = d + alt * .45;
+  const raw = 650 + 12850 * Math.exp(-eff / 105);
+  return distantBuffer ? clamp(raw * 1.45, 780, 13500) : clamp(raw, 650, 13500);
+}
+
+export function projectStereoPan(dx, dz, listenerHeight = 95, yaw = 0) {
+  const h = Math.max(20, Number.isFinite(listenerHeight) ? listenerHeight : 95);
+  const angle = Number.isFinite(yaw) ? yaw : 0;
+  const right = dx * Math.cos(angle) - dz * Math.sin(angle);
+  const dist = Math.hypot(dx, dz, h * .36);
+  const width = Math.max(25, h * .66);
+  return clamp(right / Math.sqrt(width * width + dist * dist * 1.24), -MAX_STEREO_PAN, MAX_STEREO_PAN);
+}
 const impactPoint = ev => ({
   x: ev.toX ?? ev.targetX ?? ev.x ?? ev.fromX ?? 0,
   z: ev.toZ ?? ev.targetZ ?? ev.z ?? ev.fromZ ?? 0
 });
 const durations = {
   tube: .93, fieldgun: 1.35, rifle: .65, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
-  heavy: 2.14, medium: 1.65, collapse: 2.31, steel: .38, grit: .19, smoke: .72,
+  heavy: 2.14, medium: 1.65, collapse: 2.31, steel: .38, ricochet: .52, grit: .19, smoke: .72,
   chip: .27, splash: .39, shell_pass: .31, incoming: .19, cookoff: 1.88, battle_tail: 2.32,
   motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
   breeze: 3.7, river: 4.1, orchard: 3.7, lark: 1.35,
-  whistle: .82, firecrackle: 2.6, armor_pen: .72, valley_echo: 1.85,
+  whistle: .82, firecrackle: 2.6, armor_pen: .72, infantry_hit: .17, valley_echo: 1.85,
   select: .061, order: .108, alert: .22, radio_squelch: .26
 };
 
@@ -119,13 +145,21 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
       }
     }
   } else if (kind === 'armor_pen') {
-    layer(0, 1.24, 95, 680, .052, .00015);
-    sweep(.001, .74, 482, 95, .083);
-    for (const f of [740, 1290, 2180, 3420]) ring(.002 + rand() * .004, .32, f, .08 + rand() * .09);
+    // Heavy metallic thud + sub-bass hull punch, plate resonance, and interior spall.
+    layer(0, 1.18, 105, 720, .050, .00015);
+    layer(.002, .94, 34, 138, .105, .001);
+    sweep(.001, .92, 134 + 9 * variation, 36, .155, .0012);
+    sweep(.001, .62, 475, 92, .082);
+    for (const f of [690, 1240, 2120, 3360]) ring(.002 + rand() * .004, .29, f, .075 + rand() * .085);
     for (let i = 0; i < 17; i++) {
       const t = .003 + rand() ** 2 * .136;
-      layer(t, .56 * (1 - t * 5), 2400, 9200, .004 + rand() * .016, .0001);
+      layer(t, .52 * (1 - t * 5), 2400, 9200, .004 + rand() * .016, .0001);
     }
+  } else if (kind === 'infantry_hit') {
+    // Soft non-metallic cloth/gear thump and muted cover grit, distinct from armor trauma.
+    layer(0, .74, 155, 1180, .014, .0002);
+    layer(.004, .46, 580, 3100, .019, .001);
+    layer(.016 + rand() * .012, .31, 320, 2050, .026, .003);
   } else if (kind === 'valley_echo') {
     layer(0, .84, 42, 340, .46, .035);
     layer(.024, .38, 48, 150, .63, .13);
@@ -152,13 +186,13 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
     layer(.022, .53, 390, 3150, .055, .014);
     sweep(.014, .28, 1480 + 90 * variation, 344, .156, .006, 31);
   } else if (kind === 'crack') {
-    // A nearly instantaneous pressure reversal followed by the passing wake.
-    layer(0, .98, 1460, 13200, .002, .00008);
-    layer(.0018, .63, 380, 4100, .005);
-    layer(.002, .30, 1150, 7600, .021, .003);
-    layer(.009, .35, 240, 980, .032, .006);
-    layer(.021 + rand() * .012, .27, 710, 3900, .019, .004);
-    sweep(.001, .35, 2180 + variation * 267, 555, .054, .001, 90);
+    // A nearly instantaneous supersonic N-wave reversal followed by the passing wake.
+    layer(0, 1.06, 1650, 13400, .0018, .00006);
+    layer(.0016, .62, 420, 4400, .0048);
+    layer(.002, .31, 1180, 7800, .020, .003);
+    layer(.009, .33, 240, 980, .030, .006);
+    layer(.021 + rand() * .012, .26, 710, 3900, .018, .004);
+    sweep(.001, .36, 2240 + variation * 267, 560, .052, .0008, 90);
   } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon', 'rocket'].includes(kind)) {
     if (kind === 'rifle') {
       // Dry leading snap, expanding gas, extractor, then closure of the bolt.
@@ -273,6 +307,17 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
     for (let i = 0; i < 13; i++) {
       const t = .10 + rand() ** 1.45 * .62;
       layer(t, .06 + rand() * .11, 220, 1130 + rand() * 2600, .011 + rand() * .025);
+    }
+  } else if (kind === 'ricochet') {
+    // Glancing armor slap, dual inharmonic frequency-swept ping/whine, and short high-Q plate ring.
+    layer(0, 1.05, 760, 8400, .009, .00008);
+    layer(.0015, .52, 180, 920, .026, .0002);
+    const f1 = 2920 + 240 * variation + rand() * 140;
+    const f2 = f1 * (1.51 + rand() * .05);
+    sweep(.002, .64, f1, 740 + 55 * variation, .24, .002, 42);
+    sweep(.005, .42, f2, 1140 + 70 * variation, .21, .0025, 68);
+    for (const f of [1080, 1840, 2910, 4280]) {
+      ring(.0015 + rand() * .003, .22, f * (.96 + variation * .03), .045 + rand() * .055);
     }
   } else if (kind === 'steel') {
     layer(0, 1, 590, 7100, .013);
@@ -492,7 +537,7 @@ export class CombatAudio {
     const dist = Math.hypot(dx, dz, this.listenerHeight * .36);
     // Preserve bearing downrange instead of pinning an entire flank to one ear.
     const width = Math.max(25, this.listenerHeight * .66);
-    const pan = right / Math.sqrt(width * width + dist * dist * 1.24);
+    const pan = clamp(right / Math.sqrt(width * width + dist * dist * 1.24), -MAX_STEREO_PAN, MAX_STEREO_PAN);
     return { dist, pan, volume: Math.max(0, 1 - dist / range) ** 1.65 };
   }
 
@@ -519,7 +564,69 @@ export class CombatAudio {
     this.fieldGain.gain.setTargetAtTime(1, now, .012);
   }
 
-  _play(kind, level, pan, delay = 0, rate = 1, distant = false, priority = false, endPan = pan) {
+  _playRicochetSynth(level, pan, start, distant = false, filterHz = 2450, priority = false) {
+    const ctx = this.ctx;
+    if (!ctx || typeof ctx.createOscillator !== 'function') return null;
+    if (!(level > .005) || this._active.size >= (priority ? 32 : 28)) return null;
+    const crowd = Math.max(0, this._active.size - 5);
+    const peakGain = clamp(level * .24 / (1 + crowd * .095), .001, .28);
+    const dur = .27;
+    const baseHz = 2850 + Math.random() * 520;
+    const endHz = 680 + Math.random() * 190;
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'sine';
+    osc1.frequency.setValueAtTime(baseHz, start);
+    osc1.frequency.exponentialRampToValueAtTime(endHz, start + dur);
+    osc2.frequency.setValueAtTime(baseHz * 1.53, start);
+    osc2.frequency.exponentialRampToValueAtTime(endHz * 1.48, start + dur * .92);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(peakGain, start + .004);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + dur);
+    let filter = null;
+    if (typeof ctx.createBiquadFilter === 'function') {
+      filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = clamp(
+        distant ? Math.min(1850, filterHz || 1850) : Math.min(2450, filterHz || 2450),
+        600,
+        4200
+      );
+      filter.Q.value = distant ? 6.5 : 10.5;
+      osc1.connect(filter);
+      osc2.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc1.connect(gain);
+      osc2.connect(gain);
+    }
+    const panner = ctx.createStereoPanner?.();
+    const safePan = Number.isFinite(pan) ? clamp(pan, -MAX_STEREO_PAN, MAX_STEREO_PAN) : 0;
+    if (panner) {
+      panner.pan.value = safePan;
+      gain.connect(panner);
+      panner.connect(this.fieldGain);
+    } else gain.connect(this.fieldGain);
+    let stopped = false;
+    const stop = when => {
+      if (stopped) return;
+      stopped = true;
+      try { osc1.stop(when); } catch {}
+      try { osc2.stop(when); } catch {}
+    };
+    const voice = { kind: 'ricochet_synth', source: { stop }, osc1, osc2, filter, gain, panner };
+    this._active.add(voice);
+    osc1.onended = () => this._active.delete(voice);
+    osc1.start(start);
+    osc2.start(start);
+    osc1.stop(start + dur + .01);
+    osc2.stop(start + dur + .01);
+    return voice;
+  }
+
+  _play(kind, level, pan, delay = 0, rate = 1, distant = false, priority = false, endPan = pan, filterSpec = null) {
     const radio = kind === 'select' || kind === 'order' || kind === 'alert' || kind === 'radio_squelch';
     // Preserve four slots for commands and warning signals even under a barrage.
     if (!(level > .001) || this._active.size >= (radio ? 36 : priority ? 32 : 28)) return;
@@ -543,23 +650,38 @@ export class CombatAudio {
     // compressor catches coincident peaks without ducking a quiet deployment.
     const crowd = Math.max(0, this._active.size - 5);
     gain.gain.value = level * .85 / (radio ? 1 : 1 + crowd * .095);
-    source.connect(gain);
+    let filter = null;
+    if (!radio && filterSpec && typeof ctx.createBiquadFilter === 'function') {
+      filter = ctx.createBiquadFilter();
+      filter.type = filterSpec.type || 'lowpass';
+      filter.frequency.value = clamp(filterSpec.frequency, 80, SOUND_RATE * .48);
+      if (Number.isFinite(filterSpec.Q)) filter.Q.value = filterSpec.Q;
+      source.connect(filter);
+      filter.connect(gain);
+    } else {
+      source.connect(gain);
+    }
     const panner = ctx.createStereoPanner?.();
     const output = radio ? this.compressor : this.fieldGain;
-    const start = ctx.currentTime + delay;
+    const start = ctx.currentTime + Math.max(0, delay);
+    const safePan = Number.isFinite(pan) ? clamp(pan, -1, 1) : 0;
+    const safeEndPan = Number.isFinite(endPan) ? clamp(endPan, -1, 1) : safePan;
     if (panner) {
-      panner.pan.value = pan;
-      if (endPan !== pan) {
-        panner.pan.setValueAtTime(pan, start);
-        panner.pan.linearRampToValueAtTime(endPan, start + .048 / rate);
+      panner.pan.value = safePan;
+      if (safeEndPan !== safePan) {
+        panner.pan.setValueAtTime(safePan, start);
+        panner.pan.linearRampToValueAtTime(safeEndPan, start + .048 / rate);
       }
       gain.connect(panner);
       panner.connect(output);
     } else gain.connect(output);
-    const voice = { kind, source, gain };
+    const voice = { kind, source, filter, gain, panner };
     this._active.add(voice);
     source.onended = () => this._active.delete(voice);
     source.start(start);
+    if (kind === 'ricochet') {
+      this._playRicochetSynth(level, safePan, start, distant, filterSpec?.frequency, priority);
+    }
   }
 
   _report(kind, pos, level, range, count = 1, interval = 0, delay = 0) {
@@ -568,7 +690,9 @@ export class CombatAudio {
       this._active.size >= 24 && impactReports.has(kind) ? .13 : count > 1 ? .093 : .063;
     if (volume < .006 || !this._allow(kind, gap)) return;
     const distant = dist > 125;
-    const arrival = delay + Math.min(.37, dist / 640);
+    const arrival = delay + (highVelocityFire.has(kind) ? muzzleBoomDelay(dist) : Math.min(.37, dist / 640));
+    const lpHz = distanceLowpassHz(dist, this.listenerHeight, distant);
+    const filterSpec = { type: 'lowpass', frequency: lpHz, Q: .7 };
     const priority = (dist < 80 && impactReports.has(kind)) || (dist < 210 &&
       (valleyReports.has(kind) || kind === 'medium' || kind === 'cookoff' ||
        kind === 'armor_pen' || kind === 'incoming' || kind === 'whistle'));
@@ -577,15 +701,17 @@ export class CombatAudio {
     for (let i = 0; i < count; i++) {
       if (i) when += interval * (.96 + Math.random() * .08);
       this._play(kind, level * volume * (i ? .76 + Math.random() * .16 : 1), pan, when,
-        rate * (.97 + Math.random() * .06), distant, priority);
+        rate * (.97 + Math.random() * .06), distant, priority, pan, filterSpec);
     }
     if (distant && burstReports.has(kind) && volume > .033 && this._allow('battle_tail', 1.36)) {
-      this._play('battle_tail', level * volume * .27, -pan * .38, arrival + .19, rate);
+      this._play('battle_tail', level * volume * .27, -pan * .38, arrival + .19, rate, false, false, -pan * .38,
+        { type: 'lowpass', frequency: distanceLowpassHz(dist + 90, this.listenerHeight, true), Q: .65 });
     }
     if (valleyReports.has(kind) && dist > 85 && volume >= .04) {
-      const opposite = clamp(-pan * .55 + (pan >= 0 ? -.18 : .18), -.85, .85);
+      const opposite = clamp(-pan * .55 + (pan >= 0 ? -.18 : .18), -MAX_STEREO_PAN, MAX_STEREO_PAN);
       this._play('valley_echo', level * volume * .22, opposite,
-        arrival + .24 + Math.min(.45, dist / 520), rate, true);
+        arrival + .24 + Math.min(.45, dist / 520), rate, true, false, opposite,
+        { type: 'lowpass', frequency: distanceLowpassHz(dist + 120, this.listenerHeight, true), Q: .6 });
     }
     if (!pos || volume < .13 || level < .28 || this._active.size >= 28 ||
         impactReports.has(kind) || kind === 'cookoff') return;
@@ -597,14 +723,16 @@ export class CombatAudio {
     if (wall || span) {
       const bounce = wall ? this._space(wall, range).pan : -pan * .65;
       const path = wall ? Math.hypot(wall.x - pos.x, wall.z - pos.z) : 12;
-      this._play(kind, level * volume * .19, bounce, arrival + .036 + path / 340, rate * .94, true);
+      this._play(kind, level * volume * .19, bounce, arrival + .036 + path / 340, rate * .94, true, false, bounce,
+        { type: 'lowpass', frequency: distanceLowpassHz(dist + path, this.listenerHeight, true), Q: .7 });
     }
   }
 
   playGunfire(pos, weapon = 'rifle') {
     if (this.ctx) this._quietAt = this.ctx.currentTime + 4;
-    if (weapon === 'cannon') this._report('cannon', pos, .89, 620);
-    else if (weapon === 'autocannon') this._report('autocannon', pos, .53, 480, 3, .095);
+    if (weapon === 'cannon' || weapon === 'cannon_125mm') this._report('cannon', pos, .89, 620);
+    else if (weapon === 'fieldgun' || weapon === 'at_100mm') this._report('fieldgun', pos, .83, 610);
+    else if (weapon === 'autocannon' || weapon === 'autocannon_30mm') this._report('autocannon', pos, .53, 480, 3, .095);
     else if (weapon === 'mg') this._report('mg', pos, .38, 388, 3 + Math.floor(Math.random()*2), .072);
     else this._report('rifle', pos, .42, 345, 2, .13 + Math.random()*.086);
   }
@@ -619,7 +747,7 @@ export class CombatAudio {
   playAtgmLaunch(pos) { this._report('rocket', pos, .58, 460); }
 
   playRicochet(pos, era = false, flight = 0) {
-    this._report('steel', pos, era ? .46 : .32, 330, 1, 0, .045 + flight);
+    this._report('ricochet', pos, era ? .44 : .34, 345, 1, 0, .045 + flight);
     if (era) this.playExplosion(pos, 'medium');
   }
 
@@ -628,6 +756,8 @@ export class CombatAudio {
   playIncomingWhistle(pos) { this._report('whistle', pos, .24, 410); }
 
   playArmorPenetration(pos) { this._report('armor_pen', pos, .49, 395); }
+
+  playInfantryHit(pos) { this._report('infantry_hit', pos, .21, 145); }
 
   _duckField(level, duration) {
     const bus = this.fieldGain.gain;
@@ -715,9 +845,13 @@ export class CombatAudio {
     if (level < .085 || !this._allow('pass', .126)) return;
     const pan = offset => clamp(side + across*offset,-.90,.90);
     const shell = caliber >= 30;
-    const rate = (caliber === 125 ? .78 : .93) + Math.random() * .14;
+    const speed = caliber >= 100 ? 990 : 890;
+    const rate = (caliber >= 100 ? .78 : .93) + Math.random() * .14;
+    const filterSpec = shell
+      ? { type: 'lowpass', frequency: distanceLowpassHz(near, this.listenerHeight, false), Q: .7 }
+      : { type: 'bandpass', frequency: 3200, Q: .72 };
     this._play(shell ? 'shell_pass' : 'crack', level * (shell ? .36 : .28), pan(-.66),
-      along / (caliber === 125 ? 990 : 890), rate, false, true, pan(.83));
+      along / speed, rate, false, true, pan(.83), filterSpec);
   }
 
   _impact(target, caliber, travel) {
@@ -725,8 +859,8 @@ export class CombatAudio {
     const surface = getTerrainTypeAt(target.x, target.z);
     const impact = surface === 'bridge' ? 'steel' : surface === 'water' || surface === 'ford' ? 'splash'
       : surface === 'asphalt' || surface === 'urban' || surface === 'cobblestone' ? 'chip' : 'grit';
-    this._report(impact, target, caliber === 125 ? .4 : caliber >= 30 ? .26 : .19,
-      caliber === 125 ? 285 : 154, 1, 0, travel);
+    this._report(impact, target, caliber >= 100 ? .4 : caliber >= 30 ? .26 : .19,
+      caliber >= 100 ? 285 : 154, 1, 0, travel);
   }
 
   consumeEvents(events) {
@@ -739,15 +873,23 @@ export class CombatAudio {
       if (!e || !this._audibleEvent(e)) continue;
       ordered.push(e);
       if (e.type === 'MUZZLE_FLASH') flashed.add(e.unitId);
-      if (e.type !== 'TRACER' || !(e.caliberMm <= 30 || e.caliberMm === 125) ||
+      if (e.type === 'CREW_FIRE' && e.weapon !== 'mortar' &&
+          Number.isFinite(e.x) && Number.isFinite(e.z) &&
+          Number.isFinite(e.targetX) && Number.isFinite(e.targetZ)) {
+        pass = this._closestPass({
+          fromX: e.x, fromZ: e.z, toX: e.targetX, toZ: e.targetZ,
+          caliberMm: e.caliberMm || 100
+        }, pass);
+      }
+      if (e.type !== 'TRACER' || !(e.caliberMm <= 30 || e.caliberMm === 100 || e.caliberMm === 125) ||
           !Number.isFinite(e.toX) || !Number.isFinite(e.toZ) ||
           !Number.isFinite(e.fromX) || !Number.isFinite(e.fromZ)) continue;
       pass = this._closestPass(e, pass);
       if (e.caliberMm >= 30 && e.hit && e.unitId != null) {
         (armorFlights ??= new Map()).set(e.unitId,
-          Math.hypot(e.toX-e.fromX, e.toZ-e.fromZ) / (e.caliberMm === 125 ? 990 : 890));
+          Math.hypot(e.toX-e.fromX, e.toZ-e.fromZ) / (e.caliberMm >= 100 ? 990 : 890));
       }
-      if (e.caliberMm === 125) {
+      if (e.caliberMm >= 100) {
         (flights ??= new Map()).set(e.toX + ',' + e.toZ, Math.hypot(e.toX-e.fromX, e.toZ-e.fromZ) / 990);
       } else {
         // Rank impacts independently of muzzle distance. Only the closest
@@ -813,11 +955,17 @@ export class CombatAudio {
           if (ev.type !== 'TRACER' || !flashed.has(ev.unitId)) {
             if (/thermobaric|atgm|rpg/.test(weapon)) this.playAtgmLaunch(pos);
             else if (/autocannon|30mm|ifv|btr/.test(weapon)) this.playGunfire(pos, 'autocannon');
+            else if (/at_100mm|100mm|fieldgun/.test(weapon)) this.playGunfire(pos, 'fieldgun');
             else if (/cannon|125|tank|shell/.test(weapon)) this.playGunfire(pos, 'cannon');
             else this.playGunfire(pos, weapon === 'mg' ? 'mg' : 'rifle');
           }
           break;
         }
+        case 'CASUALTY':
+        case 'INFANTRY_HIT':
+        case 'SUPPRESSION_HIT':
+          this.playInfantryHit(pos);
+          break;
         case 'OFFMAP_INCOMING':
         case 'INCOMING_SHELL':
         case 'MORTAR_INCOMING':
