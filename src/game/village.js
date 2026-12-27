@@ -260,7 +260,7 @@ export function motelHouse(b) {
   return kit.finish();
 }
 
-function houseKit(b,type) {
+export function houseKit(b,type) {
   const group=new THREE.Group(), batches={};
   group.name=b.name;
   group.userData.architecture=type;
