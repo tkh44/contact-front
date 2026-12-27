@@ -864,6 +864,13 @@ test('specialist squads on both sides match their roster and keep one deployable
     const gunner=rec.soldierRigs[0];
     assert.ok(gunner.launcher.visible && !gunner.weaponHolder.visible && !gunner.sockets.back.visible);
     assert.equal(gunner.currentClip,'crouch_aim');
+    // The launcher is mounted on the slot, not the gunner's chest.
+    u.fireOrder = {x:u.x+20, z:u.z};
+    rec.motion[0].yaw = 0;
+    for (let i=0; i<35; i++) r._animateFormation(rec,1/60);
+    const axis = gunner.launcher.getWorldDirection(new Vector3());
+    assert.ok(Math.abs(Math.atan2(axis.x,axis.z) - Math.PI/2) < .01, 'tripod follows the full 90° traverse');
+    u.fireOrder = null;
     r._updateUnitReadability(rec);
     const tip=gunner.launchTip.getWorldPosition(new Vector3());
     const flash=[];
@@ -1044,6 +1051,88 @@ test('both working boats ground in the Siversk shoal and leave every crossing op
     assert.ok(submerged && visible);
   }
   dispose();
+});
+
+test('soldiers shoulder toward visible contacts, follow their own shot and ignore hidden targets', async () => {
+  const { Vector3 } = await import('three');
+  const view = await rendererWithTroops();
+  const state = createGameState({oreliaLoadout:['otf_rifle'], severiaLoadout:['sga_rifle'], autoStartBattle:true});
+  view._consumedEvents = new WeakSet();
+  view._spawnMuzzleStarburst = () => {};
+  state.phase = 'ended';
+  view._syncUnits(state);
+  for (const u of state.units) {
+    const rec = view._unitRecords.get(u.id);
+    const contact = view._unitRecords.get(state.units.find(t => t !== u).id);
+    const [rifle, mg] = rec.soldierRigs;
+    const yaw = rig => {
+      const d = rig.weaponHolder.getWorldDirection(new Vector3());
+      return Math.atan2(d.x, d.z);
+    };
+    const advance = n => { for (let i=0; i<n; i++) view._animateFormation(rec, 1/60); };
+    u.autoTargetId = contact.unitData.id;
+    rec.scanning = false;
+    contact.root.visible = false;
+    contact.unitData.x = u.x + 8;
+    contact.unitData.z = u.z + 20;
+    for (const m of rec.motion) Object.assign(m,{facing:0, yaw:0, animStance:'idle'});
+    advance(30);
+    assert.equal(rifle._brace, 0);
+    assert.equal(rifle._aimYaw, 0);
+    contact.root.visible = true;
+    const bearing = Math.atan2(8,20);
+    for (const stance of ['idle','crouch','crawl']) {
+      for (const m of rec.motion) m.animStance = stance;
+      advance(54);
+      assert.ok(Math.abs(yaw(rifle) - bearing) < .02, 'ready before firing from ' + stance);
+      assert.equal(rifle._recoilTimer, 0);
+      assert.equal(rec.motion[0].yaw, 0, 'small retarget does not swivel planted feet');
+      view.consumeEvents([{type:'MUZZLE_FLASH', unitId:u.id, soldierIndex:0, weaponKind:'rifle', yaw:-.40}]);
+      advance(7);
+      assert.ok(Math.abs(yaw(rifle) + .40) < .035, 'firing soldier follows actual shot from ' + stance);
+      assert.ok(Math.abs(yaw(mg) - bearing) < .02, 'other weapons stay on their own contact');
+      assert.ok(rifle._recoilTimer > 0 && !mg._recoilTimer);
+      const pose = rifle.skeleton.bones.map(b => b.quaternion.clone());
+      for (let i=0; i<20; i++) view._animateFormation(rec, 0);
+      assert.ok(rifle.skeleton.bones.every((b,i) => b.quaternion.equals(pose[i])));
+      advance(60);
+    }
+  }
+  view._syncUnits({units:[]});
+});
+
+test('kneeling soldiers fold the leading leg under them on the way to and from prone', async () => {
+  const { Vector3 } = await import('three');
+  const view = await rendererWithTroops();
+  const pos = new Vector3();
+  for (const side of ['orelia','severia']) {
+    const rig = createSoldierRig(view._soldierRigTemplates.get(side), side, 'rifle');
+    const { mesh } = rig;
+    const { position, skinIndex } = mesh.geometry.attributes;
+    const foot = rig.skeleton.bones.indexOf(rig.root.getObjectByName('footL'));
+    const boot = [];
+    for (let i=0; i<position.count; i++) if (skinIndex.getX(i) === foot) boot.push(i);
+    assert.ok(boot.length);
+    for (const stance of ['crouch', 'crawl', 'crouch', 'crawl', 'idle']) {
+      for (let frame=0; frame<30; frame++) {
+        updateSoldierRig(rig, { stance, dt:1/60 });
+        rig.root.updateMatrixWorld(true);
+        let sole = Infinity;
+        for (const index of boot) {
+          mesh.applyBoneTransform(index, pos.fromBufferAttribute(position,index));
+          sole = Math.min(sole, pos.y);
+        }
+        assert.ok(sole > -.085, side+' '+stance+' boot below terrain '+sole);
+        if (frame === 29) assert.ok(Math.abs(sole) < .035, 'settled boot at ground level');
+        if (frame === 11) {
+          const hips = rig.bones.hips.position.clone();
+          updateSoldierRig(rig, { stance, dt:0 });
+          assert.deepEqual(rig.bones.hips.position, hips);
+        }
+      }
+    }
+    rig.dispose();
+  }
 });
 
 test('scanning and recoil stay relative to the sampled pose on held and moving tracks', async () => {

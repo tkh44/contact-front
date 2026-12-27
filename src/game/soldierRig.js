@@ -687,6 +687,10 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
     handR: bonesByName.get('hand.R') || bonesByName.get('handR') || null,
     thighL: bonesByName.get('thigh.L') || bonesByName.get('thighL') || null,
     thighR: bonesByName.get('thigh.R') || bonesByName.get('thighR') || null,
+    shinL: bonesByName.get('shin.L') || bonesByName.get('shinL'),
+    shinR: bonesByName.get('shin.R') || bonesByName.get('shinR'),
+    footL: bonesByName.get('foot.L') || bonesByName.get('footL'),
+    footR: bonesByName.get('foot.R') || bonesByName.get('footR'),
     weaponMount: bonesByName.get('weapon_mount') || null,
   };
 
@@ -796,6 +800,7 @@ export function createSoldierRig(template, faction = 'orelia', role = 'rifle', v
     currentClip: initialClip,
     crossfadeSeconds: DEFAULT_CROSSFADE_SECONDS,
     _aimYaw: 0,
+    _brace: 0,
     _recoilTimer: 0,
     _recoilCooldown: 0,
     _deadFrozen: false,
@@ -899,7 +904,10 @@ function transitionToClip(rig, nextClip, fadeSeconds = rig.crossfadeSeconds) {
   nextAct.play();
 
   if (prevAct && prevAct !== nextAct) {
+    // Dropping onto the elbows takes longer than changing stride.
+    if (nextClip !== 'death' && (nextClip === 'crawl' || rig.currentClip === 'crawl')) fadeSeconds = .4;
     prevAct.crossFadeTo(nextAct, Math.max(0.02, fadeSeconds), false);
+    rig.blendUntil = rig.mixer.time + fadeSeconds;
   }
   rig.currentClip = nextClip;
 }
@@ -923,6 +931,35 @@ function poseOffset(rig, bone, angle, axis=_tmpAxisX) {
   _tmpVec.applyQuaternion(_tmpQuat.invert());
   bone.quaternion.premultiply(_tmpQuat2.setFromAxisAngle(_tmpVec,-angle));
   rig._poseAdjusted = true;
+}
+
+function clipWeight(rig, name) {
+  const action = rig.actions.get(name);
+  return action?.isScheduled() ? action.getEffectiveWeight() : 0;
+}
+
+// Sample the barrel axis in soldier space, before rotating the upper body.
+// The carry angle differs by clip and changes during a crossfade.
+function braceRifle(rig, amount, prone) {
+  const { spine, chest, neck, head, armL, armR } = rig.bones;
+  // Seat the stock, bring the cheek down to the sight, and keep both hands
+  // on the gun. The prone clip already has the elbows on the ground.
+  const upright = amount * (1 - prone);
+  if (upright > .001) {
+    poseOffset(rig, armR, .29 * upright);
+    poseOffset(rig, armL, .16 * upright);
+    poseOffset(rig, neck, -.38 * upright);
+    poseOffset(rig, head, .25 * upright);
+    poseOffset(rig, neck, -.24 * upright, _tmpAxisZ);
+  }
+  _tmpQuat.identity();
+  for (let p = rig.sockets.weapon; p && p !== rig.root; p = p.parent) _tmpQuat.premultiply(p.quaternion);
+  _tmpVec.set(0, 0, 1).applyQuaternion(_tmpQuat);
+  const turn = clamp(rig._aimYaw - Math.atan2(_tmpVec.x, _tmpVec.z), -1.03, 1.03);
+  const twist = rig._aimYaw * .6 * (1 - amount) + turn * amount;
+  poseOffset(rig, spine, -twist * .38, _tmpAxisY);
+  poseOffset(rig, chest, -twist * .62, _tmpAxisY);
+  poseOffset(rig, head, twist - rig._aimYaw, _tmpAxisY);
 }
 
 function servicePose(rig, progress, mortar, kick) {
@@ -985,6 +1022,11 @@ export function updateSoldierRig(rig, params = {}) {
   if (rig.visualRole === 'crew' && !serving) rig.weaponHolder.visible = false;
   const firing = wantsFire && !serving && !deploying && !(rig.throwTime > 0);
   let targetClip = resolveTargetClip(rig, stance, speed, firing, pinned, alive);
+  // The last key of the standing recoil clip is the shouldered, settled
+  // rifle. Hold it between shots without manufacturing a recoil impulse.
+  const braced = params.braced && !pinned && alive && !serving && !deploying && !rig.throwTime;
+  if (braced && targetClip === 'idle' && rig.actions.has('fire_recoil')) targetClip = 'fire_recoil';
+  if (braced && targetClip === 'crouch_idle') targetClip = 'crouch_aim';
   if (deploying || (serving && rig.role === 'gunner')) targetClip = 'crouch_aim';
   if (serving && rig.role === 'loader') {
     targetClip = mortar && reloadProgress > .29 && reloadProgress < .9 ? 'idle' : 'crouch_idle';
@@ -1038,6 +1080,10 @@ export function updateSoldierRig(rig, params = {}) {
   // The mixer skips writes on constant tracks. Always give it the clean
   // clip pose, including when deployment re-samples a new stance on pause.
   if (rig._poseAdjusted && (dt > 0 || (params.resample && targetClip !== rig.currentClip))) {
+    if (rig._hipLift) {
+      rig.bones.hips.position.y -= rig._hipLift;
+      rig._hipLift = 0;
+    }
     for (const [bone, rest] of rig._poseRest) {
       if (rest.active) bone.quaternion.copy(rest.rotation);
       rest.active = false;
@@ -1079,7 +1125,7 @@ export function updateSoldierRig(rig, params = {}) {
   const canUseRecoilClip =
     firing &&
     rig.actions.has('fire_recoil') &&
-    (targetClip === 'idle' || rig.currentClip === 'fire_recoil') &&
+    (targetClip === 'idle' || targetClip === 'fire_recoil') &&
     speed < 0.15;
 
   if (effectiveDt > 0 && firing && rig._recoilCooldown <= 0) {
@@ -1109,6 +1155,9 @@ export function updateSoldierRig(rig, params = {}) {
 
   const activeAct = rig.currentClip ? rig.actions.get(rig.currentClip) : null;
   if (activeAct) {
+    if (!firing && rig.currentClip === 'fire_recoil' && previousClip !== rig.currentClip) {
+      activeAct.time = activeAct.getClip().duration;
+    }
     if (watchPhase != null && previousClip !== rig.currentClip && !NON_LOOPING_CLIPS.has(rig.currentClip)) {
       activeAct.time = watchPhase * activeAct.getClip().duration;
     }
@@ -1139,10 +1188,59 @@ export function updateSoldierRig(rig, params = {}) {
   rig._recoilTimer = Math.max(0, rig._recoilTimer - effectiveDt);
   rig._recoilCooldown = Math.max(0, rig._recoilCooldown - effectiveDt);
   const desiredAim = clamp(Number.isFinite(aimYaw) ? aimYaw : 0, -0.78, 0.78);
-  rig._aimYaw += (desiredAim - rig._aimYaw) * (1 - Math.exp(-14 * effectiveDt));
+  const response = braced && firing ? 48 : 14;
+  rig._aimYaw += (desiredAim - rig._aimYaw) * (1 - Math.exp(-response * effectiveDt));
+  rig._brace += ((braced ? 1 : 0) - rig._brace) * (1 - Math.exp(-(braced ? response : 11) * effectiveDt));
+
+  // A stopped crawl otherwise freezes mid-kick, both boots hanging in
+  // the air. Ease the thighs down as the elbows take the soldier's weight.
+  const prone = clipWeight(rig, 'crawl');
+  if (prone > 0) {
+    const settle = prone * (1 - THREE.MathUtils.smoothstep(speed, .04, .65));
+    if (settle > 0) {
+      // The Severian crawl already rests seven centimetres lower.
+      const lower = (rig.faction === 'severia' ? .018 : .14) * settle;
+      poseOffset(rig, rig.bones.thighL, lower);
+      poseOffset(rig, rig.bones.thighR, lower);
+    }
+  }
+
+  // Interpolating the two hip heights drives the extended boot through
+  // the floor mid-blend. Fold the knee as the leg sweeps behind the hips.
+  if (prone > 0 && prone < 1) {
+    const kneel = clipWeight(rig, 'crouch_idle') + clipWeight(rig, 'crouch_aim');
+    const stand = Math.max(0, 1 - prone - kneel);
+    // Lead with the knee while the foot is forward, then transfer the
+    // weight to the hip. The right leg is already folded while kneeling.
+    rig._hipLift = .09 * 4 * prone * kneel;
+    rig.bones.hips.position.y += rig._hipLift;
+    const folding = (1.52 - 1.24 * prone) * kneel + (.97 - .78 * prone) * stand;
+    poseOffset(rig, rig.bones.shinL, -4 * prone * folding);
+    const toeLift = 4 * prone * (1 - prone) ** 3;
+    poseOffset(rig, rig.bones.footL, .85 * toeLift);
+    poseOffset(rig, rig.bones.footR, .38 * toeLift * stand);
+    poseOffset(rig, rig.bones.shinR, -4 * prone * (.64 - .47 * prone) * stand);
+  }
+
+  // Tie the shoulder swing to the planted foot throughout the blend.
+  // Counter-rotate the neck to keep the eyes on the horizon during a rush.
+  if (rig.stepPhase != null) {
+    const walk = clipWeight(rig, 'walk'), sprint = clipWeight(rig, 'sprint');
+    if (walk + sprint > .001) {
+      const phase = 2 * Math.PI * rig.stepPhase;
+      const swing = (walk * .044 + sprint * .09) * Math.cos(phase) * (1 - rig._brace);
+      const drive = (walk * .035 + sprint * .13) * (.88 - .12 * Math.cos(2 * phase));
+      poseOffset(rig, rig.bones.spine, -drive);
+      poseOffset(rig, rig.bones.neck, drive * .8);
+      poseOffset(rig, rig.bones.chest, swing, _tmpAxisY);
+      poseOffset(rig, rig.bones.head, -swing, _tmpAxisY);
+    }
+  }
 
   // Apply upper-body aimYaw tracking across spine, chest & head
-  if (Math.abs(rig._aimYaw) > 1e-4) {
+  if (rig._brace > .001 && !serving && !deploying && !rig.throwTime) {
+    braceRifle(rig, rig._brace, prone);
+  } else if (Math.abs(rig._aimYaw) > 1e-4) {
     // Rotate around the soldier's vertical, even on bent or prone bones.
     poseOffset(rig, rig.bones.spine, -rig._aimYaw * .25, _tmpAxisY);
     poseOffset(rig, rig.bones.chest, -rig._aimYaw * .35, _tmpAxisY);
@@ -1173,20 +1271,18 @@ export function updateSoldierRig(rig, params = {}) {
     return;
   }
 
-  // Crisp procedural recoil kick on weaponHolder + chest (works in crouch/crawl/walk too!)
+  const raise = .072 * rig._brace * (1 - prone);
+  // Limit travel at the grip when adding kick to the baked recoil.
   if (rig._recoilTimer > 0) {
     const phase = 1 - rig._recoilTimer / 0.24; // 0 -> 1
     const kick = phase < 0.22 ? phase / 0.22 : Math.pow(1 - (phase - 0.22) / 0.78, 2);
-    rig.weaponHolder.position.set(0, 0.008 * kick, -0.042 * kick);
+    rig.weaponHolder.position.set(0, raise + .008 * kick, -.023 * kick);
     rig.weaponHolder.rotation.set(-0.095 * kick, 0, 0);
     if (rig.bones.chest && rig.currentClip !== 'fire_recoil') {
       poseOffset(rig, rig.bones.chest, .065 * kick);
     }
-  } else if (
-    rig.weaponHolder.position.z !== 0 ||
-    rig.weaponHolder.rotation.x !== 0
-  ) {
-    rig.weaponHolder.position.set(0, 0, 0);
+  } else {
+    rig.weaponHolder.position.set(0, raise, 0);
     rig.weaponHolder.rotation.set(0, 0, 0);
   }
 }
