@@ -60,7 +60,7 @@ import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWo
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
-  disposeSoldierRig, disposeRoleKitCache
+  disposeSoldierRig, disposeRoleKitCache, updateSquadFrustum, isSquadInFrustum, SQUAD_FRUSTUM_RADIUS
 } from './soldierRig.js';
 
 const hasRiver = !isOrchard && !isAxle;
@@ -4599,13 +4599,67 @@ export class BattleRenderer {
   }
 
   _animateFormation(rec, dt) {
-    if (!rec.motion || !dt) return;
+    if (!rec.motion) return;
+    // Squad-level frustum culling: test padded bounding sphere once per frame (zero alloc).
+    // Runs on dt === 0 too so panning while paused reveals squads entering view cleanly.
+    let inFrustum = true;
+    if (this.activeCamera && !rec.preview && !this.inMenu) {
+      const frameStamp = this._lastTime;
+      if (frameStamp == null || this._squadFrustumStamp !== frameStamp || this._squadFrustumCam !== this.activeCamera) {
+        updateSquadFrustum(this.activeCamera);
+        this._squadFrustumStamp = frameStamp;
+        this._squadFrustumCam = this.activeCamera;
+      }
+      const center = rec.displayCenter || rec.root.position;
+      const cullRadius = (this.camHeight ?? 100) > 180 ? 22 : SQUAD_FRUSTUM_RADIUS;
+      inFrustum = isSquadInFrustum(center, cullRadius);
+    }
+    if (rec.bodyGroup) rec.bodyGroup.visible = inFrustum;
+    rec._frustumCulled = !inFrustum;
+    if (!dt) return;
     const root = rec.root.position;
-    const marching = rec.activePose === 'march';
-    const crawling = rec.activePose === 'prone' && rec.unitData.order === 'SNEAK' && rec.unitData.speed > .05;
-    const sprint = rec.unitData.pose === 'sprint';
-    const rigs = rec.useSkeletalRig && rec.soldierRigs?.length ? rec.soldierRigs : null;
     const u = rec.unitData;
+    if (!inFrustum) {
+      // Off-screen squad: hide meshes (bodyGroup.visible = false) and skip updateSoldierRig(),
+      // while keeping lightweight slot/displayCenter tracking so re-entry never jumps.
+      let offX = 0, offZ = 0, offCount = 0;
+      for (let i = 0; i < rec.soldierSlots.length; i++) {
+        const slot = rec.soldierSlots[i];
+        const m = rec.motion[i];
+        if (!m || !slot.visible || rec.isDead || u.soldiers?.[i]?.alive === false) continue;
+        const dx = m.tx - m.x, dz = m.tz - m.z;
+        const distance = Math.hypot(dx, dz);
+        const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
+        const moveRate = m.leaving ? 6.5 : boundingMove ? 4.8 : (u.speed > .35 ? 2.8 : 4.1);
+        const fraction = u.boardFile ? 1 : Math.min(1, moveRate * dt / Math.max(distance, .0001));
+        if (fraction === 1) m.leaving = false;
+        m.x += dx * fraction;
+        m.z += dz * fraction;
+        m.wx = root.x + m.x;
+        m.wz = root.z + m.z;
+        slot.position.set(m.x, (m.wy ?? root.y) - root.y, m.z);
+        if (m.firePulse > 0) m.firePulse = Math.max(0, m.firePulse - dt);
+        offX += m.x;
+        offZ += m.z;
+        offCount++;
+      }
+      if (offCount) {
+        rec.displayCenter.set(root.x + offX / offCount, root.y, root.z + offZ / offCount);
+      } else {
+        rec.displayCenter.copy(root);
+      }
+      return;
+    }
+    const marching = rec.activePose === 'march';
+    const crawling = rec.activePose === 'prone' && u.order === 'SNEAK' && u.speed > .05;
+    const sprint = u.pose === 'sprint';
+    const rigs = rec.useSkeletalRig && rec.soldierRigs?.length ? rec.soldierRigs : null;
+    if (rigs && rec._lodStagger == null) {
+      rec._lodStagger = (this._nextSquadLodStagger = (this._nextSquadLodStagger || 0) + 1);
+    }
+    const camHeight = this.camHeight ?? null;
+    const rigParams = rigs ? (this._rigUpdateParams ??= {}) : null;
+    const deadParams = rigs ? (this._deadRigParams ??= { alive: false, dt: 0, camHeight: null, lodStagger: null }) : null;
     // Use the simulation's remaining cycle so slow motion and pause agree.
     // Remember its observed peak in case a casualty extended the cycle.
     let reloadProgress = 0;
@@ -4623,7 +4677,10 @@ export class BattleRenderer {
       const rig = rigs?.[i];
       if (rig && (rec.isDead || rec.unitData.soldiers?.[i]?.alive === false)) {
         if (m) placeFallenSoldier(slot, m, root);
-        updateSoldierRig(rig, { alive: false, dt });
+        deadParams.dt = dt;
+        deadParams.camHeight = camHeight;
+        deadParams.lodStagger = rec._lodStagger;
+        updateSoldierRig(rig, deadParams);
         continue;
       }
       if (!slot.visible) continue;
@@ -4698,9 +4755,24 @@ export class BattleRenderer {
           if (m.checkWeapon && m.afterBurst>0 && m.afterBurst<.72)
             weaponCheck = Math.sin(Math.PI*m.afterBurst/.72);
         }
-        updateSoldierRig(rig, { stance:covering ? 'crouch_aim' : stance, speed, firing, pinned, alive:true,
-          aimYaw, dt, travel, stepOffset:(i*.381966+m.seed)%1, reloadProgress, pieceKick:u.weaponRecoil, inBuilding:rec.inBuilding,
-          watchPhase:atStation ? m.watchPhase : null, lean, weaponCheck });
+        rigParams.stance = covering ? 'crouch_aim' : stance;
+        rigParams.speed = speed;
+        rigParams.firing = firing;
+        rigParams.pinned = pinned;
+        rigParams.alive = true;
+        rigParams.aimYaw = aimYaw;
+        rigParams.dt = dt;
+        rigParams.travel = travel;
+        rigParams.stepOffset = (i*.381966+m.seed)%1;
+        rigParams.reloadProgress = reloadProgress;
+        rigParams.pieceKick = u.weaponRecoil;
+        rigParams.inBuilding = rec.inBuilding;
+        rigParams.watchPhase = atStation ? m.watchPhase : null;
+        rigParams.lean = lean;
+        rigParams.weaponCheck = weaponCheck;
+        rigParams.camHeight = camHeight;
+        rigParams.lodStagger = rec._lodStagger;
+        updateSoldierRig(rig, rigParams);
         continue;
       }
       // Advance with visible travel, including the interpolated frames between
@@ -7651,7 +7723,7 @@ export class BattleRenderer {
       else if (dt > 0) this._advanceInfantryAnchor(rec, dt);
       rec.visualHullYaw = lerpAngle(rec.visualHullYaw, rec.targetHullYaw, unitLerp);
       rec.visualTurretYaw = lerpAngle(rec.visualTurretYaw, rec.targetTurretYaw, turretLerp);
-      if (!rec.isVehicle && dt > 0) this._animateFormation(rec, dt);
+      if (!rec.isVehicle) this._animateFormation(rec, dt);
 
       if (rec.isVehicle) {
         rec.bodyGroup.rotation.y = rec.visualHullYaw;
