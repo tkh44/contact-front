@@ -117,6 +117,22 @@ test('CombatVfxBank renders full explosion, ricochet, multi-caliber tracers & 3 
   assert.equal(bank.muzzleLights.length, 4);
   assert.equal(bank.getStats().activeDrawCalls, 0);
 
+  for (const n of [21, 40, 80]) {
+    const smokes = Array.from({length:n}, (_,i)=>({x:i*7,z:i*2,radius:12,ttl:350,maxTtl:400}));
+    bank.syncTacticalSmokes({smokes});
+    const pool = bank._tacticalSmokes;
+    assert.ok(pool.mesh.count <= pool.cap);
+    const perCloud = pool.mesh.count/n;
+    assert.ok(Number.isInteger(perCloud) && perCloud > 0);
+    for (const [i, smoke] of smokes.entries()) {
+      const offset = 4*i*perCloud;
+      assert.equal(pool.aPosSize[offset], smoke.x);
+      assert.equal(pool.aPosSize[offset+2], smoke.z);
+      assert.ok(pool.aParams[offset+3] > 0);
+    }
+  }
+  bank.syncTacticalSmokes({smokes:[]});
+
   // Spawn heavy combined-arms battle burst
   bank.spawnExplosion(0, 0, 1.4, { isBuildingCollapse: true });
   bank.spawnExplosion(12, -8, 1.0, {});

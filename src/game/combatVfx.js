@@ -2228,7 +2228,9 @@ export class CombatVfxBank {
     const smokes = state?.smokes || [];
     const ts = this._tacticalSmokes;
     let outIdx = 0;
-    const puffCount = 14;
+    // A screen still blocks sight when the particle budget is full. Share
+    // the pool across clouds so a late smoke order never vanishes.
+    const puffCount = Math.max(1, Math.min(14, Math.floor(ts.cap / (smokes.length || 1))));
 
     for (let i = 0; i < smokes.length; i++) {
       const sm = smokes[i];

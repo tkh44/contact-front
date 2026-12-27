@@ -6056,7 +6056,7 @@ export class BattleRenderer {
       for (let i = 0; i < st.units.length; i++) {
         const u = st.units[i];
         if (!u || !u.isVehicle || u.alive === false) continue;
-        if ((u.x - toX) ** 2 + (u.z - toZ) ** 2 <= 22.0) return 'armor';
+        if ((u.x - toX) ** 2 + (u.z - toZ) ** 2 <= 22.0 && this._isUnitVisibleToPlayer(u, st)) return 'armor';
       }
     }
     const posts = st?.fieldPosts;

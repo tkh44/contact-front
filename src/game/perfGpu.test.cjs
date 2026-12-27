@@ -290,3 +290,19 @@ test('3D crater clods pool into one InstancedMesh and compact cleanly on bowlGeo
   assert.equal(view._craterClodPool.count, 0);
   assert.equal(view._craterClodPool.visible, false);
 });
+
+test('impact particles cannot reveal a hidden vehicle to either faction', () => {
+  for (const faction of ['orelia', 'severia']) {
+    const view = makeMockView();
+    view.playerFaction = faction;
+    const u = { faction: faction === 'orelia' ? 'severia' : 'orelia', x: 50, z: 10,
+      isVehicle: true, alive: true, spottedByOrelia: false, spottedBySeveria: false };
+    view._latestState = { units: [], buildings: [] };
+    const surface = () => view._resolveImpactSurface(50, 10, { hit: true });
+    const ground = surface();
+    view._latestState.units.push(u);
+    assert.equal(surface(), ground);
+    u.spottedByOrelia = u.spottedBySeveria = true;
+    assert.equal(surface(), 'armor');
+  }
+});

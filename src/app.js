@@ -149,11 +149,11 @@ if (topbarEl && typeof ResizeObserver !== 'undefined') {
 }
 syncTopbarHeightVar();
 
-function releaseStudio3D() {
-  if (!studioInstance) return;
-  studioInstance.setActive?.(false);
+function releaseStudio3D(replaceFailedCanvas = false) {
+  if (!studioInstance && !replaceFailedCanvas) return;
   try {
-    studioInstance.dispose?.();
+    studioInstance?.setActive?.(false);
+    studioInstance?.dispose?.();
   } catch {
     // ignore disposal errors on hidden/broken context
   }
@@ -886,7 +886,7 @@ function initStudioTabMarkup() {
 
   // Wire Retry button inside error banner
   root.querySelector('#btn-retry-studio').addEventListener('click', () => {
-    releaseStudio3D();
+    releaseStudio3D(true);
     clearStudioError();
     ensureStudio3D();
   });

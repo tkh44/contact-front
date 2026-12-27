@@ -538,8 +538,9 @@ export function riverMargin(x, z) {
 
 export function pointInCrossing(c, x, z, padLen = 0, padWid = 0) {
   const dx = x - c.x, dz = z - c.z;
-  const maxPad = padLen > padWid ? padLen : padWid;
-  if (Math.abs(dx) > c.boundX + maxPad || Math.abs(dz) > c.boundZ + maxPad) return false;
+  // Padding expands both local axes. At rotated corners the expansion
+  // in world space can exceed either pad, so use the exact test there.
+  if (!padLen && !padWid && (Math.abs(dx) > c.boundX || Math.abs(dz) > c.boundZ)) return false;
   const along = dx * c.cos + dz * c.sin;
   const across = -dx * c.sin + dz * c.cos;
   return Math.abs(along) <= c.halfLength + padLen && Math.abs(across) <= c.halfWidth + padWid;

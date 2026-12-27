@@ -13,6 +13,17 @@ if (process.argv.includes('--laurel-worker')) {
   const { createGameState, stepGameState, computeStateHash, SIM_TICK_RATE } = require('./simCore.js');
   const { movementPreview, groundOrder } = require('./movementPreview.js');
 
+  // Sample just inside and outside every padded, rotated corner.
+  for (const c of lg.crossings) for (const [l, w] of [[6, 6], [3, 2], [24, 3], [0, 0]]) {
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const delta of [-0.01, 0.01]) {
+      const along = (c.halfLength + l + delta) * a;
+      const across = (c.halfWidth + w + delta) * b;
+      const x = c.x + along * c.cos - across * c.sin;
+      const z = c.z + along * c.sin + across * c.cos;
+      assert.equal(lg.pointInCrossing(c, x, z, l, w), delta < 0, c.id + ' padded corner');
+    }
+  }
+
   // 1. Exhaustive O(1) 2 m traversability mask exactness across all 4 mobility classes
   lg.getTraversabilityMask();
   function exactCanTraverseRiver(x, z, canFord, mobility) {
@@ -103,6 +114,11 @@ if (process.argv.includes('--laurel-worker')) {
     const fire = { cmd: 'ORDER_UNITS', orderType: 'FIRE', faction: 'orelia', unitIds: [tank.id], x: wx, z: wz };
     assert.deepEqual(groundOrder(st, fire), fire);
   }
+
+  const legacy = createGameState({ seed: 2026, playerFaction: 'severia', autoStartBattle: true });
+  stepGameState(legacy, [{cmd:'ORDER_UNITS', faction:'severia', unitIds:['severia_11'],
+    orderType:'MOVE', x:-172, z:154}]);
+  assert.equal(computeStateHash(legacy), '0xEE2611F0', 'pre-upgrade amphibious replay must retain its bank approach');
 
   // 3. Footbridge & ford clear feedback for tanks AND amphibious IFVs
   const fb = lg.crossings.find(c => c.footOnly);
@@ -291,4 +307,20 @@ test('Siversk movementVersion 2 keeps default replays unchanged and crosses East
     for (const u of pair) assert.ok(!isWaterAt(u.x, u.z));
   }
   assert.ok(pair.every(u => u.z < -65), 'both vehicles must cleanly cross East Pontoon');
+});
+
+
+test('previewing a replacement order during boarding never touches a live soldier', () => {
+  function simulate(hover) {
+    const state = createGameState({ autoStartBattle: true });
+    const team = state.units.find(u => u.id === 'orelia_3');
+    const order = { cmd:'BOARD', faction:'orelia', unitIds:[team.id], vehicleId:'orelia_5' };
+    for (let tick=0;tick<300 && !team.carrierId;tick++) {
+      stepGameState(state, tick ? [] : [order]);
+      if (hover && team.boardTargetId) movementPreview(state,[team],'FAST_MOVE',{x:10,z:180});
+    }
+    assert.equal(team.carrierId, order.vehicleId);
+    return [state.tick, computeStateHash(state)];
+  }
+  assert.deepEqual(simulate(true), simulate(false));
 });

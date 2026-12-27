@@ -2768,8 +2768,8 @@ function applyDeployPreset(state, faction, presetId) {
   state.events.push({ type: 'DEPLOY_PRESET_APPLIED', faction, presetId });
 }
 
-// Lightweight read-only-safe shallow clone for order projection during battle
-// (avoids 138 KB structuredClone of static buildings/props/forests/soldiers on every hover!).
+// Share static map data only. Cancelling a pickup can change individual
+// soldiers on a different team, so isolate those records even on hover.
 function cloneStateForProjection(state, commands, hover) {
   if (state.phase !== 'battle') return structuredClone(state);
   const needsConvoy = Boolean(state.convoy && (
@@ -2802,6 +2802,7 @@ function cloneStateForProjection(state, commands, hover) {
     ...(needsConvoy ? { convoy: structuredClone(state.convoy) } : {}),
     units: state.units.map(u => ({
       ...u,
+      soldiers: u.soldiers.map(s => ({ ...s })),
       waypoints: u.waypoints.map(w => ({ ...w })),
       ...(u.pickupRoute ? { pickupRoute: u.pickupRoute.map(w => ({ ...w })) } : {}),
       ...(u.fireOrder ? { fireOrder: { ...u.fireOrder } } : {})
@@ -3274,7 +3275,11 @@ function processCommands(state, commands, onlyUnitId = null) {
           recordTactic(state, cmdObj, u);
           continue;
         }
-        if (!enemy && !localRetreat && u.isVehicle && (u.mobility !== 'amphibious' ? isOnFord(baseX, baseZ) : isOnFootbridge(baseX, baseZ))) {
+        // Legacy amphibious orders aimed at a footbridge approach the
+        // nearest bank. Only new pointer orders carry the deck constraint.
+        if (!enemy && !localRetreat && u.isVehicle && (u.mobility !== 'amphibious'
+          ? isOnFord(baseX, baseZ)
+          : (cmdObj.footOnly || state.movementVersion >= 2) && isOnFootbridge(baseX, baseZ))) {
           rejectOrder(state, u, 'NO_ROUTE');
           continue;
         }

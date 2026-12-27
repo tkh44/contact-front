@@ -15,7 +15,9 @@ export function groundOrder(state, raw) {
   if (state.phase!=='battle' || cmd.cmd!=='ORDER_UNITS' ||
       cmd.buildingId || cmd.targetUnitId || cmd.objectiveId ||
       !['MOVE','ATTACK_MOVE','SNEAK','FAST_MOVE'].includes(cmd.orderType) ||
-      !Number.isFinite(cmd.x) || !Number.isFinite(cmd.z) || !isWaterAt(cmd.x,cmd.z)) return cmd;
+      !Number.isFinite(cmd.x) || !Number.isFinite(cmd.z)) return cmd;
+  if (isOnFootbridge(cmd.x,cmd.z)) return {...cmd,footOnly:true};
+  if (!isWaterAt(cmd.x,cmd.z)) return cmd;
   if (mapId==='siversk') {
     for (const span of [PONTOON_BOUNDS,BRIDGE_BOUNDS]) {
       if (cmd.z>=span.minZ && cmd.z<=span.maxZ &&
