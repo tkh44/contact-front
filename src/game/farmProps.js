@@ -116,7 +116,6 @@ export function addFarmProps(THREE, worldGroup, map) {
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const cube = new THREE.BoxGeometry();
   const tube = new THREE.CylinderGeometry(.5, .5, 1, 12);
-  const taper = new THREE.CylinderGeometry(.23, .53, 1, 10);
   const paint = new THREE.Color();
   const transform = new THREE.Object3D();
   const point = new THREE.Vector3();
@@ -142,7 +141,7 @@ export function addFarmProps(THREE, worldGroup, map) {
       }
       for (const index of shape.index.array) indices.push(index + offset);
     }
-    build(part);
+    build(part, positions, colors, indices);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -184,15 +183,53 @@ export function addFarmProps(THREE, worldGroup, map) {
       for (const j of [-1, 1]) p(cube, 0x72654d, s * 1.71, .92, j * .88, .038, 2, .034, 0, 0, s * .21);
     }
   });
-  model('hayrick', p => {
-    p(tube, 0xb49456, 0, .56, 0, 3.06, 1.22, 2.68);
-    p(taper, 0xd3b475, 0, 1.69, 0, 3.3, 1.42, 2.96);
-    p(taper, 0xbb954c, 0, 2.57, 0, 1.62, .6, 1.39);
-    p(cube, iron, 0, 2.61, 0, .12, 1.22, .12);
-    for (let j = 0; j < 27; j++) {
-      const a = j * 2.4;
-      p(cube, j % 3 ? straw : 0x886b3e, 1.235 * sin(a), 1.6 + random() * .28,
-        1.12 * cos(a), .09, 1.52, .108, -.57, a);
+  // Loose hay is piled in courses around a stake. The 27 sectors each
+  // consume one draw from the layout stream, independent of straw detail.
+  model('hayrick', (p, positions, colors, indices) => {
+    p(cube, 0x584131, .07, 2.58, -.02, .116, 1.01, .127, .04, 0, -.09);
+    const profile = [
+      // height, radius, color
+      [-.14,1.39,0x664523], [.22,1.56,0x877042], [.69,1.53,0xb59960],
+      [.93,1.45,0x866937], [1.06,1.59,0xc6a363], [1.44,1.40,0xa57d42],
+      [1.83,1.17,0xc5a465], [2.21,.89,0xae8749], [2.56,.59,0xc5a865],
+      [2.76,.28,0xb69354], [2.80,0,0x8d673a]
+    ];
+    const phases = Array.from({length:27}, () => random()*2*PI);
+    const n = phases.length;
+    const origin = positions.length/3;
+    function vertex(j,k,f,offset,fall,tone,light) {
+      const phase = phases[j%n], a = (j+f)*2*PI/n;
+      const [y,r] = profile[k];
+      const radius = r*(1 + .052*sin(3*a+.36*y) + .036*cos(phase+k)) + offset;
+      const lift = (.114*sin(2*a+y)+.057*sin(phase+k))*Math.min(1,r);
+      positions.push(radius*sin(a)+.035*y, y+lift-fall, .87*radius*cos(a)-.025*y);
+      paint.setHex(tone).multiplyScalar(light);
+      colors.push(paint.r,paint.g,paint.b);
+    }
+    for (let k=0; k<profile.length; k++) {
+      for (let j=0; j<n; j++) {
+        vertex(j,k,0,0,0,profile[k][2],.92+.19*sin(phases[j]+k*2));
+        if (!k) continue;
+        const a = origin+k*n+j, b = origin+k*n+(j+1)%n;
+        indices.push(a-n,b-n,a);
+        if (k<profile.length-1) indices.push(a,b-n,b);
+      }
+    }
+    // Short tufts hang over the darker, compressed layers below each course.
+    const strands = [0x896534,0xd5b46c,0xae8c4e,0xc8a358,0x7a6237];
+    for (let k=1; k<profile.length-1; k++) {
+      for (let j=0; j<n; j++) {
+        for (let strand=0; strand<4; strand++) {
+          const seed = phases[j]+strand*1.91+k*7.3;
+          const f = strand/4 + .16*sin(seed);
+          const tone = strands[(strand+j*7+k)%strands.length];
+          const base = positions.length/3;
+          vertex(j,k,f,.023,.09*cos(seed),tone,.76);
+          vertex(j,k-1,f+.46*sin(seed),.11+.083*cos(seed),.16+.19*sin(seed),tone,1.09);
+          vertex(j,k,f+.17+.073*cos(seed),.044,.055*cos(seed),tone,.92);
+          indices.push(base,base+1,base+2);
+        }
+      }
     }
   });
   // One continuous ridge per run. Ten uneven cross sections keep the
@@ -386,6 +423,11 @@ export function addFarmProps(THREE, worldGroup, map) {
     transform.rotation.set(-Math.atan(dz), -angle, Math.atan(dx), 'YXZ');
     transform.position.set(x, ground(x,z) - .045, z);
     transform.scale.setScalar(scale);
+    if (name === 'hayrick') {
+      // The smaller stack in each pair has settled, with a broader skirt.
+      transform.scale.y *= scale < .9 ? .76 : 1.04;
+      transform.scale.z *= .94+.06*sin(x+z);
+    }
     transform.updateMatrix();
     models.get(name).instances.push({ matrix: transform.matrix.clone(), tint: .76 + random() * .35 });
     const footprint = {x,z,r};

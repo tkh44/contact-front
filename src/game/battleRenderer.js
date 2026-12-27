@@ -1117,23 +1117,40 @@ export class BattleRenderer {
     if (hasSiverskRiver || isOrchard) {
       const track = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
       if (hasSiverskRiver) {
+        // The lateral highways meet the ford tracks in worn turning aprons.
+        for (const z of [-235,235]) track(-320,z,-310,z,6.4);
+        track(214,235,220,234,6.4);
+        // North spur follows the grassy gap under the field boundary.
+        track(253,-235,272,-235,6.6);
+        track(272,-235,289,-237,4.4);
+        track(289,-237,300,-242,3.6);
+        track(300,-242,305,-250,3.1);
+        track(305,-250,306,-258,2.4);
+        // Walk from the pump house steps to the eastern ford road.
+        track(246,80,246,84,1.95);
+        track(246,84,252,85,2.4);
+        track(252,85,264,82,2.1);
+        track(264,82,278,82,2.8);
         track(438,165,454,166,6.4);
         track(453,166,465,169,4.6);
         track(465,169,482,170,3.7);
         track(453,165,456,153,3.3);
         track(456,153,452,148,2.7);
       } else {
-        for (const side of [-1,1]) {
-          const lane = (x,z,u,v,w) => track(side*x,side*z,side*u,side*v,w);
-          for (const end of [-205,205]) {
-            const dir = Math.sign(end);
-            lane(237,end,249,end,6.3);
-            lane(248,end,258,end-4*dir,4.3);
-            lane(258,end-4*dir,260,end-13*dir,3.7);
-            lane(260,end-13*dir,255,end-18*dir,3.2);
-            lane(255,end-18*dir,240,end-19*dir,2.6);
-          }
-        }
+        // The other two ends already join mud roads. The hedge openings
+        // here are offset, so follow each gate instead of mirroring a rut.
+        track(231,205,246,205,6.5);
+        track(246,205,254,202,4.9);
+        track(254,202,258,196,3.9);
+        track(258,196,262,187,3.3);
+        track(262,187,266,177,2.65);
+        track(266,177,267,170,2.2);
+        track(-231,-205,-247,-205,6.5);
+        track(-247,-205,-264,-204,4.9);
+        track(-264,-204,-277,-200,3.9);
+        track(-277,-200,-283,-194,3.4);
+        track(-283,-194,-284,-187,2.8);
+        track(-284,-187,-283,-180,2.25);
       }
     }
     if (hasSiverskRiver) {
@@ -1719,6 +1736,20 @@ export class BattleRenderer {
               (.19+.37*urban)*(.8+.35*midN));
             colMud *= 1.-.29*rut*damaged-.21*smoothstep(.78,1.1,roadDist.z);
             paint *= (1.-.63*tarPatch-.29*pothole)*(1.-.73*chips)*(.63+.34*microN);
+          ` : ''}
+          ${isOrchard || hasSiverskRiver ? `
+            // Broken paving gives way to wheel ruts before the rounded cap.
+            // Only erode the ends, leaving through streets intact.
+            ${isOrchard ? `
+              float endDist = max(240.-abs(wp.x),abs(abs(wp.y)-205.)-10.);
+            ` : `
+              float eastEnd = wp.y < 0. ? 260. : 220.;
+              float lateral = max(min(wp.x+320.,eastEnd-wp.x),abs(abs(wp.y)-235.)-10.);
+              float endDist = min(lateral,max(440.-wp.x,abs(wp.y-165.)-10.));
+            `}
+            float hardtop = smoothstep(-2.8,5.8,endDist+wear*3.6+(midN-.5)*3.7);
+            ${isOrchard ? 'cobble *= hardtop;' : 'road *= hardtop;'}
+            paint *= hardtop;
           ` : ''}
           vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
           colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);

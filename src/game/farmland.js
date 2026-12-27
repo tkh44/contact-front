@@ -118,6 +118,21 @@ export function fieldMap(THREE, bounds) {
       }
     }
   }
+  // Subtract the woodland footprint from the cultivation mask. Leave a
+  // grass headland beyond the last trunks, with a meandering plough line.
+  for (const {x:cx,z:cz,radius} of INITIAL_FORESTS) {
+    if (!parcels.length) break;
+    const r = Math.ceil(radius+18);
+    for (let z=Math.max(minZ,Math.floor(cz-r)); z<Math.min(minZ+depth,cz+r); z++) {
+      for (let x=Math.max(minX,Math.floor(cx-r)); x<Math.min(minX+width,cx+r); x++) {
+        const i = ((z-minZ)*width + x-minX)*4;
+        if (!data[i]) continue;
+        const margin = 5.5 + 1.45*Math.sin(.21*x+.13*z) + .84*Math.cos(.28*z-.08*x);
+        const distance = Math.hypot(x+.5-cx,z+.5-cz) - radius - margin;
+        data[i] = Math.min(data[i],Math.max(0,Math.round(128+14*distance)));
+      }
+    }
+  }
   const tex = new THREE.DataTexture(data,width,depth,THREE.RGBAFormat);
   tex.minFilter = tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
