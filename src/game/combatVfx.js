@@ -102,6 +102,35 @@ export function createSeamlessFbmTexture(size = 256) {
   return { texture, data, size };
 }
 
+let _sharedFbmEntry = null;
+let _sharedFbmRefs = 0;
+
+export function acquireSharedFbmTexture(size = 256) {
+  if (!_sharedFbmEntry || _sharedFbmEntry.size !== size) {
+    _sharedFbmEntry = createSeamlessFbmTexture(size);
+    _sharedFbmRefs = 0;
+  }
+  _sharedFbmRefs++;
+  return _sharedFbmEntry.texture;
+}
+
+export function releaseSharedFbmTexture(texture) {
+  if (!texture) return;
+  if (_sharedFbmEntry && texture === _sharedFbmEntry.texture) {
+    _sharedFbmRefs = Math.max(0, _sharedFbmRefs - 1);
+    if (_sharedFbmRefs === 0) {
+      _sharedFbmEntry.texture.dispose();
+      _sharedFbmEntry = null;
+    }
+  } else {
+    texture.dispose?.();
+  }
+}
+
+export function getSharedFbmRefCount() {
+  return _sharedFbmRefs;
+}
+
 // ============================================================================
 // 2. O(1) PRE-SAMPLED TERRAIN HEIGHT GRID (ZERO PER-SPARK getSurfaceY() CALLS)
 // ============================================================================
@@ -201,6 +230,9 @@ export function classifyWeaponProfile(opts = {}) {
       w.includes('125') ||
       w.includes('100') ||
       w.includes('122') ||
+      w.includes('at_gun') ||
+      w.includes('atgun') ||
+      w.includes('mt12') ||
       w.includes('cannon') ||
       w.includes('tank'));
 
@@ -233,6 +265,8 @@ export function classifyWeaponProfile(opts = {}) {
       smokeSize: 4.2,
       contrailStep: 0,
       shockRing: true,
+      ejectCasing: false,
+      casingScale: 0,
       coreBoost: 1.45,
       trailR: Math.min(3.5, baseCol[0] * 1.15),
       trailG: Math.min(3.2, baseCol[1] * 1.1 + 0.55),
@@ -260,6 +294,8 @@ export function classifyWeaponProfile(opts = {}) {
       smokeSize: 3.4,
       contrailStep: 4.0,
       shockRing: false,
+      ejectCasing: false,
+      casingScale: 0,
       coreBoost: 1.65,
       trailR: 3.45,
       trailG: 1.52,
@@ -287,6 +323,8 @@ export function classifyWeaponProfile(opts = {}) {
       smokeSize: 2.1,
       contrailStep: 15.0,
       shockRing: false,
+      ejectCasing: true,
+      casingScale: 1.85,
       coreBoost: 1.3,
       trailR: 3.25,
       trailG: Math.max(1.38, baseCol[1] * 1.05),
@@ -314,6 +352,8 @@ export function classifyWeaponProfile(opts = {}) {
       smokeSize: 1.15,
       contrailStep: 0,
       shockRing: false,
+      ejectCasing: true,
+      casingScale: 1.15,
       coreBoost: 1.12,
       trailR: baseCol[0],
       trailG: baseCol[1],
@@ -340,6 +380,8 @@ export function classifyWeaponProfile(opts = {}) {
     smokeSize: 0.85,
     contrailStep: 0,
     shockRing: false,
+    ejectCasing: true,
+    casingScale: 0.95,
     coreBoost: 1.0,
     trailR: baseCol[0],
     trailG: baseCol[1],
@@ -478,6 +520,11 @@ const TRACER_FRAG = `
   varying vec4 vColor;
   varying vec2 vMeta;
 
+  vec3 softHdr(vec3 c, float ceilVal) {
+    float m = max(c.r, max(c.g, c.b));
+    return m > ceilVal ? c * (ceilVal / m) : c;
+  }
+
   void main() {
     float u = vUv.x; // 0 = tail, 1 = head
     float v = abs(vUv.y * 2.0 - 1.0); // 0 = center, 1 = edge
@@ -487,14 +534,14 @@ const TRACER_FRAG = `
     float headCap = 1.0 - smoothstep(0.92, 1.0, u);
     float tailFade = smoothstep(0.0, 0.14, u) * pow(max(0.0001, u), 1.25);
 
-    // Blinding incandescent white-yellow leading core -> fiery faction trail
+    // Crisp incandescent white-yellow leading core -> fiery faction trail (soft-capped to prevent bloom washout)
     float headCore = smoothstep(0.60, 0.94, u) * exp(-v * v * 9.0) * headCap;
-    float boost = vMeta.y;
-    vec3 coreCol = vec3(3.85, 3.35, 2.25) * boost;
-    vec3 midCol = mix(vColor.rgb * 1.15, vec3(3.35, 2.55, 1.25), hotSpine * 0.58 * u);
-    vec3 col = mix(midCol, coreCol, clamp(headCore * 0.92, 0.0, 1.0));
+    float boost = min(1.35, vMeta.y);
+    vec3 coreCol = vec3(2.55, 2.22, 1.52) * boost;
+    vec3 midCol = mix(vColor.rgb * 0.95, vec3(2.35, 1.82, 0.92), hotSpine * 0.58 * u);
+    vec3 col = softHdr(mix(midCol, coreCol, clamp(headCore * 0.92, 0.0, 1.0)), 2.55);
 
-    float alpha = (crossGlow * 0.68 + hotSpine * 0.55 + headCore * 0.45) * tailFade * headCap * vMeta.x;
+    float alpha = (crossGlow * 0.65 + hotSpine * 0.52 + headCore * 0.42) * tailFade * headCap * vMeta.x;
     if (alpha <= 0.004) discard;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
   }
@@ -563,26 +610,31 @@ const MUZZLE_FRAG = `
   varying float vLobe;
   varying vec4 vStyle;
 
+  vec3 softHdr(vec3 c, float ceilVal) {
+    float m = max(c.r, max(c.g, c.b));
+    return m > ceilVal ? c * (ceilVal / m) : c;
+  }
+
   void main() {
     float age = vStyle.x;
     float seed = vStyle.y;
-    float gain = vStyle.w;
+    float gain = min(1.30, vStyle.w);
     float life = pow(max(0.0001, 1.0 - age), 1.35);
 
     if (vLobe > 1.5) {
-      // Hot starburst chamber core
+      // Hot starburst chamber core (soft-capped for local punch without full-field bloom strobe)
       vec2 p = (vUv - 0.5) * 2.0;
       float r = length(p);
       if (r > 1.0) discard;
       float ang = atan(p.y, p.x + 0.0001);
       float rays = pow(max(0.0001, abs(cos(ang * 3.0 + seed * 5.0))), 3.5) * 0.55
                  + pow(max(0.0001, abs(sin(ang * 5.0 - seed * 7.0))), 5.0) * 0.45;
-      float core = 1.0 - smoothstep(0.0, 0.52, r);
-      float spike = (1.0 - smoothstep(0.12, 0.96, r)) * rays;
-      float alpha = (core * 1.15 + spike * 0.85) * life;
+      float core = 1.0 - smoothstep(0.0, 0.50, r);
+      float spike = (1.0 - smoothstep(0.12, 0.94, r)) * rays;
+      float alpha = (core * 1.05 + spike * 0.78) * life;
       if (alpha <= 0.005) discard;
-      vec3 col = mix(vec3(2.45, 1.08, 0.22), vec3(3.95, 3.35, 2.05), clamp(core, 0.0, 1.0)) * gain;
-      gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      vec3 col = softHdr(mix(vec3(1.95, 0.88, 0.18), vec3(2.65, 2.22, 1.38), clamp(core, 0.0, 1.0)) * gain, 2.65);
+      gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
       return;
     }
 
@@ -599,9 +651,43 @@ const MUZZLE_FRAG = `
     if (density <= 0.005) discard;
 
     float heat = clamp((1.0 - along * 0.82) * (1.0 - across * 0.55) + n * 0.22, 0.0, 1.2);
-    vec3 col = mix(vec3(2.35, 0.72, 0.10), vec3(3.15, 1.85, 0.48), smoothstep(0.2, 0.65, heat));
-    col = mix(col, vec3(4.0, 3.45, 2.25), smoothstep(0.65, 1.0, heat));
-    gl_FragColor = vec4(col * gain, clamp(density * (vLobe > 0.5 ? 0.88 : 1.0), 0.0, 1.0));
+    vec3 col = mix(vec3(1.85, 0.58, 0.08), vec3(2.35, 1.38, 0.36), smoothstep(0.2, 0.65, heat));
+    col = mix(col, vec3(2.65, 2.28, 1.48), smoothstep(0.65, 1.0, heat));
+    gl_FragColor = vec4(softHdr(col * gain, 2.65), clamp(density * (vLobe > 0.5 ? 0.82 : 0.95), 0.0, 0.95));
+  }
+`;
+
+// Soft-particle depth & analytical ground-height feathering GLSL helper.
+// Uses hardware DepthTexture fade when bound (uUseSceneDepth > 0.5) and
+// seamless analytical ground-height + FBM edge feathering always (0 extra VRAM!).
+const SOFT_DEPTH_GLSL = `
+  uniform sampler2D uSceneDepth;
+  uniform float uUseSceneDepth;
+  uniform vec2 uCameraNearFar;
+  uniform vec2 uInvResolution;
+  uniform float uIsOrtho;
+
+  float linearizeSceneDepth(float dSample) {
+    float nearP = uCameraNearFar.x;
+    float farP = uCameraNearFar.y;
+    if (uIsOrtho > 0.5) {
+      return mix(nearP, farP, dSample);
+    }
+    float z = dSample * 2.0 - 1.0;
+    return (2.0 * nearP * farP) / max(0.0001, farP + nearP - z * (farP - nearP));
+  }
+
+  float computeSoftFeather(float worldY, float groundY, float softRange, float noiseMod, float viewZ) {
+    float hAbove = (worldY - groundY) + (noiseMod - 0.5) * softRange * 0.48;
+    float groundFade = smoothstep(-softRange * 0.28, softRange * 0.88, hAbove);
+    if (uUseSceneDepth > 0.5) {
+      float dSample = texture2D(uSceneDepth, gl_FragCoord.xy * uInvResolution).r;
+      float sceneDepth = linearizeSceneDepth(dSample);
+      float fragDepth = -viewZ;
+      float depthFade = smoothstep(0.0, max(0.35, softRange), sceneDepth - fragDepth);
+      return groundFade * depthFade;
+    }
+    return groundFade;
   }
 `;
 
@@ -609,11 +695,14 @@ const BILLBOARD_INSTANCED_VERT = `
   attribute vec4 aPosSize; // xyz = world pos, w = sizeX
   attribute vec4 aAnim;    // x = age (0..1), y = seed, z = rot, w = sizeY
   attribute vec4 aColor;   // rgb = tint/color, w = opacity
-  attribute vec4 aExtra;   // x = ember, y = mode, z = timeOff, w = extra
+  attribute vec4 aExtra;   // x = ember, y = mode, z = timeOff, w = groundY
   varying vec2 vUv;
   varying vec4 vAnim;
   varying vec4 vColor;
   varying vec4 vExtra;
+  varying vec3 vWorldPos;
+  varying float vSoftRange;
+  varying float vViewZ;
 
   void main() {
     vUv = uv;
@@ -621,13 +710,23 @@ const BILLBOARD_INSTANCED_VERT = `
     vColor = aColor;
     vExtra = aExtra;
 
-    vec4 mvCenter = modelViewMatrix * vec4(aPosSize.xyz, 1.0);
     float c = cos(aAnim.z);
     float s = sin(aAnim.z);
     vec2 scaled = vec2(position.x * aPosSize.w, position.y * aAnim.w);
     vec2 rotPos = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
-    mvCenter.xy += rotPos;
-    gl_Position = projectionMatrix * mvCenter;
+
+    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camUp    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 worldPos = aPosSize.xyz + camRight * rotPos.x + camUp * rotPos.y;
+    vWorldPos = worldPos;
+    vSoftRange = clamp(max(aPosSize.w, aAnim.w) * 0.24, 0.45, 3.2);
+
+    vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
+    // Gentle spherical depth push-forward prevents hard billboard-ground/hull slicing
+    float zBias = min(aPosSize.w * 0.16, max(0.0, (-mvPos.z - 2.0) * 0.12));
+    mvPos.z += zBias;
+    vViewZ = mvPos.z;
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
@@ -636,6 +735,11 @@ const FLASH_FRAG = `
   varying vec4 vAnim;
   varying vec4 vColor;
   varying vec4 vExtra;
+
+  vec3 softHdr(vec3 c, float ceilVal) {
+    float m = max(c.r, max(c.g, c.b));
+    return m > ceilVal ? c * (ceilVal / m) : c;
+  }
 
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
@@ -646,12 +750,12 @@ const FLASH_FRAG = `
     float ang = atan(p.y, p.x + 0.0001);
     float spikes = pow(max(0.0001, abs(cos(ang * 3.0 + seed))), 3.5) * 0.55
                  + pow(max(0.0001, abs(sin(ang * 5.0 - seed * 1.4))), 5.0) * 0.45;
-    float core = 1.0 - smoothstep(0.0, 0.48, r);
-    float rays = (1.0 - smoothstep(0.14, 0.96, r)) * spikes;
-    float intensity = (core * 1.2 + rays * 0.88) * (1.0 - age) * vColor.w;
+    float core = pow(1.0 - smoothstep(0.0, 0.44, r), 1.35);
+    float rays = (1.0 - smoothstep(0.12, 0.92, r)) * spikes;
+    float intensity = (core * 1.05 + rays * 0.72) * (1.0 - age) * vColor.w;
     if (intensity <= 0.004) discard;
-    vec3 col = mix(vColor.rgb, vec3(3.75, 3.15, 2.05), clamp(core, 0.0, 1.0));
-    gl_FragColor = vec4(col, clamp(intensity, 0.0, 1.0));
+    vec3 col = softHdr(mix(vColor.rgb, vec3(2.62, 2.18, 1.38), clamp(core, 0.0, 1.0)), 2.62);
+    gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.92));
   }
 `;
 
@@ -662,11 +766,18 @@ const FIREBALL_FRAG = `
   varying vec4 vAnim;
   varying vec4 vColor;
   varying vec4 vExtra;
+  varying vec3 vWorldPos;
+  varying float vSoftRange;
+  varying float vViewZ;
+  ${SOFT_DEPTH_GLSL}
 
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
-    float r = length(p);
-    if (r > 1.0) discard;
+    float r2 = dot(p, p);
+    if (r2 > 0.94) discard;
+    float groundY = vExtra.w;
+    if (vWorldPos.y < groundY - vSoftRange * 0.65) discard;
+    float r = sqrt(r2);
 
     float age = vAnim.x;
     float seed = vAnim.y;
@@ -679,9 +790,10 @@ const FIREBALL_FRAG = `
 
     float warpedR = r + (0.48 - turb) * 0.38;
     float density = 1.0 - smoothstep(0.30, 0.98, warpedR);
-    if (density <= 0.004) discard;
+    float softFade = computeSoftFeather(vWorldPos.y, groundY, vSoftRange * 0.82, turb, vViewZ);
+    if (density * softFade <= 0.004) discard;
 
-    float z = sqrt(max(0.001, 1.0 - min(0.99, r * r)));
+    float z = sqrt(max(0.001, 1.0 - min(0.99, r2)));
     vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.7, p.y + (s2.g - 0.5) * 0.7, z));
     float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
 
@@ -689,10 +801,10 @@ const FIREBALL_FRAG = `
     float heat = clamp((1.38 - age * 1.28) * (0.52 + coreFalloff * 0.58) + (turb - 0.36) * 0.86, 0.0, 1.38);
 
     vec3 sootDark = vec3(0.036, 0.034, 0.036) * (0.55 + sunLit * 0.72);
-    vec3 deepCrimson = vec3(0.95, 0.16, 0.02);
-    vec3 blazingOrange = vec3(2.35, 0.72, 0.08);
-    vec3 hotGold = vec3(3.10, 1.72, 0.36);
-    vec3 whiteCore = vec3(3.85, 3.05, 1.82);
+    vec3 deepCrimson = vec3(0.92, 0.16, 0.02);
+    vec3 blazingOrange = vec3(2.05, 0.65, 0.08);
+    vec3 hotGold = vec3(2.48, 1.42, 0.32);
+    vec3 whiteCore = vec3(2.78, 2.25, 1.38);
 
     vec3 col = mix(sootDark, deepCrimson, smoothstep(0.16, 0.38, heat));
     col = mix(col, blazingOrange, smoothstep(0.36, 0.64, heat));
@@ -701,26 +813,34 @@ const FIREBALL_FRAG = `
 
     float fadeIn = smoothstep(0.0, 0.05, age);
     float fadeOut = 1.0 - smoothstep(0.24, 1.0, age);
-    gl_FragColor = vec4(col, clamp(density * fadeIn * fadeOut * 0.95 * vColor.w, 0.0, 1.0));
+    gl_FragColor = vec4(col, clamp(density * softFade * fadeIn * fadeOut * 0.95 * vColor.w, 0.0, 1.0));
   }
 `;
 
-// Unified 2-tap FBM plume shader:
+// Unified 2-tap FBM plume shader with ground-height & depth feathering + fire backlight:
 //   mode 0 = dark soot smoke w/ HDR orange base ember scattering
-//   mode 1 = dust / masonry / gunsmoke / contrail plume
+//   mode 1 = dust / masonry / gunsmoke / barrel wisp / contrail plume
 //   mode 2 = crisp sunlit vertical water splash spray column
 const PLUME_FRAG = `
   uniform sampler2D uFbmTex;
   uniform float uTime;
+  uniform vec4 uFireLightPos; // xyz = active fire/muzzle world pos, w = glow strength
   varying vec2 vUv;
   varying vec4 vAnim;
   varying vec4 vColor;
-  varying vec4 vExtra; // x = ember, y = mode, z = timeOff, w = extra
+  varying vec4 vExtra; // x = ember, y = mode, z = timeOff, w = groundY
+  varying vec3 vWorldPos;
+  varying float vSoftRange;
+  varying float vViewZ;
+  ${SOFT_DEPTH_GLSL}
 
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
-    float r = length(p);
-    if (r > 1.0) discard;
+    float r2 = dot(p, p);
+    if (r2 > 0.94) discard;
+    float groundY = vExtra.w;
+    if (vWorldPos.y < groundY - vSoftRange * 0.65) discard;
+    float r = sqrt(r2);
 
     float age = vAnim.x;
     float seed = vAnim.y;
@@ -736,7 +856,8 @@ const PLUME_FRAG = `
       float cone = mix(0.88, 0.46, vUv.y);
       float xMask = 1.0 - smoothstep(cone * 0.25, cone, abs(p.x) + (0.48 - spray) * 0.34);
       float yMask = smoothstep(-0.98, -0.45, p.y) * (1.0 - smoothstep(0.22, 0.96, p.y + (0.45 - spray) * 0.32));
-      float mask = xMask * yMask;
+      float softFade = computeSoftFeather(vWorldPos.y, groundY, min(0.65, vSoftRange * 0.55), spray, vViewZ);
+      float mask = xMask * yMask * softFade;
       if (mask <= 0.005) discard;
       float fadeIn = smoothstep(0.0, 0.08, age);
       float fadeOut = 1.0 - smoothstep(0.32, 1.0, age);
@@ -751,21 +872,32 @@ const PLUME_FRAG = `
     vec4 s2 = texture2D(uFbmTex, vUv * 1.52 - drift * 0.72 + (s1.rg - 0.5) * 0.24);
     float cloud = s1.r * 0.60 + s2.g * 0.30 + s2.a * 0.10;
 
-    float edgeMask = 1.0 - smoothstep(0.20, 0.96, r + (0.50 - cloud) * 0.44);
-    if (edgeMask <= 0.004) discard;
+    float edgeMask = 1.0 - smoothstep(0.16, 0.88, r + (0.52 - cloud) * 0.56);
+    float softFade = computeSoftFeather(vWorldPos.y, groundY, vSoftRange, cloud, vViewZ);
+    float combinedMask = edgeMask * softFade;
+    if (combinedMask <= 0.006) discard;
+
+    float z = sqrt(max(0.001, 1.0 - min(0.99, r2)));
+    vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.82, p.y + (s2.g - 0.5) * 0.82, z));
 
     if (mode > 0.5) {
-      // Dust / masonry / gunsmoke / contrail plume
-      float lit = clamp((p.y * 0.34 + 0.68) * (0.76 + cloud * 0.44), 0.38, 1.22);
+      // Dust / masonry / gunsmoke / barrel wisp / contrail plume
+      float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.45 + 0.60, 0.38, 1.18);
+      float lit = clamp(sunLit * (0.78 + cloud * 0.40), 0.38, 1.24);
+      vec3 col = vColor.rgb * lit;
+      if (uFireLightPos.w > 0.01) {
+        vec3 toFire = uFireLightPos.xyz - vWorldPos;
+        float atten = uFireLightPos.w / (1.0 + dot(toFire, toFire) * 0.0022);
+        float thin = pow(clamp(1.0 - edgeMask * 0.50, 0.0, 1.0), 1.25) * (0.45 + cloud * 0.55);
+        col += vec3(1.25, 0.56, 0.16) * atten * thin * 0.65;
+      }
       float fadeIn = smoothstep(0.0, 0.07, age);
       float fadeOut = 1.0 - smoothstep(0.26, 1.0, age);
-      gl_FragColor = vec4(vColor.rgb * lit, clamp(edgeMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
+      gl_FragColor = vec4(col, clamp(combinedMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
       return;
     }
 
     // Dark soot explosion smoke column with HDR orange under-lighting
-    float z = sqrt(max(0.001, 1.0 - min(0.99, r * r)));
-    vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.85, p.y + (s2.g - 0.5) * 0.85, z));
     float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
 
     float coolMix = smoothstep(0.12, 0.85, age);
@@ -782,41 +914,67 @@ const PLUME_FRAG = `
 
     float fadeIn = smoothstep(0.0, 0.10, age);
     float fadeOut = 1.0 - smoothstep(0.52, 1.0, age);
-    gl_FragColor = vec4(finalCol, clamp(edgeMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
+    gl_FragColor = vec4(finalCol, clamp(combinedMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
   }
 `;
 
-// Pooled Tactical Smoke Screen (1 draw call for all smoke screens, 2-tap FBM!)
+// Pooled Tactical Smoke Screen (1 draw call for all smoke screens, 2-tap FBM,
+// ground-feathered volumetric shading + warm nearby fire/tracer backlight!)
 const TACTICAL_SMOKE_VERT = `
   attribute vec4 aPosSize; // xyz = world pos, w = size
   attribute vec4 aParams;  // x = phase, y = seed, z = rotSpeed, w = opacity
+  attribute float aGroundY;
   uniform float uTime;
   varying vec2 vUv;
   varying vec4 vParams;
+  varying vec3 vWorldPos;
+  varying float vGroundY;
+  varying float vSoftRange;
+  varying float vViewZ;
 
   void main() {
     vUv = uv;
     vParams = aParams;
-    vec4 mvCenter = modelViewMatrix * vec4(aPosSize.xyz, 1.0);
+    vGroundY = aGroundY;
     float rot = aParams.x + uTime * aParams.z;
     float c = cos(rot);
     float s = sin(rot);
-    vec2 rotPos = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
-    mvCenter.xy += rotPos * aPosSize.w;
-    gl_Position = projectionMatrix * mvCenter;
+    vec2 rotPos = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * aPosSize.w;
+
+    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camUp    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 worldPos = aPosSize.xyz + camRight * rotPos.x + camUp * rotPos.y;
+    vWorldPos = worldPos;
+    vSoftRange = clamp(aPosSize.w * 0.26, 1.2, 4.2);
+
+    vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
+    // Spherical push-forward so dense ground-hugging smoke screens never slice slopes/bridges
+    float zBias = min(aPosSize.w * 0.18, max(0.0, (-mvPos.z - 2.5) * 0.14));
+    mvPos.z += zBias;
+    vViewZ = mvPos.z;
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
 const TACTICAL_SMOKE_FRAG = `
   uniform sampler2D uFbmTex;
   uniform float uTime;
+  uniform vec4 uFireLightPos; // xyz = active fire/muzzle world pos, w = glow strength
   varying vec2 vUv;
   varying vec4 vParams;
+  varying vec3 vWorldPos;
+  varying float vGroundY;
+  varying float vSoftRange;
+  varying float vViewZ;
+  ${SOFT_DEPTH_GLSL}
 
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
-    float r = length(p);
-    if (r > 1.0) discard;
+    float r2 = dot(p, p);
+    if (r2 > 0.92) discard;
+    // Early buried-fragment cull BEFORE 2-tap FBM lookups (cuts overdraw!)
+    if (vWorldPos.y < vGroundY - vSoftRange * 0.65) discard;
+    float r = sqrt(r2);
 
     float t = uTime + vParams.x;
     float seed = vParams.y;
@@ -825,14 +983,37 @@ const TACTICAL_SMOKE_FRAG = `
     vec4 s2 = texture2D(uFbmTex, vUv * 1.48 - flow * 0.65 + (s1.rg - 0.5) * 0.26);
     float cloud = s1.r * 0.62 + s2.g * 0.28 + s2.a * 0.10;
 
-    float mask = 1.0 - smoothstep(0.22, 0.96, r + (0.50 - cloud) * 0.44);
-    if (mask <= 0.005) discard;
+    float mask = 1.0 - smoothstep(0.20, 0.88, r + (0.52 - cloud) * 0.54);
+    float softFade = computeSoftFeather(vWorldPos.y, vGroundY, vSoftRange, cloud, vViewZ);
+    if (mask * softFade <= 0.008) discard;
 
-    float z = sqrt(max(0.001, 1.0 - min(0.99, r * r)));
-    vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.72, p.y + (s2.g - 0.5) * 0.72, z));
-    float lit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 col = mix(vec3(0.38, 0.41, 0.44), vec3(0.84, 0.85, 0.83), lit * 0.78 + cloud * 0.22);
-    gl_FragColor = vec4(col, clamp(mask * vParams.w, 0.0, 0.92));
+    float z = sqrt(max(0.001, 1.0 - min(0.99, r2)));
+    vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.82, p.y + (s2.g - 0.5) * 0.82, z));
+    float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
+    // Volumetric self-shadowing: deeper cool-slate underside/core, crisp sunlit crests + silver rim
+    float coreShadow = clamp((1.0 - r) * 0.48 + (0.45 - p.y * 0.55) * 0.42, 0.0, 1.0);
+    float rimScatter = pow(clamp(1.0 - z, 0.0, 1.0), 1.85) * (0.35 + cloud * 0.65);
+
+    vec3 deepCore = vec3(0.24, 0.27, 0.31);
+    vec3 midCloud = vec3(0.58, 0.60, 0.62);
+    vec3 sunCrest = vec3(0.84, 0.84, 0.81);
+    float lightMix = clamp(sunLit * 0.82 + (cloud - 0.42) * 0.36 - coreShadow * 0.26, 0.0, 1.0);
+    vec3 col = mix(deepCore, midCloud, smoothstep(0.0, 0.55, lightMix));
+    col = mix(col, sunCrest, smoothstep(0.45, 1.0, lightMix));
+    col += vec3(0.08, 0.09, 0.10) * rimScatter;
+
+    // Soft warm backlight scattering from nearby explosions, fireballs & muzzle flashes
+    if (uFireLightPos.w > 0.01) {
+      vec3 toFire = uFireLightPos.xyz - vWorldPos;
+      float atten = uFireLightPos.w / (1.0 + dot(toFire, toFire) * 0.0013);
+      float thinEdge = pow(clamp(1.0 - mask * 0.55, 0.0, 1.0), 1.35) * (0.45 + cloud * 0.65);
+      float dirFacing = clamp(dot(N, normalize(toFire + vec3(0.001))) * 0.5 + 0.55, 0.15, 1.0);
+      col += vec3(1.48, 0.62, 0.16) * atten * thinEdge * dirFacing;
+    }
+
+    float alpha = clamp(pow(mask, 0.90) * softFade * vParams.w * 0.80, 0.0, 0.84);
+    if (alpha <= 0.008) discard;
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -867,15 +1048,21 @@ const RING_FRAG = `
     float op = vParams.w;
 
     if (mode > 2.5) {
-      // Cannon muzzle blast ground/air shock-ring puff
-      float n = texture2D(uFbmTex, vUv * 1.15 + vec2(seed * 0.2, age * 0.3)).g;
-      float r = d + (n - 0.5) * 0.08;
-      float band = smoothstep(0.48, 0.74, r) * (1.0 - smoothstep(0.82, 0.98, r));
-      float fade = (1.0 - smoothstep(0.08, 1.0, age)) * smoothstep(0.0, 0.06, age);
-      vec3 col = mix(vec3(1.65, 1.32, 0.88), vec3(0.76, 0.74, 0.70), smoothstep(0.0, 0.55, age));
-      float a = band * fade * op;
+      // 125mm / 100mm muzzle blast low-altitude ground-dust pressure shockwave ring
+      vec4 sn = texture2D(uFbmTex, vUv * 1.25 + vec2(seed * 0.2, -age * 0.32));
+      float ang = atan(p.y, p.x + 0.0001);
+      float rays = sin(ang * 16.0 + seed + sn.r * 3.4) * 0.5 + 0.5;
+      float turb = sn.g * 0.65 + rays * 0.35;
+      float r = d + (sn.g - 0.5) * 0.085;
+      float frontWave = smoothstep(0.66, 0.84, r) * (1.0 - smoothstep(0.88, 0.99, r));
+      float dustCollar = smoothstep(0.32 + age * 0.22, 0.58 + age * 0.16, r) * (1.0 - smoothstep(0.72, 0.96, r)) * (0.48 + turb * 0.52);
+      float fade = (1.0 - smoothstep(0.08, 1.0, age)) * smoothstep(0.0, 0.05, age);
+      vec3 dustCol = mix(vec3(0.62, 0.56, 0.47), vec3(0.84, 0.77, 0.66), turb);
+      vec3 shockCol = mix(vec3(1.85, 1.38, 0.82), dustCol, smoothstep(0.0, 0.48, age));
+      vec3 col = mix(dustCol, shockCol, clamp(frontWave * 1.25, 0.0, 1.0));
+      float a = (frontWave * 0.92 + dustCollar * 0.62) * fade * op;
       if (a <= 0.004) discard;
-      gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));
+      gl_FragColor = vec4(col, clamp(a, 0.0, 0.88));
       return;
     }
 
@@ -932,16 +1119,19 @@ const SPARK_VERT = `
   attribute vec4 aColor; // rgb = HDR color, w = alpha
   attribute vec2 aSize;  // x = thickness, y = lengthScale
   varying vec4 vColor;
+  varying float vAlong;
 
   void main() {
     vColor = aColor;
+    vAlong = clamp(position.z / 0.72 + 0.5, 0.0, 1.0);
     float spd = length(aVel);
     vec3 fwd = spd > 0.05 ? aVel / spd : vec3(0.0, 1.0, 0.0);
     vec3 refUp = abs(fwd.y) < 0.94 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 right = normalize(cross(refUp, fwd));
     vec3 up = cross(fwd, right);
 
-    vec3 local = vec3(position.x * aSize.x, position.y * aSize.x, position.z * aSize.y);
+    float taper = mix(0.45, 1.15, vAlong);
+    vec3 local = vec3(position.x * aSize.x * taper, position.y * aSize.x * taper, position.z * aSize.y);
     vec3 wp = aPos + right * local.x + up * local.y + fwd * local.z;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }
@@ -949,9 +1139,65 @@ const SPARK_VERT = `
 
 const SPARK_FRAG = `
   varying vec4 vColor;
+  varying float vAlong;
   void main() {
-    if (vColor.w <= 0.005) discard;
-    gl_FragColor = vColor;
+    float tailFade = smoothstep(0.0, 0.42, vAlong);
+    float a = vColor.w * tailFade;
+    if (a <= 0.005) discard;
+    vec3 col = mix(vColor.rgb * 0.68, vColor.rgb * 1.02, vAlong);
+    float m = max(col.r, max(col.g, col.b));
+    if (m > 2.65) col *= 2.65 / m;
+    gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
+  }
+`;
+
+// Pooled Tumbling Brass Shell Casings (zero JS Matrix4/Quaternion, metallic sun glint!)
+const CASING_VERT = `
+  attribute vec4 aPosScale; // xyz = world pos, w = uniform scale
+  attribute vec4 aAngles;   // x = pitch, y = yaw, z = roll, w = alpha
+  varying vec3 vNormalW;
+  varying vec3 vViewDir;
+  varying float vAlpha;
+
+  void main() {
+    vAlpha = aAngles.w;
+    float cp = cos(aAngles.x), sp = sin(aAngles.x);
+    float cy = cos(aAngles.y), sy = sin(aAngles.y);
+    float cr = cos(aAngles.z), sr = sin(aAngles.z);
+
+    // Local Z-roll -> X-pitch -> Y-yaw rotation
+    vec3 p = position;
+    vec3 n = normal;
+    vec3 p1 = vec3(p.x * cr - p.y * sr, p.x * sr + p.y * cr, p.z);
+    vec3 n1 = vec3(n.x * cr - n.y * sr, n.x * sr + n.y * cr, n.z);
+    vec3 p2 = vec3(p1.x, p1.y * cp - p1.z * sp, p1.y * sp + p1.z * cp);
+    vec3 n2 = vec3(n1.x, n1.y * cp - n1.z * sp, n1.y * sp + n1.z * cp);
+    vec3 p3 = vec3(p2.x * cy + p2.z * sy, p2.y, -p2.x * sy + p2.z * cy);
+    vec3 n3 = normalize(vec3(n2.x * cy + n2.z * sy, n2.y, -n2.x * sy + n2.z * cy));
+
+    vec3 wp = aPosScale.xyz + p3 * aPosScale.w;
+    vNormalW = n3;
+    vViewDir = normalize(cameraPosition - wp);
+    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  }
+`;
+
+const CASING_FRAG = `
+  varying vec3 vNormalW;
+  varying vec3 vViewDir;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha <= 0.01) discard;
+    vec3 N = normalize(vNormalW);
+    vec3 L = normalize(vec3(0.46, 0.78, 0.42));
+    vec3 H = normalize(L + normalize(vViewDir));
+    float diff = clamp(dot(N, L) * 0.55 + 0.45, 0.25, 1.0);
+    float spec = pow(max(0.0, dot(N, H)), 14.0);
+    float rim = pow(clamp(1.0 - max(0.0, dot(N, normalize(vViewDir))), 0.0, 1.0), 2.5);
+    vec3 brass = vec3(0.92, 0.72, 0.24) * diff + vec3(0.16, 0.14, 0.08) * rim;
+    vec3 glint = vec3(2.45, 2.05, 1.05) * spec;
+    gl_FragColor = vec4(brass + glint, vAlpha);
   }
 `;
 
@@ -997,8 +1243,11 @@ const MAX_PLUMES = 900;
 const MAX_TACTICAL_PUFFS = 280;
 const MAX_SPARKS = 1024;
 const MAX_DEBRIS = 256;
+const MAX_CASINGS = 192;
+const CASING_CULL_HEIGHT = 115;
 const MAX_PENDING_SHOTS = 192;
 const MUZZLE_LIGHT_SLOTS = 4;
+const MAX_TOTAL_MUZZLE_LIGHT = 62;
 
 function initIdentityMatrices(instancedMesh, count) {
   const m = new THREE.Matrix4();
@@ -1024,17 +1273,20 @@ export class CombatVfxBank {
     this.isWebGL = deps.isWebGL !== false;
     this._disposed = false;
 
-    // Pre-baked 256x256 seamless FBM texture (shared by ALL fire/smoke/dust/ring/muzzle shaders)
-    const fbm = createSeamlessFbmTexture(256);
-    this.fbmTexture = fbm.texture;
+    // Pre-baked 256x256 seamless FBM texture (shared across CombatVfxBank & BattlefieldAtmosphere!)
+    this.fbmTexture = deps.fbmTexture || acquireSharedFbmTexture(256);
+    this._ownsSharedFbm = !deps.fbmTexture;
 
     // O(1) pre-sampled terrain height grid (built lazily on first spark bounce or on demand)
     this.heightGrid = createHeightGrid(this.getSurfaceY, this.getMapBounds(), 192, 128);
+    this._camHeight = 75;
+    this._sceneDepthTexture = null;
+    this._fireLightPos = new THREE.Vector4(0, 0, 0, 0);
 
-    // 4-slot pooled transient muzzle PointLight ring (60-110ms exponential decay)
+    // 4-slot pooled transient muzzle PointLight ring (inverse-square decay=2.0 + combined energy cap!)
     this.muzzleLights = [];
     for (let i = 0; i < MUZZLE_LIGHT_SLOTS; i++) {
-      const pl = new THREE.PointLight(0xffd480, 0, 32, 1.6);
+      const pl = new THREE.PointLight(0xffd480, 0, 24, 2.0);
       pl.position.set(0, -50, 0);
       this.scene?.add(pl);
       this.muzzleLights.push({
@@ -1060,7 +1312,35 @@ export class CombatVfxBank {
     this._initTacticalSmokePool();
     this._initSparkPool();
     this._initDebrisPool();
+    this._initCasingPool();
     this._initPendingShots();
+  }
+
+  _makeSoftDepthUniforms() {
+    return {
+      uSceneDepth: { value: this.fbmTexture },
+      uUseSceneDepth: { value: 0.0 },
+      uCameraNearFar: { value: new THREE.Vector2(0.5, 1500) },
+      uInvResolution: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
+      uIsOrtho: { value: 0.0 }
+    };
+  }
+
+  // Optional hook for external composer depth-prepass DepthTexture.
+  // Passing null cleanly reverts to analytical ground-height feathering (0 extra VRAM).
+  setSceneDepthTexture(depthTexture, near = 0.5, far = 1500, viewW = 1920, viewH = 1080) {
+    this._sceneDepthTexture = depthTexture || null;
+    const useDepth = depthTexture ? 1.0 : 0.0;
+    const tex = depthTexture || this.fbmTexture;
+    const invW = 1 / Math.max(1, viewW || 1920);
+    const invH = 1 / Math.max(1, viewH || 1080);
+    for (const mat of [this._fireballs?.mat, this._plumes?.mat, this._tacticalSmokes?.mat]) {
+      if (!mat?.uniforms?.uSceneDepth) continue;
+      mat.uniforms.uSceneDepth.value = tex;
+      mat.uniforms.uUseSceneDepth.value = useDepth;
+      mat.uniforms.uCameraNearFar.value.set(near, far);
+      mat.uniforms.uInvResolution.value.set(invW, invH);
+    }
   }
 
   _registerMesh(mesh, parent) {
@@ -1239,7 +1519,8 @@ export class CombatVfxBank {
       fragmentShader: FIREBALL_FRAG,
       uniforms: {
         uFbmTex: { value: this.fbmTexture },
-        uTime: { value: 0 }
+        uTime: { value: 0 },
+        ...this._makeSoftDepthUniforms()
       },
       transparent: true,
       depthWrite: false
@@ -1323,7 +1604,9 @@ export class CombatVfxBank {
       fragmentShader: PLUME_FRAG,
       uniforms: {
         uFbmTex: { value: this.fbmTexture },
-        uTime: { value: 0 }
+        uTime: { value: 0 },
+        uFireLightPos: { value: this._fireLightPos },
+        ...this._makeSoftDepthUniforms()
       },
       transparent: true,
       depthWrite: false
@@ -1361,17 +1644,22 @@ export class CombatVfxBank {
     const geo = new THREE.PlaneGeometry(1, 1);
     const aPosSize = new Float32Array(MAX_TACTICAL_PUFFS * 4);
     const aParams = new Float32Array(MAX_TACTICAL_PUFFS * 4);
+    const aGroundY = new Float32Array(MAX_TACTICAL_PUFFS);
     const posAttr = makeInstancedAttr(aPosSize, 4);
     const paramAttr = makeInstancedAttr(aParams, 4);
+    const groundAttr = makeInstancedAttr(aGroundY, 1);
     geo.setAttribute('aPosSize', posAttr);
     geo.setAttribute('aParams', paramAttr);
+    geo.setAttribute('aGroundY', groundAttr);
 
     const mat = new THREE.ShaderMaterial({
       vertexShader: TACTICAL_SMOKE_VERT,
       fragmentShader: TACTICAL_SMOKE_FRAG,
       uniforms: {
         uFbmTex: { value: this.fbmTexture },
-        uTime: { value: 0 }
+        uTime: { value: 0 },
+        uFireLightPos: { value: this._fireLightPos },
+        ...this._makeSoftDepthUniforms()
       },
       transparent: true,
       depthWrite: false
@@ -1386,8 +1674,8 @@ export class CombatVfxBank {
       mat,
       count: 0,
       cap: MAX_TACTICAL_PUFFS,
-      aPosSize, aParams,
-      posAttr, paramAttr,
+      aPosSize, aParams, aGroundY,
+      posAttr, paramAttr, groundAttr,
       cache: new Map() // id -> { x, y, z, radius, opacity }
     };
   }
@@ -1479,6 +1767,44 @@ export class CombatVfxBank {
     };
   }
 
+  // ---- Pool J: Spinning Metallic Brass Shell-Casing Ejection Arcs (culled when camHeight > 115m) ----
+  _initCasingPool() {
+    const geo = new THREE.CylinderGeometry(0.052, 0.058, 0.24, 6);
+    const aPosScale = new Float32Array(MAX_CASINGS * 4);
+    const aAngles = new Float32Array(MAX_CASINGS * 4);
+    const posAttr = makeInstancedAttr(aPosScale, 4);
+    const angAttr = makeInstancedAttr(aAngles, 4);
+    geo.setAttribute('aPosScale', posAttr);
+    geo.setAttribute('aAngles', angAttr);
+
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: CASING_VERT,
+      fragmentShader: CASING_FRAG,
+      transparent: true,
+      depthWrite: true
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, MAX_CASINGS);
+    mesh.renderOrder = 7;
+    initIdentityMatrices(mesh, MAX_CASINGS);
+    this._registerMesh(mesh, this.vfxGroup);
+
+    this._casings = {
+      mesh,
+      count: 0,
+      cap: MAX_CASINGS,
+      aPosScale, aAngles,
+      posAttr, angAttr,
+      vx: new Float32Array(MAX_CASINGS),
+      vy: new Float32Array(MAX_CASINGS),
+      vz: new Float32Array(MAX_CASINGS),
+      vPitch: new Float32Array(MAX_CASINGS),
+      vYaw: new Float32Array(MAX_CASINGS),
+      vRoll: new Float32Array(MAX_CASINGS),
+      age: new Float32Array(MAX_CASINGS),
+      maxAge: new Float32Array(MAX_CASINGS)
+    };
+  }
+
   // ---- Pre-allocated Staggered Micro-Burst Queue (zero per-shot allocations) ----
   _initPendingShots() {
     this._pending = {
@@ -1504,6 +1830,7 @@ export class CombatVfxBank {
       flashLen: new Float32Array(MAX_PENDING_SHOTS),
       flashRad: new Float32Array(MAX_PENDING_SHOTS),
       brakeGain: new Float32Array(MAX_PENDING_SHOTS),
+      casingScale: new Float32Array(MAX_PENDING_SHOTS),
       heavy: new Uint8Array(MAX_PENDING_SHOTS),
       surfaceCode: new Uint8Array(MAX_PENDING_SHOTS)
     };
@@ -1523,14 +1850,30 @@ export class CombatVfxBank {
       }
       if (slot.light.intensity < chosen.light.intensity) chosen = slot;
     }
+    // Tight physically-plausible local muzzle illumination (capped so simultaneous volleys never whiteout terrain!)
+    const cappedPeak = clamp(peakIntensity * 0.38, 6, isCannon ? 42 : 20);
     chosen.active = true;
     chosen.age = 0;
-    chosen.decaySec = clamp(decaySec, 0.055, 0.14);
-    chosen.peak = peakIntensity;
+    chosen.decaySec = clamp(decaySec, 0.055, 0.13);
+    chosen.peak = cappedPeak;
     chosen.light.position.set(x, y + 0.35, z);
-    chosen.light.color.setHex(isCannon ? 0xffe4a8 : 0xffcc72);
-    chosen.light.distance = isCannon ? 44 : 26;
-    chosen.light.intensity = peakIntensity;
+    chosen.light.color.setHex(isCannon ? 0xffe0a0 : 0xffc668);
+    chosen.light.distance = isCannon ? 28 : 16;
+    chosen.light.intensity = cappedPeak;
+    this._normalizeMuzzleLightBudget();
+  }
+
+  _normalizeMuzzleLightBudget() {
+    let total = 0;
+    for (let i = 0; i < this.muzzleLights.length; i++) {
+      if (this.muzzleLights[i].active) total += this.muzzleLights[i].light.intensity;
+    }
+    if (total > MAX_TOTAL_MUZZLE_LIGHT) {
+      const scale = MAX_TOTAL_MUZZLE_LIGHT / total;
+      for (let i = 0; i < this.muzzleLights.length; i++) {
+        if (this.muzzleLights[i].active) this.muzzleLights[i].light.intensity *= scale;
+      }
+    }
   }
 
   stepMuzzleLights(dt) {
@@ -1548,6 +1891,7 @@ export class CombatVfxBank {
         slot.light.intensity = decayed;
       }
     }
+    this._normalizeMuzzleLightBudget();
   }
 
   // ============================================================================
@@ -1558,9 +1902,11 @@ export class CombatVfxBank {
     const p = this._flashes;
     const i = p.count < p.cap ? p.count++ : 0;
     const i4 = i * 4;
+    // Dampen additive flash energy when many simultaneous explosions/impacts overlap
+    const crowdDamp = p.count > 4 ? 1.0 / (1.0 + (p.count - 4) * 0.14) : 1.0;
     p.aPosSize[i4] = x; p.aPosSize[i4 + 1] = y; p.aPosSize[i4 + 2] = z; p.aPosSize[i4 + 3] = baseSize;
     p.aAnim[i4] = 0; p.aAnim[i4 + 1] = Math.random() * 100; p.aAnim[i4 + 2] = Math.random() * TAU; p.aAnim[i4 + 3] = baseSize;
-    p.aColor[i4] = r; p.aColor[i4 + 1] = g; p.aColor[i4 + 2] = b; p.aColor[i4 + 3] = opacity;
+    p.aColor[i4] = r; p.aColor[i4 + 1] = g; p.aColor[i4 + 2] = b; p.aColor[i4 + 3] = opacity * crowdDamp;
     p.aExtra[i4] = 0; p.aExtra[i4 + 1] = 0; p.aExtra[i4 + 2] = 0; p.aExtra[i4 + 3] = 0;
     p.baseSize[i] = baseSize;
     p.growSize[i] = growSize;
@@ -1573,10 +1919,11 @@ export class CombatVfxBank {
     const p = this._fireballs;
     const i = p.count < p.cap ? p.count++ : 0;
     const i4 = i * 4;
+    const groundY = this.heightGrid.sample(x, z);
     p.aPosSize[i4] = x; p.aPosSize[i4 + 1] = y; p.aPosSize[i4 + 2] = z; p.aPosSize[i4 + 3] = delayAge < 0 ? 0 : baseScale;
     p.aAnim[i4] = 0; p.aAnim[i4 + 1] = Math.random() * 100; p.aAnim[i4 + 2] = Math.random() * TAU; p.aAnim[i4 + 3] = delayAge < 0 ? 0 : baseScale;
     p.aColor[i4] = 1; p.aColor[i4 + 1] = 1; p.aColor[i4 + 2] = 1; p.aColor[i4 + 3] = 1;
-    p.aExtra[i4] = 0; p.aExtra[i4 + 1] = 0; p.aExtra[i4 + 2] = timeOff; p.aExtra[i4 + 3] = 0;
+    p.aExtra[i4] = 0; p.aExtra[i4 + 1] = 0; p.aExtra[i4 + 2] = timeOff; p.aExtra[i4 + 3] = groundY;
     p.baseScale[i] = baseScale;
     p.growScale[i] = growScale;
     p.riseSpeed[i] = riseSpeed;
@@ -1607,10 +1954,11 @@ export class CombatVfxBank {
     const i = p.count < p.cap ? p.count++ : 0;
     const i4 = i * 4;
     const sx = delayAge < 0 ? 0 : baseScaleX;
+    const groundY = this.heightGrid.sample(x, z);
     p.aPosSize[i4] = x; p.aPosSize[i4 + 1] = y; p.aPosSize[i4 + 2] = z; p.aPosSize[i4 + 3] = sx;
     p.aAnim[i4] = 0; p.aAnim[i4 + 1] = Math.random() * 100; p.aAnim[i4 + 2] = Math.random() * TAU; p.aAnim[i4 + 3] = sx * aspectY;
     p.aColor[i4] = r; p.aColor[i4 + 1] = g; p.aColor[i4 + 2] = b; p.aColor[i4 + 3] = opacity;
-    p.aExtra[i4] = initEmber; p.aExtra[i4 + 1] = mode; p.aExtra[i4 + 2] = Math.random() * 12; p.aExtra[i4 + 3] = 0;
+    p.aExtra[i4] = initEmber; p.aExtra[i4 + 1] = mode; p.aExtra[i4 + 2] = Math.random() * 12; p.aExtra[i4 + 3] = groundY;
     p.vx[i] = vx; p.vy[i] = vy; p.vz[i] = vz;
     p.baseY[i] = baseY;
     p.sc[i] = sc;
@@ -1624,7 +1972,7 @@ export class CombatVfxBank {
     p.maxAge[i] = maxAge;
   }
 
-  _allocSpark(x, y, z, vx, vy, vz, r, g, b, thickness, lengthScale, maxAge) {
+  _allocSpark(x, y, z, vx, vy, vz, r, g, b, thickness, lengthScale, maxAge, heatScale = 1.0) {
     const p = this._sparks;
     const i = p.count < p.cap ? p.count++ : 0;
     const i3 = i * 3, i4 = i * 4, i2 = i * 2;
@@ -1633,6 +1981,7 @@ export class CombatVfxBank {
     p.aColor[i4] = r; p.aColor[i4 + 1] = g; p.aColor[i4 + 2] = b; p.aColor[i4 + 3] = 1.0;
     p.aSize[i2] = thickness; p.aSize[i2 + 1] = lengthScale;
     p.kind[i] = 0;
+    p.radius[i] = heatScale; // per-spark thermal cooling intensity multiplier
     p.age[i] = 0;
     p.maxAge[i] = maxAge;
   }
@@ -1671,6 +2020,44 @@ export class CombatVfxBank {
     p.spinSpeed[i] = (Math.random() > 0.5 ? 1 : -1) * (4 + Math.random() * 8);
     p.age[i] = 0;
     p.maxAge[i] = maxAge;
+  }
+
+  _allocCasing(x, y, z, fwdX, fwdZ, scale = 1.0) {
+    // Auto-cull tiny shell casings at high RTT overview zoom
+    if (this._camHeight > CASING_CULL_HEIGHT || scale <= 0) return;
+    const p = this._casings;
+    const i = p.count < p.cap ? p.count++ : 0;
+    const i4 = i * 4;
+    // Right of receiver/turret: cross(fwd, up) = (-fwdZ, 0, fwdX)
+    const fLen = Math.hypot(fwdX, fwdZ);
+    const nx = fLen > 0.001 ? fwdX / fLen : 0;
+    const nz = fLen > 0.001 ? fwdZ / fLen : 1;
+    const rx = -nz;
+    const rz = nx;
+    const isAuto = scale >= 1.5;
+    const backOff = isAuto ? 1.15 : 0.45;
+    const sideOff = isAuto ? 0.42 : 0.16;
+    const ejectSpd = (isAuto ? 3.8 : 2.6) + Math.random() * (isAuto ? 2.4 : 1.8);
+    const backSpd = (0.35 + Math.random() * 0.75) * (isAuto ? 1.2 : 1.0);
+
+    p.aPosScale[i4] = x - nx * backOff + rx * sideOff;
+    p.aPosScale[i4 + 1] = y - 0.04;
+    p.aPosScale[i4 + 2] = z - nz * backOff + rz * sideOff;
+    p.aPosScale[i4 + 3] = scale;
+
+    p.aAngles[i4] = Math.random() * TAU;
+    p.aAngles[i4 + 1] = Math.atan2(nx, nz) + (Math.random() - 0.5) * 0.5;
+    p.aAngles[i4 + 2] = Math.random() * TAU;
+    p.aAngles[i4 + 3] = 1.0;
+
+    p.vx[i] = rx * ejectSpd - nx * backSpd + (Math.random() - 0.5) * 0.65;
+    p.vy[i] = (isAuto ? 4.4 : 3.4) + Math.random() * 2.1;
+    p.vz[i] = rz * ejectSpd - nz * backSpd + (Math.random() - 0.5) * 0.65;
+    p.vPitch[i] = (Math.random() > 0.5 ? 1 : -1) * (16 + Math.random() * 14);
+    p.vYaw[i] = (Math.random() - 0.5) * 10;
+    p.vRoll[i] = (Math.random() > 0.5 ? 1 : -1) * (12 + Math.random() * 12);
+    p.age[i] = 0;
+    p.maxAge[i] = (isAuto ? 1.25 : 0.98) + Math.random() * 0.35;
   }
 
   _allocTracer(
@@ -1764,33 +2151,87 @@ export class CombatVfxBank {
     const gain = isCannon ? 1.42 : prof.tier === 'autocannon' ? 1.24 : 1.12;
     this._allocMuzzle(x, y, z, dx, dy, dz, len, rad, prof.brakeGain, gain, maxAge);
 
-    // Brief atmospheric barrel smoke wisp
+    // Spinning brass shell-casing ejection arc for rifles, MGs & 30mm autocannons (auto-culled > 115m)
+    if (prof.ejectCasing) {
+      this._allocCasing(x, y, z, dx, dz, prof.casingScale);
+    }
+
+    // Lingering hot barrel smoke wisps curling upward & downwind after cannon / autocannon / MG bursts
     const smSize = prof.smokeSize * scaleFactor;
-    const driftSpeed = isCannon ? 6.5 : prof.tier === 'autocannon' ? 3.8 : 2.1;
+    const driftSpeed = isCannon ? 6.2 : prof.tier === 'autocannon' ? 3.8 : 2.0;
     this._allocPlume(
       x + dx * (len * 0.35), y + 0.08, z + dz * (len * 0.35),
       dx * driftSpeed + (Math.random() - 0.5) * 0.9,
-      0.7 + Math.random() * 0.65,
+      0.75 + Math.random() * 0.65,
       dz * driftSpeed + (Math.random() - 0.5) * 0.9,
       y, scaleFactor,
-      smSize * 0.62, smSize * 1.35, 1.0, (Math.random() - 0.5) * 1.1,
-      0, isCannon ? 1.45 : 0.82, 1,
-      0.76, 0.77, 0.79, isCannon ? 0.48 : 0.28, 0, 0.14
+      smSize * 0.58, smSize * 1.42, 1.0, (Math.random() - 0.5) * 1.1,
+      0, isCannon ? 2.15 : prof.tier === 'autocannon' ? 1.45 : prof.tier === 'mg' ? 1.25 : 0.78, 1,
+      0.77, 0.78, 0.81, isCannon ? 0.46 : prof.tier === 'mg' ? 0.25 : 0.24, 0, 0.16
     );
+    if (isCannon || prof.tier === 'autocannon' || prof.tier === 'mg') {
+      const curlCount = isCannon ? 2 : 1;
+      for (let c = 0; c < curlCount; c++) {
+        const wSize = smSize * (isCannon ? 0.42 + c * 0.14 : 0.45);
+        this._allocPlume(
+          x + dx * (len * (0.14 + c * 0.16)), y + 0.12, z + dz * (len * (0.14 + c * 0.16)),
+          dx * (0.9 + c * 0.45) + 0.85,
+          1.15 + Math.random() * 0.75,
+          dz * (0.9 + c * 0.45) + 0.35,
+          y, scaleFactor,
+          wSize, wSize * 2.25, 1.0, (Math.random() > 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.55),
+          -(0.08 + c * 0.11), isCannon ? 2.85 + Math.random() * 0.55 : 1.75 + Math.random() * 0.45, 1,
+          0.74, 0.76, 0.80, isCannon ? 0.32 : 0.20, 0, 0.28
+        );
+      }
+    }
 
-    // 100-125mm tank/AT cannon: add dramatic shock-ring muzzle puff + extra hot sparks!
+    // 125mm tank cannon & 100mm AT gun: low-altitude ground-dust shockwave ring right beneath the muzzle brake + directional blast kick!
     if (prof.shockRing) {
-      const groundY = this.heightGrid.sample(x, z);
-      this._allocRing(x + dx * 1.8, Math.max(groundY + 0.28, y - 0.65), z + dz * 1.8, 1.8, 10.5, 0.52, 0.46, 3, 0.82);
-      for (let s = 0; s < 8; s++) {
-        const spread = 0.42;
-        const spd = 14 + Math.random() * 18;
+      const rx = -dz;
+      const rz = dx;
+      const blastX = x + dx * 2.1;
+      const blastZ = z + dz * 2.1;
+      const groundY = this.heightGrid.sample(blastX, blastZ);
+      const overWater = this.isWaterSafe(blastX, blastZ);
+      if (overWater) {
+        this._allocRing(blastX, groundY + 0.14, blastZ, 1.8, 12.0, 0.52, 0.72, 2, 0.86);
+      } else {
+        // Crisp expanding ground-dust pressure ring hugging terrain beneath muzzle brake
+        this._allocRing(blastX, groundY + 0.14, blastZ, 2.0, 12.8, 0.44, 0.52, 3, 0.88);
+        // Directional ground-dust blast kick sweeping forward & laterally from brake baffles
+        const terr = this.getTerrainKind(blastX, blastZ);
+        const hard = terr === 'bridge' || terr === 'asphalt' || terr === 'cobblestone' || terr === 'urban';
+        const dr = hard ? 0.68 : 0.60;
+        const dg = hard ? 0.66 : 0.52;
+        const db = hard ? 0.62 : 0.40;
+        for (let k = 0; k < 5; k++) {
+          const sideSign = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
+          const lateral = sideSign * (4.2 + Math.random() * 3.4);
+          const forward = (k === 0 ? 6.4 : 2.6 + Math.random() * 2.4);
+          this._allocPlume(
+            blastX + rx * sideSign * (0.9 + Math.random() * 0.8),
+            groundY + 0.38,
+            blastZ + rz * sideSign * (0.9 + Math.random() * 0.8),
+            rx * lateral + dx * forward,
+            0.65 + Math.random() * 0.85,
+            rz * lateral + dz * forward,
+            groundY, scaleFactor,
+            2.15 * scaleFactor, 4.4 * scaleFactor, 0.88, (Math.random() - 0.5) * 1.4,
+            -k * 0.015, 0.95 + Math.random() * 0.45, 1,
+            dr, dg, db, 0.50, 0, 0.14
+          );
+        }
+      }
+      for (let s = 0; s < 10; s++) {
+        const spread = 0.45;
+        const spd = 15 + Math.random() * 19;
         this._allocSpark(
           x, y, z,
           (dx + (Math.random() - 0.5) * spread) * spd,
           (dy + (Math.random() - 0.35) * spread) * spd,
           (dz + (Math.random() - 0.5) * spread) * spd,
-          3.4, 2.35, 0.88, 1.1, 1.45, 0.24 + Math.random() * 0.18
+          3.85, 3.25, 1.95, 1.15, 1.5, 0.28 + Math.random() * 0.22, 1.15
         );
       }
     }
@@ -1841,6 +2282,7 @@ export class CombatVfxBank {
         q.flashLen[slot] = prof.flashLen * 0.85;
         q.flashRad[slot] = prof.flashRad * 0.85;
         q.brakeGain[slot] = prof.brakeGain;
+        q.casingScale[slot] = prof.ejectCasing ? prof.casingScale : 0;
         q.heavy[slot] = prof.heavy ? 1 : 0;
         q.surfaceCode[slot] = surfaceCode;
       }
@@ -1927,63 +2369,84 @@ export class CombatVfxBank {
     }
 
     if (surfaceCode === 2) {
-      // Buildings / bunkers / asphalt / bridges -> bright concrete spark flash + pale masonry dust puff + chips
-      this._allocFlash(x, y, z, 0.75 * calScale, 1.85 * calScale, 0.085, 3.2, 2.25, 1.15, 0.92, 9.0);
-      const puffs = caliberMm >= 25 ? 3 : 2;
+      // Buildings / bunkers / asphalt / bridges -> flint impact flash + directional masonry/brick spall cone + 2-stage dust
+      this._allocFlash(x, y, z, 0.82 * calScale, 2.0 * calScale, 0.088, 3.35, 2.35, 1.22, 0.94, 9.5);
+      const puffs = caliberMm >= 25 ? 4 : 2;
       for (let k = 0; k < puffs; k++) {
-        const s = (1.15 + Math.random() * 0.65) * calScale;
+        const s = (1.15 + Math.random() * 0.7) * calScale;
+        const kick = (1.6 + Math.random() * 2.4) * (k === 0 ? 1.3 : 0.85);
         this._allocPlume(
-          x + (Math.random() - 0.5) * 0.5, y + 0.15, z + (Math.random() - 0.5) * 0.5,
-          -dirX * (1.2 + Math.random() * 1.8) + (Math.random() - 0.5) * 1.4,
-          1.1 + Math.random() * 1.4,
-          -dirZ * (1.2 + Math.random() * 1.8) + (Math.random() - 0.5) * 1.4,
+          x - dirX * 0.35 + (Math.random() - 0.5) * 0.55,
+          y + 0.18,
+          z - dirZ * 0.35 + (Math.random() - 0.5) * 0.55,
+          -dirX * kick + (Math.random() - 0.5) * 1.6,
+          1.25 + Math.random() * 1.55,
+          -dirZ * kick + (Math.random() - 0.5) * 1.6,
           y, calScale,
-          s, s * 1.9, 1.0, (Math.random() - 0.5) * 1.2,
-          0, 0.95 + Math.random() * 0.45, 1,
-          0.74, 0.71, 0.66, 0.62, 0, 0.18
+          s, s * 2.15, 1.0, (Math.random() - 0.5) * 1.25,
+          -k * 0.025, 1.05 + Math.random() * 0.55, 1,
+          0.76, 0.73, 0.67, 0.64, 0, 0.18
         );
       }
-      const spCount = caliberMm >= 25 ? 10 : 5;
+      const spCount = caliberMm >= 25 ? 12 : 6;
       for (let s = 0; s < spCount; s++) {
-        const spd = (5.5 + Math.random() * 11.5) * calScale;
+        const spd = (6.5 + Math.random() * 13.0) * calScale;
         this._allocSpark(
           x, y, z,
-          (-dirX * 0.55 + (Math.random() - 0.5) * 1.35) * spd,
-          (3.5 + Math.random() * 8.5) * calScale,
-          (-dirZ * 0.55 + (Math.random() - 0.5) * 1.35) * spd,
-          3.1, 2.15, 0.85, 0.85, 0.9, 0.28 + Math.random() * 0.25
+          (-dirX * 0.72 + (Math.random() - 0.5) * 1.25) * spd,
+          (4.0 + Math.random() * 9.5) * calScale,
+          (-dirZ * 0.72 + (Math.random() - 0.5) * 1.25) * spd,
+          3.75, 3.05, 1.65, 0.88, 0.95, 0.32 + Math.random() * 0.28, 0.95
         );
       }
-      const chips = caliberMm >= 25 ? 5 : 3;
+      const chips = caliberMm >= 25 ? 8 : 4;
       for (let c = 0; c < chips; c++) {
-        const a = Math.random() * TAU;
-        const spd = (2.8 + Math.random() * 6.5) * calScale;
+        const spd = (4.2 + Math.random() * 8.2) * calScale;
+        const brick = c % 3 === 0;
+        // Directional spalling cone rebounding outward from the masonry face
+        const spreadX = (Math.random() - 0.5) * 1.15;
+        const spreadZ = (Math.random() - 0.5) * 1.15;
         this._allocDebris(
-          x, y, z,
-          Math.cos(a) * spd, (4.2 + Math.random() * 5.8) * calScale, Math.sin(a) * spd,
-          (0.45 + Math.random() * 0.45) * calScale, 0.64, 0.61, 0.56, 0.62 + Math.random() * 0.35
+          x - dirX * 0.25, y + 0.08, z - dirZ * 0.25,
+          (-dirX * 0.75 + spreadX) * spd,
+          (4.6 + Math.random() * 6.8) * calScale,
+          (-dirZ * 0.75 + spreadZ) * spd,
+          (0.48 + Math.random() * 0.52) * calScale,
+          brick ? 0.62 : 0.68, brick ? 0.38 : 0.65, brick ? 0.29 : 0.60,
+          0.72 + Math.random() * 0.42
         );
       }
       return;
     }
 
     if (surfaceCode === 3) {
-      // Armor hit -> bright metallic flash + directional incandescent spark shower + glowing embers
-      this._allocFlash(x, y, z, 1.05 * calScale, 2.4 * calScale, 0.095, 3.5, 2.4, 1.1, 0.98, 11.0);
-      const spCount = caliberMm >= 25 ? 18 : 10;
+      // Armor hit -> bright metallic flash + directional incandescent spark shower + heavy molten arcs + acrid smoke + embers
+      this._allocFlash(x, y, z, 1.12 * calScale, 2.6 * calScale, 0.10, 3.7, 2.75, 1.35, 1.0, 11.5);
+      const spCount = caliberMm >= 25 ? 22 : 12;
       for (let s = 0; s < spCount; s++) {
-        const spd = (8.0 + Math.random() * 15.0) * calScale;
-        const hot = s % 2 === 0;
+        const heavyDrop = s % 4 === 0;
+        const spd = (heavyDrop ? 4.5 + Math.random() * 7.0 : 9.5 + Math.random() * 17.0) * calScale;
         this._allocSpark(
           x, y, z,
-          (-dirX * 0.65 + (Math.random() - 0.5) * 1.45) * spd,
-          (4.5 + Math.random() * 11.5) * calScale,
-          (-dirZ * 0.65 + (Math.random() - 0.5) * 1.45) * spd,
-          hot ? 3.55 : 2.85, hot ? 2.75 : 1.42, hot ? 1.35 : 0.32,
-          0.95, 1.15, 0.38 + Math.random() * 0.35
+          (-dirX * 0.78 + (Math.random() - 0.5) * 1.35) * spd,
+          (heavyDrop ? 3.2 + Math.random() * 5.2 : 5.2 + Math.random() * 12.8) * calScale,
+          (-dirZ * 0.78 + (Math.random() - 0.5) * 1.35) * spd,
+          3.85, 3.28, 1.95,
+          heavyDrop ? 1.25 : 0.96, heavyDrop ? 0.95 : 1.28,
+          (heavyDrop ? 0.62 : 0.42) + Math.random() * 0.42,
+          heavyDrop ? 1.15 : 1.05
         );
       }
-      const emb = caliberMm >= 25 ? 5 : 3;
+      // Tight acrid metallic hit puff
+      this._allocPlume(
+        x - dirX * 0.2, y + 0.2, z - dirZ * 0.2,
+        -dirX * 1.4, 1.6 + Math.random() * 0.9, -dirZ * 1.4,
+        y, calScale,
+        0.95 * calScale, 1.95 * calScale, 1.0, (Math.random() - 0.5) * 1.4,
+        0, 0.95 + Math.random() * 0.4, 1,
+        0.44, 0.43, 0.40, 0.56, 0, 0.22
+      );
+      const emb = caliberMm >= 25 ? 6 : 3;
       for (let e = 0; e < emb; e++) {
         this._allocEmber(
           x, z, y - 0.4, 0.35 + Math.random() * 0.65,
@@ -1994,34 +2457,36 @@ export class CombatVfxBank {
       return;
     }
 
-    // Default (0): Soil / field / forest -> upward dark-earth clods + warm tan dust plume
+    // Default (0): Soil / field / forest -> directional upward dark-earth clod fountain + warm ground-feathered tan dust
     if (caliberMm >= 25) {
       this._allocFlash(x, y + 0.15, z, 0.85 * calScale, 1.9 * calScale, 0.08, 2.7, 1.4, 0.38, 0.8, 7.0);
     }
-    const dustCount = caliberMm >= 25 ? 3 : 2;
+    const dustCount = caliberMm >= 25 ? 4 : 2;
     for (let k = 0; k < dustCount; k++) {
-      const s = (1.1 + Math.random() * 0.65) * calScale;
+      const s = (1.15 + Math.random() * 0.68) * calScale;
       this._allocPlume(
         x + (Math.random() - 0.5) * 0.55 * calScale,
-        y + 0.18,
+        y + 0.22,
         z + (Math.random() - 0.5) * 0.55 * calScale,
-        (Math.random() - 0.5) * 1.8 * calScale,
-        (1.6 + Math.random() * 1.9) * calScale,
-        (Math.random() - 0.5) * 1.8 * calScale,
+        (-dirX * 0.65 + (Math.random() - 0.5) * 1.8) * calScale,
+        (1.75 + Math.random() * 2.0) * calScale,
+        (-dirZ * 0.65 + (Math.random() - 0.5) * 1.8) * calScale,
         y, calScale,
-        s, s * 2.1, 1.0, (Math.random() - 0.5) * 1.0,
-        0, 0.95 + Math.random() * 0.5, 1,
-        0.58, 0.49, 0.37, 0.66, 0, 0.2
+        s, s * 2.15, 1.0, (Math.random() - 0.5) * 1.0,
+        0, 1.0 + Math.random() * 0.55, 1,
+        0.59, 0.50, 0.38, 0.66, 0, 0.2
       );
     }
-    const clods = caliberMm >= 25 ? 7 : 4;
+    const clods = caliberMm >= 25 ? 9 : 5;
     for (let c = 0; c < clods; c++) {
       const a = Math.random() * TAU;
-      const spd = (2.2 + Math.random() * 5.8) * calScale;
+      const spd = (2.6 + Math.random() * 6.4) * calScale;
       this._allocDebris(
-        x, y + 0.12, z,
-        Math.cos(a) * spd, (5.2 + Math.random() * 6.8) * calScale, Math.sin(a) * spd,
-        (0.5 + Math.random() * 0.55) * calScale, 0.26, 0.20, 0.14, 0.68 + Math.random() * 0.38
+        x, y + 0.14, z,
+        Math.cos(a) * spd - dirX * 1.4 * calScale,
+        (5.8 + Math.random() * 7.4) * calScale,
+        Math.sin(a) * spd - dirZ * 1.4 * calScale,
+        (0.52 + Math.random() * 0.58) * calScale, 0.27, 0.21, 0.14, 0.72 + Math.random() * 0.42
       );
     }
   }
@@ -2090,8 +2555,8 @@ export class CombatVfxBank {
     const seed = Math.random() * 100.0;
     const posY = baseY + 0.5 * sc;
 
-    // 1. Blinding HDR starburst flash
-    this._allocFlash(x, baseY + 1.4 * sc, z, 3.4 * sc, 6.8 * sc, 0.17, 2.35, 1.12, 0.24, 1.0, 4.5);
+    // 1. Crisp local HDR starburst flash (tightened radius so clustered HE blasts punch locally without screen washout)
+    this._allocFlash(x, baseY + 1.3 * sc, z, 2.5 * sc, 4.4 * sc, 0.145, 2.25, 1.08, 0.24, 0.92, 4.5);
 
     // 2. Multi-lobe volumetric 2-tap FBM fireball plumes
     const lobes = opts.isEra ? 3 : 5;
@@ -2244,18 +2709,22 @@ export class CombatVfxBank {
 
       for (let p = 0; p < puffCount && outIdx < ts.cap; p++) {
         const ang = p * 2.39996;
-        const dist = p === 0 ? 0 : Math.sqrt(p / puffCount) * rad * 0.78;
-        const size = rad * (0.72 + (p % 3) * 0.18);
+        const dist = p === 0 ? 0 : Math.sqrt(p / puffCount) * rad * 0.76;
+        const size = rad * (0.58 + (p % 3) * 0.13);
+        const px = sm.x + Math.cos(ang) * dist;
+        const pz = sm.z + Math.sin(ang) * dist;
+        const puffGroundY = p === 0 ? baseY : this.heightGrid.sample(px, pz);
         const o4 = outIdx * 4;
-        ts.aPosSize[o4] = sm.x + Math.cos(ang) * dist;
-        ts.aPosSize[o4 + 1] = baseY + size * 0.34 + (p % 4) * 0.85;
-        ts.aPosSize[o4 + 2] = sm.z + Math.sin(ang) * dist;
+        ts.aPosSize[o4] = px;
+        ts.aPosSize[o4 + 1] = puffGroundY + size * 0.30 + (p % 4) * 0.72;
+        ts.aPosSize[o4 + 2] = pz;
         ts.aPosSize[o4 + 3] = size;
 
         ts.aParams[o4] = p * 0.9;
         ts.aParams[o4 + 1] = p * 9.7 + (sm.x % 17);
         ts.aParams[o4 + 2] = (p % 2 === 0 ? 1 : -1) * 0.12;
         ts.aParams[o4 + 3] = lifeAlpha;
+        ts.aGroundY[outIdx] = puffGroundY;
         outIdx++;
       }
     }
@@ -2265,6 +2734,7 @@ export class CombatVfxBank {
     if (outIdx > 0) {
       ts.posAttr.needsUpdate = true;
       ts.paramAttr.needsUpdate = true;
+      ts.groundAttr.needsUpdate = true;
     }
   }
 
@@ -2289,22 +2759,65 @@ export class CombatVfxBank {
 
     this.stepMuzzleLights(dt);
 
-    // Update shared shader uniforms (viewport height, camera ortho/forward, global time)
+    // Update shared shader uniforms (viewport height, camera height/near/far/ortho, global time, fire backlight)
     const trMat = this._tracers.mat;
-    trMat.uniforms.uViewportH.value = Math.max(1, viewH || 1080);
+    const safeW = Math.max(1, viewW || 1920);
+    const safeH = Math.max(1, viewH || 1080);
+    trMat.uniforms.uViewportH.value = safeH;
+    let isOrtho = 0.0;
     if (camera) {
-      const isOrtho = Boolean(camera.isOrthographicCamera);
-      trMat.uniforms.uIsOrtho.value = isOrtho ? 1.0 : 0.0;
-      if (isOrtho && camera.matrixWorld) {
+      isOrtho = camera.isOrthographicCamera ? 1.0 : 0.0;
+      trMat.uniforms.uIsOrtho.value = isOrtho;
+      if (camera.position && Number.isFinite(camera.position.y)) {
+        this._camHeight = Math.max(0, camera.position.y);
+      }
+      if (isOrtho > 0.5 && camera.matrixWorld) {
         // Camera +Z axis in world space points toward viewer in Three.js
         const e = camera.matrixWorld.elements;
         this._camFwdScratch.set(e[8], e[9], e[10]).normalize();
         trMat.uniforms.uCamForward.value.copy(this._camFwdScratch);
       }
     }
-    this._fireballs.mat.uniforms.uTime.value = t;
-    this._plumes.mat.uniforms.uTime.value = t;
-    this._tacticalSmokes.mat.uniforms.uTime.value = t;
+
+    const nearP = camera?.near || 0.5;
+    const farP = camera?.far || 1500;
+    for (const mat of [this._fireballs.mat, this._plumes.mat, this._tacticalSmokes.mat]) {
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uCameraNearFar.value.set(nearP, farP);
+      mat.uniforms.uInvResolution.value.set(1 / safeW, 1 / safeH);
+      mat.uniforms.uIsOrtho.value = isOrtho;
+    }
+
+    // Track strongest active muzzle flash or fireball for warm volumetric smoke backlight scattering
+    let bestGlow = 0;
+    let bx = 0, by = 0, bz = 0;
+    for (let i = 0; i < this.muzzleLights.length; i++) {
+      const slot = this.muzzleLights[i];
+      if (!slot.active) continue;
+      const g = clamp(slot.light.intensity / 65, 0, 1.35);
+      if (g > bestGlow) {
+        bestGlow = g;
+        bx = slot.light.position.x;
+        by = slot.light.position.y;
+        bz = slot.light.position.z;
+      }
+    }
+    if (this._fireballs.count > 0) {
+      const fb = this._fireballs;
+      for (let i = 0; i < fb.count; i++) {
+        if (fb.age[i] < 0) continue;
+        const frac = clamp(fb.age[i] / fb.maxAge[i], 0, 1);
+        const g = (1.0 - frac) * 1.45;
+        if (g > bestGlow) {
+          bestGlow = g;
+          const i4 = i * 4;
+          bx = fb.aPosSize[i4];
+          by = fb.aPosSize[i4 + 1];
+          bz = fb.aPosSize[i4 + 2];
+        }
+      }
+    }
+    this._fireLightPos.set(bx, by, bz, bestGlow);
 
     if (dt > 0) {
       this._stepPendingShots(dt);
@@ -2316,6 +2829,9 @@ export class CombatVfxBank {
       this._stepPlumes(dt, t);
       this._stepSparks(dt, t);
       this._stepDebris(dt);
+      this._stepCasings(dt);
+    } else if (this._camHeight > CASING_CULL_HEIGHT) {
+      this._casings.mesh.count = 0;
     }
   }
 
@@ -2331,6 +2847,9 @@ export class CombatVfxBank {
         if (d > 0.35) {
           const inv = 1 / d;
           this._allocMuzzle(fx, fy, fz, dx * inv, dy * inv, dz * inv, q.flashLen[i], q.flashRad[i], q.brakeGain[i], 0.92, 0.055);
+          if (q.casingScale[i] > 0) {
+            this._allocCasing(fx, fy, fz, dx * inv, dz * inv, q.casingScale[i]);
+          }
           this._allocTracer(
             fx, fy, fz, tx, ty, tz,
             q.speed[i], q.ribbonLen[i], q.halfWidth[i], q.minScreenPx[i],
@@ -2349,6 +2868,7 @@ export class CombatVfxBank {
           q.coreBoost[i] = q.coreBoost[last]; q.caliber[i] = q.caliber[last];
           q.contrailStep[i] = q.contrailStep[last];
           q.flashLen[i] = q.flashLen[last]; q.flashRad[i] = q.flashRad[last]; q.brakeGain[i] = q.brakeGain[last];
+          q.casingScale[i] = q.casingScale[last];
           q.heavy[i] = q.heavy[last]; q.surfaceCode[i] = q.surfaceCode[last];
         }
       }
@@ -2674,15 +3194,19 @@ export class CombatVfxBank {
         p.aPosSize[i4 + 3] = sx;
         p.aAnim[i4 + 3] = sy;
       } else {
-        // Dust / masonry / gunsmoke / contrail
+        // Dust / masonry / gunsmoke / lingering barrel smoke curl
         p.vx[i] *= dragPow;
-        p.vy[i] = p.vy[i] * dragPow + 0.55 * dt;
+        p.vy[i] = p.vy[i] * dragPow + 0.62 * dt;
         p.vz[i] *= dragPow;
+        // Subtle downwind drift + gentle buoyant curl so barrel wisps drift naturally
+        p.aPosSize[i4] += (0.55 + Math.sin(t * 2.2 + p.aAnim[i4 + 1]) * 0.22) * dt * (0.25 + frac * 0.75);
+        p.aPosSize[i4 + 2] += 0.22 * dt * (0.25 + frac * 0.75);
         const sx = p.baseScaleX[i] + frac * p.growScaleX[i];
         p.aPosSize[i4 + 3] = sx;
         p.aAnim[i4 + 3] = sx;
       }
 
+      p.aExtra[i4 + 3] = this.heightGrid.sample(p.aPosSize[i4], p.aPosSize[i4 + 2]);
       p.aAnim[i4] = frac;
       p.aAnim[i4 + 2] += dt * p.rotSpeed[i];
     }
@@ -2739,24 +3263,48 @@ export class CombatVfxBank {
         p.aPos[i3 + 2] = p.cz[i] + Math.sin(p.theta[i]) * swirlR - frac * 0.5;
         p.aColor[i4 + 3] = Math.max(0, (1.0 - Math.pow(frac, 1.4)) * (0.55 + 0.45 * Math.sin(t * 28 + p.flickerPhase[i])));
       } else {
-        // Gravity-bouncing HDR spark (O(1) height-grid lookup!)
+        // Gravity-bouncing incandescent HDR spark w/ blackbody cooling (white-hot -> amber -> crimson ember!)
         let vx = p.aVel[i3];
         let vy = p.aVel[i3 + 1] - 28.0 * dt;
         let vz = p.aVel[i3 + 2];
         let px = p.aPos[i3] + vx * dt;
         let py = p.aPos[i3 + 1] + vy * dt;
         let pz = p.aPos[i3 + 2] + vz * dt;
+        let bounceBoost = 1.0;
         const floorY = grid.sample(px, pz) + 0.12;
         if (py < floorY) {
           py = floorY;
-          vy *= -0.45;
-          vx *= 0.72;
-          vz *= 0.72;
+          if (vy < -3.0) bounceBoost = 1.28;
+          vy *= -0.44;
+          vx *= 0.70;
+          vz *= 0.70;
         }
         p.aPos[i3] = px; p.aPos[i3 + 1] = py; p.aPos[i3 + 2] = pz;
         p.aVel[i3] = vx; p.aVel[i3 + 1] = vy; p.aVel[i3 + 2] = vz;
         const spd = Math.hypot(vx, vy, vz);
-        p.aSize[i2 + 1] = clamp(spd * 0.08, 0.4, 2.2);
+        p.aSize[i2 + 1] = clamp(spd * 0.085, 0.38, 2.35);
+
+        const heatMul = (p.radius[i] || 1.0) * bounceBoost;
+        let cr, cg, cb;
+        if (frac < 0.25) {
+          const u = frac * 4.0;
+          cr = 3.85 + (3.25 - 3.85) * u;
+          cg = 3.28 + (1.82 - 3.28) * u;
+          cb = 1.95 + (0.42 - 1.95) * u;
+        } else if (frac < 0.62) {
+          const u = (frac - 0.25) / 0.37;
+          cr = 3.25 + (2.35 - 3.25) * u;
+          cg = 1.82 + (0.68 - 1.82) * u;
+          cb = 0.42 + (0.10 - 0.42) * u;
+        } else {
+          const u = (frac - 0.62) / 0.38;
+          cr = 2.35 + (1.20 - 2.35) * u;
+          cg = 0.68 + (0.12 - 0.68) * u;
+          cb = 0.10 + (0.02 - 0.10) * u;
+        }
+        p.aColor[i4] = cr * heatMul;
+        p.aColor[i4 + 1] = cg * heatMul;
+        p.aColor[i4 + 2] = cb * heatMul;
         p.aColor[i4 + 3] = 1.0 - Math.pow(frac, 1.45);
       }
     }
@@ -2819,6 +3367,59 @@ export class CombatVfxBank {
     }
   }
 
+  _stepCasings(dt) {
+    const p = this._casings;
+    if (p.count === 0) {
+      p.mesh.count = 0;
+      return;
+    }
+    const grid = this.heightGrid;
+    const culled = this._camHeight > CASING_CULL_HEIGHT;
+    for (let i = p.count - 1; i >= 0; i--) {
+      p.age[i] += dt;
+      const frac = p.age[i] / p.maxAge[i];
+      if (frac >= 1) {
+        const last = --p.count;
+        if (i !== last) {
+          const i4 = i * 4, l4 = last * 4;
+          for (let k = 0; k < 4; k++) {
+            p.aPosScale[i4 + k] = p.aPosScale[l4 + k];
+            p.aAngles[i4 + k] = p.aAngles[l4 + k];
+          }
+          p.vx[i] = p.vx[last]; p.vy[i] = p.vy[last]; p.vz[i] = p.vz[last];
+          p.vPitch[i] = p.vPitch[last]; p.vYaw[i] = p.vYaw[last]; p.vRoll[i] = p.vRoll[last];
+          p.age[i] = p.age[last]; p.maxAge[i] = p.maxAge[last];
+        }
+        continue;
+      }
+      if (culled) continue;
+      const i4 = i * 4;
+      p.vy[i] -= 19.5 * dt;
+      let px = p.aPosScale[i4] + p.vx[i] * dt;
+      let py = p.aPosScale[i4 + 1] + p.vy[i] * dt;
+      let pz = p.aPosScale[i4 + 2] + p.vz[i] * dt;
+      const floorY = grid.sample(px, pz) + 0.045;
+      if (py < floorY) {
+        py = floorY;
+        p.vy[i] *= -0.42;
+        p.vx[i] *= 0.62;
+        p.vz[i] *= 0.62;
+        p.vPitch[i] *= 0.55;
+        p.vRoll[i] *= 0.55;
+      }
+      p.aPosScale[i4] = px; p.aPosScale[i4 + 1] = py; p.aPosScale[i4 + 2] = pz;
+      p.aAngles[i4] += p.vPitch[i] * dt;
+      p.aAngles[i4 + 1] += p.vYaw[i] * dt;
+      p.aAngles[i4 + 2] += p.vRoll[i] * dt;
+      p.aAngles[i4 + 3] = 1.0 - smoothstep(0.72, 1.0, frac);
+    }
+    p.mesh.count = culled ? 0 : p.count;
+    if (p.mesh.count > 0) {
+      p.posAttr.needsUpdate = true;
+      p.angAttr.needsUpdate = true;
+    }
+  }
+
   // ============================================================================
   // 11. STATE QUERIES, RESET & CLEAN DISPOSAL
   // ============================================================================
@@ -2838,7 +3439,8 @@ export class CombatVfxBank {
       plumes: this._plumes.count,
       tacticalSmokes: this._tacticalSmokes.count,
       sparks: this._sparks.count,
-      debris: this._debris.count
+      debris: this._debris.count,
+      casings: this._camHeight > CASING_CULL_HEIGHT ? 0 : this._casings.count
     };
     for (const v of Object.values(pools)) {
       if (v > 0) activeDrawCalls++;
@@ -2854,7 +3456,7 @@ export class CombatVfxBank {
       activeMuzzleLights,
       totalActiveInstances:
         pools.tracers + pools.muzzles + pools.flashes + pools.fireballs +
-        pools.rings + pools.plumes + pools.tacticalSmokes + pools.sparks + pools.debris
+        pools.rings + pools.plumes + pools.tacticalSmokes + pools.sparks + pools.debris + pools.casings
     };
   }
 
@@ -2868,7 +3470,9 @@ export class CombatVfxBank {
     this._tacticalSmokes.count = this._tacticalSmokes.mesh.count = 0;
     this._sparks.count = this._sparks.mesh.count = 0;
     this._debris.count = this._debris.mesh.count = 0;
+    this._casings.count = this._casings.mesh.count = 0;
     this._pending.count = 0;
+    this._fireLightPos.set(0, 0, 0, 0);
     for (let i = 0; i < this.muzzleLights.length; i++) {
       this.muzzleLights[i].active = false;
       this.muzzleLights[i].age = 0;
@@ -2886,7 +3490,10 @@ export class CombatVfxBank {
     }
     for (let i = 0; i < this._geos.length; i++) this._geos[i].dispose();
     for (let i = 0; i < this._mats.length; i++) this._mats[i].dispose();
-    this.fbmTexture?.dispose();
+    if (this._ownsSharedFbm && this.fbmTexture) {
+      releaseSharedFbmTexture(this.fbmTexture);
+    }
+    this.fbmTexture = null;
     for (let i = 0; i < this.muzzleLights.length; i++) {
       this.scene?.remove(this.muzzleLights[i].light);
     }

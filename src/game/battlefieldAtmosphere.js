@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createRubbleMaterial } from './rubbleSurface.js';
+import { acquireSharedFbmTexture, releaseSharedFbmTexture } from './combatVfx.js';
 
 export const WRECK_STAGES = Object.freeze({
   FIRE: 'fire',
@@ -72,51 +73,74 @@ export const FBM_GLSL = `
 const smokeVertex = `
   attribute vec4 aParams;
   attribute vec4 aColor;
+  attribute float aGroundY;
   varying vec4 vParams;
   varying vec3 vColor;
   varying vec2 vP;
+  varying float vWorldY;
+  varying float vGroundY;
+  varying float vSoftRange;
   void main() {
     vParams = aParams;
     vColor = aColor.rgb;
     float c = cos(aColor.w), s = sin(aColor.w);
     mat2 turn = mat2(c, s, -s, c);
     vP = uv * 2.0 - 1.0;
-    vec4 center = modelViewMatrix * instanceMatrix[3];
-    center.xy += turn * (position.xy * vec2(instanceMatrix[0].x, instanceMatrix[1].y));
-    gl_Position = projectionMatrix * center;
+    vec2 sz = vec2(instanceMatrix[0].x, instanceMatrix[1].y);
+    vec2 rotPos = turn * (position.xy * sz);
+    vec3 worldCenter = instanceMatrix[3].xyz;
+    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camUp    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 worldPos = worldCenter + camRight * rotPos.x + camUp * rotPos.y;
+    vWorldY = worldPos.y;
+    vGroundY = aGroundY;
+    vSoftRange = clamp(sz.y * 0.24, 0.55, 3.2);
+    vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
+    mvPos.z += min(sz.x * 0.16, max(0.0, (-mvPos.z - 2.0) * 0.12));
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
+// 2-tap pre-baked 256x256 seamless FBM DataTexture + ground-height soft feathering (~5x cheaper than 8-octave FBM!)
 const smokeFragment = `
+  uniform sampler2D uFbmTex;
   varying vec4 vParams;
   varying vec3 vColor;
   varying vec2 vP;
-  ${FBM_GLSL}
+  varying float vWorldY;
+  varying float vGroundY;
+  varying float vSoftRange;
   void main() {
     float r2 = dot(vP, vP);
     if (r2 > 1.0) discard;
+    if (vWorldY < vGroundY - vSoftRange * 0.65) discard;
     float age = vParams.x;
-    vec2 drift = vec2(vParams.y + age * .85, vParams.y * 2.1 - age * 2.9);
-    float n1 = fbm(vP * 2.5 + drift);
-    float n2 = fbm(vP * 5.1 - drift * .68 + vec2(n1 * 1.15, -n1 * .85));
-    float n = n1 * .62 + n2 * .38;
-    float edge = 1.0 - smoothstep(.14, .95, sqrt(r2) + (.50 - n) * .52);
-    float fade = smoothstep(0.0, .055, age) * (1.0 - smoothstep(.52, 1.0, age));
-    float alpha = edge * fade * vParams.w;
-    if (alpha < .003) discard;
+    vec2 uvBase = vP * 0.5 + 0.5;
+    vec2 drift = vec2(vParams.y * 0.11 + age * 0.18, vParams.y * 0.23 - age * 0.52);
+    vec4 s1 = texture2D(uFbmTex, uvBase * 0.78 + drift);
+    vec4 s2 = texture2D(uFbmTex, uvBase * 1.56 - drift * 0.64 + (s1.rg - 0.5) * 0.28);
+    float n1 = s1.r;
+    float n2 = s2.g * 0.68 + s2.b * 0.32;
+    float n = n1 * 0.62 + n2 * 0.38;
+    float edge = 1.0 - smoothstep(0.14, 0.95, sqrt(r2) + (0.50 - n) * 0.52);
+    float hAbove = (vWorldY - vGroundY) + (n - 0.5) * vSoftRange * 0.50;
+    float groundFeather = smoothstep(-vSoftRange * 0.30, vSoftRange * 0.90, hAbove);
+    float fade = smoothstep(0.0, 0.055, age) * (1.0 - smoothstep(0.52, 1.0, age));
+    float alpha = edge * groundFeather * fade * vParams.w;
+    if (alpha < 0.004) discard;
 
-    vec3 normal = normalize(vec3(vP + vec2(n1 - .5, n2 - .5) * 1.05, sqrt(max(.001, 1.0 - r2))));
-    float sun = max(0.0, dot(normal, normalize(vec3(.46, .75, .47))));
-    vec3 sootCol = mix(vec3(.022, .020, .022), vColor, smoothstep(.08, .55, age));
-    vec3 lit = sootCol * (.34 + .96 * sun + .54 * n) + vec3(.056, .052, .046) * sun * (.28 + .72 * age);
-    float heat = vParams.z * (1.0 - smoothstep(.03, .30, age));
-    float flameDist = length(vec2(vP.x * 1.28, vP.y + .36));
-    float flameMask = max(0.0, 1.0 - flameDist * (1.05 + (1.0 - n1) * .38));
+    vec3 normal = normalize(vec3(vP + vec2(n1 - 0.5, n2 - 0.5) * 1.05, sqrt(max(0.001, 1.0 - r2))));
+    float sun = max(0.0, dot(normal, normalize(vec3(0.46, 0.75, 0.47))));
+    vec3 sootCol = mix(vec3(0.022, 0.020, 0.022), vColor, smoothstep(0.08, 0.55, age));
+    vec3 lit = sootCol * (0.34 + 0.96 * sun + 0.54 * n) + vec3(0.056, 0.052, 0.046) * sun * (0.28 + 0.72 * age);
+    float heat = vParams.z * (1.0 - smoothstep(0.03, 0.30, age));
+    float flameDist = length(vec2(vP.x * 1.28, vP.y + 0.36));
+    float flameMask = max(0.0, 1.0 - flameDist * (1.05 + (1.0 - n1) * 0.38));
     // Carve dark turbulent soot licks through the fire core so cook-off flames read as burning oil.
-    float sootLick = 1.0 - .68 * smoothstep(.36, .78, n2) * smoothstep(.15, .85, flameDist);
+    float sootLick = 1.0 - 0.68 * smoothstep(0.36, 0.78, n2) * smoothstep(0.15, 0.85, flameDist);
     float core = flameMask * sootLick;
-    vec3 fireCol = mix(vec3(1.65, .28, .02), vec3(2.85, .96, .14), smoothstep(.18, .78, core * (.65 + n1 * .7)));
-    lit += fireCol * heat * heat * core * (.45 + n * 1.25);
+    vec3 fireCol = mix(vec3(1.65, 0.28, 0.02), vec3(2.85, 0.96, 0.14), smoothstep(0.18, 0.78, core * (0.65 + n1 * 0.7)));
+    lit += fireCol * heat * heat * core * (0.45 + n * 1.25);
     gl_FragColor = vec4(lit, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -124,16 +148,18 @@ const smokeFragment = `
 `;
 
 const scorchFragment = `
+  uniform sampler2D uFbmTex;
   varying vec2 vP;
-  ${FBM_GLSL}
   void main() {
-    float ash = fbm(vP * 6.2);
-    float r = length(vP) + (ash - .5) * .34;
-    float center = 1.0 - smoothstep(.08, .52, r);
-    float ring = 1.0 - smoothstep(.0, .19, abs(r - .58));
-    float alpha = (1.0 - smoothstep(.30, .92, r)) * (.58 + ash * .26 + ring * .32 + center * .18);
-    vec3 col = mix(vec3(.036, .028, .022), vec3(.012, .010, .009), clamp(center * .85 + ring * .65, 0.0, 1.0));
-    gl_FragColor = vec4(col * (.55 + ash * .65), clamp(alpha, 0.0, .92));
+    vec2 uv = vP * 0.5 + 0.5;
+    vec4 s = texture2D(uFbmTex, uv * 1.65);
+    float ash = s.r * 0.65 + s.g * 0.35;
+    float r = length(vP) + (ash - 0.5) * 0.34;
+    float center = 1.0 - smoothstep(0.08, 0.52, r);
+    float ring = 1.0 - smoothstep(0.0, 0.19, abs(r - 0.58));
+    float alpha = (1.0 - smoothstep(0.30, 0.92, r)) * (0.58 + ash * 0.26 + ring * 0.32 + center * 0.18);
+    vec3 col = mix(vec3(0.036, 0.028, 0.022), vec3(0.012, 0.010, 0.009), clamp(center * 0.85 + ring * 0.65, 0.0, 1.0));
+    gl_FragColor = vec4(col * (0.55 + ash * 0.65), clamp(alpha, 0.0, 0.92));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -217,7 +243,7 @@ class ParticlePool {
   constructor(mesh) {
     this.mesh = mesh;
     this.slots = Array.from({ length: mesh.instanceMatrix.count }, () => ({
-      x: 0, y: 0, z: 0, born: 0, age: 0, life: 0, size: 0, seed: 0,
+      x: 0, y: 0, z: 0, groundY: 0, born: 0, age: 0, life: 0, size: 0, seed: 0,
       color: null, opacity: 0, heat: 0, rise: 0, vx: 0, vz: 0, spin: 0, angle: 0
     }));
     this.count = this.head = 0;
@@ -243,10 +269,12 @@ class ParticlePool {
 }
 
 export class BattlefieldAtmosphere {
-  constructor(vfxGroup, destructibleGroup, scene, { getSurfaceY = () => 0 } = {}) {
+  constructor(vfxGroup, destructibleGroup, scene, { getSurfaceY = () => 0, fbmTexture = null } = {}) {
     this.getSurfaceY = getSurfaceY;
     this.simTime = 0;
     this.wind = getWind(0);
+    this._fbmTexture = fbmTexture || acquireSharedFbmTexture(256);
+    this._ownsSharedFbm = !fbmTexture;
     this._matrix = new THREE.Matrix4();
     this._pos = new THREE.Vector3();
     this._scale = new THREE.Vector3();
@@ -265,10 +293,13 @@ export class BattlefieldAtmosphere {
     const plane = new THREE.PlaneGeometry(1, 1);
     this._params = new THREE.InstancedBufferAttribute(new Float32Array(280 * 4), 4);
     this._colors = new THREE.InstancedBufferAttribute(new Float32Array(280 * 4), 4);
+    this._groundY = new THREE.InstancedBufferAttribute(new Float32Array(280), 1);
     plane.setAttribute('aParams', this._params.setUsage(THREE.DynamicDrawUsage));
     plane.setAttribute('aColor', this._colors.setUsage(THREE.DynamicDrawUsage));
+    plane.setAttribute('aGroundY', this._groundY.setUsage(THREE.DynamicDrawUsage));
     this.smoke = new ParticlePool(instances(vfxGroup, 'Drifting smoke and dust', plane,
       new THREE.ShaderMaterial({
+        uniforms: { uFbmTex: { value: this._fbmTexture } },
         vertexShader: smokeVertex, fragmentShader: smokeFragment, transparent: true, depthWrite: false
       }), 280));
     this.smoke.mesh.renderOrder = 3;
@@ -279,6 +310,7 @@ export class BattlefieldAtmosphere {
     this.embers.mesh.renderOrder = 4;
     this.scorches = instances(destructibleGroup, 'Soot rings',
       new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+        uniforms: { uFbmTex: { value: this._fbmTexture } },
         transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
         vertexShader: `
           varying vec2 vP;
@@ -462,6 +494,7 @@ export class BattlefieldAtmosphere {
     p.x = x;
     p.y = y;
     p.z = z;
+    p.groundY = this.getSurfaceY(x, z);
     p.born = this.simTime;
     p.age = 0;
     p.life = life;
@@ -584,10 +617,11 @@ export class BattlefieldAtmosphere {
       smoke.mesh.setMatrixAt(i, this._matrix);
       this._params.setXYZW(i, f, p.seed, p.heat, p.opacity);
       this._colors.setXYZW(i, p.color[0], p.color[1], p.color[2], Math.sin(p.seed) * .54 + p.spin * p.age);
+      this._groundY.setX(i, p.groundY);
       i++;
     }
     smoke.upload();
-    if (smoke.count) this._params.needsUpdate = this._colors.needsUpdate = true;
+    if (smoke.count) this._params.needsUpdate = this._colors.needsUpdate = this._groundY.needsUpdate = true;
 
     for (let i = 0; i < embers.count;) {
       const p = embers.slots[i];
@@ -681,5 +715,9 @@ export class BattlefieldAtmosphere {
       light.removeFromParent();
       light.dispose();
     }
+    if (this._ownsSharedFbm && this._fbmTexture) {
+      releaseSharedFbmTexture(this._fbmTexture);
+    }
+    this._fbmTexture = null;
   }
 }
