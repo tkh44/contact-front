@@ -179,3 +179,41 @@ test('A diving missile hits a roof even if it entered the footprint above the wa
   assert.equal(hit.buildingId, 'depot');
   assert.ok(Math.abs(hit.y - roof) < 1e-9);
 });
+
+test('a manual launch cannot keep sampling a contact after the last observer loses it',()=>{
+  const t=shot(2);
+  t.operator.faction='severia';
+  t.target.spottedBySeveria=true;
+  advance(t);
+  const fix=t.p.guidance.x;
+  t.target.spottedBySeveria=false;
+  t.target.x+=8;
+  advance(t);
+  assert.equal(t.p.guidanceLost,true);
+  assert.equal(t.p.guidance.x,fix);
+});
+
+test('the top-attack round can descend at every legal short range',()=>{
+  for (let d=32;d<=45;d++) {
+    const t=shot(2,true);
+    t.target.x=t.operator.x+d;
+    t.target.y=getElevationAt(t.target.x,t.target.z);
+    t.p.launchRange=d;
+    assert.equal(finish(t).kind,'vehicle','range '+d);
+  }
+});
+
+test('the first hull in the way intercepts the shot regardless of its side',()=>{
+  for (const faction of ['orelia','severia']) {
+    const t=shot(2);
+    t.target.x=0;
+    t.target.id='target';
+    t.target.y=getElevationAt(0,245);
+    t.p.launchRange=100;
+    t.p.attackerId='gun';
+    t.state.units=[t.target,{...t.target,x:-10,y:getElevationAt(-10,245),alive:true,id:'blocker',faction,isVehicle:true}];
+    const impact=finish(t);
+    assert.equal(impact.kind,'vehicle');
+    assert.equal(impact.unitId,'blocker');
+  }
+});

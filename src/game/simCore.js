@@ -4695,6 +4695,8 @@ function damageHull(state,target,attacker,damage,source,arc,seconds) {
   target.stunnedTicks=Math.max(target.stunnedTicks,seconds*SIM_TICK_RATE);
   target.suppression=Math.min(100,target.suppression+(seconds?12:0));
   const component=state.missileVersion>=2 && damageComponent(target,source,arc,amount,state.tick);
+  if (state.missileVersion>=2) target.lastHullHit={tick:state.tick,source,arc,amount,
+    component:component || null,x:target.x,z:target.z};
   state.events.push({type:'HULL_DAMAGE',unitId:target.id,faction:target.faction,
     ...(component ? {component} : {}),
     hp:target.hp,maxHp:target.maxHp,condition,immobilized:target.immobilized,
@@ -5003,6 +5005,14 @@ function coveredByMissile(state,unit,foe) {
         foe.hp<=foe.maxHp*.6 || state.tick-p.launchTick < 1.6*SIM_TICK_RATE) return true;
   }
   return false;
+}
+
+// Leave room for the initial climb and the terminal descent. A vehicle
+// driving into the flight path after release can still intercept the shot.
+function friendlyInLaunchLane(state,unit,target) {
+  return state.units.some(u => u!==unit && u.faction===unit.faction && u.alive && u.isVehicle &&
+    (dist2D(unit.x,unit.z,u.x,u.z)<16 || dist2D(target.x,target.z,u.x,u.z)<16) &&
+    segmentCircleDistSq(unit.x,unit.z,target.x,target.z,u.x,u.z)<2.1**2);
 }
 
 function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
@@ -5462,7 +5472,9 @@ function updateUnitCombat(state, unit) {
     const turn = dist <= 21 && !target.isVehicle && behindWatch(unit,target)
       ? unit.crewWeapon === 'mg' ? 2 : unit.garrisonBuildingId ? 1.15 : 0 : 0;
     const shift = port && !watching(unit,target) ? (unit.crewWeapon==='mg' ? 1.5 : .45) : 0;
-    unit.aimReadyTick = state.tick + Math.ceil((delay + turn + shift) * SIM_TICK_RATE);
+    const shake = state.missileVersion>=2 && target.isVehicle && unit.atgmAmmo
+      ? Math.min(1,unit.suppression/65) : 0;
+    unit.aimReadyTick = state.tick + Math.ceil((delay + turn + shift + shake) * SIM_TICK_RATE);
   }
   if (unit.isVehicle) {
     unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT * (componentInfo(unit)?.traverse ?? 1));
@@ -5520,7 +5532,7 @@ function updateUnitCombat(state, unit) {
     dist <= (def.atgmRange || 285) &&
     (unit.isVehicle || unit.speed < 0.3) &&
     (!(state.missileVersion>=2) || (
-      unit.moraleState!=='Pinned' && unit.suppression<70 &&
+      unit.moraleState!=='Pinned' && unit.suppression<70 && !friendlyInLaunchLane(state,unit,target) &&
       (unit.fireOrder?.targetUnitId===target.id || unit.targetUnitId===target.id || !coveredByMissile(state,unit,target))
     ))
   ) {
@@ -5939,10 +5951,10 @@ function advanceMissile(state,p,target) {
     }
     return false;
   }
-  const hit=impact.kind==='vehicle' && target;
+  const hit=impact.kind==='vehicle' && state.units.find(u=>u.id===impact.unitId);
   if (hit) {
-    applyVehicleHit(state,target,p.x-p.vx,p.z-p.vz,p.penMm,p.damage,true,shooter,p.topAttack);
-    target.missileReviewUntil=state.tick+Math.ceil(1.25*SIM_TICK_RATE);
+    applyVehicleHit(state,hit,p.x-p.vx,p.z-p.vz,p.penMm,p.damage,true,shooter,p.topAttack);
+    hit.missileReviewUntil=state.tick+Math.ceil(1.25*SIM_TICK_RATE);
   }
   state.events.push({type:'EXPLOSION',kind:hit?'atgm_hit':'atgm_miss',faction:p.faction,
     x:impact.x,y:impact.y,z:impact.z,radius:hit?6.5:5.5,intensity:hit?1.1:.85,caliberMm:hit?130:100});

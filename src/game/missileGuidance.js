@@ -12,8 +12,9 @@ function launch(state, p, operator) {
   const bias = ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
   const forward = Math.hypot(p.vx, p.vz) || 1;
   const rightX = p.vz / forward || 0, rightZ = -p.vx / forward || 0;
-  const lift = p.topAttack ? .42 : .13;
   const range = p.launchRange;
+  // A full climb at the minimum launch range leaves too little room to dive.
+  const lift = p.topAttack ? .42 * Math.min(1,range/55) : .13;
   const x = p.x + p.vx * range / p.speed;
   const y = p.y + p.vy * range / p.speed;
   const z = p.z + p.vz * range / p.speed;
@@ -91,7 +92,9 @@ function track(state, p, target, operator, dt) {
   const eye = manual ? operator : { x: p.x, y: p.y - 2.1, z: p.z, garrisonBuildingId: g.buildingId };
   const suppressed = manual && operator && (operator.suppression >= 58 || operator.moraleState === 'Pinned' ||
     (!operator.isVehicle && operator.speed > .5));
-  if (g.broken || suppressed || obscured(state, eye, target)) {
+  const unseen = manual && (operator?.faction === 'orelia'
+    ? target?.spottedByOrelia === false : target?.spottedBySeveria === false);
+  if (g.broken || suppressed || unseen || obscured(state, eye, target)) {
     // Finish the programmed descent on the last fix. Neither the hidden
     // position nor the target's new velocity can influence this path.
     g.blind += dt;
@@ -120,15 +123,17 @@ function collision(state, p, to, target) {
   let hit = firstBuilding(state, p, to, p.guidance.buildingId);
   // First entry into a 1.85 m hull envelope, compared with the wall
   // interception along the same tick. A flyby cannot score by proximity.
-  if (target) {
-    const x = target.x - p.x, y = target.y + 1.5 - p.y, z = target.z - p.z;
+  for (const hull of state.units ?? (target ? [target] : [])) {
+    if (hull !== target && (!hull.alive || !hull.isVehicle || hull.id === p.attackerId)) continue;
+    const x = hull.x - p.x, y = hull.y + 1.5 - p.y, z = hull.z - p.z;
+    if (Math.abs(x)>Math.abs(dx)+1.85 || Math.abs(z)>Math.abs(dz)+1.85) continue;
     const lengthSq = dx * dx + dy * dy + dz * dz;
     const projection = (dx * x + dy * y + dz * z) / lengthSq;
     const outside = (x * x + y * y + z * z - 1.85 ** 2) / lengthSq;
     const disc = projection * projection - outside;
     if (disc >= 0) {
       const t = outside <= 0 ? 0 : projection - Math.sqrt(disc);
-      if (t >= 0 && t <= 1 && (!hit || t < hit.t)) hit = { kind: 'vehicle', t };
+      if (t >= 0 && t <= 1 && (!hit || t < hit.t)) hit = { kind: 'vehicle', t, unitId:hull.id };
     }
   }
   // Sample the actual relief, including bridge lips, then refine the impact.
@@ -163,5 +168,6 @@ export function stepMissile(state, p, target, operator, dt) {
     g.buildingId = null;
   }
   if (!hit && p.ttl > 0) return null;
-  return { kind: hit?.kind || 'expired', x: p.x, y: p.y, z: p.z, ...(hit?.buildingId ? { buildingId: hit.buildingId } : {}) };
+  return { kind: hit?.kind || 'expired', x: p.x, y: p.y, z: p.z, ...(hit?.buildingId ? { buildingId: hit.buildingId } : {}),
+    ...(hit?.unitId ? {unitId:hit.unitId} : {}) };
 }
