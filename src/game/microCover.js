@@ -12,6 +12,8 @@ const PROP_KIND = { gabion: 'sandbag', sandbags: 'sandbag', jersey: 'jersey', wr
 const DIRECTIONAL = new Set(['building_wall', 'sandbag', 'jersey', 'wreck', 'hedgerow']);
 const LOW_COVER = new Set([...DIRECTIONAL, 'crates', 'trench', 'ditch', 'crater', 'rubble']);
 const workSlots = EARTHWORKS.map(work => ({ work, slots: earthworkSpots(work) }));
+const ewSpotCache = new WeakMap();
+const scratchAlive = [];
 const distanceSq = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 const crossingAt = getCrossingAt;
 
@@ -537,12 +539,27 @@ function matchStationarySpots(state, unit, alive, spots, yaw, flip) {
 function stationarySpots(state, unit, alive, threat, dir) {
   const { x, z, hullYaw } = unit;
   const n = alive.length;
-  if (earthworkAt(x, z,state)) {
+  const work = earthworkAt(x, z, state);
+  if (work) {
     unit.microCoverCache = null;
     // Authored places are indexed by roster. A casualty leaves a gap
     // rather than shifting every survivor into the next trench bay.
-    const spots = computeMicroCoverSpots(state, x, z, hullYaw, unit.soldiers.length);
-    return spots.filter((_,i) => unit.soldiers[i].alive);
+    const soldiers = unit.soldiers;
+    let aliveMask = 0;
+    for (let i = 0; i < soldiers.length; i++) {
+      if (soldiers[i].alive) aliveMask |= 1 << i;
+    }
+    const cached = ewSpotCache.get(unit);
+    if (cached && cached.workId === work.id && cached.x === x && cached.z === z &&
+        cached.total === soldiers.length && cached.aliveMask === aliveMask) {
+      return cached.spots;
+    }
+    const spots = computeMicroCoverSpots(state, x, z, hullYaw, soldiers.length);
+    const filtered = spots.filter((_, i) => soldiers[i].alive);
+    if (!crossingAt(x, z)) {
+      ewSpotCache.set(unit, { workId: work.id, x, z, total: soldiers.length, aliveMask, spots: filtered });
+    }
+    return filtered;
   }
   const cache = unit.microCoverCache;
   const settled = cache && Math.hypot(x-cache.x, z-cache.z) <= .05;
@@ -578,8 +595,11 @@ function stationarySpots(state, unit, alive, threat, dir) {
 // Called once per simulation tick after spotting. Crew geometry belongs to
 // the weapon simulation and is supplied by the caller.
 export function updateSquadMicroCover(state, unit, helpers = {}) {
-  const alive = [];
-  for (const s of unit.soldiers || []) {
+  scratchAlive.length = 0;
+  const alive = scratchAlive;
+  const soldiers = unit.soldiers || [];
+  for (let i = 0; i < soldiers.length; i++) {
+    const s = soldiers[i];
     if (s.alive && unit.alive !== false) alive.push(s);
     else markSoldierDead(s, unit);
   }

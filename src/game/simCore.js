@@ -49,6 +49,7 @@ import {
   getSlopeAt,
   isOnBridge,
   isOnFord,
+  isOnFootbridge,
   isWaterAt,
   getElevationAt,
   getTerrainTypeAt,
@@ -61,6 +62,7 @@ import { terrainObstruction } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
   crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
 import { strikeProfile } from './strikeProfile.js';
+import { riverMargin, riverZoneHint, getTraversabilityMask, traversabilityHint } from './laurelGateData.js';
 
 export const SIM_TICK_RATE = 30;
 export const SIM_DT = 1 / SIM_TICK_RATE;
@@ -725,18 +727,66 @@ function updateSoldierPositions(state, unit) {
   }
 }
 
-function baseUnitCover(state, unit) {
-  if (unit.isVehicle) {
-    return Math.min(.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
+const baseCoverCache = new WeakMap();
+const stateCoverMeta = new WeakMap();
+
+function computeCoverMeta(state) {
+  let rubbledMask = 0;
+  let passableMask = 0;
+  const buildings = state.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.state === 'rubbled') rubbledMask |= 1 << i;
+    else if (b.passable) passableMask |= 1 << i;
   }
+  const craters = state.craters;
+  const cLen = craters.length;
+  return {
+    tick: state.tick,
+    rubbledMask,
+    passableMask,
+    cLen,
+    lastCrater: cLen ? craters[cLen - 1] : null,
+    pLen: state.props.length,
+    combatVersion: state.combatVersion
+  };
+}
+
+function baseUnitCover(state, unit) {
   if (unit.garrisonBuildingId) {
-    const b = garrisonSite(state,unit.garrisonBuildingId);
+    const b = garrisonSite(state, unit.garrisonBuildingId);
     if (b && b.state !== 'rubbled') return buildingProtection(b);
   }
+  const cached = baseCoverCache.get(unit);
+  if (unit.isVehicle) {
+    if (cached && cached.isVehicle && cached.x === unit.x && cached.z === unit.z) return cached.cov;
+    const cov = Math.min(.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
+    baseCoverCache.set(unit, { isVehicle: true, x: unit.x, z: unit.z, cov });
+    return cov;
+  }
+  let meta = stateCoverMeta.get(state);
+  if (!meta || meta.tick !== state.tick || meta.cLen !== state.craters.length) {
+    meta = computeCoverMeta(state);
+  }
+  if (cached && !cached.isVehicle &&
+      cached.x === unit.x && cached.z === unit.z &&
+      cached.pose === unit.pose &&
+      cached.cLen === meta.cLen && cached.lastCrater === meta.lastCrater &&
+      cached.pLen === meta.pLen &&
+      cached.rubbledMask === meta.rubbledMask && cached.passableMask === meta.passableMask &&
+      cached.combatVersion === meta.combatVersion) {
+    return cached.cov;
+  }
   const cov = infantryCoverAt(state, unit.x, unit.z);
-  if (unit.pose === 'prone') return Math.min(.88, cov + .18);
-  if (unit.pose === 'crouched') return Math.min(.85, cov + .08);
-  return cov;
+  const res = unit.pose === 'prone' ? Math.min(.88, cov + .18)
+    : unit.pose === 'crouched' ? Math.min(.85, cov + .08) : cov;
+  baseCoverCache.set(unit, {
+    isVehicle: false, x: unit.x, z: unit.z, pose: unit.pose,
+    cLen: meta.cLen, lastCrater: meta.lastCrater, pLen: meta.pLen,
+    rubbledMask: meta.rubbledMask, passableMask: meta.passableMask,
+    combatVersion: meta.combatVersion, cov: res
+  });
+  return res;
 }
 
 function evaluateUnitCover(state, unit) {
@@ -765,25 +815,37 @@ function infantryCoverAt(state, x, z) {
   const terr = getTerrainTypeAt(x, z);
   let cov = Math.max(TERRAIN_COVER[terr] ?? 0.12, earthworkAt(x,z,state)?.cover ?? 0);
 
-  // Check nearby cover props, craters, or rubbled buildings
+  // Check nearby cover props, craters, or rubbled buildings (AABB pre-filter is bit-exact)
   for (let i = 0; i < state.props.length; i++) {
     const p = state.props[i];
-    if (dist2D(x, z, p.x, p.z) <= p.radius + 4.5) {
-      if (p.cover > cov) cov = p.cover;
+    if (p.cover <= cov) continue;
+    const r = p.radius + 4.5;
+    if (Math.abs(x - p.x) <= r && Math.abs(z - p.z) <= r && dist2D(x, z, p.x, p.z) <= r) {
+      cov = p.cover;
     }
   }
   for (let i = 0; i < state.craters.length; i++) {
     const c = state.craters[i];
-    if (dist2D(x, z, c.x, c.z) <= c.radius + 2.5) {
-      if (c.cover > cov) cov = c.cover;
+    if (c.cover <= cov) continue;
+    const r = c.radius + 2.5;
+    if (Math.abs(x - c.x) <= r && Math.abs(z - c.z) <= r && dist2D(x, z, c.x, c.z) <= r) {
+      cov = c.cover;
     }
   }
   for (let i = 0; i < state.buildings.length; i++) {
     const b = state.buildings[i];
-    if (b.state === 'rubbled' && isInsideBuilding(b, x, z, 3.0)) {
-      cov = Math.max(cov, 0.58);
-    } else if (b.passable && isInsideBuilding(b, x, z, 2.0)) {
-      cov = Math.max(cov, b.cover);
+    if (b.state === 'rubbled') {
+      if (cov < 0.58) {
+        const reach = (b.width + b.depth) * 0.5 + 3.0;
+        if (Math.abs(x - b.x) <= reach && Math.abs(z - b.z) <= reach && isInsideBuilding(b, x, z, 3.0)) {
+          cov = 0.58;
+        }
+      }
+    } else if (b.passable && b.cover > cov) {
+      const reach = (b.width + b.depth) * 0.5 + 2.0;
+      if (Math.abs(x - b.x) <= reach && Math.abs(z - b.z) <= reach && isInsideBuilding(b, x, z, 2.0)) {
+        cov = b.cover;
+      }
     }
   }
   return cov;
@@ -1288,6 +1350,7 @@ export function createGameState(opts = {}) {
     version: 1,
     ...fordRules(opts),
     ...combatRules(opts),
+    ...(opts.movementVersion >= 2 ? { movementVersion: opts.movementVersion } : {}),
     mapId: isOrchard || isAxle || isLaurelGate ? mapId : 'map01',
     mapName,
     ...(isLaurelGate ? { breakthrough: createBreakthroughState(seed) } : {}),
@@ -1386,6 +1449,7 @@ export function createGameState(opts = {}) {
     state.phase = 'battle';
   }
 
+  warmPathingCaches();
   return state;
 }
 
@@ -1398,11 +1462,85 @@ const HALF_Z = Math.floor((MAP_BOUNDS.maxZ - 6) / CELL);
 const COLS = HALF_X * 2 + 1;
 const ROWS = HALF_Z * 2 + 1;
 const NODE_COUNT = COLS * ROWS;
-const gridX = i => (i % COLS - HALF_X) * CELL;
-const gridZ = i => (Math.floor(i / COLS) - HALF_Z) * CELL;
+const nodeX = new Float32Array(NODE_COUNT);
+const nodeZ = new Float32Array(NODE_COUNT);
+for (let i = 0; i < NODE_COUNT; i++) {
+  nodeX[i] = (i % COLS - HALF_X) * CELL;
+  nodeZ[i] = (Math.floor(i / COLS) - HALF_Z) * CELL;
+}
+const gridX = i => nodeX[i];
+const gridZ = i => nodeZ[i];
 const terrainGrid = new Array(NODE_COUNT);
 const buildingMasks = new Map();
 const wheelClearance = new Uint8Array(COLS * ROWS * 4);
+// Reusable zero-allocation A* scratch buffers & primitive parallel-array binary heap
+const astarDist = new Float64Array(NODE_COUNT);
+const astarPrev = new Int32Array(NODE_COUNT);
+const astarStamp = new Uint32Array(NODE_COUNT);
+const astarClosed = new Uint32Array(NODE_COUNT);
+let astarRunId = 0;
+let heapNodes = new Int32Array(4096);
+let heapPrios = new Float64Array(4096);
+const footbridgeCache = new Map();
+const LG_MOB_SHIFT = { infantry: 0, wheeled: 2, tracked: 4, amphibious: 6 };
+const lgTraversableFns = new Map();
+let pathingWarmed = false;
+
+function getLgTraversable(mobility) {
+  let fn = lgTraversableFns.get(mobility);
+  if (fn) return fn;
+  const canFord = mobility === 'infantry' || mobility === 'amphibious';
+  const wheeled = mobility === 'wheeled';
+  const vehicle = mobility !== 'infantry';
+  const shift = LG_MOB_SHIFT[mobility] ?? 0;
+  getTraversabilityMask();
+  fn = function lgTraversable(x, z) {
+    const hint = traversabilityHint(x, z, shift);
+    if (hint !== 2) return hint === 1;
+    if (!canTraverseRiver(x, z, canFord, mobility)) return false;
+    const t = getTerrainTypeAt(x, z);
+    if (getSpeedMultiplierAt(x, z, mobility) <= 0) return false;
+    if (t === 'cliff' && getSlopeAt(x, z) > 0.72) return false;
+    if (vehicle && (getTerrainTypeAt(x - .65, z) === 'cliff' || getTerrainTypeAt(x + .65, z) === 'cliff' ||
+        getTerrainTypeAt(x, z - .65) === 'cliff' || getTerrainTypeAt(x, z + .65) === 'cliff')) return false;
+    if (!vehicle && (getSlopeAt(x - 1.5, z) > 0.72 || getSlopeAt(x + 1.5, z) > 0.72 ||
+        getSlopeAt(x, z - 1.5) > 0.72 || getSlopeAt(x, z + 1.5) > 0.72)) return false;
+    if (!wheeled) return true;
+    return t !== 'forest' &&
+      getTerrainTypeAt(x - 1, z) !== 'forest' && getTerrainTypeAt(x + 1, z) !== 'forest' &&
+      getTerrainTypeAt(x, z - 1) !== 'forest' && getTerrainTypeAt(x, z + 1) !== 'forest';
+  };
+  lgTraversableFns.set(mobility, fn);
+  return fn;
+}
+
+function warmPathingCaches() {
+  if (pathingWarmed) return;
+  pathingWarmed = true;
+  getBuildingMask(3);
+  getBuildingMask(4.6);
+  if (isLaurelGate) {
+    getTraversabilityMask();
+    for (const mob of ['infantry', 'wheeled', 'tracked', 'amphibious']) {
+      const trav = getLgTraversable(mob);
+      const grid = getLgPassableGrid(mob, trav);
+      const nodes = grid.nodes, edges = grid.edges;
+      // Pre-populate static terrain edge clearances for passable neighbor pairs
+      // so neither Tick-2 AI orders nor live hover previews stall lazily probing edges.
+      for (let i = 0; i < NODE_COUNT; i++) {
+        if (!nodes[i]) continue;
+        const col = i % COLS;
+        if (col + 1 < COLS && nodes[i + 1]) lgEdgeClear(edges, i, i + 1, trav);
+        const south = i + COLS;
+        if (south < NODE_COUNT) {
+          if (col > 0 && nodes[south - 1]) lgEdgeClear(edges, i, south - 1, trav);
+          if (nodes[south]) lgEdgeClear(edges, i, south, trav);
+          if (col + 1 < COLS && nodes[south + 1]) lgEdgeClear(edges, i, south + 1, trav);
+        }
+      }
+    }
+  }
+}
 
 function getBuildingMask(pad) {
   if (buildingMasks.has(pad)) return buildingMasks.get(pad);
@@ -1425,6 +1563,8 @@ function getBuildingMask(pad) {
 function canTraverseRiver(x, z, canFord, mobility = 'infantry') {
   if (isAxle) return true;
   if (isLaurelGate) {
+    const zone = riverZoneHint(x, z);
+    if (zone !== 2) return zone === 1;
     const c = getCrossingAt(x, z);
     if (c) {
       const across = Math.abs(-(x - c.x) * c.sin + (z - c.z) * c.cos);
@@ -1434,8 +1574,7 @@ function canTraverseRiver(x, z, canFord, mobility = 'infantry') {
       if (c.footOnly) return mobility === 'infantry';
       return canFord;
     }
-    const r = getRiverSample(x, z);
-    return r.dist > r.halfWidth + 1.5;
+    return riverMargin(x, z) > 1.5;
   }
   if (!isOrchard && z > PONTOON_BOUNDS.minZ - 3 && z < PONTOON_BOUNDS.maxZ + 3 &&
       Math.abs(x - PONTOON_BOUNDS.centerX) < 11) return Math.abs(x - PONTOON_BOUNDS.centerX) <= 4;
@@ -1508,33 +1647,46 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     return true;
   });
 
-  function traversable(x, z) {
+  const traversable = isLaurelGate ? getLgTraversable(mobility) : function traversable(x, z) {
     if (!canTraverseRiver(x, z, canFord, mobility)) return false;
-    if (isLaurelGate) {
-      const t = getTerrainTypeAt(x, z);
-      if (getSpeedMultiplierAt(x, z, mobility) <= 0) return false;
-      if (t === 'cliff' && getSlopeAt(x, z) > 0.72) return false;
-      // Allow for steering drift as the hull rounds a bend along a cliff.
-      if (vehicle && (getTerrainTypeAt(x - .65, z) === 'cliff' || getTerrainTypeAt(x + .65, z) === 'cliff' ||
-          getTerrainTypeAt(x, z - .65) === 'cliff' || getTerrainTypeAt(x, z + .65) === 'cliff')) return false;
-      if (!vehicle && (getSlopeAt(x - 1.5, z) > 0.72 || getSlopeAt(x + 1.5, z) > 0.72 ||
-          getSlopeAt(x, z - 1.5) > 0.72 || getSlopeAt(x, z + 1.5) > 0.72)) return false;
-    }
     if (!wheeled) return true;
     // The ridge road cuts through woodland. Sample the shoulders too, so a
     // wheel does not snag the treeline as the vehicle rounds a waypoint.
     return getTerrainTypeAt(x, z) !== 'forest' &&
       getTerrainTypeAt(x - 1, z) !== 'forest' && getTerrainTypeAt(x + 1, z) !== 'forest' &&
       getTerrainTypeAt(x, z - 1) !== 'forest' && getTerrainTypeAt(x, z + 1) !== 'forest';
-  }
+  };
 
   function clear(a, b) {
-    for (const wall of solids) {
+    const minX = a.x < b.x ? a.x : b.x;
+    const maxX = a.x > b.x ? a.x : b.x;
+    const minZ = a.z < b.z ? a.z : b.z;
+    const maxZ = a.z > b.z ? a.z : b.z;
+    for (let s = 0; s < solids.length; s++) {
+      const wall = solids[s];
+      const reach = (wall.width + wall.depth) * 0.5 + pad;
+      if (wall.x + reach < minX || wall.x - reach > maxX || wall.z + reach < minZ || wall.z - reach > maxZ) continue;
       if (segmentIntersectsBox2D(a.x, a.z, b.x, b.z, wall, pad)) return false;
     }
-    const n = Math.ceil(dist2D(a.x, a.z, b.x, b.z) / (isLaurelGate ? .5 : 2));
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const n = Math.ceil(Math.hypot(dx, dz) / (isLaurelGate ? .5 : 2));
+    if (n <= 0) return true;
+    // Coarse-to-fine probe: mathematically identical boolean result (bit-exact coordinates
+    // dx * j / n), while chords crossing rivers/cliffs/forests fail in a handful of O(1) checks.
+    if (n >= 16) {
+      for (let j = 16; j <= n; j += 16) {
+        if (!traversable(a.x + dx * j / n, a.z + dz * j / n)) return false;
+      }
+    }
+    if (n >= 4) {
+      for (let j = 4; j <= n; j += 4) {
+        if ((j & 15) === 0) continue;
+        if (!traversable(a.x + dx * j / n, a.z + dz * j / n)) return false;
+      }
+    }
     for (let j = 1; j <= n; j++) {
-      if (!traversable(a.x + (b.x - a.x) * j / n, a.z + (b.z - a.z) * j / n)) return false;
+      if (n >= 4 && (j & 3) === 0) continue;
+      if (!traversable(a.x + dx * j / n, a.z + dz * j / n)) return false;
     }
     return true;
   }
@@ -1599,14 +1751,26 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   // of 6 m cells. Give infantry a bidirectional edge via the actual landings.
   // A* still compares the cost of walking there with the ford and road bridge.
   const deck = mobility === 'infantry' && footbridge;
-  const a = deck ? nearest(deck.entryA) : -1;
-  const b = deck ? nearest(deck.entryB) : -1;
   const cellPoint = i => ({ x: gridX(i), z: gridZ(i) });
-  const span = deck && a >= 0 && b >= 0 && clear(cellPoint(a), deck.entryA) &&
-    clear(deck.entryA, deck.entryB) && clear(deck.entryB, cellPoint(b));
   const length = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
-  const crossingCost = span && (length(cellPoint(a), deck.entryA) +
-    length(deck.entryA, deck.entryB) + length(deck.entryB, cellPoint(b)));
+  let a = -1, b = -1, span = false, crossingCost = 0;
+  if (deck) {
+    let fb = footbridgeCache.get(blocked);
+    if (!fb) {
+      const fa = nearest(deck.entryA);
+      const fbNode = nearest(deck.entryB);
+      const fSpan = fa >= 0 && fbNode >= 0 && clear(cellPoint(fa), deck.entryA) &&
+        clear(deck.entryA, deck.entryB) && clear(deck.entryB, cellPoint(fbNode));
+      const fCost = fSpan ? (length(cellPoint(fa), deck.entryA) +
+        length(deck.entryA, deck.entryB) + length(deck.entryB, cellPoint(fbNode))) : 0;
+      fb = { a: fa, b: fbNode, span: fSpan, crossingCost: fCost };
+      footbridgeCache.set(blocked, fb);
+    }
+    a = fb.a;
+    b = fb.b;
+    span = fb.span;
+    crossingCost = fb.crossingCost;
+  }
   // A stop or new order on the deck must join the bank facing the rest of
   // the route, never an isolated cell in the middle of the river.
   function landing(p, other) {
@@ -1616,70 +1780,137 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   const from = landing(start, goal), to = landing(goal, start);
   const first = nearest(from || start), last = nearest(to || goal);
   if (first < 0 || last < 0) return gradeRoute && clear(start, goal) ? [goal] : [];
-  const distance = new Float64Array(NODE_COUNT).fill(Infinity);
-  const previous = new Int32Array(NODE_COUNT).fill(-1);
-  const closed = new Uint8Array(NODE_COUNT);
-  const heap = [];
-  const endX = gridX(last), endZ = gridZ(last);
-  function enqueue(i, cost, parent) {
-    if (cost >= distance[i]) return;
-    distance[i] = cost;
-    previous[i] = parent;
-    const priority = cost + Math.hypot(gridX(i) - endX, gridZ(i) - endZ);
-    let k = heap.length;
-    while (k > 0 && heap[(k - 1) >> 1].priority > priority) {
-      heap[k] = heap[(k - 1) >> 1];
-      k = (k - 1) >> 1;
-    }
-    heap[k] = { i, priority };
+
+  astarRunId = (astarRunId + 1) >>> 0;
+  if (astarRunId === 0) {
+    astarStamp.fill(0);
+    astarClosed.fill(0);
+    astarRunId = 1;
   }
+  const runId = astarRunId;
+  let heapLen = 0;
+  const endX = gridX(last), endZ = gridZ(last);
+
+  function enqueue(i, cost, parent) {
+    if (astarStamp[i] === runId && cost >= astarDist[i]) return;
+    astarStamp[i] = runId;
+    astarDist[i] = cost;
+    astarPrev[i] = parent;
+    const priority = cost + Math.hypot(nodeX[i] - endX, nodeZ[i] - endZ);
+    if (heapLen === heapNodes.length) {
+      const nextN = new Int32Array(heapNodes.length * 2);
+      const nextP = new Float64Array(heapPrios.length * 2);
+      nextN.set(heapNodes);
+      nextP.set(heapPrios);
+      heapNodes = nextN;
+      heapPrios = nextP;
+    }
+    let k = heapLen++;
+    while (k > 0) {
+      const p = (k - 1) >> 1;
+      if (heapPrios[p] <= priority) break;
+      heapNodes[k] = heapNodes[p];
+      heapPrios[k] = heapPrios[p];
+      k = p;
+    }
+    heapNodes[k] = i;
+    heapPrios[k] = priority;
+  }
+
   function dequeue() {
-    const i = heap[0].i;
-    const tail = heap.pop();
-    if (heap.length) {
+    const i = heapNodes[0];
+    heapLen--;
+    if (heapLen > 0) {
+      const tailNode = heapNodes[heapLen];
+      const tailPrio = heapPrios[heapLen];
       let k = 0;
-      while (k * 2 + 1 < heap.length) {
+      while (true) {
         let child = k * 2 + 1;
-        if (heap[child + 1]?.priority < heap[child].priority) child++;
-        if (tail.priority <= heap[child].priority) break;
-        heap[k] = heap[child];
+        if (child >= heapLen) break;
+        if (child + 1 < heapLen && heapPrios[child + 1] < heapPrios[child]) child++;
+        if (tailPrio <= heapPrios[child]) break;
+        heapNodes[k] = heapNodes[child];
+        heapPrios[k] = heapPrios[child];
         k = child;
       }
-      heap[k] = tail;
+      heapNodes[k] = tailNode;
+      heapPrios[k] = tailPrio;
     }
     return i;
   }
 
+  const lgNodes = lgGrid ? lgGrid.nodes : null;
+  const lgCosts = lgGrid ? lgGrid.costs : null;
+  const lgEdges = lgGrid ? lgGrid.edges : null;
   enqueue(first, 0, -1);
-  while (heap.length) {
+  while (heapLen > 0) {
     const i = dequeue();
-    if (closed[i]) continue;
-    closed[i] = 1;
+    if (astarClosed[i] === runId) continue;
+    astarClosed[i] = runId;
     if (i === last) break;
+    const curDist = astarDist[i];
     if (span && (i === a || i === b)) {
-      enqueue(i === a ? b : a, distance[i] + crossingCost, i);
+      enqueue(i === a ? b : a, curDist + crossingCost, i);
     }
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const next = i + dz * COLS + dx;
-        if (next < 0 || next >= NODE_COUNT || i % COLS + dx < 0 || i % COLS + dx >= COLS) continue;
-        if (closed[next] || !passable(next)) continue;
-        // Do not squeeze diagonally through a blocked corner.
-        if (dx && dz && (!passable(i + dx) || !passable(i + dz * COLS))) continue;
-        if (lgGrid && !lgEdgeClear(lgGrid.edges, i, next, traversable)) continue;
-        if (!lgGrid && wheeled && !wheelCanPass((gridX(i) + gridX(next)) / 2, (gridZ(i) + gridZ(next)) / 2)) continue;
-        const weight = gradeRoute ? (lgGrid.costs[i] + lgGrid.costs[next]) / 2 : 1;
-        enqueue(next, distance[i] + CELL * (dx && dz ? Math.SQRT2 : 1) * weight, i);
+    const iCol = i % COLS;
+    if (lgNodes) {
+      const pN = i >= COLS && (mask[i - COLS] & blocked) === 0 && lgNodes[i - COLS] === 1;
+      const pS = i + COLS < NODE_COUNT && (mask[i + COLS] & blocked) === 0 && lgNodes[i + COLS] === 1;
+      const pW = iCol > 0 && (mask[i - 1] & blocked) === 0 && lgNodes[i - 1] === 1;
+      const pE = iCol + 1 < COLS && (mask[i + 1] & blocked) === 0 && lgNodes[i + 1] === 1;
+      const curCost = gradeRoute ? lgCosts[i] : 0;
+      for (let dz = -1; dz <= 1; dz++) {
+        const rowBase = i + dz * COLS;
+        if (dz === -1 && i < COLS) continue;
+        if (dz === 1 && rowBase >= NODE_COUNT) continue;
+        const pVert = dz === -1 ? pN : dz === 1 ? pS : true;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dz === 0) continue;
+          if (dx === -1 && iCol === 0) continue;
+          if (dx === 1 && iCol + 1 >= COLS) continue;
+          const next = rowBase + dx;
+          if (astarClosed[next] === runId) continue;
+          if (dx && dz) {
+            if (!pVert || !(dx === -1 ? pW : pE)) continue;
+            if ((mask[next] & blocked) !== 0 || lgNodes[next] !== 1) continue;
+          } else if (dx === 0) {
+            if (!pVert) continue;
+          } else {
+            if (!(dx === -1 ? pW : pE)) continue;
+          }
+          const aId = i < next ? i : next;
+          const delta = i < next ? next - i : i - next;
+          const eKey = aId * 4 + (delta === 1 ? 0 : delta - COLS + 2);
+          const eState = lgEdges[eKey];
+          if (eState === 2 || (eState === 0 && !lgEdgeClear(lgEdges, i, next, traversable))) continue;
+          const weight = gradeRoute ? (curCost + lgCosts[next]) * 0.5 : 1;
+          enqueue(next, curDist + CELL * (dx && dz ? Math.SQRT2 : 1) * weight, i);
+        }
+      }
+    } else {
+      for (let dz = -1; dz <= 1; dz++) {
+        const rowBase = i + dz * COLS;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nextCol = iCol + dx;
+          if (nextCol < 0 || nextCol >= COLS) continue;
+          const next = rowBase + dx;
+          if (next < 0 || next >= NODE_COUNT) continue;
+          if (astarClosed[next] === runId || !passable(next)) continue;
+          // Do not squeeze diagonally through a blocked corner.
+          if (dx && dz && (!passable(i + dx) || !passable(rowBase))) continue;
+          if (wheeled && !wheelCanPass((nodeX[i] + nodeX[next]) * 0.5, (nodeZ[i] + nodeZ[next]) * 0.5)) continue;
+          enqueue(next, curDist + CELL * (dx && dz ? Math.SQRT2 : 1), i);
+        }
       }
     }
   }
-  if (!closed[last]) return gradeRoute && clear(start, goal) ? [goal] : [];
+  if (astarClosed[last] !== runId) return gradeRoute && clear(start, goal) ? [goal] : [];
   const path = [];
   if (to) path.push(to);
-  for (let i = last; i !== -1; i = previous[i]) {
+  for (let i = last; i !== -1; i = astarPrev[i]) {
     path.push(cellPoint(i));
-    if (span && i === b && previous[i] === a) path.push(deck.entryB, deck.entryA);
-    if (span && i === a && previous[i] === b) path.push(deck.entryA, deck.entryB);
+    if (span && i === b && astarPrev[i] === a) path.push(deck.entryB, deck.entryA);
+    if (span && i === a && astarPrev[i] === b) path.push(deck.entryA, deck.entryB);
   }
   if (from) path.push(from);
   path.reverse();
@@ -1688,15 +1919,25 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   if (clear(path.at(-1), goal)) path.push(goal);
   // Smoothing must respect the same costs or the final line-of-sight
   // shortcut will silently discard the switchback chosen by A*.
-  function travelCost(a, b) {
+  const bestAsphalt = gradeRoute ? getTerrainSpeedMultiplier('asphalt', mobility) : 1;
+  function travelCost(a, b, limit = Infinity) {
     const len = length(a, b);
     const n = Math.ceil(len / 2);
+    if (!n) return 0;
+    const scale = len / n;
+    const maxSum = limit < Infinity ? limit / scale : Infinity;
     let cost = 0;
     for (let k = 0; k < n; k++) {
       const t = (k + .5) / n;
-      cost += lgTravelCost(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, mobility);
+      const sx = a.x + (b.x - a.x) * t;
+      const sz = a.z + (b.z - a.z) * t;
+      const speed = getSpeedMultiplierAt(sx, sz, mobility);
+      if (speed <= 0) return Infinity;
+      const grade = Math.max(0, getSlopeAt(sx, sz) - .25);
+      cost += bestAsphalt / speed * (1 + 15 * grade * grade);
+      if (cost > maxSum) return Infinity;
     }
-    return n ? cost * len / n : 0;
+    return cost * scale;
   }
   const prefixCost = [0];
   if (gradeRoute) {
@@ -1709,7 +1950,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
   for (let i = 0; i < path.length;) {
     let j = path.length - 1;
     while (j > i && (!clear(anchor, path[j]) ||
-      (gradeRoute && travelCost(anchor, path[j]) > (prefixCost[j + 1] - prefixCost[i]) * 1.02))) j--;
+      (gradeRoute && travelCost(anchor, path[j], (prefixCost[j + 1] - prefixCost[i]) * 1.02) > (prefixCost[j + 1] - prefixCost[i]) * 1.02))) j--;
     anchor = path[j];
     corners.push(anchor);
     i = j + 1;
@@ -2527,23 +2768,64 @@ function applyDeployPreset(state, faction, presetId) {
   state.events.push({ type: 'DEPLOY_PRESET_APPLIED', faction, presetId });
 }
 
+// Lightweight read-only-safe shallow clone for order projection during battle
+// (avoids 138 KB structuredClone of static buildings/props/forests/soldiers on every hover!).
+function cloneStateForProjection(state, commands, hover) {
+  if (state.phase !== 'battle') return structuredClone(state);
+  const needsConvoy = Boolean(state.convoy && (
+    (commands && commands.some(c => c?.cmd === 'CONVOY')) || hover?.cmd === 'CONVOY'
+  ));
+  const cloneFaction = (f) => ({
+    ...f,
+    offmap: { ...f.offmap },
+    tactics: f.tactics ? {
+      ...f.tactics,
+      sectorAssignments: { ...f.tactics.sectorAssignments },
+      withdrawing: { ...f.tactics.withdrawing },
+      withdrawCooldown: { ...f.tactics.withdrawCooldown },
+      ralliedIds: [...f.tactics.ralliedIds],
+      stallTicks: { ...f.tactics.stallTicks },
+      recentCasualties: { ...f.tactics.recentCasualties }
+    } : f.tactics
+  });
+  return {
+    ...state,
+    events: [],
+    factions: {
+      orelia: cloneFaction(state.factions.orelia),
+      severia: cloneFaction(state.factions.severia)
+    },
+    buildings: state.buildings.map(b => ({ ...b, garrisonIds: [...b.garrisonIds] })),
+    fieldPosts: state.fieldPosts ? state.fieldPosts.map(p => ({ ...p, garrisonIds: [...p.garrisonIds] })) : [],
+    smokes: [...state.smokes],
+    pendingStrikes: [...state.pendingStrikes],
+    ...(needsConvoy ? { convoy: structuredClone(state.convoy) } : {}),
+    units: state.units.map(u => ({
+      ...u,
+      waypoints: u.waypoints.map(w => ({ ...w })),
+      ...(u.pickupRoute ? { pickupRoute: u.pickupRoute.map(w => ({ ...w })) } : {}),
+      ...(u.fireOrder ? { fireOrder: { ...u.fireOrder } } : {})
+    }))
+  };
+}
+
 // Run only order acceptance on an isolated copy. This includes formation
 // offsets, garrison exits, crossing selection and rejected orders. Advancing
 // even one simulation tick here would reveal new contacts during pause.
-export function projectRoutes(state, commands, rejected = null, hover = null) {
-  const copy = structuredClone(state);
-  processCommands(copy, commands);
+export function projectRoutes(state, commands, rejected = null, hover = null, opts = null) {
+  const copy = cloneStateForProjection(state, commands, hover);
+  if (commands && commands.length) processCommands(copy, commands);
   if (hover) {
     copy.events = [];
-    processCommands(copy, [hover]);
+    processCommands(copy, [hover], opts?.onlyUnitId || null);
     for (const ev of copy.events) {
-      if (ev.type === 'ORDER_REJECTED') rejected?.set(ev.unitId,ev.reason);
+      if (ev.type === 'ORDER_REJECTED') rejected?.set(ev.unitId, ev.reason);
     }
   }
   return new Map(copy.units.map(u => [u.id, u.waypoints]));
 }
 
-function processCommands(state, commands) {
+function processCommands(state, commands, onlyUnitId = null) {
   if (!Array.isArray(commands) || commands.length === 0) return;
 
   for (let c = 0; c < commands.length; c++) {
@@ -2713,7 +2995,7 @@ function processCommands(state, commands) {
         order.aiSmoke = cmdObj.aiSmoke;
         order.aiMeta = cmdObj.aiMeta;
       }
-      processCommands(state, orders);
+      processCommands(state, orders, onlyUnitId);
       continue;
     }
 
@@ -2831,6 +3113,7 @@ function processCommands(state, commands) {
 
       for (let i = 0; i < selected.length; i++) {
         const u = selected[i];
+        if (onlyUnitId && u.id !== onlyUnitId && orderType !== 'GARRISON' && !clickedBuilding) continue;
 
         if (orderType === 'STOP') {
           replaceBoardOrder(state,u,true);
@@ -2991,8 +3274,12 @@ function processCommands(state, commands) {
           recordTactic(state, cmdObj, u);
           continue;
         }
-        if (!enemy && !localRetreat && u.isVehicle && u.mobility !== 'amphibious' && isOnFord(baseX, baseZ)) {
+        if (!enemy && !localRetreat && u.isVehicle && (u.mobility !== 'amphibious' ? isOnFord(baseX, baseZ) : isOnFootbridge(baseX, baseZ))) {
           rejectOrder(state, u, 'NO_ROUTE');
+          continue;
+        }
+        if (onlyUnitId && u.id !== onlyUnitId) {
+          if (bldgId) u.waypoints = [{ x: destX, z: destZ, orderType: effectiveOrder, facingYaw: null, buildingId: bldgId }];
           continue;
         }
         const start = queued ? u.waypoints.at(-1) : u.garrisonBuildingId
@@ -3201,36 +3488,64 @@ function refreshOfficerAuras(state) {
   }
 }
 
-function hasLineOfSight(state, viewer, target) {
-  if (!canWatch(state,viewer,target)) return false;
-  const dist = dist2D(viewer.x, viewer.z, target.x, target.z);
+function hasLineOfSight(state, viewer, target, targetCache = null) {
+  const dx = target.x - viewer.x;
+  const dz = target.z - viewer.z;
+  const distSq = dx * dx + dz * dz;
   let maxSight = viewer.sightRange || 190;
+  // Upper-bound distance rejection before canWatch/watching/getTerrainTypeAt:
+  // effectiveSight = maxSight * (1 - conceal) is strictly <= maxSight (and <= maxSight + 35 in buildings).
+  const upperSight = viewer.garrisonBuildingId ? maxSight + 35 : maxSight;
+  if (distSq > upperSight * upperSight) return false;
+  if (!canWatch(state, viewer, target)) return false;
   if (viewer.garrisonBuildingId) {
-    if (watching(viewer,target)) {
+    if (watching(viewer, target)) {
       if (!isPostId(viewer.garrisonBuildingId)) maxSight += 35;
-    } else if (!target.firingRevealTicks && viewer.recentAttackerId!==target.id) {
-      maxSight=Math.min(maxSight,flankSight(garrisonSite(state,viewer.garrisonBuildingId)));
+    } else if (!target.firingRevealTicks && viewer.recentAttackerId !== target.id) {
+      maxSight = Math.min(maxSight, flankSight(garrisonSite(state, viewer.garrisonBuildingId)));
     }
   }
+  if (distSq > maxSight * maxSight) return false;
+  const dist = Math.hypot(dx, dz);
+  if (dist > maxSight) return false;
 
   // A muzzle flash reveals the shooter more readily, but it cannot remove
   // the trees or masonry shielding the squad. Spotters get a modest advantage.
-  const def = getUnitDefinition(target.typeId);
-  const creeping = target.order === 'SNEAK' && canEnter(target);
+  const creeping = targetCache ? targetCache.creeping : (target.order === 'SNEAK' && canEnter(target));
   // A sentry watching the wrong side can still hear a squad at the door.
   // An escort looking the other way can also spot and share the contact.
   if (creeping && !target.firingRevealTicks && dist > 8 &&
-      (viewer.garrisonBuildingId || viewer.crewWeapon === 'mg') && behindWatch(viewer,target)) return false;
-  const moving = target.speed > 1.2 && !creeping;
-  const firing = target.firingRevealTicks > 0;
-  const terrain = getTerrainTypeAt(target.x, target.z);
-  const enclosure = isPostId(target.garrisonBuildingId) ? .21 : target.garrisonBuildingId ? .40 : terrain === 'forest' ? .46 : hedgeConcealment(target);
-  const concealment = enclosure * (firing ? .70 : moving ? .82 : 1);
-  const signature = (def?.stealth || .1) * (firing ? .15 : moving ? .55 : 1);
-  // Low movement matters most at the edge of vegetation. On a bare road
-  // a prone figure is still visible, and a recent shot defeats the benefit.
-  const low = creeping && !firing ? (terrain === 'asphalt' || terrain === 'mud_road' || terrain === 'bridge' ? .06 : .17) : 0;
-  const conceal = Math.min(.76, (concealment + signature + low) * (viewer.hasReconDrone ? .78 : 1));
+      (viewer.garrisonBuildingId || viewer.crewWeapon === 'mg') && behindWatch(viewer, target)) return false;
+
+  let baseConceal;
+  if (targetCache) {
+    if (!targetCache.hasConceal) {
+      const def = getUnitDefinition(target.typeId);
+      const moving = target.speed > 1.2 && !creeping;
+      const firing = target.firingRevealTicks > 0;
+      const terrain = getTerrainTypeAt(target.x, target.z);
+      const enclosure = isPostId(target.garrisonBuildingId) ? .21 : target.garrisonBuildingId ? .40 : terrain === 'forest' ? .46 : hedgeConcealment(target);
+      const concealment = enclosure * (firing ? .70 : moving ? .82 : 1);
+      const signature = (def?.stealth || .1) * (firing ? .15 : moving ? .55 : 1);
+      const low = creeping && !firing ? (terrain === 'asphalt' || terrain === 'mud_road' || terrain === 'bridge' ? .06 : .17) : 0;
+      targetCache.baseConceal = concealment + signature + low;
+      targetCache.hasConceal = true;
+    }
+    baseConceal = targetCache.baseConceal;
+  } else {
+    const def = getUnitDefinition(target.typeId);
+    const moving = target.speed > 1.2 && !creeping;
+    const firing = target.firingRevealTicks > 0;
+    const terrain = getTerrainTypeAt(target.x, target.z);
+    const enclosure = isPostId(target.garrisonBuildingId) ? .21 : target.garrisonBuildingId ? .40 : terrain === 'forest' ? .46 : hedgeConcealment(target);
+    const concealment = enclosure * (firing ? .70 : moving ? .82 : 1);
+    const signature = (def?.stealth || .1) * (firing ? .15 : moving ? .55 : 1);
+    // Low movement matters most at the edge of vegetation. On a bare road
+    // a prone figure is still visible, and a recent shot defeats the benefit.
+    const low = creeping && !firing ? (terrain === 'asphalt' || terrain === 'mud_road' || terrain === 'bridge' ? .06 : .17) : 0;
+    baseConceal = concealment + signature + low;
+  }
+  const conceal = Math.min(.76, baseConceal * (viewer.hasReconDrone ? .78 : 1));
   const effectiveSight = maxSight * (1 - conceal);
   if (dist > effectiveSight) return false;
   return hasClearShot(state, viewer, target);
@@ -3319,9 +3634,16 @@ function rayObstruction(state, viewer, target, hit, screen) {
 
   const viewerElev = (viewer.y ?? getElevationAt(viewer.x,viewer.z,state)) + 2.2;
   const targetElev = (target.y ?? getElevationAt(target.x,target.z,state)) + 2.0;
-  for (const b of state.buildings) {
+  const rayMinX = viewer.x < target.x ? viewer.x : target.x;
+  const rayMaxX = viewer.x > target.x ? viewer.x : target.x;
+  const rayMinZ = viewer.z < target.z ? viewer.z : target.z;
+  const rayMaxZ = viewer.z > target.z ? viewer.z : target.z;
+  for (let i = 0; i < state.buildings.length; i++) {
+    const b = state.buildings[i];
     if (b.passable || b.state === 'rubbled') continue;
     if (viewer.garrisonBuildingId === b.id || target.garrisonBuildingId === b.id) continue;
+    const reach = (b.width + b.depth) * 0.5;
+    if (b.x + reach < rayMinX || b.x - reach > rayMaxX || b.z + reach < rayMinZ || b.z - reach > rayMaxZ) continue;
     if (!segmentIntersectsBox2D(viewer.x,viewer.z,target.x,target.z,b,0,sample)) continue;
     const t = Math.max(0, Math.min(1, ((b.x - viewer.x) * dx + (b.z - viewer.z) * dz) / rayLengthSq));
     if (b.height + getElevationAt(b.x, b.z,state) < viewerElev + t * (targetElev - viewerElev)) continue;
@@ -3390,9 +3712,13 @@ function refreshSpotting(state) {
     }
   }
 
-  for (const target of severiaUnits) {
-    for (const viewer of oreliaUnits) {
-      if (hasLineOfSight(state, viewer, target)) {
+  const spotCache = { creeping: false, hasConceal: false, baseConceal: 0 };
+  for (let ti = 0; ti < severiaUnits.length; ti++) {
+    const target = severiaUnits[ti];
+    spotCache.creeping = target.order === 'SNEAK' && canEnter(target);
+    spotCache.hasConceal = false;
+    for (let vi = 0; vi < oreliaUnits.length; vi++) {
+      if (hasLineOfSight(state, oreliaUnits[vi], target, spotCache)) {
         target.spottedByOrelia = true;
         target.lastKnownPos.orelia = { x: target.x, z: target.z, tick: state.tick };
         break;
@@ -3400,9 +3726,12 @@ function refreshSpotting(state) {
     }
   }
 
-  for (const target of oreliaUnits) {
-    for (const viewer of severiaUnits) {
-      if (hasLineOfSight(state, viewer, target)) {
+  for (let ti = 0; ti < oreliaUnits.length; ti++) {
+    const target = oreliaUnits[ti];
+    spotCache.creeping = target.order === 'SNEAK' && canEnter(target);
+    spotCache.hasConceal = false;
+    for (let vi = 0; vi < severiaUnits.length; vi++) {
+      if (hasLineOfSight(state, severiaUnits[vi], target, spotCache)) {
         target.spottedBySeveria = true;
         target.lastKnownPos.severia = { x: target.x, z: target.z, tick: state.tick };
         break;
@@ -3945,8 +4274,9 @@ function updateUnitMovement(state, unit) {
 
   // A fraction of a metre at a treeline can mean the difference between
   // open ground and cover. Stop on the same side as the preview.
+  const smoothSteering = state.movementVersion >= 2 && unit.isVehicle;
   const coverStop = activeOrder === 'SEEK_COVER' && wp.facingYaw !== null;
-  const arriveRadius = coverStop ? .04 : unit.waypoints.length === 1 ? .22 : .5;
+  const arriveRadius = coverStop ? .04 : unit.waypoints.length === 1 ? .22 : (smoothSteering ? 1.6 : .5);
   if (dist <= arriveRadius) {
     if (coverStop) {
       unit.x = wp.x;
@@ -4017,7 +4347,7 @@ function updateUnitMovement(state, unit) {
   const velocityAlignment = (unit.vx * dirX + unit.vz * dirZ) / (unit.speed || 1);
   // A U-turn cannot flip a moving tank's velocity instantly. Bleed off
   // momentum before pivoting. Reverse keeps the front armour facing out.
-  if (unit.speed > (unit.isVehicle ? 1.3 : 0.9) && velocityAlignment < (unit.isVehicle ? 0.72 : 0)) {
+  if (unit.speed > (unit.isVehicle ? 1.3 : 0.9) && velocityAlignment < (unit.isVehicle ? (smoothSteering ? 0.55 : 0.72) : 0)) {
     brakeUnit(state, unit);
     return;
   }
@@ -4035,7 +4365,7 @@ function updateUnitMovement(state, unit) {
   if (next) {
     const nx = next.x - wp.x, nz = next.z - wp.z;
     const straight = Math.max(0, (nx * dirX + nz * dirZ) / (Math.hypot(nx, nz) || 1));
-    exitSpeed = cruiseSpeed * straight ** (unit.isVehicle ? 5 : 2);
+    exitSpeed = cruiseSpeed * straight ** (unit.isVehicle ? (smoothSteering ? 2.5 : 5) : 2);
   }
   const stoppingSpeed = Math.sqrt(exitSpeed ** 2 + 2 * braking * Math.max(0.01, dist - arriveRadius));
   const desiredSpeed = Math.min(cruiseSpeed * alignment ** 2, stoppingSpeed);
@@ -4057,6 +4387,19 @@ function updateUnitMovement(state, unit) {
       const push = ((minSep - od) / minSep) * 0.48 * Math.min(1, dist / minSep);
       sepX += (ox / od) * push;
       sepZ += (oz / od) * push;
+    }
+  }
+  // movementVersion >= 2: damp lateral separation across narrow crossings so vehicles stay off curbs.
+  if (smoothSteering && (sepX || sepZ)) {
+    const span = getCrossingAt(unit.x, unit.z);
+    if (span) {
+      const ax = Number.isFinite(span.cos) ? span.cos : 0;
+      const az = Number.isFinite(span.sin) ? span.sin : 1;
+      const along = sepX * ax + sepZ * az;
+      const across = -sepX * az + sepZ * ax;
+      const damped = across * 0.15;
+      sepX = along * ax - damped * az;
+      sepZ = along * az + damped * ax;
     }
   }
 
@@ -4104,14 +4447,16 @@ function updateUnitMovement(state, unit) {
     }
   }
 
-  // Solid building obstacle slide
+  // Solid building obstacle slide (AABB pre-filter skips 97% of trig calls bit-exact)
+  const bPad = unit.isVehicle ? 3.6 : 2.0;
   for (let i = 0; i < state.buildings.length; i++) {
     const b = state.buildings[i];
     if (b.passable || b.state === 'rubbled') continue;
     if (wp.buildingId === b.id) continue;
-    const pad = unit.isVehicle ? 3.6 : 2.0;
-    if (isInsideBuilding(b, nx, nz, pad)) {
-      const pushed = pushOutOfBuilding(b, nx, nz, pad + 0.001);
+    const reach = (b.width + b.depth) * 0.5 + bPad;
+    if (Math.abs(nx - b.x) > reach || Math.abs(nz - b.z) > reach) continue;
+    if (isInsideBuilding(b, nx, nz, bPad)) {
+      const pushed = pushOutOfBuilding(b, nx, nz, bPad + 0.001);
       nx = pushed.x;
       nz = pushed.z;
     }
@@ -5819,6 +6164,7 @@ export function stepGameState(state, commands = []) {
 
   // Resolve all formations against the same fresh spotting picture before
   // anyone fires. Even a halted or pinned team gets one update per tick.
+  stateCoverMeta.set(state, computeCoverMeta(state));
   for (const u of state.units) if (u.alive && !u.carrierId) evaluateUnitCover(state, u);
 
   for (let i = 0; i < state.units.length; i++) {
@@ -6003,6 +6349,7 @@ export function createReplayRecorder(initialOpts = {}) {
     mapId, ruleset: RULESET_VERSION,
     ...fordRules(initialOpts),
     ...combatRules(initialOpts),
+    ...(initialOpts.movementVersion >= 2 ? { movementVersion: initialOpts.movementVersion } : {}),
     ...(isAxle ? {axleVersion:2} : {}),
     seed: (initialOpts.seed ?? 2026) >>> 0,
     playerFaction: initialOpts.playerFaction || 'orelia',

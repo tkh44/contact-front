@@ -62,10 +62,13 @@ function makeCrossing(id, name, x, z, length, width, yawDeg, deckY, kind, footOn
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const hl = length * 0.5, hw = width * 0.5;
   const reach = hl + 8;
+  const boundX = Math.abs(c) * hl + Math.abs(s) * hw;
+  const boundZ = Math.abs(s) * hl + Math.abs(c) * hw;
   return Object.freeze({
     id, name, kind, footOnly, x, z, length, width, yaw, yawDeg, deckY,
     ...(kind === 'ford' ? { fordY: deckY } : {}),
     cos: c, sin: s, halfLength: hl, halfWidth: hw,
+    boundX, boundZ,
     entryA: Object.freeze({ x: x - c * reach, z: z - s * reach }),
     entryB: Object.freeze({ x: x + c * reach, z: z + s * reach })
   });
@@ -511,8 +514,32 @@ export function riverHalfWidth(x) {
   return last.halfWidth;
 }
 
+// Zero-allocation river distance minus halfWidth (negative inside channel, positive on dry bank)
+export function riverMargin(x, z) {
+  let bestD2 = Infinity;
+  let halfWidth = 9.5;
+  for (let i = 1; i < riverPolyline.length; i++) {
+    const a = riverPolyline[i - 1], b = riverPolyline[i];
+    const vx = b.x - a.x, vz = b.z - a.z;
+    const lenSq = vx * vx + vz * vz;
+    let t = ((x - a.x) * vx + (z - a.z) * vz) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const dx = x - (a.x + vx * t);
+    const dz = z - (a.z + vz * t);
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      halfWidth = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
+    }
+  }
+  return Math.sqrt(bestD2) - halfWidth;
+}
+
 export function pointInCrossing(c, x, z, padLen = 0, padWid = 0) {
   const dx = x - c.x, dz = z - c.z;
+  const maxPad = padLen > padWid ? padLen : padWid;
+  if (Math.abs(dx) > c.boundX + maxPad || Math.abs(dz) > c.boundZ + maxPad) return false;
   const along = dx * c.cos + dz * c.sin;
   const across = -dx * c.sin + dz * c.cos;
   return Math.abs(along) <= c.halfLength + padLen && Math.abs(across) <= c.halfWidth + padWid;
@@ -703,13 +730,18 @@ function computeElevation(x, z) {
   return h;
 }
 
-// Lazy 2 m rasterized elevation, slope & terrain-type lookup (zero cost on non-Laurel-Gate maps; ~10x faster sim)
+// Lazy 2 m rasterized elevation, slope, terrain-type & 3-state mobility traversability mask
 const GRID_CELL = 2;
 const GRID_COLS = 960 / GRID_CELL + 1; // 481
 const GRID_ROWS = 640 / GRID_CELL + 1; // 321
+const MASK_COLS = 960 / GRID_CELL;     // 480
+const MASK_ROWS = 640 / GRID_CELL;     // 320
 let elevGrid = null;
 let slopeGrid = null;
 let terrainGrid = null;
+// 2 bits per mobility class (0=infantry, 1=wheeled, 2=tracked, 3=amphibious):
+// 0 = guaranteed impassable, 1 = guaranteed passable, 2 = boundary (exact analytic check)
+let traversabilityMask = null;
 
 const TERRAIN_NAMES = Object.freeze([
   'field', 'asphalt', 'cobblestone', 'urban', 'forest', 'bridge', 'footbridge', 'ford', 'cliff', 'water', 'trail', 'mud_road'
@@ -777,9 +809,106 @@ function ensureGrids() {
       const s = Math.hypot(dhx, dhz);
       const idx = row * GRID_COLS + col;
       slopeGrid[idx] = s;
-      terrainGrid[idx] = computeTerrainCode(x, z, s);
+      // Bit 0x80: within 2.5 m of any crossing (exact crossingAt needed).
+      // Bit 0x40: guaranteed far from river & crossings (riverMargin > 4.0, dry land).
+      // Bit 0x20: guaranteed deep inside river channel & away from crossings (riverMargin < -1.0).
+      const code = computeTerrainCode(x, z, s);
+      const nearCross = crossingAt(x, z, null, 2.5, 2.5);
+      let flags = nearCross ? 0x80 : 0;
+      if (!nearCross) {
+        const rm = riverMargin(x, z);
+        if (rm > 4.0) flags |= 0x40;
+        else if (rm < -1.0) flags |= 0x20;
+      }
+      terrainGrid[idx] = code | flags;
     }
   }
+  bakeTraversabilityMask();
+}
+
+function bakeTraversabilityMask() {
+  traversabilityMask = new Uint8Array(MASK_COLS * MASK_ROWS);
+  // Precompute river margin at cell centers only when needed; cell [x0,x0+2) x [z0,z0+2) has center (x0+1, z0+1).
+  const BLOCKED_WHEELED = (1 << 4) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9);
+  const BLOCKED_TRACKED = (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9);
+  const BLOCKED_AMPHIB  = (1 << 6) | (1 << 8) | (1 << 9);
+  const ALL_BOUNDARY = 2 | (2 << 2) | (2 << 4) | (2 << 6);
+
+  for (let row = 0; row < MASK_ROWS; row++) {
+    const z0 = -320 + row * GRID_CELL;
+    const cz = z0 + 1;
+    const rMin = row > 0 ? row - 1 : 0;
+    const rMax = row + 2 < GRID_ROWS ? row + 2 : GRID_ROWS - 1;
+    for (let col = 0; col < MASK_COLS; col++) {
+      const x0 = -480 + col * GRID_CELL;
+      const cx = x0 + 1;
+      const outIdx = row * MASK_COLS + col;
+
+      if (crossingAt(cx, cz, null, 3.5, 3.5)) {
+        traversabilityMask[outIdx] = ALL_BOUNDARY;
+        continue;
+      }
+      const rm = riverMargin(cx, cz);
+      if (rm < -0.1) {
+        traversabilityMask[outIdx] = 0; // Guaranteed deep river for all 4 classes
+        continue;
+      }
+      if (rm <= 3.1 || (x0 + 2 > 380 && campBlocked(cx, cz, 4.5))) {
+        traversabilityMask[outIdx] = ALL_BOUNDARY;
+        continue;
+      }
+
+      const cMin = col > 0 ? col - 1 : 0;
+      const cMax = col + 2 < GRID_COLS ? col + 2 : GRID_COLS - 1;
+      let terrMask = 0;
+      let terrMask2x2 = 0;
+      let maxSlope = 0;
+      let minSlope2x2 = Infinity;
+      for (let r = rMin; r <= rMax; r++) {
+        const base = r * GRID_COLS;
+        const in2r = r >= row && r <= row + 1;
+        for (let c = cMin; c <= cMax; c++) {
+          const idx = base + c;
+          const bit = 1 << (terrainGrid[idx] & 0x1f);
+          terrMask |= bit;
+          const sl = slopeGrid[idx];
+          if (sl > maxSlope) maxSlope = sl;
+          if (in2r && c >= col && c <= col + 1) {
+            terrMask2x2 |= bit;
+            if (sl < minSlope2x2) minSlope2x2 = sl;
+          }
+        }
+      }
+
+      // 0: infantry
+      const mInf = ((terrMask & (1 << 9)) === 0 && maxSlope <= 0.72) ? 1
+        : (minSlope2x2 > 0.75 ? 0 : 2);
+      // 1: wheeled
+      const mWhl = ((terrMask & BLOCKED_WHEELED) === 0 && ((terrMask & (1 << 10)) === 0 || maxSlope <= 0.13)) ? 1
+        : ((terrMask2x2 & ~BLOCKED_WHEELED) === 0 ? 0 : 2);
+      // 2: tracked
+      const mTrk = (terrMask & BLOCKED_TRACKED) === 0 ? 1
+        : ((terrMask2x2 & ~BLOCKED_TRACKED) === 0 ? 0 : 2);
+      // 3: amphibious
+      const mAmp = (terrMask & BLOCKED_AMPHIB) === 0 ? 1
+        : ((terrMask2x2 & ~BLOCKED_AMPHIB) === 0 ? 0 : 2);
+
+      traversabilityMask[outIdx] = mInf | (mWhl << 2) | (mTrk << 4) | (mAmp << 6);
+    }
+  }
+}
+
+export function getTraversabilityMask() {
+  ensureGrids();
+  return traversabilityMask;
+}
+
+// Fast O(1) 2 m traversability lookup: 0 = impassable, 1 = passable, 2 = boundary (exact check required)
+export function traversabilityHint(x, z, mobShift) {
+  const col = ((x + 480) * 0.5) | 0;
+  const row = ((z + 320) * 0.5) | 0;
+  if (x < -480 || z < -320 || col < 0 || col >= MASK_COLS || row < 0 || row >= MASK_ROWS) return 2;
+  return (traversabilityMask[row * MASK_COLS + col] >> mobShift) & 3;
 }
 
 function sampleGridBilinear(grid, x, z) {
@@ -804,17 +933,32 @@ export function slopeAt(x, z) {
   return sampleGridBilinear(slopeGrid, x, z);
 }
 
-// Fast O(1) terrain type lookup (exact analytic crossing check for narrow footbridge precision)
+// Fast O(1) river zone check: 1 = guaranteed dry (>1.5 m from river, no crossing),
+// 0 = guaranteed deep river (no crossing), 2 = near riverbank/crossing (exact check needed).
+export function riverZoneHint(x, z) {
+  ensureGrids();
+  if (x < -480 || x > 480 || z < -320 || z > 320) return 2;
+  const col = Math.round((x + 480) * 0.5);
+  const row = Math.round((z + 320) * 0.5);
+  const raw = terrainGrid[row * GRID_COLS + col];
+  if (raw & 0x40) return 1;
+  if (raw & 0x20) return 0;
+  return 2;
+}
+
+// Fast O(1) terrain type lookup (exact analytic crossing check only on cells near crossings)
 export function terrainTypeAt(x, z) {
   ensureGrids();
-  const c = crossingAt(x, z);
-  if (c) {
-    if (c.kind === 'bridge') return 'bridge';
-    if (c.footOnly) return 'footbridge';
-    const r = sampleRiver(x, z);
-    if (r.dist <= r.halfWidth + 5) return 'ford';
-  }
   const col = Math.max(0, Math.min(GRID_COLS - 1, Math.round((x + 480) / GRID_CELL)));
   const row = Math.max(0, Math.min(GRID_ROWS - 1, Math.round((z + 320) / GRID_CELL)));
-  return TERRAIN_NAMES[terrainGrid[row * GRID_COLS + col]];
+  const raw = terrainGrid[row * GRID_COLS + col];
+  if (raw & 0x80) {
+    const c = crossingAt(x, z);
+    if (c) {
+      if (c.kind === 'bridge') return 'bridge';
+      if (c.footOnly) return 'footbridge';
+      if (riverMargin(x, z) <= 5) return 'ford';
+    }
+  }
+  return TERRAIN_NAMES[raw & 0x1f];
 }
