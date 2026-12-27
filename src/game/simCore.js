@@ -1,3 +1,4 @@
+import { RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
@@ -13,7 +14,7 @@ export { isInsideBuilding };
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 export { buildingCondition, buildingDamageStage, buildingProtection };
 import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
-import { garrisonSites, garrisonSite, isPostId, canEnter, watching, GARRISON_CAPACITY } from './garrison.js';
+import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
@@ -199,8 +200,8 @@ export const UNIT_CATALOG = Object.freeze({
       faction: 'orelia',
       name: 'OTF Officer + Recon Drone (4-man)',
       shortName: 'OTF Command',
-      role: 'Officer Aura + Quad-Drone',
-      weapons: '55m Morale Aura + Recon Drone',
+      role: 'Faster morale and suppression recovery · Drone spotting',
+      weapons: 'Carbines + automatic recon drone',
       category: 'infantry',
       isVehicle: false,
       modelKey: 'officer_drone',
@@ -412,8 +413,8 @@ export const UNIT_CATALOG = Object.freeze({
       faction: 'severia',
       name: 'Guards Officer + Quad-Drone (4-man)',
       shortName: 'SGA Command',
-      role: 'Officer Aura + Quad-Drone',
-      weapons: '55m Morale Aura + Recon Drone',
+      role: 'Faster morale and suppression recovery · Drone spotting',
+      weapons: 'Carbines + automatic recon drone',
       category: 'infantry',
       isVehicle: false,
       modelKey: 'officer_drone',
@@ -882,8 +883,8 @@ function rally(state, officer) {
   // while paused. The simulation clock controls readiness, even on replay.
   state.factions[officer.faction].rallyReadyTick = state.tick + RALLY_COOLDOWN_SECONDS * SIM_TICK_RATE;
   for (const u of targets) {
-    u.suppression = Math.max(0, u.suppression - 45);
-    u.morale = Math.max(u.morale, Math.min(u.baseMorale, u.morale + 18));
+    u.suppression = Math.max(0, u.suppression - RALLY_RELIEF);
+    u.morale = Math.max(u.morale, Math.min(u.baseMorale, u.morale + RALLY_MORALE));
   }
   state.events.push({type:'RALLY', faction:officer.faction, unitId:officer.id,
     unitIds:targets.map(u => u.id), x:officer.x, z:officer.z});
@@ -1262,7 +1263,10 @@ function fordRules(opts) {
 // Earlier ruleset 3 tapes record the same F order with lower pressure against
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
-  return {combatVersion: opts.combatVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2)};
+  return {
+    combatVersion: opts.combatVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
+    garrisonVersion: opts.garrisonVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2)
+  };
 }
 
 export function createGameState(opts = {}) {
@@ -1762,6 +1766,7 @@ function ungarrisonUnit(state, unit) {
   }
   unit.garrisonBuildingId = unit.garrisonedBuildingId = null;
   unit.windowYaw = null;
+  unit.windowPorts = null;
   unit.y = getElevationAt(unit.x, unit.z,state);
 }
 
@@ -3148,10 +3153,16 @@ function refreshOfficerAuras(state) {
 }
 
 function hasLineOfSight(state, viewer, target) {
-  if (!watching(viewer, target)) return false;
+  if (!canWatch(state,viewer,target)) return false;
   const dist = dist2D(viewer.x, viewer.z, target.x, target.z);
   let maxSight = viewer.sightRange || 190;
-  if (viewer.garrisonBuildingId && !isPostId(viewer.garrisonBuildingId)) maxSight += 35;
+  if (viewer.garrisonBuildingId) {
+    if (watching(viewer,target)) {
+      if (!isPostId(viewer.garrisonBuildingId)) maxSight += 35;
+    } else if (!target.firingRevealTicks && viewer.recentAttackerId!==target.id) {
+      maxSight=Math.min(maxSight,flankSight(garrisonSite(state,viewer.garrisonBuildingId)));
+    }
+  }
 
   // A muzzle flash reveals the shooter more readily, but it cannot remove
   // the trees or masonry shielding the squad. Spotters get a modest advantage.
@@ -3186,7 +3197,8 @@ export function shotBlockPoint(state, viewer, target) {
   const hit = { t:Infinity };
   const reason = shotObstruction(state,viewer,target,hit);
   if (!reason) return null;
-  return { reason, t:hit.t, x:viewer.x+(target.x-viewer.x)*hit.t, z:viewer.z+(target.z-viewer.z)*hit.t };
+  const origin=hit.port || viewer;
+  return {reason,t:hit.t,x:origin.x+(target.x-origin.x)*hit.t,z:origin.z+(target.z-origin.z)*hit.t};
 }
 
 export function sampleDeployLosArc(state, originX, originZ, centerYaw, range = 200,
@@ -3223,6 +3235,19 @@ export function sampleDeployLosArc(state, originX, originZ, centerYaw, range = 2
 }
 
 function shotObstruction(state, viewer, target, hit = null) {
+  const blocked=rayObstruction(state,viewer,target,hit);
+  if (blocked || !viewer.garrisonBuildingId || !(state.garrisonVersion>=2)) return blocked;
+  // The building center and the actual opening must both see out. A shifted
+  // muzzle cannot peek around a wall or past haze that concealed the squad.
+  const port=firingPort(garrisonSite(state,viewer.garrisonBuildingId),target);
+  if (!port) return null;
+  port.y=viewer.y;
+  port.garrisonBuildingId=viewer.garrisonBuildingId;
+  if (hit) hit.port=port;
+  return rayObstruction(state,port,target,hit);
+}
+
+function rayObstruction(state, viewer, target, hit) {
   const dx = target.x - viewer.x, dz = target.z - viewer.z;
   const rayLengthSq = dx * dx + dz * dz || 1;
   const sample = hit && {};
@@ -3339,7 +3364,7 @@ function updateMoraleAndStamina(state, unit) {
   if (unit.atgmCooldown > 0) unit.atgmCooldown = Math.max(0, unit.atgmCooldown - SIM_DT);
   if (unit.smokeCooldown > 0) unit.smokeCooldown = Math.max(0, unit.smokeCooldown - SIM_DT);
 
-  const auraMult = unit.inOfficerAura ? 1.35 : 1.0;
+  const auraMult = unit.inOfficerAura ? 1 + RECOVERY_BONUS/100 : 1;
   const coverCalm = 1.0 + unit.cover * 0.45;
 
   // Home-Soil Grit trait for Orelia inside friendly VLs (+12% rout resistance / calm)
@@ -3619,7 +3644,7 @@ export function screenedVehicle(state,vehicle,side,preview=true) {
     u.ammo>0 && !u.holdFire && u.order!=='SNEAK' && !u.abandoned &&
     !['Pinned','Cowering','Routed','Panicked'].includes(u.moraleState) &&
     (!preview || hasContact(side,u)) && dist2D(u.x,u.z,vehicle.x,vehicle.z)<=22 &&
-    watching(u,vehicle) && hasClearShot(state,u,vehicle));
+    canWatch(state,u,vehicle) && hasClearShot(state,u,vehicle));
 }
 
 function closeAssault(state,u,wp) {
@@ -4470,7 +4495,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
 
   for (let i = 0; i < state.units.length; i++) {
     const foe = state.units[i];
-    if (!foe.alive || foe.faction !== enemyFaction || !isSpotted(foe) || !watching(unit,foe)) continue;
+    if (!foe.alive || foe.faction !== enemyFaction || !isSpotted(foe) || !canWatch(state,unit,foe)) continue;
     const d = dist2D(unit.x, unit.z, foe.x, foe.z);
     if (!canEngage(state, unit, foe, d)) continue;
 
@@ -4505,6 +4530,36 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
   }
 
   return best;
+}
+
+// Build a fresh set of occupied ports from this tick's contacts before either
+// team takes its seats. Do not retain references to enemies across fog changes.
+function assignWindowFire(state,unit) {
+  unit.windowPorts=null;
+  if (unit.holdFire || unit.stunnedTicks || unit.moraleState==='Routed' || unit.moraleState==='Panicked') return;
+  const b=garrisonSite(state,unit.garrisonBuildingId);
+  if (!b || b.kind==='fob') return;
+  const fire=unit.fireOrder;
+  const main=fire ? fire.targetUnitId ? state.units.find(t=>t.id===fire.targetUnitId && hasContact(unit.faction,t)) : fire
+    : selectTargetForUnit(state,unit);
+  if (!main || (fire && fireSolution(state,unit,main).reason)) return;
+  const port=firingPort(b,main);
+  if (!port) return;
+  unit.windowPorts=[{...port,targetId:main.id}];
+  // Split only genuine rifle sections with both files still fighting.
+  // An explicit focus, a single crew weapon or an anti-armor shot takes priority.
+  if (fire || unit.targetUnitId || main.isVehicle || !getUnitDefinition(unit.typeId).fireteams ||
+      unit.aliveCount<4 || unit.assaultSupport) return;
+  const alternate=[];
+  for (const foe of state.units) {
+    if (foe===main || foe.isVehicle || !hasContact(unit.faction,foe)) continue;
+    const p=firingPort(b,foe);
+    if (!p || p.side===port.side || !canEngage(state,unit,foe)) continue;
+    const distance=dist2D(unit.x,unit.z,foe.x,foe.z);
+    if (!alternate[p.side] || distance<alternate[p.side].distance)
+      alternate[p.side]={...p,targetId:foe.id,distance};
+  }
+  for (const other of alternate) if (other) unit.windowPorts.push(other);
 }
 
 function suppressArea(state, unit, point, damage, suppression) {
@@ -4843,20 +4898,32 @@ function updateUnitCombat(state, unit) {
     return;
   }
 
+  // Keep the primary aim lock while the second file takes its regular turn.
+  // Never synthesize a second burst or bypass the shared ammunition budget.
+  const lanes=unit.windowPorts;
+  if (lanes?.length>1 && lanes[0].targetId===target.id && !unit.fireOrder && !unit.targetUnitId) {
+    const lane=lanes[(unit.sectionBursts || 0)%lanes.length];
+    const other=state.units.find(t=>t.id===lane.targetId);
+    if (other && hasContact(unit.faction,other) && canEngage(state,unit,other)) target=other;
+  }
+  // An earlier unit can remove our first target during this same tick.
+  const port=lanes?.find(p=>p.targetId===target.id) ??
+    (unit.garrisonBuildingId && state.garrisonVersion>=2 ? firingPort(garrisonSite(state,unit.garrisonBuildingId),target) : null);
   const aimYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
   const dist = dist2D(unit.x, unit.z, target.x, target.z);
 
   if (unit.garrisonBuildingId && unit.fireOrder) unit.windowYaw = aimYaw;
   // An automatic contact takes time to acquire. Player-designated fire
   // still respects the weapon's traverse, reload and ammunition.
-  if (target.id && previous !== target.id) {
+  if (target.id && previous !== unit.autoTargetId) {
     const delay = unit.recentAttackerId===target.id ? .28 :
       !unit.isVehicle && dist<35 ? .23+dist/140 : .45 + Math.min(2.1, dist / 120);
     // Swinging a braced gun or switching rooms takes time. Deliberate Fire
     // still overrides automatic acquisition, including a sentry turned by hand.
     const turn = dist <= 21 && !target.isVehicle && behindWatch(unit,target)
       ? unit.crewWeapon === 'mg' ? 2 : unit.garrisonBuildingId ? 1.15 : 0 : 0;
-    unit.aimReadyTick = state.tick + Math.ceil((delay + turn) * SIM_TICK_RATE);
+    const shift = port && !watching(unit,target) ? (unit.crewWeapon==='mg' ? 1.5 : .45) : 0;
+    unit.aimReadyTick = state.tick + Math.ceil((delay + turn + shift) * SIM_TICK_RATE);
   }
   if (unit.isVehicle) {
     unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT);
@@ -4919,9 +4986,9 @@ function updateUnitCombat(state, unit) {
 
     const projId = `proj_${state.nextEntityId++}`;
     const speed = 78; // Guided ATGM flight (~3s across 230m river sightline so player sees smoke trail!)
-    const dx = target.x - unit.x;
+    const dx = target.x - (port?.x ?? unit.x);
     const dy = targetY - muzzleY;
-    const dz = target.z - unit.z;
+    const dz = target.z - (port?.z ?? unit.z);
     const len = Math.hypot(dx, dy, dz) || 1;
 
     state.projectiles.push({
@@ -4930,9 +4997,9 @@ function updateUnitCombat(state, unit) {
       faction: unit.faction,
       attackerId: unit.id,
       targetUnitId: target.id,
-      x: unit.x + Math.sin(aimYaw) * 1.8,
+      x: port?.x ?? unit.x + Math.sin(aimYaw) * 1.8,
       y: muzzleY,
-      z: unit.z + Math.cos(aimYaw) * 1.8,
+      z: port?.z ?? unit.z + Math.cos(aimYaw) * 1.8,
       vx: (dx / len) * speed,
       vy: (dy / len) * speed,
       vz: (dz / len) * speed,
@@ -4950,9 +5017,9 @@ function updateUnitCombat(state, unit) {
       unitId: unit.id,
       targetUnitId: target.id,
       projectileId: projId,
-      fromX: unit.x,
+      fromX: port?.x ?? unit.x,
       fromY: muzzleY,
-      fromZ: unit.z,
+      fromZ: port?.z ?? unit.z,
       toX: target.x,
       toY: targetY,
       toZ: target.z
@@ -4995,9 +5062,9 @@ function updateUnitCombat(state, unit) {
       unitId: unit.id,
       faction: unit.faction,
       weaponKind: 'thermobaric',
-      x: unit.x,
+      x: port?.x ?? unit.x,
       y: muzzleY,
-      z: unit.z,
+      z: port?.z ?? unit.z,
       yaw: aimYaw,
       intensity: 1.25
     });
@@ -5006,9 +5073,9 @@ function updateUnitCombat(state, unit) {
       faction: unit.faction,
       unitId: unit.id,
       weaponKind: 'cannon_125mm',
-      fromX: unit.x,
+      fromX: port?.x ?? unit.x,
       fromY: muzzleY,
-      fromZ: unit.z,
+      fromZ: port?.z ?? unit.z,
       toX: ix,
       toY: targetY,
       toZ: iz,
@@ -5198,9 +5265,9 @@ function updateUnitCombat(state, unit) {
         unitId: unit.id,
         faction: unit.faction,
         weaponKind: 'atgm',
-        x: unit.x,
+        x: port?.x ?? unit.x,
         y: muzzleY,
-        z: unit.z,
+        z: port?.z ?? unit.z,
         yaw: aimYaw,
         intensity: 0.95
       });
@@ -5209,9 +5276,9 @@ function updateUnitCombat(state, unit) {
         faction: unit.faction,
         unitId: unit.id,
         weaponKind: 'cannon_125mm',
-        fromX: unit.x,
+        fromX: port?.x ?? unit.x,
         fromY: muzzleY,
-        fromZ: unit.z,
+        fromZ: port?.z ?? unit.z,
         toX: target.x,
         toY: targetY,
         toZ: target.z,
@@ -5256,8 +5323,8 @@ function updateUnitCombat(state, unit) {
   const gunners = unit.variant === 'support' ? liveSoldiers.filter(s => s.role === 'mg') : [];
   const shooters = gunners.length ? gunners : liveSoldiers;
   const shooter = burst?.shooter ?? shooters[state.tick % shooters.length];
-  const sx = shooter?.worldX ?? unit.x;
-  const sz = shooter?.worldZ ?? unit.z;
+  const sx = port?.x ?? shooter?.worldX ?? unit.x;
+  const sz = port?.z ?? shooter?.worldZ ?? unit.z;
 
   const hit = nextRand(state) < Math.min(0.85, 0.58 * accMod * rangeFalloff);
   const spread = target.area ? 14 : 3.4;
@@ -5682,6 +5749,9 @@ export function stepGameState(state, commands = []) {
   for (const u of state.units) if (u.carrierId) syncPassenger(state, u, resolveUnit(state, u.carrierId));
   refreshSpotting(state);
   for (const u of state.units) if (u.alive && u.autoDeploy) updateDeployment(state,u);
+
+  if (state.garrisonVersion>=2) for (const u of state.units)
+    if (u.alive && u.garrisonBuildingId) assignWindowFire(state,u);
 
   // Resolve all formations against the same fresh spotting picture before
   // anyone fires. Even a halted or pinned team gets one update per tick.

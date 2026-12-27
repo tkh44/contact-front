@@ -74,12 +74,23 @@ test('a critical casemate holds a panicked team until the roof actually gives wa
 
 test('100 mm and 122 mm direct-fire guns can break a bunker with HE',()=>{
   for(const [type,rounds] of [['at_gun',6],['field_gun',3]]){
-    const {run,b}=exercise(type);
+    const {run,b,d}=exercise(type);
+    // Isolate the HE-to-concrete test. An armed MG can now spot the exposed
+    // gun at this flank angle and end the engagement before the sixth round.
+    d.ammo=0;
     const hits=run(700);
     assert.equal(hits.length,rounds);
     assert.equal(b.hp,0);
     assert.ok(hits.every(e=>e.kind==='gun_he'));
   }
+});
+
+test('the live MG in East Knob can return fire against the same exposed flanking gun',()=>{
+  const {a,b,d,run}=exercise('at_gun');
+  const ammo=d.ammo;
+  const impacts=run(700);
+  assert.ok(impacts.length>0 && impacts.length<6 && b.hp>0);
+  assert.ok(d.ammo<ammo && a.hp<a.maxHp && a.suppression>=58);
 });
 
 test('mortars chip concrete, smoke leaves it intact and 82 mm does more damage than 60 mm',()=>{

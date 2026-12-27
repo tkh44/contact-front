@@ -104,8 +104,9 @@ async function runHeadlessSuite(battleCount = 100) {
       (side!=='orelia' || catalog.some(u=>u.id==='otf_ifv' && u.seats===8)), side+' mechanized transport options missing');
   }
 
-  function runSingleBattle(seed, recordReplay = false) {
+  function runSingleBattle(seed, recordReplay = false, rules = {}) {
     const initOpts = {
+      ...rules,
       seed,
       playerFaction: 'orelia',
       budget: simMod.FORCE_BUDGET,
@@ -223,6 +224,16 @@ async function runHeadlessSuite(battleCount = 100) {
         replayHash === runA.replayJson.finalHash,
         `Replay playback hash mismatch: ${replayHash} vs ${runA.replayJson.finalHash}`
       );
+      if (scenMod.mapId === 'siversk') {
+        // Occupants can now switch windows automatically. Keep the previous
+        // game available to tapes recorded before the garrison version flag.
+        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1});
+        delete legacy.replayJson.initialOpts.garrisonVersion;
+        const previous = stepReplayPlayback(legacy.replayJson,legacy.state.tick);
+        assert(legacy.hash==='0xC0F4F4D9' && computeStateHash(previous)===legacy.hash,
+          `Legacy Siversk garrison replay changed: ${legacy.hash}`);
+        assert(runA.hash==='0x4E28EECF', `Siversk perimeter watch changed: ${runA.hash}`);
+      }
       var sampleReplayBytes = replayBytes;
       var sampleDeterministicHash = runA.hash;
     }

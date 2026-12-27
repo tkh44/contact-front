@@ -1,5 +1,5 @@
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
-import { buildSiverskCrossings } from './siverskCrossings.js';
+import { buildSiverskCrossings, buildTrestleFallback } from './siverskCrossings.js';
 import { buildLaurelCamp } from './laurelCamp.js';
 import { buildRoadSpan } from './laurelBridges.js';
 import { buildAppleRows } from './laurelOrchard.js';
@@ -166,7 +166,7 @@ function syncSoldierPose(rig, rec, m, alive, initial, paused) {
   // Repeated paused syncs must preserve the current stride, aim and recoil.
   if (!initial && !(paused && changed)) return;
   const previous = rig.currentClip;
-  updateSoldierRig(rig, { stance, speed: 0, firing: false, pinned, alive, aimYaw: 0, dt: 0, inBuilding:rec.inBuilding });
+  updateSoldierRig(rig, { stance, speed: 0, firing: false, pinned, alive, aimYaw: 0, dt: 0, resample: true, inBuilding:rec.inBuilding });
   // A zero-delta mixer cannot advance a fade. Sample the requested first frame.
   if (alive && (previous !== rig.currentClip || (initial && m.station != null))) {
     rig.mixer.stopAllAction();
@@ -190,14 +190,17 @@ function launcherMuzzle(shooter) {
 
 function firingSoldierIndex(rec, event, x, z) {
   const soldiers = rec.unitData.soldiers;
+  // A burst can alternate among more openings than there are fireteams.
+  // Recoil belongs to a soldier on that wall, even after roster losses.
+  const atPort = rec.inBuilding && rec.unitData.windowPorts?.length && event.type==='MUZZLE_FLASH';
   let best = -1, nearest = Infinity, foundMG = false;
   for (let i = 0; i < rec.soldierRigs.length; i++) {
     const soldier = soldiers?.[i];
     const rig = rec.soldierRigs[i];
     if (soldier?.alive === false || !rig.root.visible) continue;
-    if (i === event.soldierIndex) return i;
+    if (i === event.soldierIndex && !atPort) return i;
     if (rig.launcher?.visible || rig.visualRole === 'crew') continue;
-    const mg = event.weaponKind === 'mg' && rig.role === 'mg';
+    const mg = !atPort && event.weaponKind === 'mg' && rig.role === 'mg';
     if (foundMG && !mg) continue;
     const wx = soldier?.worldX ?? rec.root.position.x + rig.root.position.x;
     const wz = soldier?.worldZ ?? rec.root.position.z + rig.root.position.z;
@@ -1674,6 +1677,15 @@ export class BattleRenderer {
             colAsphalt = mix(colAsphalt,shoulder,.74*chips);
             colCobble = mix(colCobble,shoulder,.67*chips);
             colCobble *= 1.-.15*tarPatch-.2*pothole;
+            // The ford access lane parallels the railway. Vary the wheel
+            // paths and fill in its shoulders so it reads as a dirt road.
+            float fordLane = (1.-smoothstep(7.,12.,abs(wp.x+312.))) *
+              smoothstep(32.,47.,abs(wp.y));
+            float fordWheel = abs(abs(wp.x+312.+.94*wear+.43*sin(wp.y*.153))-1.88);
+            float churn = (1.-smoothstep(.15,.94,fordWheel))*(.15+.55*damaged);
+            rut = mix(rut,churn,fordLane);
+            vec3 earth = mix(texMud*1.32,vec3(.176,.127,.078)*grain,.44+.24*wear);
+            colMud = mix(colMud,earth*(1.-.32*churn+.28*wear),fordLane);
             colMud = mix(colMud,meadow*grain*.77,
               (1.-smoothstep(.05,.27,roadDist.z))*smoothstep(.33,.71,macroN+.42*wear)*.76);
             // Compacted, dusty aprons carry the gate tracks into paved lots.
@@ -2551,6 +2563,10 @@ export class BattleRenderer {
         cutaway2: interior(b),
         rubbled: ruin
       };
+    } else if (b.kind === 'trestle') {
+      const span = new THREE.Group();
+      buildTrestleFallback(span);
+      rec.variants = { intact:this._privateModel(span), cutaway2:new THREE.Group(), rubbled:ruin };
     } else if (b.kind === 'gateway') {
       const archFb = this._buildProceduralBuilding('gateway', localW, localH, localD, 'intact');
       rec.variants = {
@@ -2675,12 +2691,15 @@ export class BattleRenderer {
           const bw = Math.max(1, box.max.x - box.min.x);
           const bh = Math.max(1, box.max.y - box.min.y);
           const bd = Math.max(1, box.max.z - box.min.z);
+          // The railhead sits at +1.90 m, above a riverbed at -2.20.
+          // Keep the simulation's full cover volume independent of the art.
+          const modelH = b.kind === 'trestle' ? 4.1 : localH;
           clone.position.set(
             -((box.min.x + box.max.x) * 0.5) * (localW / bw),
-            -box.min.y * (localH / bh),
+            -box.min.y * (modelH / bh),
             -((box.min.z + box.max.z) * 0.5) * (localD / bd)
           );
-          clone.scale.set(localW / bw, localH / bh, localD / bd);
+          clone.scale.set(localW / bw, modelH / bh, localD / bd);
 
           const wrap = new THREE.Group();
           wrap.add(clone);
@@ -2777,24 +2796,6 @@ export class BattleRenderer {
         win.position.set(i * 2.9, 2.1, d * 0.5 + 0.04);
         g.add(win);
       }
-      return this._privateModel(g);
-    }
-
-    if (kind === 'trestle') {
-      const rustMat = new THREE.MeshStandardMaterial({ color: 0x4b3b32, roughness: 0.78, metalness: 0.45 });
-      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5b55, roughness: 0.92, metalness: 0.05 });
-      for (const pz of [-22, -7, 9, 24]) {
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(5.5, 4.6, 3.2), stoneMat);
-        pier.position.set(0, 1.8, pz);
-        pier.castShadow = true;
-        pier.receiveShadow = true;
-        g.add(pier);
-      }
-      const girder = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.4, 26), rustMat);
-      girder.position.set(0, 2.8, -16);
-      girder.rotation.x = 0.16;
-      girder.castShadow = true;
-      g.add(girder);
       return this._privateModel(g);
     }
 
@@ -3696,7 +3697,7 @@ export class BattleRenderer {
       if (stage === 4) {
         desired = 'rubbled';
         this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD);
-      } else if (b.kind === 'gateway') {
+      } else if (b.kind === 'gateway' || b.kind === 'trestle') {
         desired = 'intact';
       } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || this._deployPreview?.buildingId === b.id ||
           units.some(u => u.alive !== false && !u.carrierId && (u.faction === this.playerFaction
@@ -3889,6 +3890,7 @@ export class BattleRenderer {
           } else rec.motion = null;
         }
         rec.root.position.copy(rec.targetPos);
+        rec.anchorVelocity?.set(0,0,0);
         rec.visualHullYaw = u.hullYaw ?? u.facingYaw ?? 0;
         rec.visualTurretYaw = u.turretYaw ?? rec.visualHullYaw;
         rec.initializedPos = true;
@@ -4585,6 +4587,19 @@ export class BattleRenderer {
     });
   }
 
+  _advanceInfantryAnchor(rec, dt) {
+    // Critically damp the 30 Hz position steps. Unlike position-only lerp,
+    // this retains velocity through the frames between simulation ticks.
+    const pos = rec.root.position;
+    const v = rec.anchorVelocity ??= new THREE.Vector3();
+    const rate = SIM_TICK_RATE;
+    const decay = Math.exp(-rate*dt);
+    const offset = (this._formationOffset ??= new THREE.Vector3()).subVectors(pos,rec.targetPos);
+    const c = (this._formationRate ??= new THREE.Vector3()).copy(v).addScaledVector(offset,rate);
+    pos.copy(rec.targetPos).addScaledVector(offset.addScaledVector(c,dt),decay);
+    v.addScaledVector(c,-rate*dt).multiplyScalar(decay);
+  }
+
   _animateFormation(rec, dt) {
     if (!rec.motion || !dt) return;
     const root = rec.root.position;
@@ -4635,11 +4650,16 @@ export class BattleRenderer {
       count++;
       const soldierCrawling = m.animStance === 'crawl' || crawling;
       const soldierMarching = m.animStance === 'walk' || m.animStance === 'sprint' || marching || boundingMove;
-      const speed = travel / Math.max(dt, 1e-4);
+      // Filter the clip decision only. Feed the mixer exact displacement,
+      // including the soldier's movement relative to the squad anchor.
+      const instantaneous = travel / Math.max(dt, 1e-4);
+      const previousSpeed = m.gaitSpeed ?? instantaneous;
+      const speed = rig ? previousSpeed + (instantaneous - previousSpeed) * (1 - Math.exp(-14*dt)) : instantaneous;
+      m.gaitSpeed = speed;
       const inStep = rig ? speed > .35 : (soldierMarching || soldierCrawling) && travel > .15 * dt;
       // Only standing, uncommitted soldiers watch a sector. Main weapon
       // orientation otherwise follows the actual movement, cover yaw, or attack.
-      const yaw = inStep ? Math.atan2(vx, vz) : m.facing;
+      const yaw = inStep && travel > .001 ? Math.atan2(vx, vz) : m.facing;
       const scanning = rec.scanning && (!rig || !m.hasCoverYaw) && m.gait < .01;
       const watch = rig ? 0 : watchSector(slot,m,i,this._elapsed || 0,scanning);
       const desired = yaw + watch;
@@ -4681,7 +4701,7 @@ export class BattleRenderer {
             weaponCheck = Math.sin(Math.PI*m.afterBurst/.72);
         }
         updateSoldierRig(rig, { stance:covering ? 'crouch_aim' : stance, speed, firing, pinned, alive:true,
-          aimYaw, dt, reloadProgress, pieceKick:u.weaponRecoil, inBuilding:rec.inBuilding,
+          aimYaw, dt, travel, stepOffset:(i*.381966+m.seed)%1, reloadProgress, pieceKick:u.weaponRecoil, inBuilding:rec.inBuilding,
           watchPhase:atStation ? m.watchPhase : null, lean, weaponCheck });
         continue;
       }
@@ -5932,6 +5952,13 @@ export class BattleRenderer {
               nearest = d;
               muzzle = kit.localToWorld(new THREE.Vector3(...kit.userData.muzzleTip));
             }
+          }
+          // The indoor rig can still be crossing the room as its squad
+          // changes sides. Show the flash and tracer at the checked opening,
+          // on the cutaway's visible floor, never through the opposite wall.
+          if (shooter?.inBuilding && shooter.unitData.windowPorts?.length &&
+              Number.isFinite(ev.x) && Number.isFinite(ev.z)) {
+            muzzle = new THREE.Vector3(ev.x, shooter.root.position.y + 1.12, ev.z);
           }
           if (muzzle) (muzzles ??= new Map()).set(ev.unitId,muzzle);
           const mx = muzzle?.x ?? ev.x ?? ev.fromX ?? 0;
@@ -7573,7 +7600,8 @@ export class BattleRenderer {
     const turretLerp = 1 - Math.exp(-12 * dt);
     for (const rec of this._unitRecords.values()) {
       if (!rec.root.visible) continue;
-      rec.root.position.lerp(rec.targetPos, unitLerp);
+      if (rec.isVehicle) rec.root.position.lerp(rec.targetPos, unitLerp);
+      else if (dt > 0) this._advanceInfantryAnchor(rec, dt);
       rec.visualHullYaw = lerpAngle(rec.visualHullYaw, rec.targetHullYaw, unitLerp);
       rec.visualTurretYaw = lerpAngle(rec.visualTurretYaw, rec.targetTurretYaw, turretLerp);
       if (!rec.isVehicle && dt > 0) this._animateFormation(rec, dt);

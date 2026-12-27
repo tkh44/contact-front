@@ -2,39 +2,109 @@ import { nearEarthwork } from './earthworks.js';
 import { parcels } from './farmland.js';
 import { isOrchard, isAxle, mapId } from './scenario.js';
 import { hedgeAt } from './hedges.js';
-import { nearRoad, yards } from './yardArt.js';
+import { nearRoad, weatheredPaint, yards } from './yardArt.js';
 
-// A short bonnet, narrow front wheels and a canvas sun roof distinguish
-// parked civilian tractors from the playable armoured vehicles at map scale.
-export function farmTractor(beam, paint) {
-  const steel = 0x494439, tire = 0x282722, cream = 0xb49e76;
-  beam(0,.83,0,.89,.48,3.86,steel);
-  beam(0,.48,-1.9,.26,.78,.22,steel);
-  beam(0,.3,-2.12,.23,.14,.67,steel);
-  beam(0,1.34,1.03,1.29,.94,2.33,paint);
-  beam(0,1.35,2.21,1.15,.75,.08,steel);
-  beam(0,.79,2.35,1.77,.2,.23,steel);
-  for (let i=0; i<6; i++) beam(0,1.08+i*.106,2.26,.91,.042,.04,0x84796a);
-  beam(.44,2.23,.65,.135,1.52,.135,steel,0,0,true);
-  beam(.44,2.98,.65,.25,.09,.26,steel,.24);
-  beam(0,1.42,-.9,.83,.18,.71,tire);
-  beam(0,1.73,-1.22,.83,.67,.15,tire,-.16);
-  beam(0,1.79,-.22,.45,.086,.45,steel,.49,0,true);
-  beam(0,1.49,-.09,.095,.62,.095,steel,-.45);
-  for (const s of [-1,1]) {
-    for (const [z,r,spacing,w] of [[-1.16,.93,1.08,.49],[1.53,.56,.97,.32]]) {
-      beam(s*spacing,r-.02,z,r*2,w,r*2,tire,0,Math.PI/2,true);
-      beam(s*(spacing+w/2),r-.02,z,r*1.18,.091,r*1.18,cream,0,Math.PI/2,true);
-      beam(s*(spacing+w/2+.06),r-.02,z,r*.59,.115,r*.59,paint,0,Math.PI/2,true);
+const sides = [-1,1];
+const steel = 0x45443e, soot = 0x292a27, rim = 0xb3a78c, rust = 0x875337;
+
+// The courtyard kit can instance only pipes and boxes. In the fields we
+// bake the same assembly with rolled sidewalls and directional tread.
+function wheel(beam, s, z, r, offset, width, hub, profile = null, drive = false) {
+  const x = s*offset, y = r+.024, lip = offset+width*.46;
+  const disc = (at, diameter, depth, color) => {
+    if (profile) profile.rim(s*at,y,z,diameter,depth,color,-s*Math.PI/2);
+    else beam(s*at,y,z,diameter,depth,diameter,color,0,Math.PI/2,true);
+  };
+  if (profile) profile.tire(x,y,z,r,width);
+  else disc(offset,1.88*r,width,soot);
+  const steps = drive ? 17 : 12;
+  for (let i=0; i<steps; i++) {
+    const a = i*2*Math.PI/steps;
+    if (drive && profile) {
+      for (const half of sides) profile.lug(x+half*width*.244,y,z,r,width,a,half);
+    } else {
+      beam(x,y+r*.951*Math.cos(a),z+r*.951*Math.sin(a),width*.89,r*.097,r*.21,
+        i%3 ? 0x393630 : 0x484135,a);
     }
-    beam(s*1.04,1.97,-1.14,.7,.13,1.66,paint);
-    beam(s*.78,1.06,-.19,.63,.11,.53,steel);
-    for (const z of [-1.69,-.06]) beam(s*.7,2.16,z,.085,1.97,.085,steel);
-    beam(s*.66,1.55,2.12,.235,.14,.235,cream,Math.PI/2,0,true);
-    beam(s*.67,1.17,-2.02,.28,.15,.105,0x963920);
   }
-  beam(0,3.18,-.88,1.91,.16,2.04,cream,.046);
-  beam(0,3.28,-.88,1.53,.08,1.66,paint,.046);
+  if (drive) disc(lip-.043,1.12*r,.087,0x786a52);
+  disc(lip,1.01*r,.065,rim);
+  if (drive) disc(lip+.024,.84*r,.032,0x706556);
+  disc(lip+.048,.64*r,.052,hub);
+  disc(lip+.095,.29*r,.09,steel);
+  if (drive) for (let i=0; i<6; i++) {
+    const a = Math.PI*i/3;
+    beam(s*(lip+.079),y+.221*Math.cos(a),z+.221*Math.sin(a),.04,.048,.048,rim,a);
+  }
+}
+
+export function farmTractor(beam, paint, profile = null) {
+  const trim = 0xc0aa7e, edge = 0x794633;
+  beam(0,.78,.1,.69,.38,3.88,steel);
+  beam(0,.91,-1.17,.34,2.1,.34,steel,0,Math.PI/2,true);
+  beam(0,.56,1.53,2.02,.16,.22,steel);
+  beam(0,.81,-1.4,.78,.67,.97,0x575046);
+  beam(0,.52,-2,.27,.16,.69,steel);
+  beam(0,.56,-2.2,.11,.3,.11,0x958369,0,0,true);
+
+  // Cast block under a folded hood, with a recessed radiator and grille.
+  beam(0,1.12,1.01,.99,.59,2.22,0x51473c);
+  beam(0,1.59,1.04,1.18,.49,2.3,paint);
+  beam(0,1.854,1.04,.93,.099,2.29,paint);
+  beam(0,1.912,.95,.059,.024,2.06,edge);
+  beam(-.24,1.93,.31,.164,.068,.164,steel,0,0,true);
+  beam(0,1.38,2.146,1.14,.88,.14,edge);
+  beam(0,1.39,2.229,.95,.74,.046,soot);
+  for (let i=-5;i<=5;i++) beam(i*.081,1.4,2.256,.029,.69,.031,0x877e69);
+  beam(0,1.61,2.278,.137,.115,.043,trim);
+  beam(0,.8,2.303,1.65,.153,.198,steel);
+  for (let j=-2;j<=2;j++) beam(.147*j,.787,2.43,.128,.361,.31,0x514c42,-.12);
+  // Soot-dark stack, mushroom intake, control pedestal, wheel and seat.
+  for (const [y,d,h,color] of [[2.32,.097,1.21,steel],[2.39,.183,.68,0x524c43],[2.927,.114,.11,soot]])
+    beam(.41,y,.63,d,h,d,color,0,0,true);
+  beam(.41,3,.675,.12,.24,.12,soot,.85,0,true);
+  beam(-.4,2.109,1.11,.13,.48,.13,steel,0,0,true);
+  beam(-.4,2.356,1.11,.228,.1,.228,0x786953,0,0,true);
+  beam(0,1.163,-.84,1.45,.11,1.58,steel);
+  beam(0,1.47,-.15,.68,.66,.219,steel,-.15);
+  beam(0,1.775,-.336,.065,.56,.065,steel,-.66,0,true);
+  if (profile) profile.steering();
+  else beam(0,1.984,-.505,.47,.05,.47,soot,-.65,0,true);
+  beam(0,1.333,-1.126,.29,.335,.29,steel,0,0,true);
+  beam(0,1.5,-1.115,.655,.119,.6,0x614632);
+  beam(0,1.747,-1.39,.668,.506,.117,0x49372e,-.169);
+  for (const s of sides) {
+    wheel(beam,s,-1.17,.93,1.085,.524,paint,profile,true);
+    wheel(beam,s,1.53,.56,.976,.345,paint,profile);
+    beam(.539*s,1.846,1.039,.173,.063,2.296,paint,0,-s*.502);
+    beam(.593*s,1.695,1.11,.02,.058,2.095,trim);
+    for (let i=0; i<7; i++) beam(.599*s,1.51,1.451+.084*i,.023,.213,.039,steel,.11);
+    for (let i=0; i<4; i++) beam(.52*s,1.123,.319+.216*i,.098,.321,.108,steel,.16);
+    beam(.621*s,1.39,2.049,.298,.255,.298,steel,Math.PI/2,0,true);
+    beam(.621*s,1.39,2.181,.218,.041,.218,0xd3bf95,Math.PI/2,0,true);
+    beam(.706*s,.852,-.066,.075,.577,.31,steel);
+    for (let j=0;j<2;j++) beam((.87+.077*j)*s,.93-.266*j,-.065,.493,.053,.425,0x73624f);
+    beam(.66*s,.711,-1.837,.086,.139,.748,steel,.568);
+    beam(.438*s,1.418,-.883,.039,.548,.039,steel,.32,0,true);
+    beam(.438*s,1.684,-.795,.078,.084,.078,soot);
+    // Arched wheel guards, folded down at each lip.
+    for (let i=-3;i<=3;i++) {
+      const a=i*.255;
+      beam(1.064*s,.954+1.055*Math.cos(a),-1.17+1.055*Math.sin(a),.655,.068,.282,paint,a);
+    }
+    beam(.744*s,1.627,-1.151,.063,.745,1.261,edge);
+    beam(s*1.104,1.691,-1.984,.213,.12,.091,0x9e3e26);
+    beam(s*.667,2.095,-1.549,.085,1.916,.096,steel);
+    beam(s*.667,2.102,-.142,.057,1.89,.065,steel);
+    beam(s*.859,2.688,-.14,.437,.037,.046,steel);
+    beam(s*1.069,2.612,-.143,.119,.232,.061,0x595647);
+    beam(s*.782,3.047,-.844,.223,.057,1.891,rim,0,-s*.26);
+    beam(s*.893,2.994,-.844,.041,.09,1.906,rust);
+  }
+  beam(0,3.081,-.844,1.389,.067,1.891,rim);
+  for (let i=-2;i<=2;i++) beam(i*.276,3.12,-.845,.045,.039,1.707,0x9d9278);
+  beam(0,2.994,-1.55,1.438,.114,.121,steel);
+  beam(0,2.994,-.142,1.438,.114,.115,steel);
 }
 
 // Rural set dressing only. Each implement is a single reusable, vertex-painted
@@ -55,9 +125,10 @@ export function addFarmProps(THREE, worldGroup, map) {
 
   function model(name, build) {
     const positions = [], colors = [], indices = [];
-    function part(shape, color, x, y, z, w, h, d, pitch = 0, yaw = 0, roll = 0) {
+    const uvs = name === 'tractor' || name === 'grain-trailer' ? [] : null;
+    function part(shape, color, x, y, z, w, h, d, pitch = 0, yaw = 0, roll = 0, order = 'YXZ') {
       transform.position.set(x, y, z);
-      transform.rotation.set(pitch, yaw, roll, 'YXZ');
+      transform.rotation.set(pitch, yaw, roll, order);
       transform.scale.set(w, h, d);
       transform.updateMatrix();
       paint.setHex(color);
@@ -67,6 +138,7 @@ export function addFarmProps(THREE, worldGroup, map) {
         point.fromBufferAttribute(xyz, i).applyMatrix4(transform.matrix);
         positions.push(point.x, point.y, point.z);
         colors.push(paint.r, paint.g, paint.b);
+        if (uvs) uvs.push(shape.attributes.uv.getX(i), shape.attributes.uv.getY(i));
       }
       for (const index of shape.index.array) indices.push(index + offset);
     }
@@ -74,6 +146,7 @@ export function addFarmProps(THREE, worldGroup, map) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    if (uvs) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     models.set(name, { geometry, instances: [] });
@@ -138,21 +211,81 @@ export function addFarmProps(THREE, worldGroup, map) {
       p(tube, iron, s * (spacing + .22), .48, z, .19, .09, .19, 0, 0, PI / 2);
     }
   }
+  // One revolved shoulder per wheel, then all parts are baked down to a
+  // single indexed mesh per implement. No per-lug or per-plank draw calls.
+  const tire = new THREE.LatheGeometry([
+    [0,-.4],[.79,-.5],[.94,-.365],[.94,.365],[.79,.5],[0,.4]
+  ].map(([x,y]) => new THREE.Vector2(x,y)), 18);
+  // Only the outward cap is exposed once a rim is seated in the wheel.
+  const cap = new THREE.CylinderGeometry(.5,.5,1,11);
+  cap.setIndex(Array.from(cap.index.array.subarray(0, cap.groups[2].start)));
+  function runningGear(p) {
+    return {
+      rim(x,y,z,d,w,color,angle) { p(cap,color,x,y,z,d,w,d,0,0,angle); },
+      tire(x,y,z,r,w) { p(tire,soot,x,y,z,r,w,r,0,0,PI/2); },
+      lug(x,y,z,r,w,a,half) {
+        p(cube,0x423e36,x,y+.95*r*cos(a),z+.95*r*sin(a),w*.537,.1*r,.138*r,
+          a,half*.503,0,'XYZ');
+      },
+      steering() {
+        const ring = new THREE.TorusGeometry(.225,.023,5,16);
+        p(ring,soot,0,1.984,-.505,1,1,1,PI/2-.65);
+        p(cube,steel,0,1.984,-.505,.446,.035,.047);
+      }
+    };
+  }
+  const beams = p => (x,y,z,w,h,d,color,pitch=0,roll=0,round=false) =>
+    p(round ? tube : cube,color,x,y,z,w,h,d,pitch,0,roll);
   model('grain-trailer', p => {
-    const green = 0x50655b;
-    wheels(p, -1.21, 1.05, 0xa28961);
-    wheels(p, 1.21, 1.05, 0xa28961);
-    p(cube, iron, 0, .74, 0, 1.9, .28, 4.57);
-    p(cube, 0x88704c, 0, 1.05, 0, 2.44, .16, 4.67);
-    p(cube, iron, 0, .49, 2.95, .17, .18, 2.3, .18);
-    for (const s of [-1, 1]) {
-      p(cube, green, s * 1.18, 1.48, 0, .12, .85, 4.67);
-      p(cube, green, 0, 1.48, s * 2.29, 2.32, .84, .12);
-      for (let j = -2; j <= 2; j++) p(cube, 0x435248, s * 1.26, 1.46, j * 1.12, .085, .92, .125);
-      p(cube, 0x92855d, s * 1.178, 1.926, 0, .14, .06, 4.73);
-      p(cube, 0x963f2e, s * .97, .87, -2.32, .28, .18, .08);
+    const boards = [0x687566,0x5f695c,0x7b8170,0x506657], brace = 0x4d554b;
+    const gear = runningGear(p), beam = beams(p);
+    // Suspended bolster, leaf springs and triangulated tow bar.
+    for (const z of [-1.21,1.21]) {
+      p(cube,iron,0,.51,z,2.103,.15,.15);
+      for (const s of sides) {
+        wheel(beam,s,z,.49,1.05,.32,0x816049,gear);
+        p(cube,iron,s*.759,.648,z,.142,.111,1.274);
+        p(cube,rust,s*.759,.59,z,.132,.041,.777);
+      }
     }
-    for (let j = 0; j < 6; j++) p(cube, j % 2 ? 0x695532 : 0x544334, j * .36 - .9, 1.142, 0, .037, .032, 4.55);
+    for (const s of sides) {
+      p(cube,steel,s*.748,.826,0,.148,.236,4.54);
+      p(cube,steel,s*.373,.682,2.981,.121,.134,2.319,.139,-s*.349);
+    }
+    p(cube,rust,0,.533,3.968,.183,.103,.39,.12);
+    p(tube,rim,0,.567,4.08,.199,.061,.199);
+    for (let j=-2;j<=2;j++) p(cube,iron,0,.957,1.127*j,2.438,.122,.132);
+    p(cube,soot,0,1.015,0,2.32,.061,4.531);
+    for (let j=-5;j<=5;j++) {
+      p(cube,[0x867252,0x9d8664,0x846e56,0xb4986d][(j+5)%4],j*.208,1.074,0,.199,.079,4.524);
+      p(cube,j%2 ? 0x5e4d37 : 0xbd9e74,j*.208+.043,1.115,sin(j)*1.128,.018,.006,1.337+.805*cos(j));
+    }
+    for (const s of sides) {
+      // Reclaimed timber slats, exposed ends, worn top rails and zinc straps.
+      for (let i=0;i<4;i++) {
+        const y=1.205+.205*i;
+        p(cube,boards[i],1.184*s,y,0,.081,.19,4.67);
+        p(cube,boards[3-i],0,y,2.291*s,2.284,.19,.081);
+        p(cube,0xb29870,1.226*s,y+.064,cos(i*3)*1.32,.009,.017,.813+.53*sin(i));
+      }
+      p(cube,brace,s*1.177,1.044,0,.127,.135,4.698);
+      p(cube,0xa58d6d,s*1.183,1.935,0,.103,.048,4.716);
+      p(cube,0x88765c,0,1.935,s*2.294,2.28,.048,.093);
+      for (let j=-2; j<=2; j++) {
+        p(cube,brace,s*1.242,1.48,j*1.126,.052,.934,.096);
+        for (const h of [1.206,1.819]) p(cube,0xa99c85,s*1.273,h,j*1.126,.019,.04,.04);
+      }
+      for (const t of sides) {
+        p(cube,brace,.873*t,1.482,s*2.346,.102,.911,.044);
+        p(cube,rust,.873*t,1.129,s*2.374,.278,.083,.061);
+      }
+      p(cube,steel,s*.975,.892,-2.326,.336,.193,.089);
+      p(cube,0xac432a,s*.975,.894,-2.384,.233,.11,.048);
+    }
+    // Spare lengths of salvaged timber left on the deck.
+    p(cube,0x6a5845,.647,1.158,.12,.19,.082,3.497,0,.104);
+    p(cube,0xb69b6c,.858,1.16,.11,.172,.087,3.98,0,.074);
+    p(cube,0x92724f,.736,1.231,.48,.131,.065,2.676,0,-.039);
   });
   model('disc-harrow', p => {
     const rust = 0x91482e;
@@ -182,8 +315,7 @@ export function addFarmProps(THREE, worldGroup, map) {
 
   const siversk = mapId === 'siversk';
   if (siversk) model('tractor', p => {
-    farmTractor((x,y,z,w,h,d,color,pitch=0,roll=0,round=false) =>
-      p(round ? tube : cube,color,x,y,z,w,h,d,pitch,0,roll),0x925037);
+    farmTractor(beams(p),0xa3573b,runningGear(p));
   });
 
   const buildings = map.INITIAL_BUILDINGS.map(b => {
@@ -264,9 +396,14 @@ export function addFarmProps(THREE, worldGroup, map) {
   }
 
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  let patina;
   for (const [name, { geometry, instances }] of models) {
     if (!instances.length) continue;
-    const mesh = new THREE.InstancedMesh(geometry, material, instances.length);
+    if (geometry.attributes.uv && !patina) {
+      patina = weatheredPaint(THREE);
+      patina.vertexColors = true;
+    }
+    const mesh = new THREE.InstancedMesh(geometry, geometry.attributes.uv ? patina : material, instances.length);
     mesh.name = 'farm-' + name;
     mesh.castShadow = mesh.receiveShadow = true;
     instances.forEach(({matrix, tint}, i) => {

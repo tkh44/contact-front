@@ -104,13 +104,13 @@ export const FACTIONS = [
       },
       {
         name: 'Command & Recon Section (4-man)',
-        role: 'Officer Aura + Quad-Drone',
+        role: 'Morale support and drone spotting',
         cost: 130,
         morale: 'Elite (90)',
         weapons: 'Carbines, Short-Range Recon Drone (LoS spotter)',
         armor: 'Soft / Plate Carrier',
-        ammo: '2 Drone Batteries',
-        notes: 'Boosts nearby squad morale recovery by +35% and spots concealed armor.'
+        ammo: '116 rounds',
+        notes: 'Allies within 55 m recover morale and shed suppression 35% faster. The drone spots automatically. Press Y to rally shaken infantry once per minute.'
       },
       {
         name: 'BTR-V4 "Korsar" IFV',

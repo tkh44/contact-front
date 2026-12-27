@@ -1,6 +1,6 @@
 import { buildingControlsObjective, defaultWindowYaw } from './objectiveDefense.js';
 import { objectiveNames } from './commandPlan.js';
-import { garrisonSites, GARRISON_CAPACITY, WATCH_HALF_ANGLE, buildingIntel, buildingLabel, canEnter } from './garrison.js';
+import { garrisonSites, GARRISON_CAPACITY, WATCH_HALF_ANGLE, flankSight, buildingIntel, buildingLabel, canEnter } from './garrison.js';
 import { getElevationAt, isInSetupZone } from './mapData.js';
 import { shotBlockPoint } from './simCore.js';
 
@@ -15,22 +15,32 @@ function drawWatch(ctx,state,b,yaw,project) {
   const start = project(b.x,b.z,1);
   ctx.save();
   ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(start.x,start.y);
-  for (let i=0;i<=28;i++) {
-    const a = yaw + WATCH_HALF_ANGLE*(i/14-1);
-    const x=b.x+Math.sin(a)*82, z=b.z+Math.cos(a)*82;
-    const p=shotBlockPoint(state,origin,{x,z,y:getElevationAt(x,z)}) || {x,z};
-    const screen=project(p.x,p.z,.45);
-    ctx.lineTo(screen.x,screen.y);
-  }
-  ctx.closePath();
-  ctx.fillStyle=mint+'13';
-  ctx.fill();
-  ctx.setLineDash([4,4]);
-  ctx.lineWidth=1.3;
-  ctx.strokeStyle=mint+'cd';
-  ctx.stroke();
+  // Bright sector = priority watch. Trace the other openings against
+  // terrain too, so a rear approach never looks like an absolute blind spot.
+  const survey = (from,to,steps,primary) => {
+    ctx.beginPath();
+    if (primary) ctx.moveTo(start.x,start.y);
+    const reach = primary ? 82 : Math.min(82,flankSight(b));
+    for (let i=0;i<=steps;i++) {
+      const a = yaw + from + (to-from)*i/steps;
+      const x=b.x+Math.sin(a)*reach, z=b.z+Math.cos(a)*reach;
+      const p=shotBlockPoint(state,origin,{x,z,y:getElevationAt(x,z)}) || {x,z};
+      const screen=project(p.x,p.z,.45);
+      if (i===0 && !primary) ctx.moveTo(screen.x,screen.y);
+      else ctx.lineTo(screen.x,screen.y);
+    }
+    if (primary) {
+      ctx.closePath();
+      ctx.fillStyle=mint+'13';
+      ctx.fill();
+    }
+    ctx.setLineDash(primary ? [4,4] : [2,5]);
+    ctx.lineWidth=1.3;
+    ctx.strokeStyle=mint+(primary ? 'cd' : '8f');
+    ctx.stroke();
+  };
+  survey(-WATCH_HALF_ANGLE,WATCH_HALF_ANGLE,28,true);
+  if (state.garrisonVersion>=2) survey(WATCH_HALF_ANGLE,2*Math.PI-WATCH_HALF_ANGLE,42,false);
   ctx.setLineDash([]);
   ctx.beginPath();
   for (const [a,len] of [[yaw-.25,12],[yaw,16],[yaw+.25,12]]) {

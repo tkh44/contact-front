@@ -3,7 +3,7 @@ import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { flagAt } from './objectiveOrders.js';
 import { EARTHWORKS, workAvailable, earthworkAt, earthworkPoint, traverse } from './earthworks.js';
 import { objectiveNames } from './commandPlan.js';
-import { garrisonSite, canEnter } from './garrison.js';
+import { garrisonSite, canEnter, WATCH_HALF_ANGLE } from './garrison.js';
 import * as SimCore from './simCore.js';
 import { BRIDGE_BOUNDS, PONTOON_BOUNDS, SETUP_ZONES, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
 
@@ -201,14 +201,14 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
       (earthworkAt(list[0].x,list[0].z,state)?.kind.toUpperCase() || list[0].coverQuality.toUpperCase()) + ' COVER';
     tag(origin,text,color,!protectedCount,ford ? 18 : gap);
     ctx.restore();
-  } else if (!mode && officer) {
+  } else if (!mode && officer && !officer.carrierId) {
     const {radius,targets,reason} = SimCore.rallyInfo(state,officer);
     const planned = pending.some(c=>c.cmd==='RALLY' && c.unitIds.includes(officer.id));
     if (group.length > 1 && !targets.length && !planned) return;
-    const color = reason ? '#c2d3df' : '#85f8ca';
+    const color = '#85f8ca';
     ctx.save();
     perimeter(ctx,project,officer,radius,color);
-    for (const u of targets) mark(ctx,project(u.x,u.z),color,16);
+    for (const u of targets) mark(ctx,project(u.x,u.z),reason ? '#c2d3df' : color,16);
     if (planned) tag(project(officer.x,officer.z),'RALLY PLANNED',color,false,35);
     ctx.restore();
   }
@@ -392,7 +392,7 @@ export function drawTransportHoverOverlay(ctx, state, view, project, tag, elapse
 }
 
 function sampleRays(state, x, z, yaw, range, half, buildingId) {
-  const arc = SimCore.sampleDeployLosArc?.(state,x,z,yaw,range,half,36,{garrisonBuildingId:buildingId});
+  const arc = SimCore.sampleDeployLosArc?.(state,x,z,yaw,range,half,half===Math.PI ? 80 : 36,{garrisonBuildingId:buildingId});
   if (arc) return arc.rays;
   const building = buildingId && garrisonSite(state,buildingId);
   const viewer = {x,z,garrisonBuildingId:buildingId,
@@ -405,16 +405,24 @@ function sampleRays(state, x, z, yaw, range, half, buildingId) {
   });
 }
 
-function sightlines(ctx, project, origin, rays, yaw) {
+function sightlines(ctx, project, origin, rays, yaw, allSides) {
   if (rays.length<2) return;
   const start = project(origin.x,origin.z);
   const ends = rays.map(r=>project(r.endX,r.endZ));
   const hits = rays.map((r,i)=>r.blocked ? project(r.hitX,r.hitZ) : ends[i]);
-  path(ctx,[start,...hits],true);
-  ctx.fillStyle = 'rgba(58, 240, 148, 0.20)';
+  // A complete sweep wraps at the rear. Avoid drawing a false boundary
+  // from that seam back through the squad.
+  path(ctx,allSides ? hits : [start,...hits],true);
+  ctx.fillStyle = allSides ? 'rgba(58, 240, 148, 0.08)' : 'rgba(58, 240, 148, 0.20)';
   ctx.fill();
   stroke(ctx,'rgba(92, 255, 174, 0.72)',1.5);
 
+  if (allSides) {
+    const flank = Math.round(rays.length * WATCH_HALF_ANGLE / (2*Math.PI));
+    path(ctx,[start,...hits.slice(rays.length/2-flank,rays.length/2+flank+1)],true);
+    ctx.fillStyle = 'rgba(58, 240, 148, 0.12)';
+    ctx.fill();
+  }
   // Close each shadow against its adjacent clear rays, including isolated hits.
   for (let i=0; i<rays.length; i++) {
     if (!rays[i].blocked) continue;
@@ -433,7 +441,7 @@ function sightlines(ctx, project, origin, rays, yaw) {
       stroke(ctx,'#ffd07c',.9);
     }
   }
-  path(ctx,ends);
+  path(ctx,ends,allSides);
   ctx.setLineDash([7,5]);
   haloStroke(ctx,'#b9ffdf',1.4);
   const mid = rays[Math.floor(rays.length/2)];
@@ -493,7 +501,7 @@ export function drawDeployPreview(ctx, state, view, preview, project, tag, elaps
   const {x,z,buildingId,boardVehicleId} = preview;
   const yaw = preview.yaw ?? unit?.hullYaw ?? unit?.facingYaw ?? (view.playerFaction==='orelia' ? Math.PI : 0);
   const range = Math.max(40,Math.min(320,preview.range || unit?.weaponRange || unit?.sightRange || 200));
-  const half = preview.halfAngleRad || Math.PI*.35;
+  const half = preview.halfAngleRad || (buildingId && state.garrisonVersion>=2 ? Math.PI : Math.PI*.35);
   const center = project(x,z);
   const pulse = .5+.5*Math.sin(elapsed*5.2);
   const radius = unit?.isVehicle ? 4.5 : 3.4;
@@ -501,7 +509,8 @@ export function drawDeployPreview(ctx, state, view, preview, project, tag, elaps
   ctx.lineJoin = 'round';
   if (preview.valid!==false && !boardVehicleId) {
     const rays = preview.losArc?.rays ?? preview.losArc ?? sampleRays(state,x,z,yaw,range,half,buildingId);
-    sightlines(ctx,project,preview,rays,yaw);
+    sightlines(ctx,project,preview,rays,yaw,half===Math.PI);
+    if (unit?.isOfficer && !unit.carrierId) perimeter(ctx,project,preview,unit.commandRadius,'#85f8ca');
   }
   if (placing && preview.valid===false) {
     const color = '#ff5a4a';

@@ -1,3 +1,4 @@
+import { commandBenefits, commandStatus, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
 import { controlsObjective } from './objectiveDefense.js';
@@ -36,7 +37,7 @@ import {
 } from './mapData.js';
 import {
   DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
-  SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, rallyInfo, seekCoverPoints,
+  SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
   UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
@@ -112,8 +113,8 @@ function formatCatalogSummary(u) {
   if (u.rockets) bits.push(`${u.rockets} AT`);
   if (u.atgmAmmo) bits.push(`${u.atgmAmmo} ATGM`);
   if (u.breachCharges) bits.push(`${u.breachCharges} Thermo`);
-  if (u.hasReconDrone) bits.push('Recon Drone');
-  if (u.isOfficer) bits.push('Officer Aura');
+  if (u.hasReconDrone) bits.push('Drone spots concealed enemies automatically');
+  if (u.isOfficer) bits.push(commandBenefits(u.commandRadius), `Y · Rally infantry every ${RALLY_COOLDOWN_SECONDS} s`);
   if (carriesFrag(u)) bits.push('1 Frag');
   if (u.smokeCharges) bits.push(`${u.smokeCharges} Smoke`);
   return bits.join(' · ');
@@ -1042,8 +1043,9 @@ export function initPlayableGame(rootEl) {
     const def = getUnitDefinition(unit.typeId);
     yaw = spot.facingYaw ?? yaw ?? unit.windowYaw ?? unit.hullYaw;
     const range = def?.mainRange || def?.atgmRange || def?.rifleRange || spot.losRange || 200;
-    const halfAngleRad = Math.PI * .35;
-    const losArc = sampleDeployLosArc(state, spot.x, spot.z, yaw, range, halfAngleRad, 36,
+    const allSides = spot.buildingId && state.garrisonVersion >= 2;
+    const halfAngleRad = allSides ? Math.PI : Math.PI * .35;
+    const losArc = sampleDeployLosArc(state, spot.x, spot.z, yaw, range, halfAngleRad, allSides ? 80 : 36,
       { garrisonBuildingId: spot.buildingId });
     return { ...spot, unitId: unit.id, yaw, range, halfAngleRad, losArc };
   }
@@ -2235,15 +2237,16 @@ export function initPlayableGame(rootEl) {
     if (mode === 'replay' || !['deploy', 'battle'].includes(state.phase) || units[0]?.faction !== playerFaction) return '';
     const deploying = state.phase === 'deploy';
     const infantry = units.filter(canEnter);
-    const officer = !deploying && selectedOfficer(units);
+    const officer = !deploying && selectedOfficer(units.filter(u=>!u.carrierId));
     let rally = '';
     if (officer) {
       const info = rallyInfo(state,officer);
       const queued = pendingLocalCmds.some(c=>c.cmd==='RALLY');
       const label = queued ? 'Planned' : info.cooldown ? info.cooldown + 's' :
         info.reason === 'BROKEN' ? 'Broken' : info.targets.length ? String(info.targets.length) : info.radius + ' m';
-      const tip = queued ? 'Rally on resume' : info.reason ? orderProblems[info.reason] :
+      const status = queued ? 'Rally on resume' : info.reason ? orderProblems[info.reason] :
         'Rally within ' + info.radius + ' m · ' + info.targets.map(unitLabel).join(', ');
+      const tip = `${status} · Up to −${RALLY_RELIEF} suppression and +${RALLY_MORALE} morale for shaken infantry · Shared ${RALLY_COOLDOWN_SECONDS} s cooldown`;
       rally = `<button data-tool="RALLY" title="${tip}" ${queued || info.reason ? 'disabled':''}><kbd>Y</kbd> Rally ${label}</button>`;
     }
     const choice = transportChoice(units);
@@ -2436,21 +2439,23 @@ export function initPlayableGame(rootEl) {
       <div class="card-meta">
         ${unitInsignia(primary)}
         <div>
-          <strong style="font-size: var(--text-sm);">${primary.name}</strong>
+          <strong style="font-size: var(--text-sm);">${primary.isOfficer ? 'Command team' : primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
             ${boarding ? 'BOARDING ' + formatCallsign(boarding) : weaponStatus(primary).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
-              : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveNames[flagIndex].toUpperCase() : primary.inOfficerAura ? ' · OFFICER AURA' : ''}
+              : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveNames[flagIndex].toUpperCase() : primary.faction===playerFaction && !primary.isOfficer && primary.inOfficerAura ? ' · +'+RECOVERY_BONUS+'% RECOVERY' : ''}
           </div>
         </div>
         <span class="badge" style="border-color: ${moraleColor}; color: ${moraleColor};">${moraleName.toUpperCase()}</span>
       </div>
 
       ${transportStrip(primary)}
-      ${inHouse && state.phase !== 'deploy' ? '' : tools}
+      ${inHouse && state.phase !== 'deploy' && !primary.isOfficer ? '' : tools}
+      ${primary.isOfficer && primary.faction===playerFaction ? `<div class="specialty" title="${commandBenefits(primary.commandRadius)}">${commandStatus(state,primary)}</div>
+        ${primary.carrierId ? '' : `<div class="crew-hint">Morale and suppression recover ${RECOVERY_BONUS}% faster.</div>`}` : ''}
       ${inHouse ? `<div class="specialty">${building.name} · ${building.kind==='fob' ? 'FOB' : building.stories===1 ? '1 floor' : building.stories+' floors'} · ${buildingIntel(state,building,playerFaction).inside}/${GARRISON_CAPACITY} teams</div>
       ${structure===null ? '' : `<div class="cover-state" data-stage="${structure}"><strong>${DAMAGE_LABELS[structure]} · ${Math.max(1,Math.round(buildingCondition(building)*100))}%</strong><span>Cover ${Math.round(100*buildingProtection(building))}%</span></div>`}
-      <div class="crew-hint">${structure===3 ? 'At risk of collapse · Move outside to leave' : state.phase === 'deploy' ? 'Right-drag to face · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : building.kind==='fob' ? 'Right-drag to face · Move outside to leave' : 'Right-drag to face · F to change windows'}</div>`
-        : primary.variant ? `<div class="specialty">${primary.variant === 'engineer'
+      <div class="crew-hint">${structure===3 ? 'At risk of collapse · Move outside to leave' : state.phase === 'deploy' ? 'Right-drag to set priority · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : state.garrisonVersion >= 2 ? 'Watch all sides · Right-drag to set priority' : 'Right-drag to face · F to shift fire'}</div>`
+        : primary.variant && !primary.isOfficer ? `<div class="specialty">${primary.variant === 'engineer'
         ? engineerStatus(primary)
         : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}
       ${movement}
@@ -3407,7 +3412,7 @@ export function initPlayableGame(rootEl) {
           <dt>F</dt><dd>Fire at enemy or area</dd><dt>Shift+F</dt><dd>Hold fire</dd>
           <dt>Space</dt><dd>Pause or run</dd><dt>O</dt><dd>Command map</dd>
           <dt>1–0</dt><dd>Select unit</dd><dt>T</dt><dd>Follow unit</dd>
-          <dt>K</dt><dd>Seek cover</dd><dt>Y</dt><dd>Rally near command</dd>
+          <dt>K</dt><dd>Seek cover</dd><dt>Y</dt><dd>Rally infantry within 55 m of Command · Up to −${RALLY_RELIEF} suppression, +${RALLY_MORALE} morale · ${RALLY_COOLDOWN_SECONDS} s cooldown</dd>
           <dt>I</dt><dd>Next idle unit</dd><dt>G</dt><dd>Screen with smoke</dd>
           <dt>L</dt><dd>Last alert</dd><dt>V</dt><dd>Switch view</dd>
           ${mode === 'ai' ? '<dt>P</dt><dd>Opening plans</dd><dt>Backspace</dt><dd>Undo while paused</dd>' : ''}

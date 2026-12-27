@@ -8,7 +8,7 @@ const { getCrossingAt, getElevationAt, getGroundElevationAt, getTerrainTypeAt, i
 const { segmentIntersectsBox2D } = require('./buildingFootprint.js');
 const { computeAiCommands } = require('./aiCommander.js');
 const { openingOrders } = require('./openingOrders.js');
-const { buildSiverskCrossings } = require('./siverskCrossings.js');
+const { buildSiverskCrossings, buildTrestleFallback } = require('./siverskCrossings.js');
 
 test('rail quarter has continuous traffic lanes and fits inside the garrison mask', () => {
   assert.ok(INITIAL_BUILDINGS.length <= 32);
@@ -137,4 +137,58 @@ test('a quiet tied front releases just one Siversk guard and respects renewed co
   state.scores.severia=65;
   own[0].lastCombatTick=state.tick-20*SIM_TICK_RATE;
   assert.deepEqual(orders(),[]);
+});
+
+test('each freight rail runs without gaps from its bridge shoe to its inland stop', async () => {
+  const {Group,Matrix4,Vector3}=await import('three');
+  const parent = new Group();
+  buildSiverskCrossings(parent);
+  const rail=parent.getObjectByName('western-freight-line');
+  const matrix=new Matrix4();
+  const runs=[[],[],[],[]];
+  for (let i=0;i<rail.count;i++) {
+    rail.getMatrixAt(i,matrix);
+    const m=matrix.elements;
+    const halfWidth=(Math.abs(m[0])+Math.abs(m[4])+Math.abs(m[8]))*.5;
+    assert.ok(m[12]+halfWidth < -322,'rail furniture must stay clear of the ford');
+    const width=Math.hypot(m[0],m[1],m[2]);
+    if (Math.abs(width-.111)>.00001 || Math.abs(Math.hypot(m[4],m[5],m[6])-.046)>.00001) continue;
+    const a=new Vector3(0,.5,-.5).applyMatrix4(matrix);
+    const b=new Vector3(0,.5,.5).applyMatrix4(matrix);
+    runs[(m[14]>0?2:0)+(m[12]>-326?1:0)].push(m[14]>0?[a,b]:[b,a]);
+  }
+  for(const [index,run] of runs.entries()) {
+    run.sort(([a],[b])=>Math.abs(a.z)-Math.abs(b.z));
+    const start=run[0][0];
+    assert.ok(Math.abs(start.x+326-(index%2?1:-1)*1.108)<.002);
+    assert.ok(Math.abs(start.y-1.90)<.002);
+    assert.ok(Math.abs(start.z-(index<2?-29.3:33.3))<.002);
+    assert.ok(Math.abs(Math.abs(run.at(-1)[1].z)-194)<.002);
+    for(let j=1;j<run.length;j++) assert.ok(run[j-1][1].distanceTo(run[j][0])<.005);
+  }
+  rail.traverse(mesh=>mesh.material.dispose());
+});
+
+test('streaming trestle meets the south shoes and dives below water at the broken north end',async()=>{
+  const {Group,Matrix4,Vector3}=await import('three');
+  const parent=new Group();
+  buildTrestleFallback(parent);
+  const span=parent.children[0],matrix=new Matrix4();
+  let contacts=0;
+  for(let i=0;i<span.count;i++) {
+    span.getMatrixAt(i,matrix);
+    const m=matrix.elements;
+    if (Math.abs(m[0]-.15)>.00001) continue;
+    const a=new Vector3(0,.5,-.5).applyMatrix4(matrix);
+    const b=new Vector3(0,.5,.5).applyMatrix4(matrix);
+    if (a.z<0) {
+      assert.ok(a.y<2.2 && b.y>2.2,'broken girders slope down into the water');
+      assert.ok(Math.abs((b.y-a.y)/(b.z-a.z)-Math.tan(.135))<.0001);
+    } else {
+      assert.ok(Math.abs(b.y-4.10)<.002 && b.z>=33.3);
+      assert.ok(Math.abs(Math.abs(b.x)-1.108)<.002);
+    }
+    contacts++;
+  }
+  assert.equal(contacts,4);
 });

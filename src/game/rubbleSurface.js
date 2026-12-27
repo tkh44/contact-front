@@ -101,13 +101,13 @@ const surface = /* glsl */ `
   vec3 dxRock = dFdx(-vViewPosition), dyRock = dFdy(-vViewPosition);
   vec3 slopeX = cross(dyRock,normal), slopeY = cross(normal,dxRock);
   float detRock = dot(dxRock,slopeX);
-  float relief = .031*rock.g - .017*split + .006*rock.a;
+  float relief = (.031*rock.g - .017*split + .006*rock.a) * uReliefScale;
   vec3 gradRock = dFdx(relief)*slopeX + dFdy(relief)*slopeY;
   normal = normalize(normal - sign(detRock)*gradRock/max(abs(detRock),.00004));
 `;
 
 let tile, users = 0;
-export function createRubbleMaterial() {
+export function createRubbleMaterial(reliefScale = 1) {
   tile ??= fractureTile();
   users++;
   const mat = new THREE.MeshStandardMaterial({
@@ -116,6 +116,7 @@ export function createRubbleMaterial() {
   mat.userData.clonedForInstance = true;
   mat.onBeforeCompile = shader => {
     shader.uniforms.uRubbleTile = {value:tile};
+    shader.uniforms.uReliefScale = {value:reliefScale};
     shader.vertexShader = 'varying vec4 vRock;\n' + shader.vertexShader.replace(
       '#include <project_vertex>', `#include <project_vertex>
       vec4 localRock = vec4(transformed,1.0);
@@ -123,7 +124,7 @@ export function createRubbleMaterial() {
         localRock = instanceMatrix * localRock;
       #endif
       vRock = vec4((modelMatrix * localRock).xyz,position.y);`);
-    shader.fragmentShader = 'varying vec4 vRock;\nuniform sampler2D uRubbleTile;\n' +
+    shader.fragmentShader = 'varying vec4 vRock;\nuniform sampler2D uRubbleTile;\nuniform float uReliefScale;\n' +
       shader.fragmentShader.replace('#include <normal_fragment_maps>',surface);
   };
   mat.addEventListener('dispose',function release() {

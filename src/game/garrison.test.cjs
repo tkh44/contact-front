@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('./runSimCli.js');
-const {createGameState,stepGameState,shotBlockPoint,hasClearShot,computeStateHash,SIM_TICK_RATE} = require('./simCore.js');
+const {createGameState,stepGameState,shotBlockPoint,hasClearShot,computeStateHash,SIM_TICK_RATE,createReplayRecorder} = require('./simCore.js');
 const {getElevationAt} = require('./mapData.js');
-const {buildingIntel,buildingLabel,windowSlots,watching,canEnter} = require('./garrison.js');
+const {buildingIntel,buildingLabel,windowSlots,watching,canEnter,firingPort} = require('./garrison.js');
 const {interior} = require('./buildingInterior.js');
 
 function battle() {
@@ -37,7 +37,7 @@ test('roof height and squad places are independent, with no enemy reservation or
   assert.equal(canEnter({...u,crewWeapon:'mg'}),true);
 });
 
-test('a watch sector changes the actual windows and the view, while explicit Fire turns in place',()=>{
+test('a primary watch changes windows without blinding the rear, while explicit Fire turns in place',()=>{
   const {s,b,u,e}=battle();
   stepGameState(s,[go(u,b)]);
   assert.equal(u.garrisonBuildingId,b.id);
@@ -45,7 +45,8 @@ test('a watch sector changes the actual windows and the view, while explicit Fir
   assert.ok(u.soldiers.every(a=>a.worldZ>b.z));
   stepGameState(s,[go(u,b,'GARRISON',Math.PI)]);
   assert.ok(u.soldiers.every(a=>a.worldZ<b.z));
-  assert.equal(e.spottedByOrelia,false);
+  assert.equal(e.spottedByOrelia,true);
+  assert.ok(u.holdFire && !u.autoTargetId);
   assert.equal(watching(u,{x:b.x,z:b.z+11}),true);
   stepGameState(s,[{cmd:'ORDER_UNITS',orderType:'FIRE',faction:u.faction,unitIds:[u.id],x:b.x,z:e.z}]);
   assert.equal(u.garrisonBuildingId,b.id);
@@ -145,4 +146,120 @@ test('rooms have open floors, doorways and sills in one opaque draw call',()=>{
     assert.ok(room.geometry.attributes.position.count > 600);
     room.geometry.dispose();room.material.dispose();
   }
+});
+
+function perimeter(side,faces,opts={}) {
+  const roster=tag=>faces.map(()=>tag+'_rifle');
+  const s=createGameState({...opts,autoStartBattle:true,
+    oreliaLoadout:side==='orelia'?['otf_rifle']:roster('otf'),
+    severiaLoadout:side==='severia'?['sga_rifle']:roster('sga')});
+  const b=s.buildings.find(b=>b.id==='bldg_house_sb_west');
+  const u=s.units.find(u=>u.faction===side),enemies=s.units.filter(e=>e!==u);
+  Object.assign(u,{x:b.x,z:b.z+7,y:getElevationAt(b.x,b.z+7)});
+  enemies.forEach((e,i)=>{
+    const yaw=faces[i]*Math.PI/2,x=b.x+42*Math.sin(yaw),z=b.z+42*Math.cos(yaw);
+    Object.assign(e,{x,z,y:getElevationAt(x,z),holdFire:true});
+  });
+  stepGameState(s,[go(u,b)]);
+  assert.equal(u.garrisonBuildingId,b.id);
+  const shots=(n,order)=>Array.from({length:n},(_,i)=>{
+    stepGameState(s,!i && order?[order]:[]);
+    return s.events.filter(e=>e.type==='TRACER' && e.unitId===u.id);
+  }).flat();
+  return {s,u,b,enemies,shots};
+}
+
+for(const side of ['orelia','severia']) {
+  test(side+' rifle teams defend every open wall without a facing order',()=>{
+    for(let face=0;face<4;face++) {
+      const {u,b,enemies:[e],shots}=perimeter(side,[face]);
+      const port=firingPort(b,e);
+      assert.equal(port.side,face);
+      const hits=shots(120);
+      assert.ok(hits.length>2);
+      assert.ok(hits.every(h=>Math.hypot(h.fromX-port.x,h.fromZ-port.z)<.01));
+      assert.equal(u.windowYaw,0);
+      assert.equal(u.autoTargetId,e.id);
+      assert.ok(u.soldiers.some(m=>Math.hypot(m.worldX-port.x,m.worldZ-port.z)<2));
+    }
+  });
+  test(side+' rifle files share one cadence across opposite façades and obey focus and smoke',()=>{
+    const {s,u,b,enemies:[front,rear],shots}=perimeter(side,[0,2]);
+    const ammo=u.ammo,events=shots(150);
+    assert.equal(events.length,ammo-u.ammo);
+    assert.ok(events.length>=7 && events.length<=12);
+    for(const sign of [-1,1]){
+      assert.ok(events.filter(e=>sign*(e.fromZ-b.z)>0 && sign*(e.toZ-b.z)>0).length>=3);
+      assert.ok(u.soldiers.filter(m=>sign*(m.worldZ-b.z)>0).length>=4);
+    }
+    const focused=shots(60,{cmd:'ORDER_UNITS',faction:side,unitIds:[u.id],orderType:'FIRE',
+      targetUnitId:rear.id,x:rear.x,z:rear.z});
+    assert.ok(focused.length && focused.every(e=>e.toZ<b.z));
+    s.smokes.push({x:b.x,z:b.z-22,radius:8,maxRadius:8,density:1,ttl:900,maxTtl:900});
+    const obscured=shots(100);
+    assert.ok(!u.fireOrder && obscured.length && obscured.every(e=>e.toZ>b.z));
+    assert.equal(u.autoTargetId,front.id);
+    assert.ok(!u.windowPorts.some(p=>p.targetId===rear.id));
+  });
+}
+
+test('an opening offset from a clear center line still checks the actual exit against solid obstacles',()=>{
+  const {s,b,u,enemies:[e]}=perimeter('orelia',[0]);
+  e.x+=10;
+  const p=firingPort(b,e);
+  const x=p.x+(e.x-p.x)*.1,z=p.z+(e.z-p.z)*.1;
+  assert.ok(hasClearShot(s,u,e));
+  s.buildings.push({id:'pillar',x,z,width:.44,depth:.44,height:20,rotY:0});
+  assert.ok(hasClearShot({...s,garrisonVersion:1},u,e));
+  assert.ok(!hasClearShot(s,u,e));
+  const hit=shotBlockPoint(s,u,e);
+  assert.equal(hit.reason,'BLOCKED');
+  assert.ok(Math.abs(hit.x-x)<=.221 && Math.abs(hit.z-z)<=.221);
+});
+
+test('non-square rotated rooms use the face a ray exits and avoid solid corners, posts and rear door jambs',()=>{
+  for(const kind of ['house','bunker'])for(const rotY of [0,.77,2.42]){
+    const b={kind,rotY,x:-30,z:21,width:24,depth:10};
+    const c=Math.cos(rotY),s=Math.sin(rotY);
+    const at=(x,z)=>({x:b.x+x*c-z*s,z:b.z+x*s+z*c});
+    for(const [x,z,face] of [[80,45,0],[80,20,1],[0,-30,2],[-80,20,3]]){
+      const p=firingPort(b,at(x,z));
+      assert.equal(p.side,face);
+      const along=Math.abs((p.x-b.x)*Math.cos(p.yaw)-(p.z-b.z)*Math.sin(p.yaw));
+      assert.ok(along<(face%2?b.depth:b.width)/2-.88);
+    }
+  }
+});
+
+test('previous saves retain the single-sector interpretation upon replay and resume',()=>{
+  const previous={ruleset:3,combatVersion:2};
+  const resumed=createReplayRecorder(previous).toJSON().initialOpts;
+  for(const opts of [previous,resumed]){
+    const {s,u,enemies:[e],shots}=perimeter('orelia',[2],opts);
+    assert.equal(s.garrisonVersion,1);
+    assert.ok(hasClearShot(s,u,e) && !e.spottedByOrelia);
+    assert.equal(shots(120).length,0);
+  }
+  assert.equal(createReplayRecorder({}).toJSON().initialOpts.garrisonVersion,2);
+});
+
+test('the round Vale tower uses its six radial openings, including the turned door',()=>{
+  const b={x:-36,z:-18,kind:'windmill'};
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3-.28;
+    const port=firingPort(b,{x:b.x+60*Math.sin(a),z:b.z+60*Math.cos(a)});
+    assert.equal(port.side,i);
+    assert.ok(Math.abs(port.yaw-a)<1e-6);
+    assert.ok(Math.abs(Math.hypot(port.x-b.x,port.z-b.z)-4.6)<1e-5);
+  }
+});
+
+test('two fully occupied teams responding to different threats share no movement or firing station',()=>{
+  const {b}=battle();
+  b.garrisonIds=['first','second'];
+  const ports=[0,1,2,3].map(i=>firingPort(b,
+    {x:b.x+40*Math.sin(i*Math.PI/2),z:b.z+40*Math.cos(i*Math.PI/2)}));
+  const lead=ports.slice(0,2),rear=ports.slice(2);
+  const places=windowSlots(b,0,12,'first',0,lead).concat(windowSlots(b,Math.PI,12,'second',0,rear,lead));
+  assert.equal(new Set(places.map(p=>[p.x,p.z].join())).size,24);
 });

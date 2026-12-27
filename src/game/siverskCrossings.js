@@ -1,6 +1,7 @@
 // Engineering details are static and batched by crossing. The deck bounds,
 // surface height and landing aprons are shared with pathfinding.
 import * as THREE from 'three';
+import { createRubbleMaterial } from './rubbleSurface.js';
 import { PONTOON_BOUNDS, getGroundElevationAt as ground } from './mapData.js';
 
 function batch(parent, name) {
@@ -25,6 +26,7 @@ function batch(parent, name) {
     mesh.computeBoundingSphere();
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
+    return mesh;
   }
   return { block, build };
 }
@@ -84,31 +86,163 @@ function ribbonBridge(parent) {
 function railBed(parent) {
   const { block, build } = batch(parent, 'western-freight-line');
   const x = -326;
-  for (const side of [-1,1]) {
-    // Broken masonry behind each pier. Rails and ties follow the rolling
-    // contour inland, disappearing beneath the old approach road.
-    const shore = side*39;
-    block(x, ground(x,shore)-.44, shore, 6.8, 1.28, 2.5, 0x696357);
-    block(x, ground(x,shore)+.19, shore, 7.2, .23, 2.8, 0x8d8879);
-    for (let i=0; i<147; i++) {
-      const z = side*(40+i);
-      const h = ground(x,z);
-      const pitch = Math.atan((ground(x,z-.5)-ground(x,z+.5)));
-      const roll = Math.atan((ground(x+.5,z)-ground(x-.5,z)));
-      block(x, h-.097, z, 4.43, .24, 1.03, [0x645f50,0x706756,0x6f6a5c][i%3], 0, pitch, roll);
-      if ((i+side*3)%17 === 0 || (i>96 && i<100)) continue;
-      block(x, h+.065, z, 3.28, .18, .32, i%3 ? 0x4b372b : 0x544231, .025*Math.sin(i), pitch, roll);
-      for (const rail of [-1,1]) {
-        if ((i+rail*7)%53 === 0) continue;
-        const rx = x+.81*rail;
-        block(rx, ground(rx,z)+.177, z, .134, .162, 1.03, 0x725549, 0, pitch);
+  const pos = [], color = [], indices = [];
+  const stone = new THREE.Color();
+  let seed = 211;
+  const rand = () => (seed = Math.imul(seed,1664525)+1013904223 >>> 0)/4294967296;
+  const rust = 0x674734, oxide = 0x46362e;
+  // Rail heads match the outer shoes of the stretched trestle model. The
+  // approach grade bridges the churned ground instead of tracing each crater.
+  const gauge = s => .81 + .298*(1-THREE.MathUtils.smoothstep(s,34,47));
+  for (const bank of [-1,1]) {
+    const grade = s => THREE.MathUtils.lerp(1.90, ground(x,bank*Math.max(s,68))+.43,
+      THREE.MathUtils.smoothstep(s,42,68));
+    const lip = bank<0 ? 29.3 : 33.3;
+    // Cut stone buttresses, capped wing walls, bearings and longitudinal
+    // steel beams support the deck. The north end sheared over the water.
+    for (let row=0;row<6;row++) {
+      for (let j=0;j<6;j++) {
+        block(x+(j-2.5)*1.02,-1.645+row*.45,bank*35.1,
+          1.005,.441,2.71+rand()*.135,[0x736c5e,0x605c54,0x80796a][Math.floor(rand()*3)]);
       }
     }
+    block(x,.963,bank*35.1,6.47,.251,3.17,0x968c76);
+    for (const side of [-1,1]) {
+      const bx = x+side*1.82;
+      block(bx,1.15,bank*35,.72,.13,1.28,oxide);
+      block(bx,1.36,bank*(lip+40)/2,.16,.36,40-lip,rust);
+      for (const y of [1.21,1.51]) block(bx,y,bank*(lip+40)/2,.48,.087,40-lip,oxide);
+      for(let i=0;i<6;i++) {
+        block(bx,1.35,bank*(lip+i+.24),.39,.34,.077,0x75513d);
+        const wx=x+side*(2.63+i*.106);
+        block(wx,.39,bank*(37+i*1.15),.72,2.02-i*.105,1.17,0x6b665e,bank*side*.09);
+        block(wx,1.48-i*.053,bank*(37+i*1.15),.87,.2,1.14,0x938a75,bank*side*.09);
+      }
+    }
+
+    if (bank<0) {
+      // Torn rails curling down from the last cross member over the water.
+      for (const side of [-1,1]) {
+        let last=new THREE.Vector3(x+side*gauge(lip),1.87,-lip);
+        for (let j=1;j<=5;j++) {
+          const t=j/5;
+          const tip=new THREE.Vector3(last.x+side*.14*t,1.87-t*t*(side<0?1.86:1.14),-lip+t*(side<0?1.7:2.38));
+          const delta=tip.clone().sub(last);
+          const mid=tip.clone().lerp(last,.5);
+          block(mid.x,mid.y,mid.z,.112,.13,delta.length()+.029,rust,
+            Math.atan2(delta.x,delta.z),Math.atan2(-delta.y,Math.hypot(delta.x,delta.z)));
+          last=tip;
+        }
+      }
+    }
+
+    // One continuous, gritted ballast loft with tapered shoulders. Random
+    // toe widths meet the sampled ground individually on each side.
+    for(let s=36;s<=198;s++) {
+      const start=pos.length/3, y=grade(s)-.365, z=bank*s;
+      const fade=THREE.MathUtils.smoothstep(s,193,198);
+      for (const k of [-3,-2,-1,0,1,2,3]) {
+        const r=Math.abs(k);
+        // The ford sandbags at x=-324, |z|=50 sit in a narrow cut into
+        // the east shoulder. Retain the full formation under both rails.
+        const cut=k>0 ? 1-THREE.MathUtils.smoothstep(Math.abs(s-50),1,4) : 0;
+        const dx=Math.sign(k)*[0,.86,1.62+rand()*.18-.45*cut,2.44+rand()*.69-1.01*cut][r];
+        const edge=ground(x+dx,z)-.075;
+        const h=r===3 ? edge : THREE.MathUtils.lerp(y+rand()*.035-(r===2?.049+.1*cut:0),edge,fade);
+        pos.push(x+dx,h,z);
+        stone.setHex([0x796f61,0x675c51,0x908578,0x534935][r]).multiplyScalar(.72+rand()*.5);
+        color.push(stone.r,stone.g,stone.b);
+        const a=pos.length/3-1;
+        if (s>36 && a>start) indices.push(a-8,a-7,a,a-8,a,a-1);
+      }
+      for(let i=0;i<6;i++) {
+        const offset=(i%2?1:-1)*(1.52+1.3*rand());
+        // Edge stones sit on the fill where it is shallow. Avoid suspended
+        // gravel over the steep retaining walls and blast depressions.
+        const h=ground(x+offset,z);
+        if (Math.abs(y-h)>.28) continue;
+        const size=.075+.18*rand();
+        block(x+offset,h+.005,z+rand()-.5,size,size*.77,size*1.21,
+          [0x514b43,0x716357,0x998e78][i%3],rand()*3,rand(),rand());
+      }
+    }
+    for (let s=lip+.32;s<194;s+=.79) {
+      const z=bank*s, y=grade(s);
+      const angle=Math.atan(bank*(grade(s-.5)-grade(s+.5)));
+      const tie=s<39 ? 4.44 : 2.94+rand()*.24;
+      block(x+.065*(rand()-.5),y-.275,z,tie,.185,.29,
+        [0x48392f,0x513e31,0x5e4835,0x3e342d][Math.floor(rand()*4)],.034*(rand()-.5),angle);
+      for (const side of [-1,1]) {
+        const rx=x+side*gauge(s);
+        block(rx,y-.17,z,.39,.04,.237,oxide,0,angle);
+        for(const offset of [-.132,.132]) block(rx+offset,y-.137,z,.062,.06,.081,0x907a5b,0,angle);
+      }
+    }
+    for (let s=lip;s<194;s+=2) {
+      const end=Math.min(194,s+2), run=end-s, dy=grade(end)-grade(s);
+      for (const side of [-1,1]) {
+        const dx=side*(gauge(end)-gauge(s));
+        const rx=x+side*gauge(s)+dx/2, z=bank*(s+end)/2, y=grade(s)+dy/2;
+        const yaw=Math.atan2(bank*dx,run), pitch=-Math.atan2(bank*dy,Math.hypot(dx,run));
+        const span=Math.hypot(dx,dy,run)+.002;
+        block(rx,y-.139,z,.19,.035,span,oxide,yaw,pitch);
+        block(rx,y-.09,z,.064,.096,span,rust,yaw,pitch);
+        block(rx,y-.023,z,.111,.046,span,0x89837b,yaw,pitch);
+        if (Math.floor(s)%12===5) block(rx,y-.09,z,.14,.088,.57,0x775538,yaw,pitch);
+      }
+    }
+    // The freight spur ends in a timber stop, not a square-cut strip of dirt.
+    for(const side of [-1,1]) {
+      block(x+side*.81,grade(193)+.36,bank*193,.18,1.14,.21,oxide);
+      block(x+side*.81,grade(193)+.37,bank*193.45,.14,.15,1.4,rust,0,bank*.75);
+    }
+    block(x,grade(193)+.78,bank*193,3.17,.35,.24,0x533925);
+    for (const side of [-1,1]) block(x+side*.92,grade(193)+.78,bank*192.865,.47,.26,.04,0xaba085);
   }
-  build();
+  const rails=build();
+  // Use the same weathering tile as the fill and masonry ruins. The rails
+  // get their underlying tint from the instances, not a vertex attribute.
+  rails.material.dispose();
+  rails.material=createRubbleMaterial(.16);
+  rails.material.vertexColors=false;
+  rails.material.side=THREE.FrontSide;
+  const bed=new THREE.BufferGeometry();
+  bed.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  bed.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+  bed.setIndex(indices);
+  bed.computeVertexNormals();
+  const ballast = new THREE.Mesh(bed,createRubbleMaterial());
+  ballast.name='Crushed stone ballast';
+  ballast.receiveShadow=true;
+  rails.add(ballast);
 }
 
 export function buildSiverskCrossings(parent) {
   ribbonBridge(parent);
   railBed(parent);
+}
+
+// Render the same broken span while the textured landmark streams in.
+// Coordinates are local to its riverbed anchor. Only the south half
+// reaches the abutment. The fallen north half dives into the water.
+export function buildTrestleFallback(parent) {
+  const { block, build } = batch(parent, 'trestle-loading');
+  for (const bank of [1,-1]) {
+    const pitch = bank > 0 ? 0 : .135;
+    const height = z => bank > 0 ? 4.10 : 3.25 + (z+7)*Math.tan(pitch);
+    const pier = bank > 0 ? 21 : -7;
+    const h = height(pier)-.91;
+    block(0,h/2,pier,4.7,h,2.6,0x716d60);
+    block(0,h-.14,pier,5.4,.29,3,0x908775);
+    const start = bank > 0 ? 11 : -31, end = bank > 0 ? 33.4 : -3;
+    const z = (start+end)/2, length = (end-start)/Math.cos(pitch);
+    for (const side of [-1,1]) {
+      block(side*1.85,height(z)-.66,z,.42,.53,length,0x49352c,0,-pitch);
+      block(side*1.108,height(z)-.065,z,.15,.13,length,0x806350,0,-pitch);
+    }
+    for (let t=start+.45; t<end; t+=.93) {
+      block(0,height(t)-.245,t,4.48,.23,.31,0x5d4935,0,-pitch);
+    }
+  }
+  build();
 }

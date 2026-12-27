@@ -1,3 +1,4 @@
+import { commandBenefits } from './commandSupport.js';
 // Each faction has four rows in the preview sheet baked from the game meshes.
 export const previewKeys = ['rifle','command','scout','breach','atgm','support','engineer','tank',
   'btr','ifv','cavalry','recon','mortar_light','mortar_medium','at_gun','field_gun'];
@@ -28,7 +29,7 @@ const fieldNotes = {
 const labels={
   rifle:['Rifle squad','Capture and hold ground'],
   scout:['Scout patrol','Scout ahead · 305 m sight range'],
-  command:['Command team','Rally nearby troops and scout by drone'],
+  command:['Command team','Automatic drone spotting · Y to rally infantry'],
   support:['Machine gun team','Suppress infantry from a fixed position'],
   atgm:['Anti-tank missiles','Ambush armor from cover'],
   breach:['Breach team','Clear occupied buildings at close range'],
@@ -62,6 +63,7 @@ function row({u,key,qty},remaining,summary) {
   const calls=u.category==='support';
   const spec=calls ? '+'+u.charges+' calls' : u.isVehicle ? u.shortName : u.squadSize+' troops';
   const description=u.seats ? u.seats+' seats · '+(u.mobility==='amphibious' ? 'Amphibious crossing' : role)
+    : u.isOfficer ? commandBenefits(u.commandRadius)+' '+role
     : key==='rifle' ? 'Two fireteams · '+u.rockets+' anti-tank rounds' : role;
   const title=(u.name+' · '+summary(u)).replaceAll('"','&quot;');
   const deficit=u.cost-remaining;

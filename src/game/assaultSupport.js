@@ -1,6 +1,6 @@
 import { hasContact } from './armor.js';
 import { isInsideBuilding } from './buildingFootprint.js';
-import { garrisonSites, canEnter, watching } from './garrison.js';
+import { garrisonSites, canEnter, canWatch } from './garrison.js';
 import { getCrossingAt } from './mapData.js';
 
 const BOUND = 10; // metres past the covering team
@@ -21,7 +21,7 @@ function assaultGoal(u) {
 function canCover(state, u, defenders, canEngage) {
   return u.moraleState === 'Stable' && !u.stunnedTicks && !u.handoffTicks &&
     !u.holdFire && !u.fireOrder && !u.targetUnitId && u.ammo > 0 &&
-    defenders.some(d => watching(u, d) && canEngage(state, u, d));
+    defenders.some(d => canWatch(state, u, d) && canEngage(state, u, d));
 }
 
 function mark(u, building, hold) {

@@ -87,7 +87,7 @@ export const STUDIO_ASSETS = [
     polyBudget: '~15,600 tris · PBR GLB',
     scale: '1.8m squad · 2.4m ISR hover',
     description:
-      'Platoon officer with chest tablet & command morale aura (+35%), radio operator with whip antenna, and hovering 4-rotor tactical ISR quad-drone extending battlefield spotting.',
+      'The drone helps spot concealed enemies. Allies within 55 m recover morale and shed suppression 35% faster. Press Y to rally shaken infantry.',
     hasFaction: true
   },
   {

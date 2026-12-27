@@ -24,7 +24,9 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 ![An Orelian machine-gun section holding the approach to the Junction from a trench in First Light](./docs/images/field-defenses.jpg)
 
-**Fight from a house.** Right-click the Old Post Office just southeast of the Junction with rifles selected. The roof lifts to show occupied windows. A two-floor house and a three-floor mill can each hold two teams. Right-drag on the same building to turn the watch sector or use **F** to shift fire. Sentries still react to close threats from any direction. To clear an occupied house, suppress it first, then press **X** and click the building with fresh infantry. A pinned team may stall at the door. Shell damage lasts for the battle and a collapsed building cannot be occupied.
+**Use the command team.** Keep it dismounted in cover within 55 m of the squads taking fire. Allies recover morale and shed suppression 35% faster. Multiple officers do not stack. The drone automatically helps spot concealed enemies. Select Command and press **Y** to remove up to 45 suppression and restore up to 18 morale to eligible infantry. All command teams share a 60-second cooldown.
+
+**Fight from a house.** Right-click the Old Post Office just southeast of the Junction with rifles selected. The roof lifts to show occupied windows. A two-floor house and a three-floor mill can each hold two teams. A squad can spot and engage from openings on every side. Right-drag on the building to set its priority watch, shown in brighter green. Press **F** to focus fire. Smoke, terrain and intervening walls still block shots. To clear an occupied house, suppress it first, then press **X** and click the building with fresh infantry. A pinned team may stall at the door. Shell damage lasts for the battle and a collapsed building cannot be occupied.
 
 ![Old Post Office and Village Bakery at the Junction, captured in the game](./docs/images/junction-houses.jpg)
 

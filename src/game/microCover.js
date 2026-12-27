@@ -58,10 +58,10 @@ function slot(x, z, coverKind, coverQuality, coverYaw = null) {
   return { x, z, inMicroCover: coverKind !== 'none', coverKind, coverQuality, coverYaw };
 }
 
-function windowSpots(b, yaw, n, unitId, state) {
+function windowSpots(b, yaw, n, unitId, state, ports=null) {
   const lead=unitId && b.garrisonIds?.[1]===unitId
     ? state?.units?.find(u=>u.id===b.garrisonIds[0]) : null;
-  return windowSlots(b, yaw, n, unitId, lead?.windowYaw ?? lead?.hullYaw).map(p =>
+  return windowSlots(b, yaw, n, unitId, lead?.windowYaw ?? lead?.hullYaw, ports, lead?.windowPorts).map(p =>
     slot(p.x, p.z, b.kind==='fob' ? 'sandbag' : 'building_window', p.coverQuality, p.coverYaw ?? yaw));
 }
 
@@ -630,12 +630,12 @@ export function updateSquadMicroCover(state, unit, helpers = {}) {
     placeMarch(unit, alive, crossing, crossing ? [] : nearbyBuildings(state, unit), pinned);
   } else {
     const building = unit.garrisonBuildingId && garrisonSite(state,unit.garrisonBuildingId);
-    const spots = building ? windowSpots(building, unit.windowYaw ?? unit.hullYaw, alive.length, unit.id, state) :
+    const spots = building ? windowSpots(building, unit.windowYaw ?? unit.hullYaw, alive.length, unit.id, state, unit.windowPorts) :
       stationarySpots(state, unit, alive, threat, dir);
     const role = building ? 'garrison' : engaged || distance <= 180 ? 'overwatch' : 'idle';
     for (let k = 0; k < alive.length; k++) {
       const p = spots[k];
-      if (building && building.kind!=='fob' && engaged && threat &&
+      if (building && !unit.windowPorts && building.kind!=='fob' && engaged && threat &&
           (threat.id===unit.autoTargetId || threat.id===unit.targetUnitId)) {
         const aim=Math.atan2(threat.x-p.x,threat.z-p.z);
         const delta=aim-p.coverYaw;

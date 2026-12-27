@@ -90,7 +90,7 @@ export const laurelGateSites = [
   ['Riverfront Bridgehead', 492, 532, 'Use the inn and shops to cover the river road. A footbridge south of the inn leads to the old farm and Mynatt Ravine.'],
   ['Highline Overlook', 858, 180, '+22 m north ridge terrace reached via the concealed reverse-slope Bypass. Grants over-canopy LOS onto Laurel Gate rear and Y-Merge Bridge.'],
   ['Laurel Gate Arch', 820, 458, 'The 140 m US-441 gorge throat: Stone Gateway Arch, CCC Double-Arch Bridge, pillboxes B1-B2, and a dug-in 100mm AT gun. Smoke before breaching.'],
-  ['East Shoulder Bastion', 997, 596, '+16.5 m wooded south knob anchoring B3. Infiltrate via Mynatt Ravine outside its watch arc to collapse the southern kill-box.'],
+  ['East Shoulder Bastion', 997, 596, '+16.5 m wooded south knob anchoring B3. Approach through Mynatt Ravine under cover. Sentries can still fire from the side ports.'],
   ['Sugarlands Citadel', 1413, 430, 'Elevated +9.5 m flagstone Visitor Lodge HQ plaza overlooking Y-Merge. Hold Laurel Gate + Citadel for 45 seconds to achieve Breakthrough.']
 ];
 

@@ -106,7 +106,7 @@ test('visible soldiers turn, narrow on the bridge and stop without snapping betw
     stepGameState(state, tick === 0 ? [order] : []);
     renderer._syncUnits(state);
     for (let frame = 0; frame < 2; frame++) {
-      rec.root.position.lerp(rec.targetPos, 1 - Math.exp(-15 * dt));
+      renderer._advanceInfantryAnchor(rec,dt);
       renderer._animateFormation(rec, dt);
       if (tick <= 15 && rec.motion.some(m => m.gait > 0)) startedStride = true;
       rec.soldierSlots.forEach((m, i) => {
@@ -120,6 +120,46 @@ test('visible soldiers turn, narrow on the bridge and stop without snapping betw
   assert.ok(maxTravel < .25, 'largest per-frame movement in metres ' + maxTravel);
   assert.ok(u.z < -70);
   assert.notEqual(rec.activePose, 'march');
+});
+
+test('stance feet hold ground across camera scales and the 30 Hz squad anchor keeps a steady gait', async () => {
+  const { Vector3 } = await import('three');
+  const renderer = await rendererWithTroops();
+  const { tacticalModelScale } = require('./worldModels.js');
+  for (const [speed, height, side] of [[1.62,20,'orelia'],[2.84,80,'severia'],[4.73,20,'severia'],[4.73,160,'orelia']]) {
+    const rig = createSoldierRig(renderer._soldierRigTemplates.get(side),side);
+    const anchor = {root:rig.root, targetPos:new Vector3()};
+    rig.root.scale.setScalar(tacticalModelScale(height,false));
+    const ankle = rig.root.getObjectByName('footL');
+    const pos = new Vector3(), prev = new Vector3();
+    const dt = 1/(2*SIM_TICK_RATE);
+    let transitions = 0, samples = 0, drift = 0, distance = 0, previousPhase = 0;
+    for (let frame=0; frame<160; frame++) {
+      if (!(frame%2)) anchor.targetPos.z += speed/SIM_TICK_RATE;
+      const z = rig.root.position.z;
+      renderer._advanceInfantryAnchor(anchor,dt);
+      const travel = rig.root.position.z-z;
+      const previousClip = rig.currentClip;
+      updateSoldierRig(rig,{dt,stance:'walk',speed:travel/dt,travel});
+      const action = rig.actions.get(rig.currentClip);
+      const phase = action.time/action.getClip().duration;
+      ankle.getWorldPosition(pos);
+      if (frame >= 32) {
+        if (rig.currentClip !== previousClip) transitions++;
+        // The entire interval must lie inside the flat-footed keyframes.
+        if (phase>previousPhase && previousPhase>=1/12 && phase<=(rig.currentClip==='walk'?5:3)/12) {
+          drift += Math.hypot(pos.x-prev.x,pos.z-prev.z);
+          distance += travel;
+          samples++;
+        }
+      }
+      prev.copy(pos);
+      previousPhase = phase;
+    }
+    assert.equal(transitions,0,'tick cadence must not restart the gait');
+    assert.ok(samples>6 && drift/distance<.04, side+' at '+height+' m, '+samples+' planted frames, drift '+drift/distance);
+    disposeSoldierRig(rig);
+  }
 });
 
 test('forest batches leave roads clear and checkpoint props avoid default deployment positions', async () => {
@@ -222,6 +262,27 @@ test('the live farm, river and settlement use finite terrain-aligned geometry in
   }
   tex.dispose();
   addFarmProps(THREE, group, map);
+  const tractor = group.getObjectByName('farm-tractor');
+  const trailer = group.getObjectByName('farm-grain-trailer');
+  assert.equal(tractor.count, 4);
+  assert.ok(trailer.count >= tractor.count);
+  for (const [mesh,limit] of [[tractor,5200],[trailer,3400]]) {
+    const g = mesh.geometry;
+    assert.ok(mesh.isInstancedMesh && mesh.material.map && mesh.material.vertexColors);
+    assert.ok(g.index.count / 3 <= limit, mesh.name + ' triangle budget');
+    assert.equal(g.attributes.uv.count, g.attributes.position.count);
+    g.computeBoundingBox();
+    // The staging transform lowers each implement 45 mm into the furrows.
+    assert.ok(g.boundingBox.min.y >= 0 && g.boundingBox.min.y <= .045);
+  }
+  for (let i=0; i<tractor.count; i++) {
+    const a = new THREE.Matrix4(), b = new THREE.Matrix4();
+    tractor.getMatrixAt(i,a);
+    trailer.getMatrixAt(i,b);
+    const pin = new THREE.Vector3(0,.55,-2.2).applyMatrix4(a);
+    const eye = new THREE.Vector3(0,.55,4.08).applyMatrix4(b);
+    assert.ok(pin.distanceTo(eye) < .05, 'trailer must meet the hitch on sloped ground');
+  }
   assert.ok(group.children.length <= 12, 'farm props should share instanced geometry');
   assert.ok(group.children.reduce((n,m) => n+m.count, 0) >= 200);
   for (const mesh of group.children) {
@@ -793,9 +854,9 @@ test('a throw animates one visible soldier, leaves the other rifles still and re
   assert.equal(rec.soldierRigs.filter(t=>t.throwTime>0).length,1);
   r._animateFormation(rec,.04);
   const hand=thrower.bones.armR.quaternion.clone();
-  assert.ok(thrower._poseAdjusted);
+  assert.ok(thrower._poseRest.get(thrower.bones.armR).active);
   for(let i=0;i<16;i++) r._animateFormation(rec,.04);
-  assert.ok(!thrower._poseAdjusted && !thrower.throwTime);
+  assert.ok(!thrower._poseRest.get(thrower.bones.armR).active && !thrower.throwTime);
   assert.ok(hand.angleTo(thrower.bones.armR.quaternion)>.9);
   r._syncUnits({units:[]});
 });
@@ -900,4 +961,52 @@ test('both working boats ground in the Siversk shoal and leave every crossing op
     assert.ok(submerged && visible);
   }
   dispose();
+});
+
+test('scanning and recoil stay relative to the sampled pose on held and moving tracks', async () => {
+  const renderer = await rendererWithTroops();
+  for (const faction of ['orelia', 'severia']) {
+    const tpl = renderer._soldierRigTemplates.get(faction);
+    const neutral = createSoldierRig(tpl, faction, 'rifle');
+    const guard = createSoldierRig(tpl, faction, 'rifle');
+    // Compare the same clip at the same time. Constant crouch keys and a
+    // stopped crawl don't get rewritten by Three's mixer each frame.
+    for (const [stance, speed] of [['crouch',0], ['crawl',0], ['crouch_aim',0], ['walk',1.6], ['sprint',3.2]]) {
+      for (let frame = 0; frame < 720; frame++) {
+        const params = { stance, speed, dt: 1/60 };
+        const firing = (stance === 'crouch_aim' || stance === 'crawl') && frame%24 === 0 && frame < 580;
+        const aimYaw = frame < 300 ? .38 : frame < 600 ? -.38 : 0;
+        updateSoldierRig(neutral, params);
+        updateSoldierRig(guard, { ...params, aimYaw, firing });
+        for (const [bone, limit] of [['spine',.096], ['chest',.2], ['head',.153]]) {
+          const q = guard.bones[bone].quaternion;
+          const angle = q.angleTo(neutral.bones[bone].quaternion);
+          assert.ok(angle < (frame === 719 ? .001 : limit), faction+' '+stance+' '+frame+' '+bone+' drift '+angle);
+          if (frame === 299) assert.ok(angle > .09, bone+' should turn while scanning');
+        }
+        if (frame === 300) {
+          const frozen = guard.mesh.skeleton.bones.map(bone => bone.quaternion.clone());
+          for (let i=0; i<30; i++) updateSoldierRig(guard, { ...params, dt:0, aimYaw:.72 });
+          guard.mesh.skeleton.bones.forEach((bone,i) => assert.ok(bone.quaternion.equals(frozen[i])));
+        }
+      }
+    }
+    neutral.dispose();
+    guard.dispose();
+  }
+});
+
+test('roof inspection keeps the open railway trestle visible on hover and global cutaway', () => {
+  const b = { id:'bridge', kind:'trestle', hp:500, maxHp:500 };
+  const rec = { activeVariant:'intact', damageStage:0, variants:{ intact:{visible:true}, cutaway2:{visible:false} } };
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    _buildingRecords:new Map([[b.id,rec]]), _forestRecords:new Map(), _hoverWorld:{}
+  });
+  for (const cutaway of [true,false]) {
+    renderer.cutawayAll = cutaway;
+    renderer._hoverWorld.buildingId = cutaway ? null : b.id;
+    renderer._syncBuildingsAndForests({ buildings:[b], units:[] });
+    assert.equal(rec.activeVariant,'intact');
+    assert.equal(rec.variants.intact.visible,true);
+  }
 });

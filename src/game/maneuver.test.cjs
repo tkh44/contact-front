@@ -193,3 +193,27 @@ test('a real pin, Rally, smoke and a cover move round-trip together through a JS
   assert.deepEqual(playback.units,s.units);
   assert.equal(playback.factions.orelia.rallyReadyTick,s.factions.orelia.rallyReadyTick);
 });
+
+test('command readout follows the 55 m boundary and explains the actual recovery multiplier', () => {
+  const {commandStatus, commandBenefits} = require('./commandSupport.js');
+  const state = exercise(['otf_command','otf_rifle','otf_rifle']);
+  const [leader,near,far,enemy] = state.units;
+  place(leader,0,215);
+  place(near,55,215);
+  place(far,55.01,215);
+  place(enemy,0,-220);
+  for (const u of [near,far]) Object.assign(u,{morale:45,suppression:20,cover:0});
+  const convoy = {...near, id:'fuel', isConvoy:true};
+  const aboard = {...near, id:'rider', carrierId:'carrier'};
+  assert.match(commandStatus({...state, units:[...state.units,convoy,aboard]},leader),/^1 ally in 55 m/);
+  assert.match(commandBenefits(leader.commandRadius),/morale.*suppression 35% faster/);
+  // The simulation updates the command link at a tick boundary.
+  stepGameState(state,[]);
+  assert.ok(near.inOfficerAura && !far.inOfficerAura);
+  for (const u of [near,far]) Object.assign(u,{morale:45,suppression:20,cover:0});
+  stepGameState(state,[]);
+  assert.ok(Math.abs((near.morale-45)/(far.morale-45)-1.35)<1e-6);
+  assert.ok(Math.abs((20-near.suppression)/(20-far.suppression)-1.35)<1e-6);
+  leader.carrierId='transport';
+  assert.match(commandStatus(state,leader),/^Dismount/);
+});

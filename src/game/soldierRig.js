@@ -761,13 +761,27 @@ function resolveTargetClip(rig, { stance = 'idle', speed = 0, firing = false, pi
   if (s === 'crouch' || s === 'crouched' || s === 'crouch_idle' || s === 'kneel' || s === 'crew') {
     return firing ? 'crouch_aim' : 'crouch_idle';
   }
-  if (s === 'sprint' || s === 'run' || s === 'fast' || speed >= 2.75) {
+  if (s === 'sprint' || s === 'run' || s === 'fast' || speed >= (rig.currentClip === 'sprint' ? 2.35 : 2.75)) {
     return speed > 0.12 || s === 'sprint' ? 'sprint' : 'idle';
   }
   if (s === 'walk' || s === 'march' || s === 'move' || speed > 0.15) {
     return speed > 0.08 ? 'walk' : 'idle';
   }
   return 'idle';
+}
+
+// At full rush speed, lengthen only the airborne part of the running step.
+// Each half-cycle starts with four frames of contact, then two of flight.
+// Convert phase to distance before advancing so a frame can span toe-off.
+function sprintAdvance(phase, distance, modelSpeed) {
+  const flight = 1 + clamp(modelSpeed - 2.25, 0, 1.35);
+  if (flight === 1 || !distance) return distance;
+  const contact = 4 / 12;
+  const span = contact + flight * (2 / 12);
+  const start = phase % .5;
+  const end = start + Math.max(0, start - contact) * (flight - 1) + distance;
+  const tail = end % span;
+  return Math.floor(end / span) * .5 + Math.min(tail,contact) + Math.max(0,tail-contact) / flight - start;
 }
 
 function transitionToClip(rig, nextClip, fadeSeconds = rig.crossfadeSeconds) {
@@ -869,7 +883,9 @@ export function updateSoldierRig(rig, params = {}) {
   if (serving && rig.role === 'loader') {
     targetClip = mortar && reloadProgress > .29 && reloadProgress < .9 ? 'idle' : 'crouch_idle';
   }
-  if (dt > 0 && rig._poseAdjusted) {
+  // The mixer skips writes on constant tracks. Always give it the clean
+  // clip pose, including when deployment re-samples a new stance on pause.
+  if (rig._poseAdjusted && (dt > 0 || (params.resample && targetClip !== rig.currentClip))) {
     for (const [bone, rest] of rig._poseRest) {
       if (rest.active) bone.quaternion.copy(rest.rotation);
       rest.active = false;
@@ -927,16 +943,25 @@ export function updateSoldierRig(rig, params = {}) {
     transitionToClip(rig, targetClip, rig.crossfadeSeconds);
   }
 
-  // Speed-matched locomotion timeScale so boots never slide
+  // The GLB has 12 equal intervals. During stance the ankle moves back
+  // 64 mm per walk interval or 93 mm per sprint interval. The rendered
+  // scale changes with camera height, so the distance per cycle does too.
   const activeAct = rig.currentClip ? rig.actions.get(rig.currentClip) : null;
   if (activeAct) {
     if (watchPhase != null && previousClip !== rig.currentClip && !NON_LOOPING_CLIPS.has(rig.currentClip)) {
       activeAct.time = watchPhase * activeAct.getClip().duration;
     }
-    if (rig.currentClip === 'walk') {
-      activeAct.setEffectiveTimeScale(clamp(speed / 1.65, 0.55, 1.85));
-    } else if (rig.currentClip === 'sprint') {
-      activeAct.setEffectiveTimeScale(clamp(speed / 3.35, 0.72, 1.65));
+    if (rig.currentClip === 'walk' || rig.currentClip === 'sprint') {
+      const duration = activeAct.getClip().duration;
+      const stride = (rig.currentClip === 'walk' ? .768 : 1.116) * rig.root.scale.z;
+      if (dt > 0) {
+        // Carry the leading foot through a gait change. Independent first
+        // steps keep a squad from snapping into lockstep on a group order.
+        if (previousClip !== rig.currentClip) activeAct.time = (rig.stepPhase ?? params.stepOffset ?? 0) * duration;
+        let advance = (params.travel ?? speed*dt) / stride;
+        if (rig.currentClip === 'sprint') advance = sprintAdvance(activeAct.time/duration, advance, speed/rig.root.scale.z);
+        activeAct.setEffectiveTimeScale(advance * duration / dt);
+      }
     } else if (rig.currentClip === 'crawl') {
       activeAct.setEffectiveTimeScale(speed > 0.04 ? clamp(speed / 0.85, 0.45, 1.65) : 0);
     } else {
@@ -950,6 +975,9 @@ export function updateSoldierRig(rig, params = {}) {
   if (dt <= 0) return;
 
   rig.mixer.update(dt);
+  if (rig.currentClip === 'walk' || rig.currentClip === 'sprint') {
+    rig.stepPhase = activeAct.time / activeAct.getClip().duration;
+  }
   rig._recoilTimer = Math.max(0, rig._recoilTimer - dt);
   rig._recoilCooldown = Math.max(0, rig._recoilCooldown - dt);
   const desiredAim = clamp(Number.isFinite(aimYaw) ? aimYaw : 0, -0.78, 0.78);
@@ -957,16 +985,10 @@ export function updateSoldierRig(rig, params = {}) {
 
   // Apply upper-body aimYaw tracking across spine, chest & head
   if (Math.abs(rig._aimYaw) > 1e-4) {
-    const parts = [
-      [rig.bones.spine, 0.25],
-      [rig.bones.chest, 0.35],
-      [rig.bones.head, 0.40],
-    ];
-    for (const [bone, share] of parts) {
-      if (!bone) continue;
-      _tmpQuat.setFromAxisAngle(_tmpAxisY, rig._aimYaw * share);
-      bone.quaternion.premultiply(_tmpQuat);
-    }
+    // Rotate around the soldier's vertical, even on bent or prone bones.
+    poseOffset(rig, rig.bones.spine, -rig._aimYaw * .25, _tmpAxisY);
+    poseOffset(rig, rig.bones.chest, -rig._aimYaw * .35, _tmpAxisY);
+    poseOffset(rig, rig.bones.head, -rig._aimYaw * .40, _tmpAxisY);
   }
 
   if (lean) poseOffset(rig,rig.bones.spine,lean,_tmpAxisZ);
@@ -1000,8 +1022,7 @@ export function updateSoldierRig(rig, params = {}) {
     rig.weaponHolder.position.set(0, 0.008 * kick, -0.042 * kick);
     rig.weaponHolder.rotation.set(-0.095 * kick, 0, 0);
     if (rig.bones.chest && rig.currentClip !== 'fire_recoil') {
-      _tmpQuat2.setFromAxisAngle(_tmpAxisX, -0.065 * kick);
-      rig.bones.chest.quaternion.premultiply(_tmpQuat2);
+      poseOffset(rig, rig.bones.chest, .065 * kick);
     }
   } else if (
     rig.weaponHolder.position.z !== 0 ||

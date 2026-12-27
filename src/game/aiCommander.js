@@ -777,19 +777,18 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
     }
   }
 
-  // Displace 82mm mortar forward as objectives fall so it stays within 420 m of B4 & Sugarlands Citadel!
+  // Send the mortar straight to its supporting lane. A detour via the town
+  // left the flanking force without indirect fire during the counterattack.
   const mortar = allies.find((u) => u.crewWeapon === 'mortar' && !u.abandoned);
   if (mortar && !flags.mortarUsed && !mortar.waypoints.length && !mortar.fireOrder) {
     if (smokeBreach && mortar.x < -250) {
       cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: -215, z: 10 });
     } else if (vl3.owner === faction && !consolidateGate && mortar.x < -40) {
       cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: 8, z: 10 });
-    } else if (vl2.owner === faction && (doctrine === 'bypass_hook' || doctrine === 'double_envelopment') && mortar.x < 0) {
+    } else if (!smokeBreach && mortar.x < -250) {
       cmds.push(...lgWaypointsOrder(faction, [mortar.id], [
-        { x: -385, z: -120 }, { x: -340, z: -225 }, { x: -200, z: -242 }, { x: 24, z: -194 }
+        { x: -385, z: -120 }, { x: -340, z: -225 }, { x: -200, z: -242 }, { x: -22, z: -209 }
       ], 'MOVE'));
-    } else if (vl1.owner === faction && mortar.x < -250) {
-      cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'MOVE', x: -215, z: 10 });
     }
   }
 
@@ -842,7 +841,11 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   // Opportunistic bunker-busting: Breach teams pop smoke & ASSAULT spotted bunkers; stationary MBT shells nearby bunkers cleanly!
   for (const u of myUnits) {
     if (busyIds.has(u.id)) continue;
-    if (u.modelKey === 'breach' && u.moraleState === 'Stable' && u.order !== 'ASSAULT') {
+    // The ravine wing has no dedicated breach section. Let its rifle teams
+    // storm a spotted strongpoint from the back slope once they close in.
+    const ravineRifles = doctrine === 'double_envelopment' && u.typeId === 'otf_rifle' &&
+      u.z > vl4.z + vl4.radius / 2 && distance(u, vl4) < 91;
+    if ((u.modelKey === 'breach' || ravineRifles) && u.moraleState === 'Stable' && u.order !== 'ASSAULT') {
       const targetBldg = state.buildings.find((b) =>
         (b.kind === 'bunker' || b.kind === 'lodge' || b.id === 'town_river_inn') &&
         b.state !== 'rubbled' && distance(u, b) <= 135 &&
@@ -882,7 +885,11 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   // tank closes on the smoked Arch, with a timeout if the tank is stopped.
   const bypassReadyToStrike = smokeBreach
     ? state.timeSec >= 110 || myUnits.some(u => u.modelKey === 'tank' && u.x > -90)
-    : state.timeSec >= 52 || bypassStagedCount >= Math.min(3, bypassUnits.length);
+    : state.timeSec >= 130 || bypassStagedCount >= Math.min(4, bypassUnits.length);
+  // Wait for an infantry screen before pushing armor off the ridge.
+  // If the foot column is lost or pinned, release the surviving vehicles.
+  const awaitEscort = !smokeBreach && state.timeSec < 360 && bypassUnits.some(a => !a.isVehicle) &&
+    !bypassUnits.some(a => !a.isVehicle && a.x > 50 && a.z < -120);
   const bypassAtOverlook = bypassUnits.filter((u) => u.x > -40 && u.z < -140).length;
   const bypassReadyToExploit = vl2.owner === faction && (state.timeSec >= 110 || bypassAtOverlook >= Math.min(3, bypassUnits.length));
 
@@ -916,7 +923,11 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
 
     // Overwatch the reserve approach from the Highline lip.
     if (u.modelKey === 'atgm' && u.atgmAmmo > 0 && state.timeSec < 620) {
-      const dest = vl2.owner === faction ? { x: 30, z: -169 } : { x: -45, z: -214 };
+      // The divided column needs overwatch on the descent once the ridge
+      // is secure. Keep the launcher at the lip on a concentrated attack.
+      const dest = vl2.owner !== faction ? { x: -45, z: -214 }
+        : doctrine === 'double_envelopment' && bypassDescending ? bypassRouteToVl5[0]
+        : { x: 30, z: -169 };
       if (distance(u, dest) > 30) {
         const pts = u.z > -150 && u.x < -120 ? [...bypassRouteToStaging, dest] : [dest];
         cmds.push(...lgWaypointsOrder(faction, [u.id], pts, 'ATTACK_MOVE'));
@@ -950,6 +961,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
 
       if (consolidateGate) continue;
       if (vl5.owner !== faction) {
+        if (awaitEscort && u.isVehicle && u.x < 100) continue;
         if (distance(u, vl5) <= 26 || controlsObjective(state, vl5, u)) continue;
         if (u.x > 210 && u.z < -55 && u.smokeCharges > 0 && u.smokeCooldown <= 0 && !hasActiveSmokeNear(state, 294, 18, 34)) {
           cmds.push({ cmd: 'POP_UNIT_SMOKE', faction, unitIds: [u.id], x: 294, z: 18 });
