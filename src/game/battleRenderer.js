@@ -29,6 +29,7 @@ import { loadModel, textureSource } from '../assetSource.js';
 import * as THREE from 'three';
 import { buildWestProng } from './westProng.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
+import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { terrainObstruction } from './terrainSight.js';
 import { strikeProfile } from './strikeProfile.js';
@@ -468,8 +469,14 @@ export class BattleRenderer {
         basePos: new THREE.Vector3()
       });
     }
-    this.muzzleLight = new THREE.PointLight(0xffd480, 0, 28, 1.6);
-    this.scene.add(this.muzzleLight);
+    this._combatVfx = new CombatVfxBank(this.vfxGroup, this.smokeScreenGroup, this.scene, {
+      getSurfaceY,
+      getTerrainKind,
+      isWaterSafe,
+      getMapBounds,
+      isWebGL: this.isWebGL
+    });
+    this.muzzleLight = this._combatVfx.muzzleLights[0].light;
 
     // Fog-of-War LOS 128×96 RGBA DataTexture (RGBAFormat works in both WebGL2 & WebGL1 with 0 GL errors!)
     this._fowW = 128;
@@ -3764,7 +3771,8 @@ export class BattleRenderer {
     this._syncCraters({ craters: [] });
     this._orderMark = null;
     this.rosterHoverId = this.followId = this._followRig = null;
-    this.muzzleLight.intensity = 0;
+    if (this.muzzleLight) this.muzzleLight.intensity = 0;
+    this._combatVfx?.clear();
     for (const slot of this._blastLights) {
       slot.active = false;
       slot.light.intensity = 0;
@@ -5059,6 +5067,10 @@ export class BattleRenderer {
   // ============================================================================
 
   _syncTacticalSmokes(state) {
+    if (this._combatVfx) {
+      this._combatVfx.syncTacticalSmokes(state);
+      return;
+    }
     const smokes = state.smokes || [];
     const activeIds = new Set();
 
@@ -5717,8 +5729,35 @@ export class BattleRenderer {
     const pos = new THREE.Vector3(x, baseY + 0.5 * sc, z);
     const seed = Math.random() * 100.0;
 
-    this._enforceVfxBudget(720);
     this._triggerBlastLight(new THREE.Vector3(x, baseY, z), 215 * sc, 2.1 * Math.sqrt(sc));
+
+    if (this._combatVfx) {
+      this._combatVfx.spawnExplosion(x, z, sc, { ...opts, y: baseY });
+      // 6. Persistent 3D Sculpted Normal-Mapped Scorched Blast Crater (deduplicated against state.craters)
+      if (!opts.isEra && !isWaterSafe(x, z)) {
+        let alreadyHasSimCrater = false;
+        for (const grp of this._simCraterRecords.values()) {
+          if (Math.hypot((grp.userData?.cx || 0) - x, (grp.userData?.cz || 0) - z) < 2.8) {
+            alreadyHasSimCrater = true;
+            break;
+          }
+        }
+        if (!alreadyHasSimCrater) {
+          const cr = (2.6 + Math.random() * 1.1) * sc;
+          const craterGrp = this._create3DCraterMesh(x, z, cr);
+          this.destructibleGroup.add(craterGrp);
+          this._craterItems.push({ mesh: craterGrp, cx: x, cz: z });
+          if (this._craterItems.length > 72) {
+            const oldest = this._craterItems.shift();
+            this.destructibleGroup.remove(oldest.mesh);
+            oldest.mesh.userData?.bowlGeo?.dispose();
+          }
+        }
+      }
+      return;
+    }
+
+    this._enforceVfxBudget(720);
 
     // 1. Blinding HDR Starburst Flash (RGB > 3.4 blooms dramatically!)
     const flashMat = new THREE.ShaderMaterial({
@@ -5974,7 +6013,11 @@ export class BattleRenderer {
     }
   }
 
-  _spawnMuzzleStarburst(x, y, z, size = 1.2, lightIntensity = 30) {
+  _spawnMuzzleStarburst(x, y, z, size = 1.2, lightIntensity = 30, opts = {}) {
+    if (this._combatVfx) {
+      this._combatVfx.spawnMuzzleFlash(x, y, z, size, lightIntensity, opts);
+      return;
+    }
     this.muzzleLight.position.set(x, y, z);
     this.muzzleLight.intensity = Math.max(this.muzzleLight.intensity, lightIntensity);
 
@@ -6006,12 +6049,72 @@ export class BattleRenderer {
     });
   }
 
+  _resolveImpactSurface(toX, toZ, opts = {}) {
+    if (opts.impactSurface) return opts.impactSurface;
+    const st = this._latestState;
+    if (opts.hit && st?.units?.length) {
+      for (let i = 0; i < st.units.length; i++) {
+        const u = st.units[i];
+        if (!u || !u.isVehicle || u.alive === false) continue;
+        if ((u.x - toX) ** 2 + (u.z - toZ) ** 2 <= 22.0) return 'armor';
+      }
+    }
+    const posts = st?.fieldPosts;
+    if (posts?.length) {
+      for (let i = 0; i < posts.length; i++) {
+        if (isInsideBuilding(posts[i], toX, toZ, 1.2)) return 'building';
+      }
+    }
+    const buildings = st?.buildings || MapData.INITIAL_BUILDINGS;
+    if (buildings?.length) {
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (b && !b.rubbled && isInsideBuilding(b, toX, toZ, 1.2)) return 'building';
+      }
+    }
+    if (isWaterSafe(toX, toZ)) return 'water';
+    const terr = getTerrainKind(toX, toZ);
+    if (terr === 'water' || terr === 'ford') return 'water';
+    if (terr === 'asphalt' || terr === 'cobblestone' || terr === 'urban' || terr === 'bridge') return 'building';
+    return 'soil';
+  }
+
   // Spawns glowing additive HDR ballistic tracer streak + muzzle flash + impact sparks/dust
   spawnTracer(fromX, fromZ, toX, toZ, opts = {}) {
-    this._enforceVfxBudget(860);
     const startY = Number.isFinite(opts.fromY) ? opts.fromY : getSurfaceY(fromX, fromZ) + 1.35;
     const endY = Number.isFinite(opts.toY) ? opts.toY : getSurfaceY(toX, toZ) + 0.95;
 
+    const isCannon = Boolean(opts.isCannon);
+    const isAuto = Boolean(opts.isAuto);
+
+    if (this._combatVfx) {
+      if (!opts.skipMuzzleFlash) {
+        this._spawnMuzzleStarburst(
+          fromX,
+          startY,
+          fromZ,
+          isCannon ? 3.8 : isAuto ? 2.1 : 1.15,
+          isCannon ? 95 : isAuto ? 48 : 26,
+          {
+            yaw: opts.yaw,
+            dirX: toX - fromX,
+            dirY: endY - startY,
+            dirZ: toZ - fromZ,
+            caliberMm: opts.caliberMm,
+            weaponKind: opts.weaponKind,
+            faction: opts.faction
+          }
+        );
+      }
+      const impactSurface = this._resolveImpactSurface(toX, toZ, opts);
+      this._combatVfx.spawnTracer(fromX, startY, fromZ, toX, endY, toZ, {
+        ...opts,
+        impactSurface
+      });
+      return;
+    }
+
+    this._enforceVfxBudget(860);
     const start = new THREE.Vector3(fromX, startY, fromZ);
     const end = new THREE.Vector3(toX, endY, toZ);
     const dir = new THREE.Vector3().subVectors(end, start);
@@ -6019,8 +6122,6 @@ export class BattleRenderer {
     if (dist < 0.5) return;
     dir.divideScalar(dist);
 
-    const isCannon = Boolean(opts.isCannon);
-    const isAuto = Boolean(opts.isAuto);
     const pal = factionPalette(opts.faction || 'orelia');
 
     if (!opts.skipMuzzleFlash) {
@@ -6066,6 +6167,10 @@ export class BattleRenderer {
 
   // Spawns guided ATGM flight with backblast puff & curling smoke contrail ribbon
   spawnAtgmFlight(fromX, fromZ, toX, toZ) {
+    if (this._combatVfx) {
+      this._combatVfx.spawnAtgmFlight(fromX, fromZ, toX, toZ);
+      return;
+    }
     this._enforceVfxBudget(860);
     const sy = getSurfaceY(fromX, fromZ) + 1.45;
     const ey = getSurfaceY(toX, toZ) + 1.35;
@@ -6107,6 +6212,10 @@ export class BattleRenderer {
   }
 
   _spawnContrailPuff(pos, size = 2.2) {
+    if (this._combatVfx) {
+      this._combatVfx.spawnContrailPuff(pos, size);
+      return;
+    }
     const mat = new THREE.ShaderMaterial({
       vertexShader: this.billboardVert,
       fragmentShader: this.dustPlumeFrag,
@@ -6138,7 +6247,11 @@ export class BattleRenderer {
     });
   }
 
-  spawnRicochet(x, z, yOffset = 1.4) {
+  spawnRicochet(x, z, yOffset = 1.4, opts = {}) {
+    if (this._combatVfx) {
+      this._combatVfx.spawnRicochet(x, z, yOffset, opts);
+      return;
+    }
     this._enforceVfxBudget(860);
     const baseY = getSurfaceY(x, z);
     const pos = new THREE.Vector3(x, baseY + yOffset, z);
@@ -6201,7 +6314,7 @@ export class BattleRenderer {
             ...(this._buildingRecords?.get(ev.buildingId)?.concrete ? {concrete:true} : {}) });
           break;
         case 'RICOCHET':
-          this.spawnRicochet(x, z);
+          this.spawnRicochet(x, z, 1.4, { y: ev.y, yaw: ev.yaw, faction: ev.faction, caliberMm: ev.caliberMm });
           break;
         case 'GRENADE_THROW': {
           const shooter = this._unitRecords.get(ev.unitId);
@@ -6215,7 +6328,7 @@ export class BattleRenderer {
           const lx = tip?.x ?? ev.fromX ?? x;
           const lz = tip?.z ?? ev.fromZ ?? z;
           const ly = tip?.y ?? ev.fromY ?? getSurfaceY(lx, lz) + 1.45;
-          this._spawnMuzzleStarburst(lx, ly, lz, 2.8, 65);
+          this._spawnMuzzleStarburst(lx, ly, lz, 2.8, 65, { yaw: ev.yaw, caliberMm: 93, weaponKind: 'atgm', faction: ev.faction });
           this._spawnContrailPuff(new THREE.Vector3(lx, ly, lz), 3.6);
           if (!ev.projectileId && Number.isFinite(ev.fromX) && Number.isFinite(ev.toX)) {
             this.spawnAtgmFlight(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
@@ -6230,7 +6343,7 @@ export class BattleRenderer {
           if (!shooter?.root.visible || !shooter.piece) break;
           const mortar=ev.weapon === 'mortar';
           const tip=muzzleWorld(shooter.piece);
-          this._spawnMuzzleStarburst(tip.x,tip.y,tip.z,mortar ? 1.82 : 3.7,mortar ? 46 : 103);
+          this._spawnMuzzleStarburst(tip.x,tip.y,tip.z,mortar ? 1.82 : 3.7,mortar ? 46 : 103,{ yaw: ev.yaw, caliberMm: ev.caliberMm ?? (mortar ? 82 : 100), weaponKind: mortar ? 'mortar' : 'cannon', faction: ev.faction });
           this._spawnContrailPuff(tip,mortar ? 2.5 : 4.8);
           if (!mortar) {
             const base=shooter.root.position;
@@ -6286,14 +6399,15 @@ export class BattleRenderer {
           const mz = muzzle?.z ?? ev.z ?? ev.fromZ ?? 0;
           const my = muzzle?.y ?? ev.y ?? ev.fromY ?? getSurfaceY(mx, mz) + 1.35;
           const w = String(ev.weapon || ev.weaponKind || '').toLowerCase();
-          const isCannon = w.includes('125') || w.includes('cannon') || w.includes('thermo');
           const isAuto = w.includes('30mm') || w.includes('auto');
+          const isCannon = !isAuto && (w.includes('125') || w.includes('cannon') || w.includes('thermo'));
           this._spawnMuzzleStarburst(
             mx,
             my,
             mz,
             isCannon ? 3.8 : isAuto ? 2.1 : 1.15,
-            isCannon ? 95 : isAuto ? 48 : 26
+            isCannon ? 95 : isAuto ? 48 : 26,
+            { yaw: ev.yaw, caliberMm: ev.caliberMm, weaponKind: ev.weaponKind || ev.weapon, faction: ev.faction, coax: ev.coax }
           );
           break;
         }
@@ -6309,9 +6423,14 @@ export class BattleRenderer {
             fromY: muzzle?.y ?? ev.fromY,
             toY: ev.toY,
             faction: ev.faction,
+            caliberMm: ev.caliberMm,
+            weaponKind: ev.weaponKind || ev.weapon,
+            hit: ev.hit,
+            yaw: ev.yaw,
+            coax: ev.coax,
             skipMuzzleFlash: type === 'TRACER',
-            isCannon: w.includes('125') || w.includes('cannon') || w.includes('tank'),
-            isAuto: w.includes('30mm') || w.includes('auto') || w.includes('btr') || w.includes('ifv')
+            isAuto: w.includes('30mm') || w.includes('auto') || w.includes('btr') || w.includes('ifv'),
+            isCannon: !(w.includes('30mm') || w.includes('auto')) && (w.includes('125') || w.includes('cannon') || w.includes('tank'))
           });
           break;
         }
@@ -8071,10 +8190,12 @@ export class BattleRenderer {
       }
     }
 
-    if (this.muzzleLight.intensity > 0.1) {
-      this.muzzleLight.intensity *= Math.pow(0.0004, dt);
-    } else {
-      this.muzzleLight.intensity = 0;
+    if (!this._combatVfx) {
+      if (this.muzzleLight.intensity > 0.1) {
+        this.muzzleLight.intensity *= Math.pow(0.0004, dt);
+      } else {
+        this.muzzleLight.intensity = 0;
+      }
     }
 
     // 7. Step all active custom GLSL combat VFX items
@@ -8179,6 +8300,10 @@ export class BattleRenderer {
   }
 
   _spawnWreckSmokePuff(pos, t) {
+    if (this._combatVfx) {
+      this._combatVfx.spawnWreckSmokePuff(pos);
+      return;
+    }
     const smokeMat = new THREE.ShaderMaterial({
       vertexShader: this.billboardVert,
       fragmentShader: this.smokePlumeFrag,
@@ -8216,8 +8341,28 @@ export class BattleRenderer {
   }
 
   _stepVfxItems(dt, t) {
+    if (this._combatVfx) {
+      this._combatVfx.update(dt, t, this.activeCamera, this._viewW, this._viewH, (ex, ez, terrain, heavy) => {
+        this._atmosphere?.recordStrike(ex, ez, terrain, heavy);
+      });
+      const wantBloom = this._combatVfx.hasActiveBloom();
+      let sentinelIdx = -1;
+      for (let i = 0; i < this.vfxItems.length; i++) {
+        if (this.vfxItems[i]._combatVfxBloom) {
+          sentinelIdx = i;
+          break;
+        }
+      }
+      if (wantBloom && sentinelIdx === -1) {
+        this._combatVfxBloomSentinel ??= { kind: 'flash', age: 0, maxAge: 1, _combatVfxBloom: true };
+        this.vfxItems.push(this._combatVfxBloomSentinel);
+      } else if (!wantBloom && sentinelIdx !== -1) {
+        this.vfxItems.splice(sentinelIdx, 1);
+      }
+    }
     for (let i = this.vfxItems.length - 1; i >= 0; i--) {
       const item = this.vfxItems[i];
+      if (item._combatVfxBloom) continue;
       item.age += dt;
       if (item.age < 0) {
         item.mesh.visible = false;
@@ -8442,6 +8587,7 @@ export class BattleRenderer {
     this._soldierRigTemplates.clear();
     disposeRoleKitCache();
     this._wheelDust?.dispose();
+    this._combatVfx?.dispose();
     this._atmosphere?.dispose();
     this._radioChatter?.reset();
     this._parish?.dispose();
