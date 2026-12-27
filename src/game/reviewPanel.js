@@ -39,3 +39,42 @@ export function reviewPanel(state, tickRate, clock, canReplay) {
     ${rows}
   </section>`};
 }
+
+// Use the same incident shape as the control review. The camera and replay
+// need only the friendly wreck's location, never the shooter's identity.
+export function withVehicleLosses(review, state, { faction, callsign, time, canReplay, sources }) {
+  const weapons = {
+    ...sources, gun_he:'Gun HE', tank_he:'Tank HE', mortar_he:'Mortar HE',
+    thermobaric:'Thermobaric rocket', mg:'Machine gun', rifle:'Rifle fire'
+  };
+  const aspects = { front:'front', side:'side', rear:'rear', direct:'direct hit', splash:'splash' };
+  // Delivered fuel trucks are also removed from play, sometimes after a hit.
+  const losses = state.units.filter(u => {
+    const hit = u.lastHullHit;
+    return u.faction === faction && u.isVehicle && !u.alive && u.hp === 0 &&
+      u.convoyStatus !== 'delivered' && hit &&
+      Number.isInteger(hit.tick) && hit.tick >= 0 && hit.tick <= state.tick &&
+      Number.isFinite(hit.x) && Number.isFinite(hit.z) &&
+      Object.hasOwn(weapons, hit.source) && Object.hasOwn(aspects, hit.arc);
+  }).sort((a,b) => a.lastHullHit.tick - b.lastHullHit.tick);
+  if (!losses.length) return review;
+
+  const choices = [...review.choices];
+  const rows = losses.map(u => {
+    const { tick, source, arc, x, z } = u.lastHullHit;
+    const name = u.isConvoy ? u.shortName : callsign(u);
+    const when = time(tick);
+    const index = choices.length;
+    choices.push({ tick, flag:{ name:name + ' lost', x, z } });
+    return `<div class="swing">
+      <button class="inspect-swing" data-inspect="${index}" title="Inspect the loss of ${name} on the final battlefield">
+        <time>${when}</time><span>${name} · ${weapons[source]} · ${aspects[arc]}</span><span aria-hidden="true">↗</span>
+      </button>
+      ${canReplay ? `<button data-watch="${index}" aria-label="Watch the loss of ${name} at ${when}">▶ Watch</button>` : ''}
+    </div>`;
+  }).join('');
+  return { choices, html:review.html + `<details class="swing-review">
+    <summary><strong>Your vehicle losses (${losses.length})</strong></summary>
+    ${rows}
+  </details>` };
+}
