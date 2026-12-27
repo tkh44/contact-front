@@ -55,7 +55,20 @@ export function villageHouse(b) {
     parkway_diner:[zinc,2.1,red,chalk,0],
     town_shop_w1:[tile,0,oak,[1.12,.89,.58],1]
   }[id];
-  const [roof,hip,paint,lime,dormers]=shopfront || styles[type];
+  // Axle reuses village trades across several hamlets. Keep the surveyed
+  // house and openings, but give each repeated trade its own roof profile.
+  const frontage={
+    square:[sienna,2.3,green,[1.09,1.05,.86],2],
+    shop:[blue,3.2,navy,chalk,1],
+    lock:[zinc,1.8,navy,cream,2],
+    apiary:[sienna,0,green,[1.17,1.06,.73],1],
+    wheel:[slate,3.1,oak,cream,1],
+    weigh:[blue,2.6,navy,cream,1],
+    gate:[sienna,0,green,cream,2],
+    stables:[zinc,0,oak,cream,0],
+    pear:[copper,1.8,oak,chalk,1]
+  }[id];
+  const [roof,hip,paint,lime,dormers]=shopfront || frontage || styles[type];
   const tiled=roof===tile || roof===sienna || roof===honey;
   const timber=['mill','lodge','croft','garden','dovecote'].includes(type);
   const masonry=['post','depot','station','baker','cider'].includes(type);
@@ -208,7 +221,29 @@ export function villageHouse(b) {
   }
   // Street-level fittings are kept shallow to preserve vehicle clearance.
   for(let i=0;i<3;i++) box('cast',chalk,0,.06+i*.138,D+.87-i*.32,2.78-i*.18,.18,1.02-i*.18);
-  if (shopfront && type==='station') {
+  if (id==='square') {
+    // The Bell Inn has a weathered copper bellcote and a deep, timbered
+    // gallery. All of it shares the six cottage batches and fractures.
+    box('brick',chalk,0,high-.19,0,1.66,1.04,1.53);
+    box('cast',cream,0,high+.34,0,1.94,.19,1.78);
+    for (const s of [-1,1]) {
+      for (const t of [-1,1]) box('wood',oak,s*.68,high+1.05,t*.61,.19,1.38,.19);
+      box('roof',copper,s*.54,high+1.97,0,1.34,.16,2.08,0,0,-s*.57);
+      box('wood',cream,0,high+1.62,s*.71,1.92,.17,.17);
+    }
+    box('roof',copper,0,high+2.34,0,.18,.16,2.14);
+    for (const [y,w] of [[1.44,.4],[1.25,.56],[1.05,.66],[.91,.92],[.74,.19]])
+      box('wood',honey,0,high+y,0,w,.19,w);
+    box('wood',oak,0,2.85,D+.72,9.94,.22,1.55);
+    for (const x of [-4.71,-1.64,1.64,4.71]) {
+      box('wood',green,x,1.54,D+1.29,.22,2.67,.23);
+      box('cast',chalk,x,.34,D+1.29,.37,.68,.4);
+      for(const s of [-1,1]) rail('wood',oak,v(x,2.08,D+1.29),v(x+s*.63,2.81,D+1.29),.12);
+    }
+    for (let i=-16;i<=16;i++) box('wood',green,i*.293,3.39,D+1.39,.094,.92,.11);
+    box('wood',cream,0,3.89,D+1.39,9.73,.13,.18);
+    for (const s of [-1,1]) box('wood',green,s*4.69,3.89,D+.72,.13,.13,1.39);
+  } else if (shopfront && type==='station') {
     // Outfitter porch with diagonal brackets, signboard and deep picture windows.
     const half=W-1.06;
     for(const side of [-1,1]) {
@@ -320,6 +355,9 @@ export function houseKit(b,type) {
 // match Siversk's four-storey blocks without stretching the window openings.
 export function dressFlats(model,b,variant) {
   const palettes = {
+    bldg_apt_clinic: [[.38,.77,.76],[1.06,1.14,1.16]],
+    bldg_apt_depot: [[.47,.51,.63],[.91,.79,.66]],
+    bldg_apt_brewery: [[.92,.47,.3],[.94,.77,.56]],
     bldg_apt_sq_west: [[.43,.67,.64],[1,.92,.83]],
     bldg_apt_sq_east: [[.83,.38,.24],[.97,.81,.67]],
     bldg_apt_sq_north: [[.42,.51,.67],[.87,.96,1.05]],

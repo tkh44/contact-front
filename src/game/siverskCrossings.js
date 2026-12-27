@@ -232,16 +232,55 @@ export function buildTrestleFallback(parent) {
     const height = z => bank > 0 ? 4.10 : 3.25 + (z+7)*Math.tan(pitch);
     const pier = bank > 0 ? 21 : -7;
     const h = height(pier)-.91;
-    block(0,h/2,pier,4.7,h,2.6,0x716d60);
-    block(0,h-.14,pier,5.4,.29,3,0x908775);
+    const rust=0x854a2d, flange=0x56392c, steel=0x3d3b36;
+    // Staggered ashlar, tide marks, capstones and bearing plates.
+    const course=(h-.35)/6;
+    for(let row=0;row<6;row++) {
+      const count=4+row%2, width=4.92/count;
+      for(let i=0;i<count;i++) {
+        block((i+.5-count/2)*width,(row+.5)*course,pier,width-.02,course-.014,2.8,
+          (row+.5)*course<2.2?0x58554a:[0x827868,0x696357,0x948673][(row+i)%3]);
+      }
+    }
+    block(0,h-.23,pier,5.53,.27,3.19,0x978d78);
+    for(const side of [-1,1]) block(side*1.85,h-.05,pier,.94,.15,1.58,steel);
     const start = bank > 0 ? 11 : -31, end = bank > 0 ? 33.4 : -3;
     const z = (start+end)/2, length = (end-start)/Math.cos(pitch);
     for (const side of [-1,1]) {
-      block(side*1.85,height(z)-.66,z,.42,.53,length,0x49352c,0,-pitch);
-      block(side*1.108,height(z)-.065,z,.15,.13,length,0x806350,0,-pitch);
+      block(side*1.85,height(z)-.66,z,.24,.53,length,flange,0,-pitch);
+      for(const y of [-.92,-.4]) block(side*1.85,height(z)+y,z,.53,.09,length,steel,0,-pitch);
+      block(side*1.108,height(z)-.065,z,.15,.13,length,0x947058,0,-pitch);
+      // Low riveted pony trusses. The last bay tears downward where the
+      // deck failed, with the two broken chords ending at different lengths.
+      const x=side*2.35;
+      function member(a,ya,b,yb,width,color) {
+        const rise=height(b)+yb-height(a)-ya;
+        block(x,(height(a)+height(b)+ya+yb)/2,(a+b)/2,width,width,
+          Math.hypot(rise,b-a),color,0,-Math.atan2(rise,b-a));
+      }
+      const bays=bank>0?6:8;
+      const station=i=>start+(end-start)*i/bays;
+      const crown=i=>i===(bank>0?0:bays) ? .24 : i===0||i===bays ? .68 : 1.82;
+      member(start,-.38,end,-.38,.31,flange);
+      for(let i=0;i<=bays;i++) {
+        const a=station(i),top=crown(i);
+        member(a,-.41,a,top,.21,steel);
+        block(x,height(a)+top,a,.32,.36,.49,rust,0,-pitch);
+        block(x,height(a)-.44,a,.38,.53,.47,rust,0,-pitch);
+        if(i===bays) continue;
+        const b=station(i+1);
+        member(a,top,b,crown(i+1),.27,flange);
+        member(a,i%2?top:-.33,b,i%2?-.33:crown(i+1),.19,rust);
+      }
+      const tip=bank>0?start:end, torn=tip-bank*(2.6+.82*side);
+      member(Math.min(tip,torn),bank>0?-1.89:.18,Math.max(tip,torn),bank>0?.18:-1.89,.23,rust);
+      block(1.108*side,height(tip)-.68,tip-bank*1.32,.135,.13,3.08,flange,side*.11,-bank*.44);
+
     }
     for (let t=start+.45; t<end; t+=.93) {
-      block(0,height(t)-.245,t,4.48,.23,.31,0x5d4935,0,-pitch);
+      const index=Math.floor((t-start)/.93);
+      block(0,height(t)-.245,t,4.68,.23,.36,[0x67503a,0x45372d,0x806446][index%3],0,-pitch);
+      if(index%4===0) block(0,height(t)-.57,t,4.89,.36,.24,steel,0,-pitch);
     }
   }
   build();

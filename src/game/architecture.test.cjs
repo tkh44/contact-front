@@ -275,3 +275,71 @@ test('collapse creates one stable fractured shell on demand and reuses it after 
     mesh.material.dispose();
   }
 });
+
+test('Siversk manual camera keeps corner units in the playable window at both projections and rotated zooms',async()=>{
+  const T=await import('three');
+  const {getElevationAt}=require('./mapData.js');
+  for(const aspect of [4/3,16/9,21/9]) for(const renderStyle of ['cc2','pbr']) {
+    const perspCamera=new T.PerspectiveCamera(32,aspect,1.5,1100);
+    const orthoCamera=new T.OrthographicCamera(-80,80,45,-45,1.5,1100);
+    const view=Object.assign(Object.create(BattleRenderer.prototype),{
+      _viewW:900*aspect,_viewH:900,camPitch:48*Math.PI/180,
+      camTarget:new T.Vector3(),_desiredCamTarget:new T.Vector3(),
+      _updateShadowFrustum(){},perspCamera,orthoCamera,renderStyle,
+      activeCamera:renderStyle==='cc2'?orthoCamera:perspCamera
+    });
+    for(const h of [12,43,120,420,550]) for(const yaw of [0,.65,Math.PI/2,3.84])
+      for(const x of [-480,480]) for(const z of [-320,320]) {
+        view.framePosition(x,z,h,yaw);
+        const p=new T.Vector3(x,getElevationAt(x,z),z).project(view.activeCamera);
+        assert.ok(Math.abs(p.x)<.93 && p.y<.86 && p.y>-.55,
+          JSON.stringify({aspect,renderStyle,h,yaw,x,z,p}));
+        assert.ok(view.camTarget.equals(view._desiredCamTarget));
+        if(h>100 && yaw===0) assert.ok(Math.abs(view.camTarget.x)<440);
+      }
+    view.hudObstacles=[{x:12,y:79,w:180,h:480},{x:500,y:79,w:820,h:110}];
+    view.framePosition(-480,-320,110,0);
+    const edge=new T.Vector3(-480,getElevationAt(-480,-320)+1,-320).project(view.activeCamera);
+    assert.ok((edge.x+1)*view._viewW/2>192 && (1-edge.y)*view._viewH/2>189);
+  }
+});
+
+test('paired Axle roofs have distinct silhouettes and the inn stays in the shared six batches',async()=>{
+  const {Box3}=await import('three');
+  const model=id=>villageHouse(axle.find(b=>b.id==='bldg_'+id));
+  const inn=model('square'),shop=model('shop');
+  assert.ok(inn.children.length<=6 && surfaces(inn)<18000);
+  assert.ok(new Box3().setFromObject(inn).max.y>new Box3().setFromObject(shop).max.y+.8);
+  for(const [a,b] of [['smithy','wheel'],['lock','apiary'],['station','weigh']])
+    assert.notEqual(surfaces(model(a)),surfaces(model(b)));
+});
+
+test('both grain elevator fittings preserve shared GLB materials and use one private batch',async()=>{
+  const {Group,Mesh,MeshStandardMaterial,BoxGeometry}=await import('three');
+  const {dressGranary}=require('./architecture.js');
+  const source=new MeshStandardMaterial(), original=source.color.clone();
+  for(const east of [false,true]) {
+    const model=new Group(), mesh=new Mesh(new BoxGeometry(),source);
+    mesh.name='grain_silo_zinc';
+    model.add(mesh);
+    dressGranary(model,{id:east?'bldg_east_grain':'bldg_west_grain'});
+    assert.ok(source.color.equals(original) && !mesh.material.color.equals(original));
+    assert.equal(model.children.length,2);
+    assert.equal(model.scale.x,east?-1:1);
+    assert.ok(model.children[1].userData.privateModel && surfaces(model)<600);
+  }
+});
+
+test('the chart margin is one non-pickable ring strictly outside the Siversk terrain',async()=>{
+  const {PlaneGeometry}=await import('three');
+  const {MAP_BOUNDS}=require('./mapData.js');
+  const {mapSurround}=require('./mapSurround.js');
+  const geo=new PlaneGeometry(960,640,240,160).rotateX(-Math.PI/2);
+  const margin=mapSurround(geo,MAP_BOUNDS);
+  assert.equal(surfaces(margin),1600);
+  const p=margin.geometry.attributes.position;
+  for(let i=0;i<p.count;i++) assert.ok(Math.abs(p.getX(i))>=480 || Math.abs(p.getZ(i))>=320);
+  const hits=[];
+  margin.raycast(null,hits);
+  assert.deepEqual(hits,[]);
+});

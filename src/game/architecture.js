@@ -146,12 +146,65 @@ export function dressPanelBlock(model,b) {
       box(j===1?0x655849:j%2?0x777570:0x63645f,px+j*.238,ridge-.932,z,.234,.044,1.31,0,s*.422);
     }
   }
-  const x=seed%2?-.79:.86;
-  box(tar,x,ridge+.04,0,1.57,.105,.64);
-  for(let j=-3;j<=3;j++)box(zinc,x+.21*j,ridge+.109,0,.17,.038,.59);
+  if (b.id==='bldg_apt_clinic') {
+    // Glazed roof lantern above the stairwell, with a deep turquoise
+    // weather hood and green pharmacy sign over the paired entrances.
+    const enamel=0x23725f;
+    box(steel,0,ridge-.28,0,4.32,1.12,1.5);
+    for(const side of [-1,1]) {
+      box(0x759a9d,0,ridge+.06,side*.762,4.19,.39,.045);
+      for(let j=-4;j<=4;j++) box(cream,j*.517,ridge+.06,side*.802,.046,.44,.05);
+      box(enamel,0,ridge+.41,side*.47,4.61,.12,1.03,0,side*.26);
+    }
+    box(cream,0,2.36,3.68,5.33,.14,1.39,0,.13);
+    box(enamel,0,2.23,4.37,5.36,.25,.1);
+    box(cream,0,3.22,3.35,1.46,1.48,.41);
+    box(enamel,0,3.22,3.58,1.19,.41,.08);
+    box(enamel,0,3.22,3.58,.41,1.19,.085);
+  } else {
+    const x=seed%2?-.79:.86;
+    box(tar,x,ridge+.04,0,1.57,.105,.64);
+    for(let j=-3;j<=3;j++)box(zinc,x+.21*j,ridge+.109,0,.17,.038,.59);
+  }
   const riser=0xa18b47;
   box(riser,-5.77,1.22,0,.057,.083,5.93);
   box(riser,-5.77,2.6,2.94,.066,2.84,.071);
   box(riser,-4.31,4.01,3.135,2.97,.074,.079);
+  model.add(finish());
+}
+
+
+// Dress the scaled source in its own metres. The loading canopy remains
+// on the road side, with the east elevator handed to face the other yard.
+export function dressGranary(model,b) {
+  const east=b.id==='bldg_east_grain';
+  if (!east && b.id!=='bldg_west_grain') return;
+  const {box,finish}=architecturalBatch(east?'Dryer stacks':'Monitor roof');
+  for(const key of ['zinc','cast']) {
+    const mesh=model.getObjectByName('grain_silo_'+key);
+    if(!mesh?.material) continue;
+    mesh.material=mesh.material.clone();
+    mesh.material.userData.clonedForInstance=true;
+    const color=key==='zinc' ? (east?[.66,1.28,1.38]:[1.68,.78,.46])
+      : (east?[.83,.93,1.02]:[1.11,.99,.81]);
+    mesh.material.color.multiply(new THREE.Color(...color));
+  }
+  if (east) {
+    model.scale.x*=-1;
+    for(const z of [-2.95,-.35]) {
+      box(steel,-5.52,9.06,z,1.57,.31,1.63);
+      box(0x8a4c34,-5.52,10.55,z,1.12,2.96,1.05);
+      for(const h of [9.56,11.34,11.97]) box(zinc,-5.52,h,z,1.24,.13,1.19);
+      box(tar,-5.52,12.04,z,.9,.05,.87);
+    }
+  } else {
+    box(0x735343,-5.37,9.4,-1.63,2.13,1.1,3.92);
+    for(const s of [-1,1]) {
+      box(0x444d4c,-5.37+s*1.08,9.62,-1.63,.08,.57,3.83);
+      for(let j=-4;j<=4;j++) box(cream,-5.37+s*1.13,9.61,-1.63+j*.46,.06,.64,.057);
+      box(0x915740,-5.37+s*.64,10.13,-1.63,1.41,.13,4.23,0,0,-s*.36);
+    }
+    box(zinc,-5.37,10.38,-1.63,.21,.12,4.3);
+  }
   model.add(finish());
 }

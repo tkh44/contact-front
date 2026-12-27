@@ -174,6 +174,12 @@ test('streaming trestle meets the south shoes and dives below water at the broke
   const parent=new Group();
   buildTrestleFallback(parent);
   const span=parent.children[0],matrix=new Matrix4();
+  assert.ok(span.count>250 && span.count<600 && span.instanceMatrix.array.every(Number.isFinite));
+  assert.equal(parent.children.length,1);
+  span.computeBoundingBox();
+  const {min,max}=span.boundingBox;
+  assert.ok(min.x>=-4.5 && max.x<=4.5 && min.z>=-34 && max.z<=34);
+  assert.ok(max.y>5.8 && max.y<8.6);
   let contacts=0;
   for(let i=0;i<span.count;i++) {
     span.getMatrixAt(i,matrix);
