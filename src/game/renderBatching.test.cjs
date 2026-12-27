@@ -366,7 +366,7 @@ test('precompileSceneAsync invokes renderer.compileAsync safely and handles fall
   assert.equal(await precompileSceneAsync(mockRenderer, scene, camera), true);
   assert.deepEqual(calledWith, [scene, camera]);
 
-  // WebGL2 without KHR_parallel_shader_compile falls back to compile() without emitting warning
+  // Without parallel compilation, leave startup work to normal visible draws.
   let syncCompiled = false;
   let asyncCalled = false;
   const noParallelRenderer = {
@@ -377,9 +377,9 @@ test('precompileSceneAsync invokes renderer.compileAsync safely and handles fall
     compileAsync: async () => { asyncCalled = true; },
     compile: () => { syncCompiled = true; }
   };
-  assert.equal(await precompileSceneAsync(noParallelRenderer, scene, camera), true);
+  assert.equal(await precompileSceneAsync(noParallelRenderer, scene, camera), false);
   assert.equal(asyncCalled, false);
-  assert.equal(syncCompiled, true);
+  assert.equal(syncCompiled, false);
 
   // Context lost -> safely skipped
   let calledWhileLost = false;
@@ -395,11 +395,108 @@ test('precompileSceneAsync invokes renderer.compileAsync safely and handles fall
 
   // Throwing / rejecting compileAsync -> caught gracefully
   const throwingRenderer = {
+    getContext: mockRenderer.getContext,
     compileAsync: () => { throw new Error('compile failed'); }
   };
   const rejectingRenderer = {
+    getContext: mockRenderer.getContext,
     compileAsync: () => Promise.reject(new Error('async reject'))
   };
   assert.equal(await precompileSceneAsync(throwingRenderer, scene, camera), false);
   assert.equal(await precompileSceneAsync(rejectingRenderer, scene, camera), false);
+});
+
+test('mixed prop records draw every visible part once, including after late replacements', () => {
+  const props = new THREE.Group(), root = new THREE.Group();
+  const part = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const spare = part.clone();
+  const skipped = part.clone();
+  skipped.userData.noBatch = true;
+  root.add(part, spare, skipped);
+  props.add(root);
+  // A new source can have a mix of instanced and individual parts even
+  // when the procedural placeholder was detached in an earlier batch.
+  for (let pass = 0; pass < 3; pass++) {
+    const batches = batchStaticProps(props, {sourceRoots:[root], minInstances:2});
+    let rendered = 0;
+    props.traverseVisible(mesh => {
+      if (mesh.isMesh) rendered += mesh.isInstancedMesh ? mesh.count : 1;
+    });
+    assert.equal(rendered, 3);
+    assert.equal(batches.sourceMeshCount, 2);
+    assert.equal(skipped.visible, true);
+    batches.dispose();
+    assert.ok(part.visible && spare.visible && skipped.visible);
+    assert.equal(root.children.length, 3);
+    skipped.userData.noBatch = false;
+    skipped.material = new THREE.MeshBasicMaterial();
+    props.remove(root);
+  }
+});
+
+test('prop refresh preserves both LOD transitions and never recompiles the scene', () => {
+  const root = new THREE.Group(), propsGroup = new THREE.Group();
+  root.userData.propKind = 'crates';
+  const near = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  const far = near.clone();
+  far.name = 'Ammo_Overview';
+  root.add(near,far);
+  propsGroup.add(root);
+  let compiles = 0;
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    isWebGL:true, propsGroup, _propRecords:new Map([['crate',root]]),
+    activeCamera:new THREE.PerspectiveCamera(), scene:new THREE.Scene(),
+    renderer:{
+      getContext: () => ({getSupportedExtensions:() => ['KHR_parallel_shader_compile']}),
+      compileAsync() { compiles++; }, compile() { compiles++; }
+    }
+  });
+  for (const [height,overview] of [[190,true],[148,true],[140,false],[148,false],[156,true]]) {
+    renderer.camHeight = height;
+    renderer._propBatchHandle?.updateForCameraHeight(height);
+    renderer._rebuildPropBatches();
+    const handle = renderer._propBatchHandle;
+    assert.equal(handle.supplyStackOverview, overview);
+    assert.equal(handle.lodNearBatches[0].visible, !overview);
+    assert.equal(handle.lodFarBatches[0].visible, overview);
+  }
+  assert.equal(compiles,0);
+  renderer._propBatchHandle.dispose();
+});
+
+test('restoring fruit after a seek preserves its non-shadowing material', () => {
+  const fruit = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.106),new THREE.MeshLambertMaterial(),1);
+  const version = fruit.material.version;
+  prepareCanopyMeshes([fruit]);
+  for (const fade of [true,true,false,true,false]) {
+    setCanopyFade([fruit],fade);
+    assert.equal(fruit.castShadow,false);
+    assert.equal(fruit.material.version,version);
+    assert.equal(fruit.material.alphaTest,0);
+  }
+});
+
+test('repeat map sync leaves static matrices alone and still freezes a new forest', () => {
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    worldGroup:new THREE.Group(), forestsGroup:new THREE.Group(), isWebGL:true,
+    _forestRecords:new Map(), _propRecords:new Map()
+  });
+  const state = {buildings:[],props:[],vls:[],forests:[]};
+  renderer._ensureStaticMapEntities(state);
+  const forests = require('./mapData.js').INITIAL_FORESTS;
+  state.forests.push(forests[0]);
+  renderer._ensureStaticMapEntities(state);
+  let updates = 0;
+  for (const group of [renderer.worldGroup,renderer.forestsGroup]) {
+    group.traverse(object => { object.updateMatrix = () => { updates++; }; });
+  }
+  renderer._ensureStaticMapEntities(structuredClone(state));
+  state.forests.push(forests[1]);
+  renderer._ensureStaticMapEntities(state);
+  assert.equal(updates,0);
+  for (const rec of renderer._forestRecords.values()) {
+    assert.equal(rec.group.matrixAutoUpdate,false);
+    assert.ok(rec.canopyMeshes.length);
+    assert.ok(rec.canopyMeshes.every(mesh => !mesh.matrixAutoUpdate));
+  }
 });

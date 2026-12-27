@@ -582,6 +582,8 @@ export class BattleRenderer {
     }
 
     if (this.isWebGL) {
+      // Warm up once. Even compileAsync traverses the scene synchronously,
+      // so late prop replacements should use normal lazy initialization.
       precompileSceneAsync(this.renderer, this.scene, this.activeCamera);
     }
 
@@ -2658,6 +2660,8 @@ export class BattleRenderer {
       for (const screen of this._woodlandScreens || []) {
         prepareCanopyMeshes(screen.canopyMeshes);
       }
+      // Dressing is built once. Replay seeks and simulation ticks reuse it.
+      freezeStaticMatrices(this.worldGroup, { exclude: [this.waterMesh, this.bridgeGroup] });
     }
 
     // 1. Buildings (with automatic roof cutaway & rubble hot-swapping!)
@@ -2693,11 +2697,6 @@ export class BattleRenderer {
       }
     }
 
-    // Freeze immutable static scene subtrees (world terrain/dressing, forests, props)
-    // while keeping animated surfaces/rotors and async bridge/building subtrees unfrozen.
-    const freezeExcludes = [this.waterMesh, this.bridgeGroup, this._millRotor, this._waterWheel].filter(Boolean);
-    freezeStaticMatrices(this.worldGroup, { exclude: freezeExcludes });
-    freezeStaticMatrices(this.forestsGroup);
     if (!this._propBatchHandle && this._propRecords.size > 0) {
       this._schedulePropBatching();
     }
@@ -3663,6 +3662,7 @@ export class BattleRenderer {
       else buildWoodland(this._woodlandKit, group, f, rec.canopyMeshes);
     }
     prepareCanopyMeshes(rec.canopyMeshes);
+    freezeStaticMatrices(group, { freezeRoot: true });
     this._forestRecords.set(f.id, rec);
   }
 
@@ -3684,6 +3684,7 @@ export class BattleRenderer {
   }
 
   _rebuildPropBatches() {
+    const overview = this._propBatchHandle?.supplyStackOverview;
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
@@ -3691,14 +3692,12 @@ export class BattleRenderer {
     if (!this._propRecords.size) return;
     this._propBatchHandle = batchStaticProps(this.propsGroup, {
       sourceRoots: this._propRecords.values(),
+      initialOverview: overview,
       camHeight: this.camHeight
     });
     freezeStaticMatrices(this.propsGroup);
     this._shadowCache?.invalidate?.();
     this._redraw = true;
-    if (this.isWebGL && this.activeCamera) {
-      precompileSceneAsync(this.renderer, this.scene, this.activeCamera);
-    }
   }
 
   _createPropRecord(p) {

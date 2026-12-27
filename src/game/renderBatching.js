@@ -5,7 +5,6 @@ const ANIMATED_NAME_RE = /(rotor|wheel|blade|water|animated|turret|propeller)/i;
 const CANOPY_FADE_SHADER_KEY = 'cf-canopy-bayer-fade-v1';
 const CANOPY_FADED_OPACITY = 0.052;
 const CANOPY_FADED_ALPHA_TEST = 0.019;
-const CANOPY_OPAQUE_ALPHA_TEST = 0.36;
 const CANOPY_FADED_DITHER = 0.92; // Leaves 1/16 Bayer cell (~6.25% sparse silhouette)
 
 const _geoIds = new WeakMap();
@@ -110,13 +109,14 @@ export function batchStaticProps(propsGroup, options = {}) {
     smallPropKinds = DEFAULT_SMALL_PROP_KINDS,
     smallPropShadowMaxHeight = 125,
     minInstances = 1,
+    initialOverview = false,
     camHeight = null
   } = options;
 
   const smallKindSet = smallPropKinds instanceof Set ? smallPropKinds : new Set(smallPropKinds);
   const buckets = new Map();
-  const batchedSourceMeshes = [];
-  const detachedSourceRoots = [];
+  const sourceGroups = [];
+  const hiddenSources = [];
 
   propsGroup.updateMatrixWorld(true);
   const invGroupMatrix = new THREE.Matrix4().copy(propsGroup.matrixWorld).invert();
@@ -129,12 +129,11 @@ export function batchStaticProps(propsGroup, options = {}) {
   for (const root of roots) {
     if (!root) continue;
     root.updateMatrixWorld(true);
-    const attachedToPropsGroup = root.parent === propsGroup;
     const convertToLocal = root.parent !== null;
     const rootKind = root.userData?.propKind || '';
     const hasOverviewLod = rootKind === 'crates' && Boolean(root.getObjectByName('Ammo_Overview'));
 
-    let rootBatchableCount = 0;
+    const entries = [];
     let rootSkippedCount = 0;
 
     const walk = (node, inheritedKind, lodBucket, ancestorVisible) => {
@@ -196,8 +195,7 @@ export function batchStaticProps(propsGroup, options = {}) {
             lodBucket: nextLod,
             isSmallProp,
             propKind: kind || 'prop',
-            matrices: [],
-            sourceMeshes: []
+            matrices: []
           };
           buckets.set(key, bucket);
         }
@@ -209,8 +207,7 @@ export function batchStaticProps(propsGroup, options = {}) {
         }
 
         bucket.matrices.push(tmpMatrix.clone());
-        bucket.sourceMeshes.push(node);
-        rootBatchableCount++;
+        entries.push({ node, bucket });
         return;
       }
 
@@ -224,9 +221,7 @@ export function batchStaticProps(propsGroup, options = {}) {
       walk(root, rootKind, 'always', true);
     }
 
-    if (attachedToPropsGroup && rootBatchableCount > 0 && rootSkippedCount === 0) {
-      detachedSourceRoots.push(root);
-    }
+    sourceGroups.push({ root, entries, partial: rootSkippedCount > 0 });
   }
 
   const batchContainer = new THREE.Group();
@@ -277,38 +272,27 @@ export function batchStaticProps(propsGroup, options = {}) {
     if (bucket.lodBucket === 'near') lodNearBatches.push(instanced);
     if (bucket.lodBucket === 'far') lodFarBatches.push(instanced);
 
-    sourceMeshCount += bucket.sourceMeshes.length;
-    for (const mesh of bucket.sourceMeshes) {
-      batchedSourceMeshes.push(mesh);
-    }
+    sourceMeshCount += bucket.matrices.length;
+    bucket.emitted = true;
   }
 
-  // Detach fully-batched prop roots from propsGroup (without mutating sourceRoots' internals)
-  // so propsGroup only contains active InstancedMesh batches and zero duplicate hidden meshes.
-  const detachedSet = new Set(detachedSourceRoots);
+  // Fully represented roots can leave the scene. A mixed root must keep
+  // its unbatched siblings, including buckets below minInstances. Hide only
+  // emitted leaves and restore them before the next asynchronous rebuild.
+  for (const { root, entries, partial } of sourceGroups) {
+    if ((!root.parent || root.parent === propsGroup) && !partial &&
+        entries.length && entries.every(e => e.bucket.emitted)) {
+      if (root.parent === propsGroup) propsGroup.remove(root);
+      continue;
+    }
+    if (!root.parent) propsGroup.add(root);
+    for (const { node, bucket } of entries) {
+      if (!bucket.emitted || !node.visible) continue;
+      hiddenSources.push(node);
+      node.visible = false;
+    }
+  }
   if (batches.length > 0) {
-    for (const root of detachedSourceRoots) {
-      if (root.parent === propsGroup) {
-        propsGroup.remove(root);
-      }
-    }
-    // For partial roots (e.g. a group containing both batchable and unbatchable meshes) in direct mode
-    if (!sourceRoots) {
-      for (const mesh of batchedSourceMeshes) {
-        let cur = mesh;
-        let insideDetached = false;
-        while (cur) {
-          if (detachedSet.has(cur)) {
-            insideDetached = true;
-            break;
-          }
-          cur = cur.parent;
-        }
-        if (!insideDetached && mesh.parent) {
-          mesh.parent.remove(mesh);
-        }
-      }
-    }
     propsGroup.add(batchContainer);
     batchContainer.updateMatrixWorld(true);
   }
@@ -352,8 +336,8 @@ export function batchStaticProps(propsGroup, options = {}) {
     return changed;
   };
 
-  // Default: near supply-stack detail visible, far overview hidden until camHeight > 155
-  setSupplyStackOverview(false);
+  // A late GLB may arrive while the camera is inside the hysteresis band.
+  setSupplyStackOverview(initialOverview);
 
   const updateForCameraHeight = (height, maxSmallShadowHeight = smallPropShadowMaxHeight) => {
     if (disposed || !Number.isFinite(height)) return false;
@@ -370,6 +354,8 @@ export function batchStaticProps(propsGroup, options = {}) {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    for (const mesh of hiddenSources) mesh.visible = true;
+    hiddenSources.length = 0;
     for (let i = 0; i < batches.length; i++) {
       batches[i].dispose();
     }
@@ -407,7 +393,7 @@ export function batchStaticProps(propsGroup, options = {}) {
  * Patch a canopy material ONCE via onBeforeCompile with a branchless 4x4 Bayer
  * screen-space ordered dither driven by uniform uCanopyFade.
  *
- * Keeps material.transparent = false and material.alphaTest > 0 at all times so
+ * Keep materials opaque and retain each alpha-test mode (solid or cutout) so
  * toggling canopy fade NEVER triggers a synchronous WebGL2 shader recompile or
  * transparent render-list sorting.
  */
@@ -501,7 +487,9 @@ export function setCanopyFade(canopyMeshes, fade) {
       m.depthWrite = !faded;
       m.userData.canopyFadeUniform.value = faded ? CANOPY_FADED_DITHER : 0.0;
     }
-    mesh.castShadow = !faded;
+    // Orchard fruit is solid but never casts a shadow, even after a rewind.
+    mesh.userData.canopyBaseCastShadow ??= mesh.castShadow;
+    mesh.castShadow = !faded && mesh.userData.canopyBaseCastShadow;
   }
 }
 
@@ -519,18 +507,13 @@ export function precompileSceneAsync(renderer, scene, camera) {
       return Promise.resolve(false);
     }
     const supportedExts = typeof gl?.getSupportedExtensions === 'function' ? gl.getSupportedExtensions() : null;
-    const hasParallelCompile = !supportedExts || supportedExts.includes('KHR_parallel_shader_compile');
-    if (hasParallelCompile && typeof renderer.compileAsync === 'function') {
-      const result = renderer.compileAsync(scene, camera);
-      return Promise.resolve(result)
-        .then(() => true)
-        .catch(() => false);
-    }
-    if (typeof renderer.compile === 'function') {
-      renderer.compile(scene, camera);
-      return Promise.resolve(true);
-    }
-    return Promise.resolve(false);
+    // Without parallel compilation, let the renderer initialize visible
+    // materials lazily instead of blocking startup on every scene variant.
+    if (!supportedExts?.includes('KHR_parallel_shader_compile') ||
+        typeof renderer.compileAsync !== 'function') return Promise.resolve(false);
+    return Promise.resolve(renderer.compileAsync(scene, camera))
+      .then(() => true)
+      .catch(() => false);
   } catch {
     return Promise.resolve(false);
   }
