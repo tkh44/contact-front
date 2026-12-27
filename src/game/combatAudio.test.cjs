@@ -3,7 +3,17 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createMixer, fixture } = require('../../scripts/render_audio.cjs');
-const { synthesizeSound, SOUND_RATE } = require('./combatAudio.js');
+const {
+  CombatAudio,
+  synthesizeSound,
+  SOUND_RATE,
+  SPEED_OF_SOUND,
+  MAX_MUZZLE_BOOM_DELAY,
+  MAX_STEREO_PAN,
+  muzzleBoomDelay,
+  distanceLowpassHz,
+  projectStereoPan
+} = require('./combatAudio.js');
 const { mapId, isAxle, isLaurelGate } = require('./scenario.js');
 
 const cam = { x: 0, z: 210, height: 50, yaw: 0 };
@@ -82,9 +92,9 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
 
 test('generated samples are finite and varied, distance attenuates high frequencies', () => {
   for (const name of ['tube', 'fieldgun', 'rifle', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
-    'steel', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
+    'steel', 'ricochet', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
     'diesel','coast','crack','lark','orchard','river',
-    'whistle', 'firecrackle', 'armor_pen', 'valley_echo', 'radio_squelch',
+    'whistle', 'firecrackle', 'armor_pen', 'infantry_hit', 'valley_echo', 'radio_squelch',
     'shell_pass', 'incoming', 'battle_tail', 'chip', 'splash', 'cookoff']) {
     const pcm = synthesizeSound(name);
     assert.ok(pcm.length > 1000 && pcm.every(x => Math.abs(x) < 1), name);
@@ -602,4 +612,338 @@ test('radio subscriptions forward tones, replace prior listeners and detach once
   emit('danger');
   assert.equal(detached, 2);
   assert.equal(a._active.size, 0);
+});
+
+function createWebAudioMock() {
+  const created = { filters: [], oscillators: [], panners: [], gains: [], sources: [] };
+  class MockParam {
+    constructor(v = 0) { this.value = v; this.events = []; }
+    setValueAtTime(value, time) { this.value = value; this.events.push({ op: 'set', value, time }); }
+    linearRampToValueAtTime(value, time) { this.events.push({ op: 'linear', value, time }); }
+    exponentialRampToValueAtTime(value, time) { this.events.push({ op: 'exp', value, time }); }
+    setTargetAtTime(value, time, tau) { this.target = { value, time, tau }; this.events.push({ op: 'target', value, time, tau }); }
+    cancelScheduledValues(time) { this.events = this.events.filter(e => e.time < time); }
+  }
+  class MockWebAudioContext {
+    constructor() { this.currentTime = 0; this.state = 'running'; }
+    createBuffer(ch, count, rate) {
+      const data = new Float32Array(count);
+      return { getChannelData: () => data, duration: count / rate };
+    }
+    createBufferSource() {
+      const node = {
+        playbackRate: { value: 1 },
+        outputs: [],
+        connect(dst) { this.outputs.push(dst); },
+        start(when) { this.startTime = when; },
+        stop(when) { this.stopTime = when; }
+      };
+      created.sources.push(node);
+      return node;
+    }
+    createOscillator() {
+      const node = {
+        type: 'sine',
+        frequency: new MockParam(440),
+        outputs: [],
+        connect(dst) { this.outputs.push(dst); },
+        start(when) { this.startTime = when; },
+        stop(when) { this.stopTime = when; }
+      };
+      created.oscillators.push(node);
+      return node;
+    }
+    createBiquadFilter() {
+      const node = {
+        type: 'lowpass',
+        frequency: new MockParam(350),
+        Q: new MockParam(1),
+        outputs: [],
+        connect(dst) { this.outputs.push(dst); }
+      };
+      created.filters.push(node);
+      return node;
+    }
+    createGain() {
+      const node = {
+        gain: new MockParam(1),
+        outputs: [],
+        connect(dst) { this.outputs.push(dst); }
+      };
+      created.gains.push(node);
+      return node;
+    }
+    createStereoPanner() {
+      const node = {
+        pan: new MockParam(0),
+        outputs: [],
+        connect(dst) { this.outputs.push(dst); }
+      };
+      created.panners.push(node);
+      return node;
+    }
+    createDynamicsCompressor() {
+      return {
+        threshold: new MockParam(-24), knee: new MockParam(30), ratio: new MockParam(12),
+        attack: new MockParam(.003), release: new MockParam(.25), connect() {}
+      };
+    }
+    async close() { this.state = 'closed'; }
+  }
+  const prev = globalThis.window;
+  globalThis.window = { AudioContext: MockWebAudioContext, addEventListener() {}, removeEventListener() {} };
+  try {
+    const audio = new CombatAudio({ radioChatter: false });
+    audio.unlock();
+    return { audio, created };
+  } finally {
+    if (prev === undefined) delete globalThis.window;
+    else globalThis.window = prev;
+  }
+}
+
+test('supersonic ballistic crack precedes distance-delayed subsonic muzzle boom across high-velocity weapons', () => {
+  assert.equal(SPEED_OF_SOUND, 343);
+  assert.equal(MAX_MUZZLE_BOOM_DELAY, .28);
+  assert.equal(muzzleBoomDelay(0), 0);
+  assert.equal(muzzleBoomDelay(-10), 0);
+  assert.equal(muzzleBoomDelay(NaN), 0);
+  assert.ok(Math.abs(muzzleBoomDelay(34.3) - .1) < 1e-9);
+  assert.ok(Math.abs(muzzleBoomDelay(68.6) - .2) < 1e-9);
+  assert.equal(muzzleBoomDelay(150), .28);
+
+  const { audio } = createWebAudioMock();
+  audio.updateMovement([], 'orelia', cam, true);
+
+  const cases = [
+    { kind: 'rifle', events: [
+      { type: 'MUZZLE_FLASH', unitId: 'r1', weaponKind: 'rifle', x: -85, z: cam.z },
+      { type: 'TRACER', unitId: 'r1', weaponKind: 'rifle', fromX: -85, fromZ: cam.z, toX: 45, toZ: cam.z, caliberMm: 5.45 }
+    ], passKind: 'crack', boomKind: 'rifle', filterType: 'bandpass' },
+    { kind: 'mg', events: [
+      { type: 'MUZZLE_FLASH', unitId: 'm1', weaponKind: 'mg', x: -80, z: cam.z },
+      { type: 'TRACER', unitId: 'm1', weaponKind: 'mg', fromX: -80, fromZ: cam.z, toX: 45, toZ: cam.z, caliberMm: 7.62 }
+    ], passKind: 'crack', boomKind: 'mg', filterType: 'bandpass' },
+    { kind: 'autocannon_30mm', events: [
+      { type: 'MUZZLE_FLASH', unitId: 'a1', weaponKind: 'autocannon_30mm', x: -95, z: cam.z },
+      { type: 'TRACER', unitId: 'a1', weaponKind: 'autocannon_30mm', fromX: -95, fromZ: cam.z, toX: 50, toZ: cam.z, caliberMm: 30 }
+    ], passKind: 'shell_pass', boomKind: 'autocannon', filterType: 'lowpass' },
+    { kind: 'cannon_125mm', events: [
+      { type: 'MUZZLE_FLASH', unitId: 't1', weaponKind: 'cannon_125mm', x: -120, z: cam.z },
+      { type: 'TRACER', unitId: 't1', weaponKind: 'cannon_125mm', fromX: -120, fromZ: cam.z, toX: 60, toZ: cam.z, caliberMm: 125 }
+    ], passKind: 'shell_pass', boomKind: 'cannon', filterType: 'lowpass' },
+    { kind: 'at_100mm', events: [
+      { type: 'CREW_FIRE', unitId: 'g1', weapon: 'gun', x: -110, z: cam.z, targetX: 60, targetZ: cam.z, caliberMm: 100 }
+    ], passKind: 'shell_pass', boomKind: 'fieldgun', filterType: 'lowpass' }
+  ];
+
+  for (const c of cases) {
+    audio.ctx.currentTime += 2;
+    audio._active.clear();
+    audio.consumeEvents(c.events);
+    const active = [...audio._active];
+    const pass = active.find(v => v.kind === c.passKind);
+    const boom = active.find(v => v.kind === c.boomKind);
+    assert.ok(pass && boom, c.kind + ' should emit both supersonic pass and muzzle boom');
+    const dist = audio._space({ x: c.events[0].fromX ?? c.events[0].x, z: cam.z }, 600).dist;
+    const expectedBoom = audio.ctx.currentTime + muzzleBoomDelay(dist);
+    assert.ok(Math.abs(boom.source.startTime - expectedBoom) < 1e-6, c.kind + ' boom delay matches dist/343 clamp');
+    assert.ok(pass.source.startTime < boom.source.startTime, c.kind + ' crack arrives before muzzle boom');
+    assert.equal(pass.filter.type, c.filterType, c.kind + ' pass filter type');
+    assert.equal(boom.filter.type, 'lowpass', c.kind + ' boom lowpass filter');
+  }
+
+  // Direct at_100mm MUZZLE_FLASH also routes cleanly to fieldgun.
+  audio.ctx.currentTime += 2;
+  audio._active.clear();
+  audio.consumeEvents([{ type: 'MUZZLE_FLASH', unitId: 'at1', weaponKind: 'at_100mm', x: -60, z: cam.z }]);
+  assert.ok([...audio._active].some(v => v.kind === 'fieldgun'));
+  audio.dispose();
+});
+
+test('distance low-pass curve drops smoothly with range and camera altitude and wires BiquadFilterNode', () => {
+  const ranges = [0, 40, 100, 180, 350, 600];
+  const cutoffs = ranges.map(d => distanceLowpassHz(d, 50, false));
+  for (let i = 1; i < cutoffs.length; i++) {
+    assert.ok(cutoffs[i] < cutoffs[i - 1], 'cutoff must decrease monotonically with distance');
+  }
+  assert.ok(cutoffs[0] >= 12000 && cutoffs.at(-1) >= 650 && cutoffs.at(-1) <= 1000);
+  assert.ok(distanceLowpassHz(80, 180, false) < distanceLowpassHz(80, 50, false), 'higher altitude softens cutoff');
+  assert.ok(Number.isFinite(distanceLowpassHz(NaN, NaN, false)));
+
+  const { audio } = createWebAudioMock();
+  audio.updateMovement([], 'orelia', { x: 0, z: 210, height: 50, yaw: 0 }, true);
+  audio.playGunfire({ x: 18, z: 210 }, 'cannon');
+  const nearVoice = [...audio._active].find(v => v.kind === 'cannon');
+  audio.ctx.currentTime += 1;
+  audio._active.clear();
+  audio.playGunfire({ x: 260, z: 210 }, 'cannon');
+  const farVoice = [...audio._active].find(v => v.kind === 'cannon');
+  assert.ok(nearVoice.filter && farVoice.filter);
+  assert.equal(nearVoice.filter.type, 'lowpass');
+  assert.equal(farVoice.filter.type, 'lowpass');
+  assert.ok(nearVoice.filter.frequency.value > 8000, 'near bridge fight stays crisp');
+  assert.ok(farVoice.filter.frequency.value < 3200, 'distant cross-river fire rolls off smoothly');
+  assert.ok(farVoice.filter.frequency.value < nearVoice.filter.frequency.value);
+
+  // Radio commands bypass distance low-pass filtering so UI cues remain clear.
+  audio.playRadioClick('order');
+  const radioVoice = [...audio._active].find(v => v.kind === 'order');
+  assert.equal(radioVoice.filter, null);
+  audio.dispose();
+});
+
+test('ricochet wires dual-oscillator swept synth + high-Q resonant filter and differentiates armor vs infantry hits', () => {
+  const { audio } = createWebAudioMock();
+  audio.updateMovement([], 'orelia', cam, true);
+  audio.consumeEvents([{ type: 'RICOCHET', x: 28, z: cam.z }]);
+  const active = [...audio._active];
+  const pcmVoice = active.find(v => v.kind === 'ricochet');
+  const synth = active.find(v => v.kind === 'ricochet_synth');
+  assert.ok(pcmVoice && synth, 'RICOCHET triggers both transient PCM and live dual-oscillator synth');
+  assert.equal(synth.osc1.type, 'sawtooth');
+  assert.equal(synth.osc2.type, 'sine');
+  const f1Set = synth.osc1.frequency.events.find(e => e.op === 'set');
+  const f1End = synth.osc1.frequency.events.find(e => e.op === 'exp');
+  const f2Set = synth.osc2.frequency.events.find(e => e.op === 'set');
+  const f2End = synth.osc2.frequency.events.find(e => e.op === 'exp');
+  assert.ok(f1Set && f1End && f1End.value < f1Set.value * .4, 'primary oscillator sweeps downward');
+  assert.ok(f2Set && f2End && f2Set.value > f1Set.value * 1.4 && f2End.value < f2Set.value * .4, 'secondary metallic harmonic sweeps downward');
+  assert.ok(synth.filter && synth.filter.type === 'bandpass' && synth.filter.Q.value >= 6, 'high-Q resonant bandpass ring');
+  assert.equal(synth.osc1.outputs[0], synth.filter);
+  assert.equal(synth.osc2.outputs[0], synth.filter);
+  assert.equal(synth.filter.outputs[0], synth.gain);
+  assert.equal(synth.gain.outputs[0], synth.panner);
+  assert.equal(synth.panner.outputs[0], audio.fieldGain);
+  assert.ok(synth.panner.pan.value > 0 && Math.abs(synth.panner.pan.value) <= MAX_STEREO_PAN);
+
+  // Pausing immediately stops both oscillators and clears active voices.
+  audio.updateMovement([], 'orelia', cam, false);
+  assert.equal(audio._active.size, 0);
+  assert.equal(synth.osc1.stopTime, audio.ctx.currentTime);
+  assert.equal(synth.osc2.stopTime, audio.ctx.currentTime);
+
+  // Spectral separation: HULL_DAMAGE (armor_pen) has heavy sub-bass punch, RICOCHET is bright metallic,
+  // and infantry CASUALTY / SUPPRESSION_HIT is dry non-metallic mid-band and respects spotting.
+  const bandRatios = name => {
+    const pcm = synthesizeSound(name, 0);
+    let sumSq = 0, lp150 = 0, lp1500 = 0, subSq = 0, hiSq = 0;
+    const a150 = 1 - Math.exp(-2 * Math.PI * 150 / SOUND_RATE);
+    const a1500 = 1 - Math.exp(-2 * Math.PI * 1500 / SOUND_RATE);
+    for (const x of pcm) {
+      sumSq += x * x;
+      lp150 += (x - lp150) * a150;
+      lp1500 += (x - lp1500) * a1500;
+      subSq += lp150 * lp150;
+      hiSq += (x - lp1500) * (x - lp1500);
+    }
+    return { sub: subSq / sumSq, hi: hiSq / sumSq, len: pcm.length };
+  };
+  const hull = bandRatios('armor_pen');
+  const rico = bandRatios('ricochet');
+  const inf = bandRatios('infantry_hit');
+  assert.ok(hull.sub > .25 && hull.sub > 4 * inf.sub, 'armor_pen carries heavy sub-bass hull punch');
+  assert.ok(rico.hi > .35 && rico.sub < .05, 'ricochet carries crisp high-frequency metallic ring');
+  assert.ok(inf.len < hull.len * .4 && inf.sub < .12, 'infantry_hit is short and non-boomy');
+
+  audio.updateMovement([{ ...unit, id: 'hidden_inf', faction: 'severia' }], 'orelia', cam, true);
+  audio._active.clear();
+  audio.consumeEvents([{ type: 'CASUALTY', unitId: 'hidden_inf', faction: 'severia', x: 12, z: cam.z }]);
+  assert.equal(audio._active.size, 0, 'unspotted enemy casualty produces no audio leak');
+  audio.consumeEvents([{ type: 'CASUALTY', unitId: 'friendly_inf', faction: 'orelia', x: 12, z: cam.z }]);
+  assert.ok([...audio._active].some(v => v.kind === 'infantry_hit'));
+  audio.dispose();
+});
+
+test('camera-yaw stereo panning projects onto camera right vector and clamps strictly within [-0.78, 0.78]', () => {
+  assert.equal(MAX_STEREO_PAN, .78);
+  // Default yaw = 0 falls back cleanly to world +X.
+  assert.ok(projectStereoPan(40, 0, 50, 0) > 0);
+  assert.ok(projectStereoPan(-40, 0, 50, 0) < 0);
+  assert.equal(projectStereoPan(0, 60, 50, 0), 0);
+  assert.equal(projectStereoPan(40, 0, 50, undefined), projectStereoPan(40, 0, 50, 0));
+
+  // Rotate camera 90 degrees (+PI/2): right vector is (0, -1), so -Z is right and +Z is left.
+  assert.ok(projectStereoPan(0, -40, 50, Math.PI / 2) > 0);
+  assert.ok(projectStereoPan(0, 40, 50, Math.PI / 2) < 0);
+  assert.ok(Math.abs(projectStereoPan(40, 0, 50, Math.PI / 2)) < 1e-12);
+
+  // Rotate camera 180 degrees (PI): right vector is (-1, 0), flipping left/right ears.
+  assert.ok(projectStereoPan(40, 0, 50, Math.PI) < 0);
+  assert.ok(projectStereoPan(-40, 0, 50, Math.PI) > 0);
+
+  // Extreme flank distances at low camera altitude never exceed [-0.78, 0.78].
+  const a = createMixer();
+  for (const yaw of [0, Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    a.setListener(0, 0, 20, yaw);
+    for (const [x, z] of [[1000, 0], [-1000, 0], [0, 1000], [0, -1000], [700, -700], [-700, 700]]) {
+      const { pan } = a._space({ x, z }, 2000);
+      assert.ok(pan >= -MAX_STEREO_PAN && pan <= MAX_STEREO_PAN, `pan ${pan} out of [-0.78, 0.78]`);
+    }
+  }
+  a.setListener(0, 210, 20, 0);
+  a.updateMovement([], 'orelia', { x: 0, z: 210, height: 20, yaw: 0 }, true);
+  a.playGunfire({ x: 250, z: 210 }, 'cannon');
+  const cannon = [...a._active].find(v => v.kind === 'cannon');
+  assert.ok(cannon.panner.pan.value > .6 && cannon.panner.pan.value <= MAX_STEREO_PAN);
+  a.dispose();
+});
+
+test('20-unit heavy firefight and offline mixes stay <= -1.5 dBFS with zero NaN/clipping and pause invariance', () => {
+  for (const stress of [false, true]) {
+    const { samples, maxVoices } = fixture(stress);
+    let peak = 0, sumSq = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      assert.ok(Number.isFinite(s), 'no NaN/Infinity in offline PCM');
+      const a = Math.abs(s);
+      if (a > peak) peak = a;
+      sumSq += s * s;
+    }
+    const peakDbfs = 20 * Math.log10(peak);
+    const rmsDbfs = 20 * Math.log10(Math.sqrt(sumSq / samples.length));
+    assert.ok(peak < 1 && peakDbfs <= -1.5, `peak ${peakDbfs.toFixed(2)} dBFS exceeds -1.5 dBFS guardrail`);
+    assert.ok(rmsDbfs > -42 && rmsDbfs < -12, `rms ${rmsDbfs.toFixed(2)} dBFS out of expected range`);
+    assert.ok(maxVoices <= 36);
+  }
+
+  // Heavy 20-unit simultaneous firefight + wreck pause-invariance check.
+  const a = createMixer();
+  const wreck = { ...unit, id: 'w0', alive: false, isVehicle: true, x: 6, z: cam.z };
+  const units = [wreck, ...Array.from({ length: 20 }, (_, i) => ({
+    ...unit, id: 'u' + i, x: (i - 10) * 14, z: cam.z + (i % 3 - 1) * 18,
+    isVehicle: i % 4 === 0, speed: 3 + (i % 5)
+  }))];
+  let maxActive = 0;
+  for (let tick = 0; tick < 90; tick++) {
+    a.ctx.advance(tick / 30);
+    if (tick % 3 === 0) a.updateMovement(units, 'orelia', cam, true);
+    const evs = [];
+    for (let i = 0; i < 20; i++) {
+      const x = (i - 10) * 14;
+      const w = i % 5 === 0 ? 'cannon_125mm' : i % 3 === 0 ? 'autocannon_30mm' : i % 2 === 0 ? 'mg' : 'rifle';
+      evs.push({ type: 'MUZZLE_FLASH', unitId: 'u' + i, weaponKind: w, x, z: cam.z });
+      if (i % 4 === 0) evs.push({ type: 'RICOCHET', unitId: 'u' + i, x: x + 4, z: cam.z });
+      if (i % 7 === 0) evs.push({ type: 'HULL_DAMAGE', unitId: 'u' + i, amount: 80, x: x + 2, z: cam.z });
+      if (i % 6 === 0) evs.push({ type: 'CASUALTY', unitId: 'u' + i, x: x - 3, z: cam.z });
+    }
+    a.consumeEvents(evs);
+    maxActive = Math.max(maxActive, a._active.size);
+  }
+  const wreckBeforePause = a._wreckMap.get('w0')?.firstSeenAt;
+  a.ctx.advance(3.1);
+  a.updateMovement(units, 'orelia', cam, false);
+  assert.equal(a._active.size, 0, 'pause clears all active voices');
+  assert.equal(a._wreckMap.get('w0')?.firstSeenAt, wreckBeforePause, 'pause preserves wreck cooling clock');
+  const pcm = a.ctx.mix(4, a.masterVolume);
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    assert.ok(Number.isFinite(pcm[i]));
+    const v = Math.abs(pcm[i]);
+    if (v > peak) peak = v;
+  }
+  const peakDbfs = 20 * Math.log10(peak);
+  assert.ok(maxActive <= 36, `maxActive ${maxActive} exceeds cap`);
+  assert.ok(peak < 1 && peakDbfs <= -1.5, `20-unit firefight peak ${peakDbfs.toFixed(2)} dBFS exceeds -1.5 dBFS`);
+  a.dispose();
 });
