@@ -206,7 +206,7 @@ async function run() {
       const targets = await p.evaluate(views);
       if (id==='laurelgate') targets.unshift(
         {label:'West Prong',x:-159,z:167,height:76},
-        {label:'Mill from river',x:-139,z:163,height:26,yaw:Math.PI},
+        {label:'Mill from river',x:-137,z:159,height:41,yaw:2.52},
         {label:'Footbridge',x:-172,z:154,height:37,yaw:-1.15},
         {label:'Highline cut',x:-62,z:-152,height:125});
       console.log(id,targets.length,'frames');
@@ -230,6 +230,28 @@ async function run() {
       }
       await p.close();
     }
+    // The worker gallery uses the production kit builders. Scene-sized
+    // systems remain in the map sweep, never flattened into a model preview.
+    const gallery = await browser.newPage({viewport:{width:1440,height:1024}});
+    gallery.on('pageerror',e=>report.errors.push(e.message));
+    gallery.on('console',m=>{if (m.type()==='error') report.errors.push(m.text());});
+    await gallery.goto(url.origin+'/tools/model-library/#gristmill');
+    const kits = await gallery.evaluate(async()=> (await import('/src/game/modelLibrary.js')).MODEL_KITS);
+    report.sceneKits = kits.filter(k=>!k.preview).map(k=>k.id);
+    for (const [i,kit] of kits.filter(k=>k.preview).entries()) {
+      await gallery.evaluate(id=>{ location.hash=id; },kit.id);
+      await gallery.waitForFunction(id=>document.querySelector('nav [aria-current=true]')?.dataset.key===id &&
+        !document.querySelector('#status').textContent.startsWith('Loading'),kit.id);
+      const stats = await gallery.locator('#stats').textContent();
+      if (!stats) throw Error('Missing sample '+kit.id);
+      const file = 'kit-'+String(i+1).padStart(3,'0')+'.jpg';
+      const stage = gallery.locator('.stage');
+      const size = await stage.boundingBox();
+      write(file,await stage.screenshot({type:'jpeg',quality:94}));
+      report.captures.push({group:'kits',file,label:kit.name,id:kit.id,stats,aspect:size.width/size.height});
+    }
+    await sheets('kits',report.captures.filter(c=>c.group==='kits'));
+    await gallery.close();
     report.complete = !report.errors.length && report.captures.filter(c=>c.group==='models').length === models.length;
   } finally {
     await browser.close();

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact Front · Model library</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./library.css">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head>
+<body>
+<header><strong>CONTACT FRONT</strong><span>Studio / Model library</span><a href="/docs/model-library.md">Worker guide ↗</a></header>
+<main>
+<aside>
+<h1>Model library</h1>
+<label>Search assets<input type="search" id="query" placeholder="Barn, mortar, timber…" autocomplete="off"></label>
+<label>Collection<select id="category"><option value="">All collections</option></select></label>
+<label>Source<select id="kind"><option value="">All sources</option><option value="glb">GLB files</option><option value="kit">Procedural kits</option></select></label>
+<small id="count" role="status"></small>
+<nav aria-label="Model results"></nav>
+</aside>
+<section>
+<div class="title"><h2 id="title">Loading library…</h2><small id="usage"></small></div>
+<div class="stage"><canvas aria-label="Interactive 3D model. Drag to orbit and scroll to zoom."></canvas><p id="status" role="status"></p></div>
+<div class="actions"><label>Finish<select id="skin"></select></label><button id="rotate" aria-pressed="false">Rotate</button><button id="reset">Reset view</button></div>
+<p id="stats"></p>
+<p id="notes"></p>
+<dl>
+<dt>Use in code</dt><dd><code id="factory"></code></dd>
+<dt>Materials</dt><dd id="materials"></dd>
+<dt>Skin slots</dt><dd id="roles"></dd>
+<dt>Rig and pivots</dt><dd id="rig"></dd>
+</dl>
+</section>
+</main>
+<script type="module" src="./library.js"></script>
+</body>
+</html>

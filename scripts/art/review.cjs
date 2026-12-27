@@ -19,7 +19,7 @@ const schema = {
 };
 const spec = path.join(folder,'review-schema.json');
 fs.writeFileSync(spec,JSON.stringify(schema));
-for (const group of [...report.maps,'models']) {
+for (const group of [...report.maps,'models','kits']) {
   if (process.argv[3] && process.argv[3]!==group) continue;
   const sheets = report.sheets.filter(s => s.group===group);
   const frames = report.captures.filter(c => c.group===group);

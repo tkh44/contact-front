@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const escape = value => String(value).replace(/[<>&"']/g, c => '&#'+c.charCodeAt(0)+';');
-const titles = {axle:'Broken Axle',orchard:'Orchard Vale',siversk:'Siversk',laurelgate:'Laurel Gate',models:'Model library'};
+const titles = {axle:'Broken Axle',orchard:'Orchard Vale',siversk:'Siversk',laurelgate:'Laurel Gate',models:'Model library',kits:'Procedural kits'};
 function writeGallery(out,report) {
-  const groups = [...report.maps,'models'];
+  const groups = [...report.maps,'models','kits'];
   const reviews = [];
   const cards = [];
   const target = f => path.join(out,f);
@@ -22,9 +22,9 @@ function writeGallery(out,report) {
   }
   function card(c,issue) {
     const label = escape(c.file.slice(0,-4)+'  /  '+c.label);
-    const stats = c.bytes ? (c.bytes/1048576).toFixed(1)+' MiB · '+c.triangles+' tris · base '+c.minY.toFixed(3)+' m'
+    const stats = c.stats ? escape(c.stats) : c.bytes ? (c.bytes/1048576).toFixed(1)+' MiB · '+c.triangles+' tris · base '+c.minY.toFixed(3)+' m'
       : 'X '+Math.round(c.x)+' · Z '+Math.round(c.z)+' · '+(c.width?'overhead':c.height+' m camera');
-    return '<article><a href="'+escape(c.file)+'"><img loading="lazy" width="1440" height="'+(c.bytes?540:960)+'" src="'+escape(c.file)+'" alt="'+label+'">'+
+    return '<article><a href="'+escape(c.file)+'"><img loading="lazy" width="1440" height="'+(c.aspect?Math.round(1440/c.aspect):c.bytes?540:960)+'" src="'+escape(c.file)+'" alt="'+label+'">'+
       (issue?escape(issue.priority)+' · ':'')+label+'</a><small>'+stats+'</small>'+
       (issue?'<p>'+escape(issue.problem)+'</p><p class="check">'+escape(issue.acceptance)+'</p>':'')+'</article>';
   }
