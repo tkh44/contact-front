@@ -1,8 +1,16 @@
 # Rewind a replay and play from here
 
-**Design proposal for #233.** Open a completed battle, drag to the moment before an order went wrong, then choose **Play from here**. The game pauses with the recorded side under your control. Give new orders and press Space. The opposing commander reacts to the new battle. **Return to original** takes you back to the same moment in the recording.
+**Replay controls and practice battles (#243).** Open a completed battle, drag to the moment before an order went wrong, then choose **Play from here**. The game pauses with the recorded side under your control. Give new orders and press Space. The opposing commander reacts to the new battle. **Return to original** takes you back to the same moment in the recording.
 
-Ship seeking and takeover together once the source survives every branch, save and return path. The simulation already has the required operations. The main work is keeping the recording, reconstructed state and live controller separate.
+## Implementation
+
+- [replayTimeline.js](../src/game/replayTimeline.js) owns the accessible slider, tick readout and event list. [gameController.js](../src/game/gameController.js) switches between viewer and solo practice. Seeking to the end stays paused, with **Back 5 s** in the timeline. Letting the recording finish opens the report, which also has **Back 5 s**.
+- [replaySession.js](../src/game/replaySession.js) reconstructs private state in short batches with a five-millisecond target. Each newer request cancels the previous job. The viewer retains up to 24 checkpoints, including at most 16 distributed across the recording. There is no worker or simulation format change.
+- [replayLibrary.js](../src/game/replayLibrary.js) checks completed files up to 8 MiB, verifies the outcome and reconstructs changes of control before opening the viewer. A mismatch leaves the viewer closed with an error. Resuming or rewatching a stored attempt checks the embedded original at both the fork and terminal tick, then verifies the attempt itself. A late-game restore may take several seconds. The progress indicator runs while the menu remains responsive.
+- Each attempt has its own browser storage key and embeds the source recording. The normal solo save and last completed regular match are independent. On a failed write, a running practice battle stays open. A completed attempt can still be downloaded from its report. Downloaded recordings use the existing v1 format and can be played independently of browser history.
+- Run `node --test src/game/replaySession.test.cjs` and `npm run test:controller`. The latter needs the optional dependencies documented in [controller_smoke.cjs](../scripts/controller_smoke.cjs). It exercises branch handoff, the saved original, corrupt storage, report return and replay controls.
+
+The remainder records the original design rationale, future profiling targets and the #233 feasibility study.
 
 ## What the player sees
 

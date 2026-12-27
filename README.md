@@ -140,6 +140,10 @@ The upper left shows your objective points first. The side with fewer points los
 
 At battle end, click a control change to inspect the position. In a solo report, **Watch** starts up to ten seconds before the flag changed hands. **Esc** or **Report** takes you back to the result. **Inspect field** lets you review the outcome. Choose **Report** to return to the results. **Rematch** uses the same solo force and a new seed. **Mission board** returns to faction selection.
 
+Choose **Replays** on the mission board or **Watch replay** in a report. Drag the timeline to pause at any moment. The arrow keys step one tick when the slider has focus. **Page Up** and **Page Down** skip five seconds, and **Home** and **End** go to the bounds. **Events** jumps to ten seconds before a change of control.
+
+Choose **Play from here** to command the recorded side against the AI. Give orders while paused and press **Space** to run. In **Menu**, save the attempt or discard your changes to return to the original moment. **Replays** lists saved attempts and completed practice battles separately from your normal solo save. You can download each completed attempt and its original as independent replay files.
+
 The **Menu** button pauses solo play and shows the controls. **Save & exit** stores one local solo checkpoint per map in the current browser. Open the matching mission to load a save or replay. Replays require the battle rules that recorded them. The 12-person squad update keeps earlier checkpoints separate in browser storage. **Load save** restores the battle paused, including queued orders, selection and custom groups. **Replace save** overwrites that slot. Storage must be available. Use the same build for saves and replays, since simulation changes can affect playback. **M** toggles mute independently of the volume slider.
 
 **Place units first** allows instant placement in your deployment zone until you start battle. During battle, infantry jog or sprint, armor pivots and accelerates, and **H** orders a stop with braking distance.
