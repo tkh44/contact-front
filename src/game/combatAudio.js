@@ -765,6 +765,20 @@ export class CombatAudio {
     for (const ev of ordered) {
       const pos = { x: ev.fromX ?? ev.x ?? 0, z: ev.fromZ ?? ev.z ?? 0 };
       switch (ev.type) {
+        case 'MISSILE_WARNING':
+        case 'GUIDANCE_LOST': {
+          // Crew radio is private even when the enemy vehicle is visible.
+          if (ev.faction !== this._faction || !this._allow(ev.type,.48)) break;
+          if (ev.type === 'GUIDANCE_LOST') {
+            this._play('order',.15,0,0,.82,false,true);
+            break;
+          }
+          const pan = Number.isFinite(ev.bearing) ? Math.sin(ev.bearing-(this.listenerYaw || 0))*.55 : 0;
+          this._duckField(.43,.24);
+          this._play('alert',.23,pan,0,1.24,false,true);
+          this._play('alert',.19,pan,.145,1.24,false,true);
+          break;
+        }
         case 'CREW_FIRE':
           this._quietAt = this.ctx.currentTime + 4;
           if (ev.weapon === 'mortar') this._report('tube',pos,.68,460);
@@ -804,7 +818,12 @@ export class CombatAudio {
         case 'BUILDING_RUBBLED': this.playExplosion(pos, 'building'); break;
         case 'ERA_BLAST': this.playRicochet(pos, true); break;
         case 'RICOCHET': this.playRicochet(pos, false, armorFlights?.get(ev.attackerId)); break;
-        case 'ATGM_LAUNCH': this.playAtgmLaunch(pos); break;
+        case 'ATGM_LAUNCH':
+          this.playAtgmLaunch(pos);
+          // The missile motor sustains a short hiss after ignition. A light
+          // rocket only gets the initial report from its muzzle event.
+          this._report('smoke',pos,.23,320,1,0,.095);
+          break;
         case 'SMOKE_POP': this.playSmokePop(pos); break;
         case 'MUZZLE_FLASH':
         case 'TRACER':

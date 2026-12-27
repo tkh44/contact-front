@@ -16,6 +16,7 @@ import { fractureExterior, restoreExterior, fallenMasonry } from './architecture
 import { buildingDamageStage } from './buildingDamage.js';
 import { garrisonSite, isPostId } from './garrison.js';
 import { dressProp, updatePropDetail } from './propVariants.js';
+import { drawMissileWarnings } from './missileAlerts.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
 import { bunkerInterior, syncBunkerDamage, BUNKER_FLOOR } from './bunkerInterior.js';
@@ -3890,6 +3891,7 @@ export class BattleRenderer {
     if (newMatch && this._latestState) this._resetMatchVisuals();
     this._latestState = state;
 
+    if (opts.replayMode !== undefined) this.replayMode = opts.replayMode;
     if (opts.playerFaction) this.playerFaction = opts.playerFaction;
     else if (state.playerFaction) this.playerFaction = state.playerFaction;
     this._radioChatter?.update(state, this.playerFaction);
@@ -5439,8 +5441,10 @@ export class BattleRenderer {
       const shell = kind === 'mortar' || kind === 'gun' || grenade;
       if (!shell && !kind.includes('atgm') && !kind.includes('missile')) continue;
       const source = this._unitRecords.get(pr.attackerId);
-      // A ballistic arc must not give away an unspotted gun.
-      if (shell && !source?.root.visible) continue;
+      // A full arc or trail would trace the shot back to a hidden weapon.
+      // A crew warning is rendered separately, anchored only to the victim.
+      if (!source?.root.visible || (pr.faction && pr.faction!==this.playerFaction &&
+          this.playerFaction && !visibleEnemy(this.playerFaction,source.unitData))) continue;
       const id = pr.id || `proj_${i}`;
       activeIds.add(id);
 
@@ -5459,8 +5463,8 @@ export class BattleRenderer {
           depthWrite: false
         });
         const flare = new THREE.Mesh(this._vfxGeos.ember, flareMat);
-        flare.position.z = -0.75;
-        flare.scale.setScalar(2.4);
+        flare.position.z = -1.15;
+        flare.scale.set(1.65,1.65,6.2);
         g.add(body, flare);
         this.vfxGroup.add(g);
         rec = { group: g, bodyMat: body.material, flareMat, lastPos: new THREE.Vector3(pr.x, pr.y || 2, pr.z) };
@@ -5509,9 +5513,16 @@ export class BattleRenderer {
         continue;
       }
       if (rec.origin) rec.group.position.addScaledVector(rec.origin,Math.max(0,1-(rec.launchTtl-pr.ttl)/5));
-      // Emit trailing ATGM contrail smoke ribbon puffs
-      if (rec.lastPos.distanceToSquared(rec.group.position) > 3.5) {
-        this._spawnContrailPuff(rec.group.position);
+      // Sample exhaust by distance, not frame rate. Never bridge a replay
+      // seek or a long visibility gap with an invented strip of smoke.
+      const travel = rec.lastPos.distanceTo(rec.group.position);
+      if (travel >= 1.35) {
+        const count = travel > 18 ? 1 : Math.min(5, Math.floor(travel/1.35));
+        const point = rec.exhaust ??= new THREE.Vector3();
+        for (let j=1; j<=count; j++) {
+          point.lerpVectors(rec.lastPos,rec.group.position,j/count);
+          this._spawnContrailPuff(point,1.7);
+        }
         rec.lastPos.copy(rec.group.position);
       }
     }
@@ -6578,9 +6589,14 @@ export class BattleRenderer {
       if (!ev || typeof ev !== 'object') continue;
       if (this._consumedEvents.has(ev)) continue;
       this._consumedEvents.add(ev);
-      (freshEvents ??= []).push(ev);
-
       const type = String(ev.type || ev.kind || '').toUpperCase();
+      if (ev.unitId && ev.faction && ev.faction!==this.playerFaction &&
+          (type==='ATGM_LAUNCH' || type==='MUZZLE_FLASH' || type==='TRACER' || type==='GUNFIRE')) {
+        const shooter = this._unitRecords.get(ev.unitId);
+        // Event batches can arrive before the next visibility sync.
+        if (!shooter?.root.visible || !visibleEnemy(this.playerFaction,shooter.unitData)) continue;
+      }
+      (freshEvents ??= []).push(ev);
       const x = ev.x ?? ev.toX ?? ev.targetX ?? ev.fromX ?? 0;
       const z = ev.z ?? ev.toZ ?? ev.targetZ ?? ev.fromZ ?? 0;
 
@@ -7141,6 +7157,7 @@ export class BattleRenderer {
       (p,label,color,risk,gap)=>tags.push({p,label,color,risk,gap}));
     if (isAxle && state) drawConvoyRoad(ctx,this,state);
     this._drawRoutes(ctx,tags,planned);
+    drawMissileWarnings(this,ctx,state,tags,W,H);
 
     // Keep objective names attached to the flag and out of panel bounds.
     const screen = {w:W,h:H};

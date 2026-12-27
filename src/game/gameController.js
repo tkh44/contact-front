@@ -57,12 +57,14 @@ import {
 import { computeAiCommands } from './aiCommander.js';
 import { BattleRenderer } from './battleRenderer.js';
 import { CombatAudio } from './combatAudio.js';
+import { missileThreat, missileSmokeHint } from './missileAlerts.js';
+import { componentInfo } from './vehicleDamage.js';
 import { unitLabel } from './unitPlates.js';
 import { equipCommands, unitInsignia } from './insignia.js';
 
 const DAMAGE_LABELS = ['Intact','Light damage','Damaged','Critical','Collapsed'];
 const HIT_SOURCES = {charge:'Demolition charge',rocket:'AT rocket',atgm:'Guided missile',
-  gun_ap:'AT gun',tank_ap:'Tank AP',autocannon:'Autocannon'};
+  gun_ap:'AT gun AP',gun_he:'Gun HE',tank_ap:'Tank AP',autocannon:'Autocannon'};
 
 const LOCKSTEP_DELAY_TICKS = 2;
 const MATCH_DURATION_SEC = MAX_BATTLE_TICKS / SIM_TICK_RATE;
@@ -801,7 +803,9 @@ export function initPlayableGame(rootEl) {
       btn.dataset.aboard = String(!!carrier && u.alive);
       btn.dataset.carrying = String(!!riders?.occupied && u.alive);
       btn.dataset.boarding = String(!!target && u.alive);
-      const status = !u.alive ? 'Lost' : carrier ? 'Aboard ' + formatCallsign(carrier)
+      const threat = missileThreat(state.projectiles,u,playerFaction);
+      const status = !u.alive ? 'Lost' : threat && !threat.lost ? 'Missile '+threat.bearing+' '+threat.time
+        : carrier ? 'Aboard ' + formatCallsign(carrier)
         : riders?.reserved ? `${riders.occupied}/${u.seats} · +${riders.reserved}`
         : riders?.occupied ? `${riders.occupied}/${u.seats} · ${riders.passengerIds.length>1 ? riders.passengerIds.length+' teams' : riders.passengerLabel}`
         : target ? loadingStatus(u,target)
@@ -843,7 +847,8 @@ export function initPlayableGame(rootEl) {
     const located = Number.isFinite(position?.x) && Number.isFinite(position?.z);
     const line = document.createElement(located ? 'button' : 'div');
     line.className = 'radio-line tone-' + tone;
-    line.textContent = text;
+    const refresh = typeof text === 'function' ? text : null;
+    if (!refresh) line.textContent = text;
     if (located) {
       const pos = {x:position.x, z:position.z};
       lastIncident = pos;
@@ -858,7 +863,7 @@ export function initPlayableGame(rootEl) {
       };
     }
     if (state?.phase === 'deploy' && !stillRelevant) stillRelevant = () => state.phase === 'deploy';
-    radioFeed.unshift({ line, expiresAt: performance.now() + 6500, stillRelevant });
+    radioFeed.unshift({ line, refresh, expiresAt: performance.now() + 6500, stillRelevant });
     radioFeedEl.prepend(line);
     renderRadioFeed();
   }
@@ -867,11 +872,12 @@ export function initPlayableGame(rootEl) {
     const now = performance.now();
     // Only retire the transient hint. Preserve incidents and replay events.
     for (let i = radioFeed.length - 1; i >= 0; i--) {
-      const {line, stillRelevant} = radioFeed[i];
-      if (stillRelevant && !stillRelevant()) {
+      const {line, stillRelevant, refresh} = radioFeed[i];
+      const text = refresh?.();
+      if ((stillRelevant && !stillRelevant()) || (refresh && !text)) {
         line.remove();
         radioFeed.splice(i, 1);
-      }
+      } else if (refresh && line.textContent !== text) line.textContent = text;
     }
     while (radioFeed.length && (radioFeed.length > 4 || radioFeed.at(-1).expiresAt <= now)) {
       radioFeed.pop().line.remove();
@@ -1519,7 +1525,7 @@ export function initPlayableGame(rootEl) {
     if (!renderer || !state) return;
     if (typeof renderer.syncState === 'function') {
       renderer.syncState(state, {
-        playerFaction,
+        replayMode:mode==='replay', playerFaction,
         selectedUnitIds: Array.from(selectedUnitIds),
         cutawayAll
       });
@@ -1977,13 +1983,31 @@ export function initPlayableGame(rootEl) {
         }
         pushRadio(label+(riding?' aboard · Dismount on contact or arrival':boarded?' aboard · Q to advance and dismount':ev.emergency?' bailed out · Suppressed':' dismounted'),
           ev.emergency?'danger':'info',ev,ev.unitId,boarded ? aboard : () => !team?.carrierId);
+      } else if ((t==='MISSILE_WARNING' || t==='GUIDANCE_LOST') && ev.faction===playerFaction) {
+        const target = state.units.find(u=>u.id===ev.unitId && u.faction===playerFaction && u.isVehicle && u.alive);
+        if (!target) continue;
+        const callsign = formatCallsign(target);
+        if (t==='GUIDANCE_LOST') {
+          // Loss of guidance need not mean a miss. Withdraw the report on reacquisition.
+          pushRadio(callsign+' · Missile lost track','info',target,target.id,
+            ()=>target.alive && !state.projectiles.some(p=>p.id===ev.projectileId && !p.guidanceLost));
+        } else {
+          pushRadio(()=>{
+            const threat = missileThreat(state.projectiles,target,playerFaction);
+            if (!threat || threat.lost || threat.id!==ev.projectileId) return '';
+            const hint = missileSmokeHint(target,supportOrders(),selectedUnitIds.has(target.id),mode==='replay');
+            return [callsign,'Missile '+threat.bearing+' '+threat.time,hint].filter(Boolean).join(' · ');
+          },'danger',target,target.id);
+        }
       } else if (t === 'HULL_DAMAGE') {
         const target = state.units.find(u=>u.id===ev.unitId);
         const ours = ev.faction===playerFaction;
         if (target?.alive && (ours || hasContact(playerFaction,target))) {
           const source = HIT_SOURCES[ev.source];
           const hit = source ? source + (ev.arc && ev.arc!=='direct' ? ' · '+ev.arc : '') : ev.arc==='direct' ? 'Direct HE hit' : 'HE splash';
-          const damage = ev.immobilized ? ' · Tracks out' : ev.condition==='critical' ? ' · Critical' : '';
+          const part = ours && componentInfo({damagedComponent:ev.component});
+          const damage = (ev.immobilized ? ' · Tracks out' : ev.condition==='critical' ? ' · Critical' : '') +
+            (part ? ' · '+part.label : '');
           pushRadio(unitLabel(target)+' · '+hit+' · −'+ev.amount+' hull'+damage,ours?'danger':'good',ev,ours?ev.unitId:null);
         }
       } else if (t === 'BUILDING_DAMAGED' || t === 'BUILDING_RUBBLED') {
@@ -2008,10 +2032,17 @@ export function initPlayableGame(rootEl) {
       } else if (t === 'CLOSE_ASSAULT') {
         const ours = ev.faction===playerFaction;
         pushRadio(ours ? 'Planting charge · H to cancel' : 'Close assault on our armor!',ours?'info':'danger',ev,ours?ev.unitId:ev.targetUnitId);
+      } else if (t==='COMPONENT_RESTORED' && ev.faction===playerFaction) {
+        const part = componentInfo({damagedComponent:ev.component});
+        const target = state.units.find(u=>u.id===ev.unitId && u.faction===playerFaction);
+        if (target && part) {
+          const restored = ev.component==='crew' ? 'Crew recovered' : ev.component==='tracks' ? 'Tracks repaired' : part.label+' repaired';
+          pushRadio(unitLabel(target)+' · '+restored,'good',target,target.id);
+        }
       } else if (t === 'MOBILITY_RESTORED' && ev.faction===playerFaction) {
         pushRadio('Tracks repaired · Ready to move','good',ev,ev.unitId);
       } else if (t === 'ROCKET_MISS' && ev.faction===playerFaction) {
-        pushRadio('AT round missed','info',ev,ev.unitId);
+        pushRadio('AT rocket missed','info',ev,ev.unitId);
       } else if (t === 'RESERVE_OPENED' && ev.faction === playerFaction) {
         const u = state.units.find(v=>v.id===ev.unitId);
         pushRadio(unitLabel(u) + ' · Reserve opened +' + ev.amount + ' · O shows ammo crates', 'info', ev, u.id);
@@ -2496,9 +2527,9 @@ export function initPlayableGame(rootEl) {
     const target=crew.repairingId && state.units.find(t=>t.id===crew.repairingId && t.alive);
     const parts=crew.repairParts+' parts';
     if (!target) return (crew.suppression>25 ? 'Repair paused · under fire' : 'Halt within 14 m · 6 m in smoke')+' · '+parts;
-    const {tracks,seconds,limited,short,covering}=repairEstimate(crew,target);
+    const {tracks,component,seconds,limited,short,covering}=repairEstimate(crew,target);
     if (covering) return 'Repairing under fire · Move within 6 m for full speed';
-    const action=tracks ? 'Tracks' : limited ? 'Parts run out in' : 'Hull to 85% in';
+    const action=tracks ? 'Tracks' : component ? componentInfo(target).label+' · Service in' : limited ? 'Parts run out in' : 'Hull to 85% in';
     return unitLabel(target)+' · '+(short ? 'Need more parts' : action+' '+seconds+'s')+' · '+parts;
   }
 
@@ -2584,6 +2615,7 @@ export function initPlayableGame(rootEl) {
     const structure = inHouse && building.kind!=='fob' && !primary.breach ? buildingDamageStage(building) : null;
     let bodyDetail = '';
     if (isVehicle) {
+      const part = primary.faction===playerFaction && componentInfo(primary);
       const repairCrew = primary.faction===playerFaction && state.units.find(t=>t.alive && t.faction===playerFaction && t.repairingId===primary.id);
       const arm = primary.armor || {};
       const eraTotal = primary.maxEraBlocks ?? primary.eraBlocks ?? 0;
@@ -2597,6 +2629,7 @@ export function initPlayableGame(rootEl) {
               : ''
           }
         </div>
+        ${part ? `<div class="crew-hint">${part.label} · ${part.effect}</div>` : ''}
         ${repairCrew ? `<div class="crew-hint">${engineerStatus(repairCrew)}</div>` : ''}
       `;
     } else {
