@@ -19,7 +19,7 @@ import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { missionFor, dispatchFor } from './mission.js';
 import { readSave, restoreSave, writeSave } from './soloSave.js';
 import { openingOrders, openings } from './openingOrders.js';
-import { drawOrderTerrain } from './fieldMap.js';
+import { drawOrderTerrain, relaySeconds } from './fieldMap.js';
 import { drawOperations, mapFireTarget } from './operationsMap.js';
 import { CommandPlan, idleUnits, objectiveNames, orderProblems, situation } from './commandPlan.js';
 import {
@@ -37,7 +37,7 @@ import {
 } from './mapData.js';
 import {
   DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
-  SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
+  SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
   UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
@@ -98,6 +98,9 @@ function getSupportCharges(state, faction) {
   };
 }
 
+const spotterHelp = `With a clear view, spots for rifles and MGs within ${RELAY_LINK_RANGE} m firing through smoke.`;
+const canRequestSpotter = u => u.crewWeapon==='mg' || getUnitDefinition(u.typeId)?.fireteams;
+
 function formatCatalogSummary(u) {
   if (!u) return '';
   if (u.category === 'support') {
@@ -107,14 +110,14 @@ function formatCatalogSummary(u) {
   if (u.isVehicle) {
     const arm = u.armor ? `F${u.armor.front}/S${u.armor.side}/R${u.armor.rear}mm` : 'Armored';
     const era = u.eraBlocks ? ` · ${u.eraBlocks} ERA` : '';
-    return `${arm}${era} · ${u.mobility}${u.seats ? " · "+u.seats+" seats" : ""}`;
+    return `${arm}${era} · ${u.mobility}${u.seats ? " · "+u.seats+" seats" : ""}${u.variant==='recon' ? " · "+spotterHelp : ""}`;
   }
   const bits = [`${u.squadSize || 1}-man`];
   if (u.rockets) bits.push(`${u.rockets} AT`);
   if (u.atgmAmmo) bits.push(`${u.atgmAmmo} ATGM`);
   if (u.breachCharges) bits.push(`${u.breachCharges} Thermo`);
   if (u.hasReconDrone) bits.push('Drone spots concealed enemies automatically');
-  if (u.isOfficer) bits.push(commandBenefits(u.commandRadius), `Y · Rally infantry every ${RALLY_COOLDOWN_SECONDS} s`);
+  if (u.isOfficer) bits.push(commandBenefits(u.commandRadius), spotterHelp, `Y · Rally infantry every ${RALLY_COOLDOWN_SECONDS} s`);
   if (carriesFrag(u)) bits.push('1 Frag');
   if (u.smokeCharges) bits.push(`${u.smokeCharges} Smoke`);
   return bits.join(' · ');
@@ -743,6 +746,10 @@ export function initPlayableGame(rootEl) {
     return ({RIDE:'Ride & deploy', SNEAK:'Sneak', SMOKE_FIRE:'Mortar smoke', SEEK_COVER:'Seek cover', FIRE:'Fire', ATTACK_MOVE:'Advance', FAST_MOVE:'Rush', IDLE:'Ready', STOP:'Halt'})[order] || order.replaceAll('_',' ');
   }
 
+  function assistedStatus(u,compact=false) {
+    return u.fireOrder.relay + (compact ? ' ' : ' · Suppress ') + relaySeconds(u.fireOrder,state.tick) + 's';
+  }
+
   function weaponStatus(unit) {
     if (unit.assaultTicks) return 'Charge ' + Math.ceil(assaultSeconds(unit)-unit.assaultTicks/SIM_TICK_RATE) + 's';
     if (unit.waypoints[0]?.vehicleId) return 'Closing';
@@ -790,6 +797,7 @@ export function initPlayableGame(rootEl) {
         : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
+        : u.fireOrder?.relay ? assistedStatus(u,true)
         : future.hold ? 'Ambush' : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
           ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
           : 'Area fire ' + Math.ceil((u.fireOrder.untilTick - state.tick) / SIM_TICK_RATE) + 's'
@@ -860,7 +868,7 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Command Queueing (AI & MP Lockstep) ---
-  function enqueueCommand(cmd, continuation = false) {
+  function enqueueCommand(cmd, continuation = false, acknowledge = true) {
     if (!state || state.done || mode === 'replay') return;
     if (proposal) setMapOpen(false);
     const point=cmd;
@@ -878,7 +886,7 @@ export function initPlayableGame(rootEl) {
         if (!redirected && group.length===1) return;
       }
     }
-    if (Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
+    if (acknowledge && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
       const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
       const flag=cmd.objectiveId && state.vls.find(v=>v.id===cmd.objectiveId);
       const label = flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
@@ -924,7 +932,9 @@ export function initPlayableGame(rootEl) {
       SEEK_COVER: 'Seek cover · Click near trees, rubble or defenses · Infantry only · Esc cancels',
       FIRE: mortarOnly ? 'Mortar HE · Two rounds · O for range map · Keep clear of the ring'
         : gunOnly ? 'Direct fire · Click a visible unit to track it or ground for two HE rounds · Esc cancels'
-        : `Fire from here · Click an enemy to focus or ground to suppress for ${AREA_FIRE_SECONDS}s · Esc cancels`,
+        : selection.some(canRequestSpotter)
+          ? `F · Enemy to focus · Ground for ${AREA_FIRE_SECONDS}s · Spotter within ${RELAY_LINK_RANGE} m for ${RELAY_FIRE_SECONDS}s of suppression through smoke`
+          : `Fire from here · Click an enemy to focus or ground to suppress for ${AREA_FIRE_SECONDS}s · Esc cancels`,
       FAST_MOVE: 'Rush · Click ground to sprint past contact · Uses stamina · Esc cancels',
       RIDE: 'Ride & deploy · Click a destination · Infantry dismount on contact or arrival · Esc cancels',
       ATTACK_MOVE: selection.some(u=>u.passengerId) ? 'Advance · Click ground to dismount on contact or arrival · Esc cancels'
@@ -1289,10 +1299,14 @@ export function initPlayableGame(rootEl) {
           const unitIds = assigned.map(u=>u.id);
           if (!unitIds.length && vehicle) return pushRadio(orderProblems.NO_CHARGE,'danger');
           if (!unitIds.length) return pushRadio('Choose a foot squad to enter a building.');
+          let assisted = false;
           if (targetingMode === 'SMOKE_FIRE' || targetingMode === 'FIRE') {
             const point = targetingMode === 'FIRE' && targetUnitId ? state.units.find(u=>u.id===targetUnitId) : {x,z};
             if (!point) return;
             const checks = assigned.map(u=>fireSolution(state,u,point,targetingMode));
+            // The assisted ring already confirms the order. A focus-fire stamp
+            // would promise a tracking shot the observer cannot provide.
+            assisted = checks.some(c=>c.relay);
             if (assigned.every(u=>u.crewWeapon === 'mortar' || u.crewWeapon === 'gun') && checks.every(c=>c.reason)) {
               pushRadio(orderProblems[checks[0].reason] || 'No clear shot. Choose another position.','danger');
               return;
@@ -1322,7 +1336,7 @@ export function initPlayableGame(rootEl) {
               targetUnitId: storm || targetingMode === 'RIDE' || targetingMode === 'SMOKE_FIRE' ? null : targetUnitId || null,
               ...(storm ? {buildingId} : {}),
               queue: targetingMode !== 'RIDE' && targetingMode !== 'FIRE' && targetingMode !== 'SMOKE_FIRE' && Boolean(shiftKey)
-            });
+            },false,!assisted);
             audio.playRadioClick?.('order');
           }
           setTargetingMode(null);
@@ -2441,7 +2455,7 @@ export function initPlayableGame(rootEl) {
         <div>
           <strong style="font-size: var(--text-sm);">${primary.isOfficer ? 'Command team' : primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
-            ${boarding ? 'BOARDING ' + formatCallsign(boarding) : weaponStatus(primary).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
+            ${boarding ? 'BOARDING ' + formatCallsign(boarding) : primary.fireOrder?.relay && primary.faction===playerFaction ? assistedStatus(primary).toUpperCase() : weaponStatus(primary).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
               : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveNames[flagIndex].toUpperCase() : primary.faction===playerFaction && !primary.isOfficer && primary.inOfficerAura ? ' · +'+RECOVERY_BONUS+'% RECOVERY' : ''}
           </div>
         </div>
@@ -2451,12 +2465,13 @@ export function initPlayableGame(rootEl) {
       ${transportStrip(primary)}
       ${inHouse && state.phase !== 'deploy' && !primary.isOfficer ? '' : tools}
       ${primary.isOfficer && primary.faction===playerFaction ? `<div class="specialty" title="${commandBenefits(primary.commandRadius)}">${commandStatus(state,primary)}</div>
-        ${primary.carrierId ? '' : `<div class="crew-hint">Morale and suppression recover ${RECOVERY_BONUS}% faster.</div>`}` : ''}
+        ${primary.carrierId ? '' : `<div class="crew-hint">+${RECOVERY_BONUS}% recovery · Guides fire through smoke</div>`}` : ''}
       ${inHouse ? `<div class="specialty">${building.name} · ${building.kind==='fob' ? 'FOB' : building.stories===1 ? '1 floor' : building.stories+' floors'} · ${buildingIntel(state,building,playerFaction).inside}/${GARRISON_CAPACITY} teams</div>
       ${structure===null ? '' : `<div class="cover-state" data-stage="${structure}"><strong>${DAMAGE_LABELS[structure]} · ${Math.max(1,Math.round(buildingCondition(building)*100))}%</strong><span>Cover ${Math.round(100*buildingProtection(building))}%</span></div>`}
       <div class="crew-hint">${structure===3 ? 'At risk of collapse · Move outside to leave' : state.phase === 'deploy' ? 'Right-drag to set priority · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : state.garrisonVersion >= 2 ? 'Watch all sides · Right-drag to set priority' : 'Right-drag to face · F to shift fire'}</div>`
         : primary.variant && !primary.isOfficer ? `<div class="specialty">${primary.variant === 'engineer'
         ? engineerStatus(primary)
+        : primary.variant === 'recon' ? `${primary.sightRange} m sight · Guides fire through smoke within ${RELAY_LINK_RANGE} m`
         : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}
       ${movement}
       <div class="supply-strip">
@@ -2519,7 +2534,8 @@ export function initPlayableGame(rootEl) {
           btn.lastElementChild.textContent = mortarOnly ? 'Fire HE' : 'Fire';
           btn.title = mortarOnly ? 'Aim a two-round HE salvo [F]' :
             gunOnly ? 'Direct fire [F] · Click terrain for a two-round salvo' :
-            'Fire from here [F] · Click an enemy to focus or terrain to suppress for ' + AREA_FIRE_SECONDS + ' seconds';
+            'Fire from here [F] · Click an enemy to focus or terrain to suppress for ' + AREA_FIRE_SECONDS + ' seconds' +
+            (ownUnits.some(canRequestSpotter) ? `. Through smoke, click spotted infantry with a command team or recon car within ${RELAY_LINK_RANGE} m. Suppression only.` : '');
           disabled = !ownUnits.some(u => !u.abandoned && (u.ammo > 0 || u.coaxAmmo || u.atgmAmmo || u.rockets || u.breachCharges));
         }
       } else if (cmd === 'TRANSPORT') {

@@ -4,7 +4,7 @@ export const previewKeys = ['rifle','command','scout','breach','atgm','support',
   'btr','ifv','cavalry','recon','mortar_light','mortar_medium','at_gun','field_gun'];
 
 import { unitInsignia } from './insignia.js';
-import { buildTaskForce, FORCE_BUDGET } from './simCore.js';
+import { buildTaskForce, FORCE_BUDGET, RELAY_LINK_RANGE } from './simCore.js';
 
 const presets = [
   ['balanced','Balanced force','Infantry with armor'],
@@ -29,7 +29,7 @@ const fieldNotes = {
 const labels={
   rifle:['Rifle squad','Capture and hold ground'],
   scout:['Scout patrol','Scout ahead · 305 m sight range'],
-  command:['Command team','Automatic drone spotting · Y to rally infantry'],
+  command:['Command team','Drone guides fire through smoke · Y to rally'],
   support:['Machine gun team','Suppress infantry from a fixed position'],
   atgm:['Anti-tank missiles','Ambush armor from cover'],
   breach:['Breach team','Clear occupied buildings at close range'],
@@ -38,7 +38,7 @@ const labels={
   ifv:['Tracked IFV','Tracked fire support'],
   btr:['Wheeled carrier','30 mm fire support'],
   cavalry:['Light cavalry','Fast scout transport'],
-  recon:['Recon vehicle','Scout roads with 295 m sight range'],
+  recon:['Recon vehicle',`295 m sight · Guides fire through smoke within ${RELAY_LINK_RANGE} m`],
   mortar_light:['60 mm light mortar','Smoke or explosive rounds · 45–320 m'],
   mortar_medium:['82 mm mortar','Heavy indirect fire · 65–420 m'],
   at_gun:['100 mm anti-tank gun','Cover an approach out to 275 m'],

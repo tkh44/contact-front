@@ -68,6 +68,7 @@ export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * (isOrchard || isAxle ? 8 : 
 export const START_TICKETS = isLaurelGate ? LAUREL_GATE_TICKETS.orelia : isOrchard ? 160 : 500;
 
 export const FORCE_BUDGET = 1650;
+const COMMAND_RADIUS = 55;
 
 // Both armies have access to the same specialist roles. The chassis and infantry
 // kits come from their own faction. Shared handling keeps each role recognizable.
@@ -211,7 +212,7 @@ export const UNIT_CATALOG = Object.freeze({
       roles: Object.freeze(['officer', 'drone_op', 'rto', 'rifle']),
       baseMorale: 90,
       isOfficer: true,
-      commandRadius: 55,
+      commandRadius: COMMAND_RADIUS,
       hasReconDrone: true,
       moveSpeed: 3.1,
       sprintSpeed: 5.05,
@@ -424,7 +425,7 @@ export const UNIT_CATALOG = Object.freeze({
       roles: Object.freeze(['officer', 'drone_op', 'rto', 'rifle']),
       baseMorale: 88,
       isOfficer: true,
-      commandRadius: 55,
+      commandRadius: COMMAND_RADIUS,
       hasReconDrone: true,
       moveSpeed: 3.1,
       sprintSpeed: 5.05,
@@ -1265,7 +1266,9 @@ function fordRules(opts) {
 function combatRules(opts) {
   return {
     combatVersion: opts.combatVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
-    garrisonVersion: opts.garrisonVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2)
+    garrisonVersion: opts.garrisonVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
+    // Earlier tapes rejected a directed shot across smoke, even with a spotter.
+    relayVersion: opts.relayVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2)
   };
 }
 
@@ -2744,7 +2747,7 @@ function processCommands(state, commands) {
             continue;
           }
           if (u.garrisonBuildingId) u.windowYaw = Math.atan2(point.x-u.x, point.z-u.z);
-          setFireOrder(state, u, point, orderType);
+          setFireOrder(state, u, point, orderType, solution);
           recordTactic(state, cmdObj, u);
         }
         continue;
@@ -3056,14 +3059,23 @@ export function canEngage(state, unit, target, distance = dist2D(unit.x, unit.z,
 }
 
 export const AREA_FIRE_SECONDS = 12;
+export const RELAY_FIRE_SECONDS = 4;
+export const RELAY_LINK_RANGE = COMMAND_RADIUS;
 const COAX_LOAD = 100;
 export const CRATE_REACH = 16.5;
 export function lowAmmo(u) {
   return u.ammo < u.maxAmmo * .28;
 }
 
-function setFireOrder(state, u, point, orderType) {
+function setFireOrder(state, u, point, orderType, solution) {
   u.holdFire = false;
+  if (solution?.relay) {
+    // Copy only the firing point and the friendly radio link. The order
+    // must never acquire or remember an enemy ID after this handoff.
+    u.fireOrder={...solution.target,relay:solution.relay,observerId:solution.observerId,
+      targetUnitId:null,untilTick:state.tick+RELAY_FIRE_SECONDS*SIM_TICK_RATE};
+    return;
+  }
   const salvo = u.crewWeapon === 'mortar' || (u.crewWeapon === 'gun' && !point.id);
   u.fireOrder = { x:point.x, z:point.z, targetUnitId:point.id || null,
     untilTick:point.id || salvo ? 0 : state.tick + AREA_FIRE_SECONDS * SIM_TICK_RATE };
@@ -3074,11 +3086,44 @@ function setFireOrder(state, u, point, orderType) {
   }
 }
 
+// Only a deliberate order on an identified infantry contact can open this
+// exception. Recheck both physical rays, allowing one intervening cloud but
+// no other obstruction. A shooter inside its own screen still cannot aim.
+function singleScreen(state,unit,target,burstPort=null) {
+  // An area burst leaves one opening. A second squad in the beaten zone
+  // cannot be reached through another window or back through our own wall.
+  if (burstPort && (target.x-burstPort.x)*Math.sin(burstPort.yaw) +
+      (target.z-burstPort.z)*Math.cos(burstPort.yaw) <= 0) return false;
+  const screen={cloud:null,burstPort};
+  return !shotObstruction(state,unit,target,null,screen) && !!screen.cloud;
+}
+
+function relaySolution(state,unit,target,range,order) {
+  if (!(state.relayVersion>=2) || !unit.alive || unit.carrierId || !unit.ammo ||
+      !(getUnitDefinition(unit.typeId)?.fireteams || unit.crewWeapon==='mg') ||
+      target.isVehicle || target.carrierId || !singleScreen(state,unit,target)) return null;
+  const observer=state.units.find(o=>o.faction===unit.faction && o.alive && !o.carrierId &&
+    (!order || o.id===order.observerId) && (o.hasReconDrone || o.variant==='recon') &&
+    !o.stunnedTicks && !['Pinned','Panicked','Routed'].includes(o.moraleState) &&
+    dist2D(unit.x,unit.z,o.x,o.z)<=RELAY_LINK_RANGE && hasLineOfSight(state,o,target));
+  if (!observer) return null;
+  const aim={x:target.x,y:target.y,z:target.z,area:true,isVehicle:false,
+    garrisonBuildingId:target.garrisonBuildingId || null};
+  return {range,reason:null,radius:12,target:aim,breachShot:false,
+    relay:observer.hasReconDrone?'Drone':'Recon',observerId:observer.id};
+}
+
 // The pointer preview and authoritative simulation use the same firing test.
 // A terrain order never consults hidden occupants to pick an aim point.
 export function fireSolution(state, unit, point, orderType = 'FIRE') {
   const def = getUnitDefinition(unit.typeId);
   const direct = Boolean(point.id);
+  if (point.relay && point===unit.fireOrder) {
+    const range=engagementRange(unit,point);
+    const inRange=range && dist2D(unit.x,unit.z,point.x,point.z)<=range;
+    const link=inRange && relaySolution(state,unit,point,range,point);
+    return link || {range,radius:12,target:point,reason:!range?'NO_WEAPON':inRange?'BLOCKED':'OUT_OF_RANGE'};
+  }
   let target = point;
   if (!direct) {
     const building = state.buildings.find(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, point.x, point.z));
@@ -3105,6 +3150,10 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
   else if (!range) reason = target.isVehicle && unit.atgmAmmo > 0 && distance < 32 ? 'MIN_RANGE' : 'NO_WEAPON';
   else if (distance > range) reason = 'OUT_OF_RANGE';
   else reason = shotObstruction(state, unit, target);
+  if (direct && reason==='BLOCKED' && orderType==='FIRE') {
+    const link=relaySolution(state,unit,target,range);
+    if (link) return link;
+  }
   return {range, reason, radius, target, breachShot};
 }
 
@@ -3234,20 +3283,20 @@ export function sampleDeployLosArc(state, originX, originZ, centerYaw, range = 2
   return { originX, originZ, originY, centerYaw: normalizeAngle(centerYaw), range, halfAngleRad: half, rays: result };
 }
 
-function shotObstruction(state, viewer, target, hit = null) {
-  const blocked=rayObstruction(state,viewer,target,hit);
+function shotObstruction(state, viewer, target, hit = null, screen = null) {
+  const blocked=rayObstruction(state,viewer,target,hit,screen);
   if (blocked || !viewer.garrisonBuildingId || !(state.garrisonVersion>=2)) return blocked;
   // The building center and the actual opening must both see out. A shifted
   // muzzle cannot peek around a wall or past haze that concealed the squad.
-  const port=firingPort(garrisonSite(state,viewer.garrisonBuildingId),target);
+  const port=screen?.burstPort ? {...screen.burstPort} : firingPort(garrisonSite(state,viewer.garrisonBuildingId),target);
   if (!port) return null;
   port.y=viewer.y;
   port.garrisonBuildingId=viewer.garrisonBuildingId;
   if (hit) hit.port=port;
-  return rayObstruction(state,port,target,hit);
+  return rayObstruction(state,port,target,hit,screen);
 }
 
-function rayObstruction(state, viewer, target, hit) {
+function rayObstruction(state, viewer, target, hit, screen) {
   const dx = target.x - viewer.x, dz = target.z - viewer.z;
   const rayLengthSq = dx * dx + dz * dz || 1;
   const sample = hit && {};
@@ -3255,6 +3304,12 @@ function rayObstruction(state, viewer, target, hit) {
     if (sm.density < 0.25) continue;
     const r = sm.radius * 0.92;
     if (segmentCircleDistSq(viewer.x, viewer.z, target.x, target.z, sm.x, sm.z) > r*r) continue;
+    if (screen) {
+      if ((screen.cloud && screen.cloud!==sm) || dist2D(viewer.x,viewer.z,sm.x,sm.z)<=r ||
+          dist2D(target.x,target.z,sm.x,sm.z)<=r) return 'BLOCKED';
+      screen.cloud=sm;
+      continue;
+    }
     if (!hit) return 'BLOCKED';
     const x = sm.x-viewer.x, z = sm.z-viewer.z;
     const projected = (x*dx+z*dz)/rayLengthSq;
@@ -4542,7 +4597,7 @@ function assignWindowFire(state,unit) {
   const fire=unit.fireOrder;
   const main=fire ? fire.targetUnitId ? state.units.find(t=>t.id===fire.targetUnitId && hasContact(unit.faction,t)) : fire
     : selectTargetForUnit(state,unit);
-  if (!main || (fire && fireSolution(state,unit,main).reason)) return;
+  if (!main || (fire && fireSolution(state,unit,main,'TRACK').reason)) return;
   const port=firingPort(b,main);
   if (!port) return;
   unit.windowPorts=[{...port,targetId:main.id}];
@@ -4562,13 +4617,19 @@ function assignWindowFire(state,unit) {
   for (const other of alternate) if (other) unit.windowPorts.push(other);
 }
 
-function suppressArea(state, unit, point, damage, suppression) {
+function suppressArea(state, unit, point, damage, suppression, burstPort=null) {
   // Keep the beaten zone fixed, even if a hidden squad enters or leaves it.
   // Masonry and intervening trees shield squads on the far side.
+  const relay=unit.fireOrder?.relay;
+  const observer=relay && state.units.find(o=>o.id===unit.fireOrder.observerId);
   for (const other of state.units) {
     if (!other.alive || other.carrierId || other.isVehicle || other.faction === unit.faction) continue;
     const d = dist2D(other.x,other.z,point.x,point.z);
-    if (d > 12 || !hasClearShot(state,unit,other)) continue;
+    if (d > 12) continue;
+    if (relay) {
+      if (!observer || !hasContact(unit.faction,other) || !hasLineOfSight(state,observer,other) ||
+          !singleScreen(state,unit,other,burstPort)) continue;
+    } else if (!hasClearShot(state,unit,other)) continue;
     const weight = 1 - .7 * d / 12;
     // A full rifle squad can keep heads down with deliberate area fire.
     // A braced gun team already delivers stronger, more frequent bursts.
@@ -4578,7 +4639,8 @@ function suppressArea(state, unit, point, damage, suppression) {
     const parapet = rifle && state.combatVersion >= 2 && other.suppression < 64 &&
       (other.garrisonBuildingId || earthworkAt(other.x,other.z,state)?.kind === 'trench');
     const pressure = parapet ? 2.45 : rifle ? 1.65 : 1.2;
-    applyInfantryDamage(state,other,damage * .28 * weight,suppression * pressure * weight,unit);
+    applyInfantryDamage(state,other,relay ? 0 : damage * .28 * weight,
+      suppression * pressure * weight * (relay ? .5 : 1),unit);
   }
 }
 
@@ -4872,7 +4934,9 @@ function updateUnitCombat(state, unit) {
   let target;
   if (fire && (!fire.untilTick || state.tick <= fire.untilTick)) {
     const point = fire.targetUnitId ? state.units.find(t => t.id === fire.targetUnitId) : fire;
-    const solution = point && fireSolution(state,unit,point);
+    // A previously clear focus must stop if smoke cuts the sight line. Only
+    // a fresh deliberate order can authorize the shorter suppression burst.
+    const solution = point && fireSolution(state,unit,point,'TRACK');
     if (!solution || solution.reason) {
       if (point?.alive !== false) rejectOrder(state,unit,solution?.reason || 'NO_CONTACT');
       unit.fireOrder = null;
@@ -5354,13 +5418,13 @@ function updateUnitCombat(state, unit) {
     toX: tx,
     toY: targetY,
     toZ: tz,
-    hit,
+    hit:hit && !unit.fireOrder?.relay,
     caliberMm: 5.45
   });
 
   const rawDmg = (def.rifleDps || 4.2) * 7.8 * manpowerScale * rangeFalloff * accMod * cqb * (hit ? 1.25 : 0.35);
   const supp = (def.suppressionPower || 6.8) * (burst?.pressure ?? manpowerScale) * burstPressure * (0.65 + rangeFalloff * 0.5);
-  if (target.area) suppressArea(state,unit,target,rawDmg,supp);
+  if (target.area) suppressArea(state,unit,target,rawDmg,supp,port);
   else if (target.isConvoy) {
     if (hit) damageHull(state,target,unit,rawDmg*.32,'rifle','direct',0);
   } else applyInfantryDamage(state, target, rawDmg, supp, unit);
@@ -5892,6 +5956,10 @@ export function computeStateHash(state) {
     mixInt(u.eraBlocks);
     if (u.fireOrder) {
       mixInt(u.fireOrder.untilTick);
+      if (u.fireOrder.relay) {
+        mixInt(u.fireOrder.relay==='Drone' ? 9021 : 9022);
+        mixInt(Number(u.fireOrder.observerId.split('_').at(-1)));
+      }
       mixInt(Math.round(u.fireOrder.x * 100));
       mixInt(Math.round(u.fireOrder.z * 100));
       mixInt(Number(u.fireOrder.targetUnitId?.split('_').at(-1)) || 0);

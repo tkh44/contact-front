@@ -18,7 +18,7 @@ export const GAME_CONCEPT = {
     {
       code: 'CONTACT',
       title: 'Break the sightline',
-      summary: 'F orders fire from here. Infantry suppress ground for 12 seconds. Mortars fire two explosive rounds with F or one smoke round with G.',
+      summary: 'Press F on ground for 12 seconds of suppression. Mortars fire two HE rounds with F or one smoke round with G. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
       specs: ['G · Unit or mortar smoke', 'B · Smoke barrage', 'E · HE barrage', 'F · Fire', 'Shift+F · Hold fire']
     },
     {

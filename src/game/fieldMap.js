@@ -6,7 +6,7 @@ import {
 } from './mapData.js';
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
-import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
+import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, RELAY_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
 import { isOrchard, isAxle, mapId } from './scenario.js';
 import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
@@ -556,6 +556,11 @@ export function vehicleAssaultPreview(state,side,units,target) {
   return {label:'CLOSE ASSAULT · '+assaultSeconds(squad)+'s',risk:false};
 }
 
+// An assisted burst expires on its last firing tick, inclusively.
+export function relaySeconds(order,tick) {
+  return Math.max(0,Math.ceil((order.untilTick-tick+1)/SIM_TICK_RATE));
+}
+
 export function drawFireLanes(ctx, state, units, pending, aim, project, tag, side, suggestion) {
   drawMortarTiming(ctx, state, side, project, tag, suggestion, aim);
   const lanes = [];
@@ -571,7 +576,9 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     }
     const preview = Boolean(aim);
     if (!preview && !order) continue;
-    const point = aim || (order.targetUnitId
+    // The accepted relay is a fixed firing point. Keep its identity for
+    // link validation, even after the original contact disappears.
+    const point = aim || (order.relay ? order : order.targetUnitId
       ? state.units.find(t => t.id === order.targetUnitId && visibleEnemy(u.faction,t)) : {x:order.x,z:order.z});
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) continue;
     const smoke = preview ? !!aim.smoke : order.orderType === 'SMOKE_FIRE';
@@ -589,6 +596,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
   ctx.save();
   const marked = new Set();
   const ready = lanes.filter(l => !l.solution.reason);
+  const assisted = ready.filter(l => l.solution.relay);
   const lead = ready[0] || lanes[0];
   // Draw the successful shot first so a blocked squad cannot color a shared
   // footprint red when a different weapon actually has a clear line.
@@ -675,7 +683,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     }
     stroke([],1.8);
     if (lane !== lead && (aim || marked.size > 3)) continue;
-    const focused = Boolean(point.id);
+    const focused = Boolean(point.id) && !solution.relay;
     const problem = reason && ({
       WOODS:'WOODS BLOCK FIRE', RIDGE:'RIDGE BLOCKS FIRE', MIN_RANGE:'TOO CLOSE',
       BLOCKED:'LINE BLOCKED', NO_CONTACT:'CONTACT LOST', NO_WEAPON:'NO WEAPON'
@@ -688,7 +696,16 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     if (solution.breachShot) label='THERMOBARIC ×1';
     if (point.isVehicle && u.maxRockets) label = 'AT ×' + u.rockets + ' · ' + armorArc(point,u.x,u.z).toUpperCase();
     if (point.isVehicle && salvo && point.speed>.7) label += ' · MOVING';
-    if (aim) {
+    if (aim && assisted.length && assisted.length < ready.length) {
+      label = (ready.length-assisted.length)+' DIRECT · '+assisted.length+' SUPPRESS ONLY';
+    } else if (solution.relay && !problem) {
+      const seconds = aim || planned ? RELAY_FIRE_SECONDS : relaySeconds(u.fireOrder,state.tick);
+      const sources = aim && assisted.some(l=>l.solution.relay!==solution.relay)
+        ? 'DRONE + RECON' : solution.relay.toUpperCase();
+      label = (planned ? 'PLANNED · ' : '') + sources + ' · SUPPRESS ONLY · ' + seconds + ' s';
+      if (aim && units.length>1) label += ' · ' + ready.length + '/' + units.length;
+      else if (aim) label += ' · ' + Math.round(Math.hypot(u.x-point.x,u.z-point.z)) + ' m';
+    } else if (aim) {
       const meters = Math.round(Math.hypot(u.x-point.x,u.z-point.z));
       if (problem) label = problem;
       else if (units.length > 1) label += '  ' + ready.length + '/' + units.length;
@@ -698,7 +715,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     } else if (planned) label = 'PLANNED  ·  ' + (problem || label);
     else if (problem) label = problem;
     else if (!focused && !ordnance && !solution.breachShot) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
-    if (bunker && !smoke && !problem) label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
+    if (bunker && !smoke && !problem && !solution.relay) label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
     if (risk) label += '  ·  FRIENDLIES';
     tag(end,label,color,Boolean(risk),gap > 112 ? 19 : gap);
   }

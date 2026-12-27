@@ -53,7 +53,7 @@ import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
-import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, SIM_TICK_RATE } from './simCore.js';
+import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
@@ -6281,7 +6281,13 @@ export class BattleRenderer {
         const reason = !range ? 'NO WEAPON' : distance > range ? 'OUT OF RANGE' :
           !clear ? terrainObstruction(state,unit,point) || 'BLOCKED' : enemy ? 'IN RANGE' : 'CLEAR LINE';
         const detail = range ? meters + ' / ' + range + ' m' : meters;
-        drawPath(selected[0],[point],usable ? '#a1edbc' : '#ff977c',false,detail + '  ·  ' + reason);
+        // Hovering a contact offers the actual F action. Once ordered, the
+        // fixed suppression ring already labels this lane on both maps.
+        const relay = !this.targetingMode && enemy && !clear && fireSolution(state,unit,point).relay;
+        if (relay) {
+          if (!unit.fireOrder?.relay && !planned.some(c=>c.orderType==='FIRE' && c.targetUnitId===point.id))
+            drawPath(selected[0],[point],'#a1edbc',false,'F · '+relay.toUpperCase()+' · SUPPRESS ONLY · '+RELAY_FIRE_SECONDS+' s');
+        } else drawPath(selected[0],[point],usable ? '#a1edbc' : '#ff977c',false,detail + '  ·  ' + reason);
       }
     }
     if (preview && this.targetingMode?.startsWith('OFFMAP_')) {
