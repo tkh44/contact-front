@@ -2069,9 +2069,22 @@ export function initPlayableGame(rootEl) {
         const site = garrisonSite(state,ev.buildingId);
         const outcome = t === 'BUILDING_CLEARED' ? (ev.defendersDrivenOut ? 'Defenders driven out' : 'Secured') : ev.defending ? 'Under assault' : 'Clearing entrance';
         pushRadio(outcome + ' · ' + (site?.name || 'Building'),t === 'BUILDING_CLEARED' ? 'good' : 'danger',ev,ev.unitId);
-      } else if ((t === 'GUN_ABANDONED' || t === 'CREW_HANDOFF') && ev.faction === playerFaction) {
-        const name = state.units.find(u=>u.id===ev.unitId)?.shortName;
-        pushRadio(name + (t === 'GUN_ABANDONED' ? ' · Weapon lost' : ' · New gunner taking over'),'danger',ev,ev.unitId);
+      } else if (t === 'GUN_DAMAGED' || t === 'GUN_ABANDONED') {
+        const gun = state.units.find(u=>u.id===ev.unitId);
+        const ours = ev.faction===playerFaction;
+        if (gun && (ours || hasContact(playerFaction,gun))) {
+          const damaged = t==='GUN_DAMAGED';
+          const effect = damaged ? (ours ? ' · '+ev.integrity+'% intact' : ' damaged')
+            : gun.gunIntegrity===0 ? ' knocked out' : ' abandoned';
+          // Only replace a report with a new observed result. A hidden hit
+          // must not clear the last known condition and give away a strike.
+          const current = damaged ? () => !(ours || hasContact(playerFaction,gun)) ||
+            (!gun.abandoned && gun.gunIntegrity===ev.integrity) : null;
+          pushRadio((ours ? '' : 'Enemy ')+gun.shortName+effect,ours?'danger':'good',ev,ours?ev.unitId:null,current);
+        }
+      } else if (t === 'CREW_HANDOFF' && ev.faction === playerFaction) {
+        const crew = state.units.find(u=>u.id===ev.unitId);
+        if (crew && !crew.abandoned) pushRadio(crew.shortName+' · New gunner taking over','danger',ev,ev.unitId,()=>!crew.abandoned);
       } else if (t === 'CREW_FIRE' && ev.weapon === 'mortar') {
         const impact = {x:ev.targetX,z:ev.targetZ};
         if (ev.faction === playerFaction) {

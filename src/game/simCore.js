@@ -1344,6 +1344,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    gunBlastVersion: opts.gunBlastVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     escortVersion: opts.escortVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     trafficVersion: opts.trafficVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     repairVersion: opts.repairVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -4707,7 +4708,7 @@ function getTerrainSpeedMultiplierSafe(terrType, unit) {
   return 1;
 }
 
-function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacker, cover = target.cover) {
+function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacker, cover = target.cover, struck = null) {
   if (!target.alive || target.isVehicle) return;
 
   // Preserve suppression as the early warning, with time to break contact
@@ -4719,12 +4720,18 @@ function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacke
   const effDmg = rawDamage * coverReduction;
   if (effDmg <= 0.5) return;
 
-  // Pick a live soldier to absorb wounds/casualty
+  // A close HE burst has a specific exposed station. Other attacks retain
+  // their original casualty draw and replay order.
+  if (struck) return woundInfantry(state,target,struck,effDmg,attacker);
+
   const liveSoldiers = target.soldiers.filter((s) => s.alive);
   if (liveSoldiers.length === 0) return;
 
   const idx = Math.floor(nextRand(state) * liveSoldiers.length);
-  const victim = liveSoldiers[idx];
+  woundInfantry(state,target,liveSoldiers[idx],effDmg,attacker);
+}
+
+function woundInfantry(state,target,victim,effDmg,attacker) {
   victim.hp -= effDmg;
 
   if (victim.hp <= 55 && victim.hp > 0) {
@@ -4999,6 +5006,34 @@ function evacuateBuilding(state,u,hit) {
   evaluateUnitCover(state,u);
 }
 
+// A trench stops distant fragments, but the gun and its working party have
+// no roof. Resolve a close burst at the occupied stations before a handoff.
+function hitGunPosition(state,u,x,z,d,mm,damage,pressure,attacker) {
+  const reach=mm>=120 ? 7.5 : mm>=82 ? 6 : 4.25;
+  if (d>=reach) return false;
+  const proximity=1-d/reach;
+  const loss=Math.round((mm>=120 ? 160 : mm>=82 ? 118 : 60)*proximity**1.5);
+  const stations=u.soldiers.filter(s=>s.alive).map(s=>({
+    s, distance:dist2D(x,z,s.worldX,s.worldZ)
+  })).sort((a,b)=>a.distance-b.distance);
+  // Shock is applied once per team. A second crewman can catch fragments
+  // only if his station is also within the burst core.
+  for (const [i,station] of stations.slice(0,2).entries()) {
+    const exposure=Math.max(0,1-station.distance/reach);
+    if (i && exposure<.25) break;
+    const cover=u.cover*(1-.9*exposure);
+    const force=damage*(1+1.55*exposure)*(i ? .65 : 1);
+    applyInfantryDamage(state,u,force,i ? 0 : pressure*(1+2*proximity),attacker,cover,station.s);
+  }
+  if (loss) {
+    u.gunIntegrity=Math.max(0,(u.gunIntegrity ?? 100)-loss);
+    if (!u.gunIntegrity) abandonWeapon(state,u);
+    else if (!u.abandoned) state.events.push({type:'GUN_DAMAGED',unitId:u.id,faction:u.faction,
+      x:u.x,y:u.y,z:u.z,integrity:u.gunIntegrity});
+  }
+  return true;
+}
+
 function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind, attacker = null) {
   const y = getElevationAt(x, z,state);
   state.factions[faction].stats.explosionsCaused += 1;
@@ -5058,6 +5093,9 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
         u.cover=buildingProtection(hit.b);
         u.coverQuality=coverGrade(u.cover);
       }
+      if (state.gunBlastVersion>=2 && u.crewWeapon==='gun' && !u.abandoned && !u.garrisonBuildingId &&
+          (kind==='mortar_he' || kind==='tank_he' || kind==='gun_he') &&
+          hitGunPosition(state,u,x,z,d,caliberMm,rawDamage*falloff,suppressionPower*falloff,attacker)) continue;
       const cover=kind==='thermobaric' ? u.cover*.45 :
         direct ? u.cover*(caliberMm>=100 ? .62 : .84) : u.cover;
       const shock=direct ? (caliberMm>=100 ? 1.65 : 1.23) : 1;
@@ -6706,6 +6744,7 @@ export function computeStateHash(state) {
       mixInt(u.handoffTicks);
     }
     if (isOrdnance(u)) {
+      if (u.gunIntegrity!=null) mixInt(17100+u.gunIntegrity);
       mixInt(u.lastCrewShotTick || 0);
       mixInt(u.crewSmoke);
       mixInt(u.setupTicks);

@@ -26,7 +26,7 @@ export function crewPanel(state, u, projected, targeting, readOnly) {
     return `<span class="crew-member ${!s.alive ? 'lost' : operator ? 'operator' : ''}" title="${role} · ${health}${detail}">${!s.alive ? '×' : operator ? 'Gunner' : s.injured ? 'Hurt' : role}</span>`;
   }).join('');
   const ready = u.moraleState === 'Stable';
-  const status = u.abandoned ? 'Weapon abandoned' : u.crewActivity || 'Ready';
+  const status = u.gunIntegrity===0 ? 'Gun knocked out' : u.abandoned ? 'Weapon abandoned' : u.crewActivity || 'Ready';
   const tools = readOnly || u.abandoned ? '' : `<div class="squad-tools">
     <button data-tool="FIRE" aria-pressed="${targeting==='FIRE'}" ${!u.ammo ? 'disabled':''}><kbd>F</kbd> ${tube ? 'Fire HE' : 'Fire'} · ${u.ammo}</button>
     ${tube ? `<button data-tool="POP_SMOKE" aria-pressed="${targeting==='SMOKE_FIRE'}" ${!u.crewSmoke ? 'disabled':''}><kbd>G</kbd> Smoke · ${u.crewSmoke}</button>` : ''}
@@ -39,7 +39,7 @@ export function crewPanel(state, u, projected, targeting, readOnly) {
     : u.waypoints.length ? 'Stop to set up · ' + def.setupSeconds + 's'
     : tube ? def.minRange + '–' + def.mainRange + ' m · O for range map' : 'Direct · ' + def.mainRange + ' m';
   return `<div class="card-meta">${unitInsignia(u)}<div><strong>${u.shortName}</strong>
-    <div class="muted">${projected ? 'Planned · ' : ''}${intent}</div></div>
+    <div class="muted">${projected ? 'Planned · ' : ''}${intent}${!u.abandoned && u.gunIntegrity!=null ? ' · Gun '+u.gunIntegrity+'%' : ''}</div></div>
     <span class="badge ${ready ? '' : 'crew-warning'}">${u.moraleState}</span></div>
     <div class="crew-line"><strong>${status}</strong><span>${loading ? seconds(loading) : u.aliveCount + '/' + u.soldiers.length + ' crew'}</span></div>
     ${tools}
