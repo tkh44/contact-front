@@ -149,11 +149,34 @@ if (topbarEl && typeof ResizeObserver !== 'undefined') {
 }
 syncTopbarHeightVar();
 
+function releaseStudio3D() {
+  if (!studioInstance) return;
+  studioInstance.setActive?.(false);
+  try {
+    studioInstance.dispose?.();
+  } catch {
+    // ignore disposal errors on hidden/broken context
+  }
+  studioInstance = null;
+  window.__studio3d = null;
+  const oldCanvas = document.getElementById('studio-canvas');
+  if (oldCanvas && oldCanvas.parentElement) {
+    const freshCanvas = document.createElement('canvas');
+    freshCanvas.id = 'studio-canvas';
+    freshCanvas.setAttribute('aria-label', 'Interactive 3D asset and WebGL shader viewport');
+    oldCanvas.replaceWith(freshCanvas);
+  }
+}
+
 function switchTab(tabId, { updateHash = true } = {}) {
   const valid = tabPanels.some((p) => p.dataset.panel === tabId);
   if (!valid) return;
   activeTab = tabId;
-  studioInstance?.setActive(tabId === 'studio3d');
+  if (tabId !== 'studio3d') {
+    releaseStudio3D();
+  } else {
+    studioInstance?.setActive(true);
+  }
   const init = tabInitializers.get(tabId);
   if (init) {
     init();
@@ -180,6 +203,7 @@ function switchTab(tabId, { updateHash = true } = {}) {
 
   if (gameController && tabId !== 'play') {
     gameController.setActive(false);
+    gameController.getRenderer?.()?.releaseIdleResources?.();
   }
 
   window.scrollTo(0, 0);
@@ -862,23 +886,7 @@ function initStudioTabMarkup() {
 
   // Wire Retry button inside error banner
   root.querySelector('#btn-retry-studio').addEventListener('click', () => {
-    if (studioInstance) {
-      try {
-        studioInstance.dispose?.();
-      } catch {
-        // ignore disposal errors on broken context
-      }
-      studioInstance = null;
-      window.__studio3d = null;
-    }
-    // Replace canvas element so browsers clear any previously failed WebGL context state
-    const oldCanvas = document.getElementById('studio-canvas');
-    if (oldCanvas && oldCanvas.parentElement) {
-      const freshCanvas = document.createElement('canvas');
-      freshCanvas.id = 'studio-canvas';
-      freshCanvas.setAttribute('aria-label', 'Interactive 3D asset and WebGL shader viewport');
-      oldCanvas.replaceWith(freshCanvas);
-    }
+    releaseStudio3D();
     clearStudioError();
     ensureStudio3D();
   });
