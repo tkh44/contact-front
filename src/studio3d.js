@@ -1,4 +1,5 @@
 import { loadModel } from './assetSource.js';
+import { attachModelDecoders } from './game/modelDecoders.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -1390,6 +1391,7 @@ export class Studio3D {
 
     // GLTFLoader + async asset cache for AAA sculpted 1K PBR .glb models
     this.gltfLoader = new GLTFLoader();
+    this._modelDecoders = attachModelDecoders(this.gltfLoader, this.renderer);
     this._gltfCache = new Map();
     this._loadToken = 0;
     this._activeTurret = null;
@@ -3287,6 +3289,7 @@ export class Studio3D {
     if (this._composerRT) this._composerRT.dispose();
 
     this.controls?.dispose();
+    this._modelDecoders?.dispose?.();
     this.renderer?.dispose();
   }
 
