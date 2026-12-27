@@ -273,3 +273,37 @@ test('a flanking observer cannot draw an assault team into a fresh smoke screen'
   assert.equal(contactAssaultPlan(s,u.faction,[u],gun),null);
   assert.equal(contactAssaultPlan(s,u.faction,[u,ally],gun).lead,ally);
 });
+
+for (const side of ['orelia','severia']) {
+  test(side+' commander only closes on a spotted, isolated gun with a covered flank',()=>{
+    const {computeAiCommands}=require('./aiCommander.js');
+    const {s,u,gun,ally}=skirmish(side,'scout',true);
+    place(u,0,200,Math.PI);
+    place(ally,9,205,Math.PI);
+    gun.weaponYaw=Math.PI;
+    s.tick=35*55-(side==='orelia'?5:22);
+    s.factions[side].tactics.lastCounterTick=s.tick; // isolate the local response from the broader counterattack
+    s.timeSec=s.tick/SIM_TICK_RATE;
+    const spotted=side==='orelia'?'spottedByOrelia':'spottedBySeveria';
+    const plan=()=>computeAiCommands(s,side);
+    const assaults=()=>plan().filter(c=>c.closeContact);
+    gun[spotted]=true;
+    const pair=plan().filter(c=>c.targetUnitId===gun.id);
+    assert.deepEqual(pair.map(c=>[c.orderType,c.unitIds[0]]),[['ASSAULT',u.id],['FIRE',ally.id]]);
+    assert.equal(pair[0].closeContact,true);
+    gun[spotted]=false;
+    assert.equal(assaults().length,0);
+    gun[spotted]=true;
+    gun.weaponYaw=0;
+    assert.equal(assaults().length,0);
+    gun.weaponYaw=Math.PI;
+    ally.holdFire=true;
+    assert.equal(assaults().length,0);
+    ally.holdFire=false;
+    s.pendingStrikes.push({faction:side,strikeKind:'he',x:gun.x,z:gun.z});
+    assert.equal(assaults().length,0);
+    s.pendingStrikes=[];
+    s.units.push({...gun,id:'escort',x:8,crewWeapon:null});
+    assert.equal(assaults().length,0);
+  });
+}

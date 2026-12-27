@@ -8,7 +8,7 @@ import { ambushOrders } from './convoy.js';
 // Only stepGameState applies orders and updates faction memory.
 
 import { canAssaultVehicle } from './armor.js';
-import { SIM_TICK_RATE, sectorOf, isInsideBuilding, rallyInfo, boardingProblem, fireSolution, screenedVehicle, hasClearShot, canEngage } from './simCore.js';
+import { SIM_TICK_RATE, sectorOf, isInsideBuilding, rallyInfo, boardingProblem, fireSolution, screenedVehicle, hasClearShot, canEngage, contactAssaultPlan } from './simCore.js';
 
 function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
@@ -1154,6 +1154,36 @@ function stormNearbyGarrison(state, faction, troops, contacts, busy) {
   return [];
 }
 
+// Exploit a gun exposing its flank only with a second team already in
+// position. Use the same approach and covering-fire orders as a player.
+function flankCrew(ctx) {
+  const {state, faction, enemies, troops, busy, cmds} = ctx;
+  for (const gun of enemies) {
+    if (!gun.crewWeapon || gun.garrisonBuildingId || gun.abandoned || gun.speed > .5 ||
+        enemies.some(e=>e!==gun && distance(e,gun)<32) ||
+        state.pendingStrikes.some(s=>s.faction===faction && s.strikeKind==='he' && distance(s,gun)<32) ||
+        state.projectiles.some(p=>p.faction===faction && p.kind==='mortar' && !p.smoke &&
+          Math.hypot(p.aimX-gun.x,p.aimZ-gun.z)<24)) continue;
+    const yaw=gun.weaponYaw ?? gun.hullYaw;
+    const pair=troops.filter(u=>!busy.has(u.id) && !u.isVehicle && !u.isOfficer && !u.holdFire &&
+      !u.fireOrder && u.guardYaw==null && !u.targetUnitId && !u.garrisonBuildingId &&
+      !u.waypoints.length && u.moraleState==='Stable' && u.aliveCount>=2 &&
+      !cmds.some(c=>c.unitIds?.includes(u.id)) && canEngage(state,u,gun) &&
+      distance(u,gun)<=60 && (u.crewWeapon==='mg' || (u.grenades && distance(u,gun)>18 &&
+        distance(u,gun)<=32 && (u.x-gun.x)*Math.sin(yaw)+(u.z-gun.z)*Math.cos(yaw)<0)));
+    if (pair.length<2) continue;
+    const plan=contactAssaultPlan(state,faction,pair,gun);
+    const cover=plan?.cover.find(u=>u.crewWeapon==='mg') || plan?.cover[0];
+    if (!cover) continue;
+    const aim={cmd:'ORDER_UNITS', faction, targetUnitId:gun.id, x:gun.x, z:gun.z};
+    cmds.push({...aim,unitIds:[plan.lead.id],orderType:'ASSAULT',closeContact:true},
+      {...aim,unitIds:[cover.id],orderType:'FIRE'});
+    busy.add(plan.lead.id);
+    busy.add(cover.id);
+    return;
+  }
+}
+
 function planCommands(state, faction, opts = null) {
   if (!state || state.done || state.phase !== 'battle') return [];
   if (faction !== 'orelia' && faction !== 'severia') return [];
@@ -1272,6 +1302,8 @@ function planCommands(state, faction, opts = null) {
       busyIds.add(u.id);
   }
 
+  if (!ctx.crewBusy && state.timeSec >= 45 && !cmds.some(c=>c.orderType==='FIRE')) flankCrew(ctx);
+
   // First Light teaches one pressure at a time. The defenders secure their
   // farm, contest the crossroads on foot, then commit their reserve.
   if (isOrchard) {
@@ -1348,7 +1380,7 @@ function planCommands(state, faction, opts = null) {
 
     for (let i = 0; i < spottedEnemies.length; i++) {
       const foe = spottedEnemies[i];
-      if (foe.speed > 4.8) continue; // Prefer stationary/slow targets for 3.5-4s mortar flight time
+      if (foe.speed > 4.8 || cmds.some(c=>c.closeContact && c.targetUnitId===foe.id)) continue; // Prefer stationary/slow targets for 3.5-4s mortar flight time
       if (hasPendingHeNear(state, foe.x, foe.z, 35)) continue;
 
       // Avoid friendly fire within 26m

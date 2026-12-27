@@ -5977,7 +5977,8 @@ function stepOffmapStrikesAndSmokes(state) {
       continue;
     }
     const ageRatio = 1 - sm.ttl / sm.maxTtl;
-    sm.radius = sm.maxRadius * Math.min(1, 0.45 + ageRatio * 1.8);
+    // Fixed-radius screens (including older saved fixtures) have no expansion target.
+    if (Number.isFinite(sm.maxRadius)) sm.radius = sm.maxRadius * Math.min(1, 0.45 + ageRatio * 1.8);
     sm.density = sm.ttl < SIM_TICK_RATE * 5 ? sm.ttl / (SIM_TICK_RATE * 5) : 1.0;
   }
 }
