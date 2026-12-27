@@ -59,7 +59,8 @@ import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
-import { occupiedSeats, isInsideBuilding, contactAssaultPlan, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
+import { contactAssaultPreview } from './operationsMap.js';
+import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
@@ -7039,11 +7040,9 @@ export class BattleRenderer {
         const {label,risk}=vehicleAssaultPreview(state,this.playerFaction,own,point);
         drawPath(selected[0],[point],risk?'#ff977c':'#a1edbc',true,label+' · '+meters);
       } else if (this.targetingMode==='ASSAULT' && enemy) {
-        const plan=contactAssaultPlan(state,this.playerFaction,own,point,this._shiftHeld);
-        const lead=plan && this._unitRecords.get(plan.lead.id);
-        const label=!plan ? 'SELECT READY INFANTRY' : plan.cover.length ?
-          'CLOSE · '+plan.cover.length+' COVERING' : 'CLOSE · NO COVER FIRE';
-        drawPath(lead || selected[0],[point],plan?.cover.length?'#a1edbc':'#ffb274',true,label);
+        const preview = contactAssaultPreview(state,this.playerFaction,own,point,this._shiftHeld);
+        const lead = preview.lead && this._unitRecords.get(preview.lead.id);
+        drawPath(lead || selected[0],[point],preview.color,true,preview.label);
       } else if (fast || (this.targetingMode==='ATTACK_MOVE' && !enemy)) {
         // Ground orders measure the route. Enemy targets still measure line of fire.
         const move=movementPreview(state,own,this.targetingMode,hover,this.plannedOrders,this._shiftHeld);

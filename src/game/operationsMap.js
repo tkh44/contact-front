@@ -4,10 +4,11 @@ import { isAxle, mapId } from './scenario.js';
 import { PONTOON_BOUNDS } from './mapData.js';
 import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
+import { garrisonSites } from './garrison.js';
 import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
 import { vehicleAssaultPreview, drawEngagements, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
-import { getUnitDefinition, CRATE_REACH } from './simCore.js';
+import { contactAssaultBlocked, contactAssaultPlan, getUnitDefinition, isInsideBuilding, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
 import { objectiveNames } from './commandPlan.js';
 
@@ -19,6 +20,18 @@ export function mapFireTarget(state, side, x, z) {
     if (d<=distance) { nearest=u; distance=d; }
   }
   return nearest;
+}
+
+// Both order surfaces describe the same lead and covering teams as X.
+export function contactAssaultPreview(state, side, group, target, queue) {
+  const plan = contactAssaultPlan(state, side, group, target, queue);
+  if (!plan) {
+    const blocked = contactAssaultBlocked(state, side, group, target, queue);
+    return {label:blocked ? 'SMOKE BLOCKS APPROACH' : 'SELECT READY INFANTRY', color:'#ff977c'};
+  }
+  const n = plan.cover.length;
+  return {lead:plan.lead, label:n ? 'CLOSE · '+n+' COVERING' : 'CLOSE · NO COVER FIRE',
+    color:n ? '#a1edbc' : '#ffb274'};
 }
 
 // The expanded map shares the minimap projection. Positions are in world metres.
@@ -180,11 +193,10 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  const hover = pointer && state.buildings.find(b=>{
-    const c=Math.cos(b.rotY||0), s=Math.sin(b.rotY||0);
-    const dx=pointer.x-b.x,dz=pointer.z-b.z;
-    return Math.abs(dx*c+dz*s)<=b.width/2+2 && Math.abs(dz*c-dx*s)<=b.depth/2+2;
-  });
+  // Match buildingAt() in the map click handler, including field posts.
+  const hover = pointer && (targeting === 'ASSAULT'
+    ? garrisonSites(state).find(b => b.garrisonable && b.state !== 'rubbled' && isInsideBuilding(b,pointer.x,pointer.z))
+    : state.buildings.find(b => isInsideBuilding(b,pointer.x,pointer.z,2)));
   if (!controls.proposal) drawGarrison(ctx,state,{side,selected,pending,targeting,hoverId:hover?.id},
     (x,z)=>{ const [sx,sy]=project(x,z); return {x:sx,y:sy}; },
     (p,label,color)=>tag(p.x,p.y+(p.y<48*scale?36:-36)*scale,label,color));
@@ -266,6 +278,14 @@ export function drawOperations(ctx, state, controls, project) {
   const shooters = state.units.filter(u => u.alive && u.faction === side &&
     (selected.has(u.id) || (!aim && pending.some(c => (c.orderType === 'FIRE' || c.orderType === 'SMOKE_FIRE') && c.unitIds.includes(u.id)))));
   const group=shooters.filter(u=>selected.has(u.id));
+  function previewTag(x,y,label,color) {
+    const hw=ctx.measureText(label).width/2+6;
+    const cx=Math.max(hw+2,Math.min(width-hw-2,x));
+    const free=[-29,29,-58,58].map(d=>y+d*scale).find(cy=>cy>13*scale &&
+      cy<ctx.canvas.height-13*scale && ![...contacts,...labels].some(l=>
+        Math.abs(cx-l.x)<hw+l.hw+2 && Math.abs(cy-l.y)<13*scale+l.hh));
+    tag(cx,free ?? y+(y<40*scale?29:-29)*scale,label,color);
+  }
   if (pointer && !controls.proposal && ['FAST_MOVE','ATTACK_MOVE','SNEAK'].includes(targeting) &&
       !(targeting==='ATTACK_MOVE' && mapFireTarget(state,side,pointer.x,pointer.z))) {
     const move=movementPreview(state,group,targeting,pointer,controls.pending,!!pointer.shiftKey);
@@ -283,12 +303,7 @@ export function drawOperations(ctx, state, controls, project) {
       if (!move.cmd.objectiveId || move.warning) {
         const dest=move.destination||pointer;
         const [x,y]=project(dest.x,dest.z);
-        const hw=ctx.measureText(move.label).width/2+6;
-        const cx=Math.max(hw+2,Math.min(width-hw-2,x));
-        const free=[-29,29,-58,58].map(d=>y+d*scale).find(cy=>cy>13*scale &&
-          cy<ctx.canvas.height-13*scale && ![...contacts,...labels].some(l=>
-            Math.abs(cx-l.x)<hw+l.hw+2 && Math.abs(cy-l.y)<13*scale+l.hh));
-        tag(cx,free ?? y+(y<40*scale?29:-29)*scale,move.label,color);
+        previewTag(x,y,move.label,color);
       }
     }
   }
@@ -298,12 +313,14 @@ export function drawOperations(ctx, state, controls, project) {
       const offset = gap+14*scale;
       tag(p.x,p.y+(p.y<offset+16*scale ? offset : -offset),label,color);
     });
-  if (targeting==='ASSAULT' && pointer) {
-    const vehicle=mapFireTarget(state,side,pointer.x,pointer.z);
-    if (vehicle?.isVehicle) {
-      const {label,risk}=vehicleAssaultPreview(state,side,shooters.filter(u=>selected.has(u.id)),vehicle);
-      const [x,y]=project(vehicle.x,vehicle.z);
-      tag(x,y-30*scale,label,risk?'#ff977c':'#a1edbc');
+  if (targeting==='ASSAULT' && pointer && !controls.proposal) {
+    const target = mapFireTarget(state,side,pointer.x,pointer.z);
+    if (target?.isVehicle) {
+      const {label,risk} = vehicleAssaultPreview(state,side,group,target);
+      previewTag(...project(target.x,target.z),label,risk?'#ff977c':'#a1edbc');
+    } else if (target && !target.garrisonBuildingId && !hover && group.length) {
+      const {label,color} = contactAssaultPreview(state,side,group,target,pointer.shiftKey);
+      previewTag(...project(target.x,target.z),label,color);
     }
   }
   drawFireLanes(ctx,state,shooters,pending,aim,(x,z) => {

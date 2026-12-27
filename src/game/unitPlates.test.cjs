@@ -26,6 +26,7 @@ test('dead or concealed units leave no stale clickable hit region', () => {
 });
 
 const { BattleRenderer } = require('./battleRenderer.js');
+const { drawOperations } = require('./operationsMap.js');
 const { getElevationAt } = require('./mapData.js');
 const { createGameState } = require('./simCore.js');
 
@@ -147,6 +148,58 @@ test('fast move reports the ground distance and attack previews distinguish rang
   state.smokes.push({x:0,z:5,density:1,radius:4});
   view._drawRoutes(ctx,tags);
   assert.match(tags.pop().label,/10 m .*BLOCKED/);
+});
+
+test('battlefield and expanded map agree on X cover, smoke, readiness and hidden contacts',async()=>{
+  const view = await projectedView(150);
+  const state = view._latestState = createGameState({autoStartBattle:true,
+    oreliaLoadout:['otf_rifle','otf_scout'],severiaLoadout:['sga_support']});
+  const [lead,cover,gun] = state.units;
+  for (const [u,x,z] of [[lead,0,204],[cover,8,213],[gun,0,175]]) {
+    Object.assign(u,{x,z,y:getElevationAt(x,z),spottedByOrelia:true});
+    view._unitRecords.set(u.id,{id:u.id,unitData:u,faction:u.faction,root:{visible:true,position:u}});
+  }
+  view.framePosition(gun.x,gun.z,150,0);
+  view.selectedUnitIds = new Set([lead.id,cover.id]);
+  view._pointer = {x:640,y:360};
+  view._hoverWorld = {x:gun.x,y:gun.y,z:gun.z,hoverUnitId:gun.id};
+  view.targetingMode = 'ASSAULT';
+  const controls = {side:'orelia',selected:view.selectedUnitIds,pending:[],pointer:view._hoverWorld,
+    targeting:'ASSAULT',width:960,displayWidth:540,tickRate:30};
+  const isAssault = text => /^(CLOSE ·|SMOKE BLOCKS APPROACH|SELECT READY INFANTRY)/.test(text);
+  function check(label) {
+    const tags = [], captions = [];
+    view._drawRoutes(ctx,tags);
+    const map = Object.create(ctx);
+    map.canvas = {width:960,height:640};
+    map.fillText = (text,x,y) => {
+      if (!isAssault(text)) return;
+      assert.ok(y >= 17 && y <= 623, 'keep the callout on the map');
+      captions.push(text);
+    };
+    drawOperations(map,state,controls,(x,z)=>[480+x,320+z]);
+    const expected = label ? [label] : [];
+    assert.deepEqual(tags.map(t=>t.label).filter(isAssault),expected,'battlefield');
+    assert.deepEqual(captions,expected,'expanded map');
+  }
+  check('CLOSE · 1 COVERING');
+  view.selectedUnitIds.delete(cover.id);
+  check('CLOSE · NO COVER FIRE');
+  state.smokes.push({x:0,z:190,density:1,radius:5});
+  check('SMOKE BLOCKS APPROACH');
+  view._shiftHeld = controls.pointer.shiftKey = true;
+  check('SMOKE BLOCKS APPROACH');
+  lead.waypoints.push({orderType:'MOVE',x:24,z:203});
+  check('CLOSE · NO COVER FIRE');
+  lead.waypoints.length = 0;
+  view._shiftHeld = controls.pointer.shiftKey = false;
+  lead.ammo = 0;
+  check('SELECT READY INFANTRY');
+  gun.spottedByOrelia = false;
+  check(null);
+  gun.spottedByOrelia = true;
+  gun.garrisonBuildingId = state.buildings.find(b=>b.garrisonable).id;
+  check(null);
 });
 
 test('quiet tactical pause defers GPU work while aiming, camera motion and hotkeys stay responsive', async () => {
