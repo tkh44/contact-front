@@ -115,7 +115,7 @@ export function positionCrew(u) {
   }
 }
 
-export function crewSolution(unit, def, target, distance, orderType) {
+export function crewSolution(unit, def, target, distance, orderType, missileVersion) {
   const mortar = unit.crewWeapon === 'mortar';
   const smoke = orderType === 'SMOKE_FIRE';
   const reason = unit.abandoned ? 'CREW_ABANDONED'
@@ -127,8 +127,19 @@ export function crewSolution(unit, def, target, distance, orderType) {
   // can still leave the fixed impact area during flight.
   const observed = target.isVehicle && target.speed < .75;
   const heScatter = observed ? 1.75 + distance / 180 : 3.5 + distance / 65;
-  const scatter = (mortar ? smoke ? 2.4 : heScatter : 0.65 + distance / 175) * stress;
   const flightSeconds = mortar ? 2.75 + distance / 135 : Math.max(.2, distance / 350);
+  let scatter = mortar ? smoke ? 2.4 : heScatter : .65 + distance / 175;
+  if (missileVersion>=2 && unit.variant==='at_gun' && target.isVehicle && distance>0 && target.speed>.75) {
+    // A close broadside crossing is harder to track through the sights.
+    // Fade the error before travel alone carries the hull out of the
+    // 3.2 m footprint. More dispersion there would *increase* hit rates.
+    const cross = Math.abs((target.x-unit.x)*target.vz - (target.z-unit.z)*target.vx);
+    const angularSpeed = cross / (distance*distance);
+    const travel = target.speed * flightSeconds;
+    const weight = Math.max(0,Math.min(1,(2.8-travel)/.8));
+    if (Number.isFinite(angularSpeed)) scatter += Math.min(.88,angularSpeed*9.5)*weight;
+  }
+  scatter *= stress;
   return {reason, range:def.mainRange, minRange:def.minRange, target, scatter, flightSeconds,
     radius: smoke ? 17 : def.blastRadius};
 }
