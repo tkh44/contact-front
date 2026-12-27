@@ -194,6 +194,50 @@ async function modelView(name) {
   return {templates,image:canvas.toDataURL('image/jpeg',.95),dims,minY:box.min.y,triangles};
 }
 
+// The library fits each product to the frame. These additional comparisons
+// use one scale per family and show sides hidden by the default turntable.
+async function equipmentViews() {
+  const T = await import('three');
+  const { modelSample } = await import('/src/game/modelSamples.js');
+  const renderer = new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+  renderer.setSize(1440,720);
+  const scene = new T.Scene();
+  scene.background = new T.Color(0x1f2929);
+  const sun = new T.DirectionalLight(0xffecd4,2.5);
+  sun.position.set(5,8,3);
+  scene.add(new T.HemisphereLight(0xf2fcff,0xb1aa96,1.7),sun);
+  const shots = [];
+  function capture(id,label,ids,spacing,extent,direction,center) {
+    const models = ids.map((key,i)=>{
+      const model = modelSample(key);
+      model.position.x = (i-(ids.length-1)/2)*spacing;
+      if (key.startsWith('mortar_')) model.getObjectByName('Mortar ready rounds').visible = false;
+      return model;
+    });
+    scene.add(...models);
+    const camera = new T.OrthographicCamera(-extent,extent,extent/2,-extent/2,.01,80);
+    const target = new T.Vector3(...center);
+    camera.position.set(...direction).add(target);
+    camera.lookAt(target);
+    renderer.render(scene,camera);
+    if (!renderer.info.render.triangles || renderer.getContext().getError()) throw Error('Cannot inspect '+id);
+    shots.push({file:'kit-'+id+'.jpg',label,stats:'Shared scale · '+ids.join(' / '),
+      image:renderer.domElement.toDataURL('image/jpeg',.95)});
+    scene.remove(...models);
+  }
+  try {
+    capture('empty','Empty light and medium mortars',['mortar_light','mortar_medium'],
+      2.72,3.12,[.74,6.2,3],[0,.49,0]);
+    capture('packs','Carried equipment, outer face',['pack_ammo','pack_drone','pack_radio'],
+      -.63,1.28,[.32,.51,-3],[0,.194,-.25]);
+    capture('links','Turret link banks, outer face',['bustle'],0,1.48,[.7,1,-4],[0,.53,-2.3]);
+    return shots;
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}
+
 async function run() {
   fs.mkdirSync(out,{recursive:true});
   if (fs.existsSync(path.join(out,'audit.json'))) throw Error('Use a fresh output folder to preserve previous reviews');
@@ -249,6 +293,10 @@ async function run() {
       const size = await stage.boundingBox();
       write(file,await stage.screenshot({type:'jpeg',quality:94}));
       report.captures.push({group:'kits',file,label:kit.name,id:kit.id,stats,aspect:size.width/size.height});
+    }
+    for (const {image,...view} of await gallery.evaluate(equipmentViews)) {
+      write(view.file,jpeg(image));
+      report.captures.push({...view,group:'kits',aspect:2});
     }
     await sheets('kits',report.captures.filter(c=>c.group==='kits'));
     await gallery.close();
