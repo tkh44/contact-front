@@ -314,16 +314,22 @@ async function run(game) {
     key('2');
     const preserved=[...renderer.selectedUnitIds];
     const tube=state().units.find(u=>u.id==='orelia_6');
-    const panel=el('#fire-support-panel');
+    const support=el('.fire-support');
+    const mortarHE=el('[data-cmd="MORTAR_HE"]');
+    assert.deepEqual(Array.from(support.querySelectorAll('button'), b=>b.dataset.cmd),
+      ['MORTAR_HE','MORTAR_SMOKE','OFFMAP_HE','OFFMAP_SMOKE']);
+    assert.ok(!support.closest('[hidden]'));
     const inventory={...state().factions.orelia.offmap};
     key('B',{shiftKey:true});
-    assert.ok(!panel.hidden);
+    assert.equal(renderer.targetingMode,'MORTAR_SMOKE');
+    key('E',{shiftKey:true});
+    assert.equal(renderer.targetingMode,'MORTAR_HE');
+    assert.equal(mortarHE.getAttribute('aria-pressed'),'true');
     key('Escape');
-    assert.ok(panel.hidden);
+    assert.equal(mortarHE.getAttribute('aria-pressed'),'false');
     assert.deepEqual([...renderer.selectedUnitIds],preserved);
-    click('#cmd-support');
     click('[data-cmd="MORTAR_HE"]');
-    assert.ok(panel.hidden);
+    assert.ok(!support.closest('[hidden]'));
     renderer.callbacks.onWorldClick({x:tube.x,z:tube.z-5});
     assert.equal(renderer.targetingMode,'MORTAR_HE');
     assert.equal(renderer.plannedOrders.length,0);
@@ -333,15 +339,12 @@ async function run(game) {
     assert.equal(renderer.plannedOrders[0].orderType,'FIRE');
     assert.ok(!renderer.plannedOrders[0].targetUnitId);
     assert.deepEqual([...renderer.selectedUnitIds],preserved);
-    click('#cmd-support');
     assert.ok(el('[data-cmd="MORTAR_SMOKE"]').disabled);
     key('Backspace');
     assert.ok(!el('[data-cmd="MORTAR_SMOKE"]').disabled);
     key('Escape');
-    key('Escape');
     assert.equal(renderer.selectedUnitIds.size,0);
     key('o');
-    click('#map-support');
     click('[data-cmd="MORTAR_SMOKE"]');
     frames();
     const aimPoint={bubbles:true,cancelable:true,button:0,
@@ -712,16 +715,16 @@ async function run(game) {
   }
   const guideStep = n => assert.ok(el('#coach-step').textContent.startsWith(n + ' / 4'), el('#coach-step').textContent);
   guideStep(1);
-  click('#cmd-support');
   assert.ok(el('[data-cmd="MORTAR_HE"]').disabled);
   click('[data-cmd="OFFMAP_HE"]');
   renderer.callbacks.onWorldClick({x:20,z:-40});
   assert.equal(renderer.plannedOrders[0].strikeKind,'he');
-  click('#cmd-support');
-  assert.equal(el('#cmd-label-he').textContent,'Planned');
+  assert.equal(el('[data-cmd="OFFMAP_HE"] .support-status').textContent,'Planned');
   assert.ok(el('[data-cmd="OFFMAP_HE"]').disabled);
   key('Backspace');
   assert.ok(!el('[data-cmd="OFFMAP_HE"]').disabled);
+  click('[data-cmd="OFFMAP_SMOKE"]');
+  assert.equal(renderer.targetingMode,'OFFMAP_SMOKE');
   key('Escape');
   key('e');
   assert.equal(renderer.targetingMode,'OFFMAP_HE');
