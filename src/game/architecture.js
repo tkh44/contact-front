@@ -68,16 +68,14 @@ function dressCottage(model,b,cross) {
   const {box,finish}=architecturalBatch('Village joinery and services');
   const seed=plotSeed(b), W=b.width/2,D=b.depth/2,H=b.height-.12;
   const trim=paint[seed%4],side=seed&1?1:-1;
-  const roof=model.getObjectByName('roof');
-  const clay=['baker','orchard','garden','lodge','dairy','shepherd'].includes(model.userData.architecture);
   // Dull saturated metal and fired tile without discarding the PBR maps.
-  const surface=clay ? model.getObjectByName('plaster') : roof;
-  const {position,color,normal}=surface.geometry.attributes;
+  const {surface,start,end}=model.userData.roofSpan;
+  const clay=surface==='plaster';
+  const {position,color,normal}=model.getObjectByName(surface).geometry.attributes;
   const ratio=(W+.4)/(D+.4);
   const age=.56+((seed>>>5)%7)*.056;
   const patina=clay ? [.86,.92,.94] : [[.66,1.32,1.61],[.57,1.21,1.33],[.79,1.09,.99],[1.43,.98,.83]][(seed>>>2)%4];
-  for(let i=0;i<position.count;i++) {
-    if(position.getY(i)<(clay ? 5.34 : 5.30))continue;
+  for(let i=start;i<end;i++) {
     if(cross) {
       position.setXYZ(i,position.getZ(i)*ratio,position.getY(i),-position.getX(i)/ratio);
       const nx=normal.getZ(i)/ratio,ny=normal.getY(i),nz=-normal.getX(i)*ratio;

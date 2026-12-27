@@ -448,3 +448,23 @@ test('foundation wear follows the rotated porch while road channels and plot ord
   assert.equal(sample(-16,0),255);
   assert.deepEqual(mask([cottage,neighbour]),mask([neighbour,cottage]));
 });
+
+test('transverse cottage hips turn every cap vertex, including the underside below eave height',()=>{
+  for(const plot of ['nb_east','coal','school','exchange','laundry','gate']) {
+    const b=INITIAL_BUILDINGS.find(b=>b.id==='bldg_house_'+plot);
+    const model=siverskCottage(b);
+    const source=villageHouse({...b,style:model.userData.architecture});
+    const {surface,start,end}=model.userData.roofSpan;
+    const p=source.getObjectByName(surface).geometry.attributes.position;
+    const q=model.getObjectByName(surface).geometry.attributes.position;
+    const ratio=(b.width+.8)/(b.depth+.8);
+    let undersides=0;
+    for(let i=0;i<p.count;i++) {
+      const rotate=i>=start && i<end;
+      if(rotate && p.getY(i)<5.30) undersides++;
+      assert.ok(Math.abs(q.getX(i)-(rotate?p.getZ(i)*ratio:p.getX(i)))<1e-5,plot);
+      assert.ok(Math.abs(q.getZ(i)-(rotate?-p.getX(i)/ratio:p.getZ(i)))<1e-5,plot);
+    }
+    assert.ok(undersides>0,plot);
+  }
+});

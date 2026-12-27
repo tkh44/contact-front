@@ -244,6 +244,7 @@ export function villageHouse(b) {
   // Four roof planes meet on a shortened ridge for a hipped roof. Slates
   // overlap down the slope. Zinc sheets instead get raised standing seams.
   const A=W+.4, B=D+.4, R=A-hip, surface=tiled?'plaster':'roof';
+  const firstRoofVertex=kit.vertexCount(surface);
   for (const s of [-1,1]) {
     const along=(u,t)=>v(s*u*(A-hip*t),eave+t*peak,s*B*(1-t));
     const end=(u,t)=>v(s*(A-hip*t),eave+t*peak,-s*u*B*(1-t));
@@ -287,6 +288,9 @@ export function villageHouse(b) {
     if (!hip) for(const dir of [-1,1]) rail('wood',cream,along(dir,0),along(dir,1),.16,.21);
   }
   box(surface,tint(roof,1.18),0,high+.075,0,2*R+.17,.18,.24);
+  // A hip cap straddles the eave height. Keep the exact range so a
+  // transverse roof rotates all four edges of its flashing together.
+  kit.group.userData.roofSpan={surface,start:firstRoofVertex,end:kit.vertexCount(surface)};
   // Front dormers and flashed chimney stacks give landmarks a distinct
   // silhouette at the normal overhead play distance.
   if(profile) regionalRoof(kit,profile,high,D,paint);
@@ -500,7 +504,7 @@ export function houseKit(b,type) {
     }
     return group;
   }
-  return {box,face,rail,rand,group,finish};
+  return {box,face,rail,rand,group,finish,vertexCount:k=>batch(k).p.length/3};
 }
 
 // The apartment kit supplies three floors. Reuse its middle storey to
