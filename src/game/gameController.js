@@ -43,7 +43,7 @@ import {
 import {
   DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
-  UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag, contactAssaultPlan,
+  UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag, contactAssaultPlan, contactAssaultBlocked,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
   PRESET_LOADOUTS,
@@ -1348,7 +1348,9 @@ export function initPlayableGame(rootEl) {
             return pushRadio(orderProblems.NO_CONTACT,'danger');
           if (contact && !contact.isVehicle && !contact.garrisonBuildingId && !(fromMap && buildingId)) {
             const plan = contactAssaultPlan(state,playerFaction,ownUnits,contact,shiftKey);
-            if (!plan) return pushRadio('Choose ready infantry with ammo and a smoke-free approach.','danger');
+            if (!plan) return pushRadio(contactAssaultBlocked(state,playerFaction,ownUnits,contact,shiftKey)
+              ? 'Smoke blocks the approach. Move around it or wait for it to clear.'
+              : 'Select ready infantry with ammunition.','danger');
             const aim = {cmd:'ORDER_UNITS',faction:playerFaction,x:contact.x,z:contact.z,targetUnitId:contact.id};
             enqueueCommand({...aim,unitIds:[plan.lead.id],orderType:'ASSAULT',closeContact:true,queue:Boolean(shiftKey)});
             if (plan.cover.length) enqueueCommand({...aim,unitIds:plan.cover.map(u=>u.id),orderType:'FIRE'},true,false);

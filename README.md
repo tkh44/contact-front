@@ -34,6 +34,8 @@ Choose **Guided battle** to begin paused. Your scouts are selected. Press **Q**,
 
 **Reading a building.** A lifted roof lets you inspect the interior. It says nothing about structural damage. Check the condition label instead. Protection falls with every hit, even at **Light damage**. **Damaged** means at most 62% of the structure remains. **Critical** means less than 30%. Once the building collapses, survivors must leave and nobody can garrison it again.
 
+**Assault exposed infantry.** Select two foot squads, press **X** and click a spotted enemy team. The nearest eligible squad advances to about 16 m and crouches. It can throw a grenade when safe or fire its weapons. Other selected teams with a clear shot cover from their current positions. Smoke can stop the approach even when a flanking observer still sees the target. Hold **Shift** to queue just the lead squad. Use **F** for fire without advancing.
+
 **Close assault.** Select a foot squad with a charge, press **X** and click a spotted vehicle. The squad closes to 6 m and needs three uninterrupted seconds, or two for engineers and breach teams. Alert infantry within 22 m can stop the attack. Pin them first. Press **H** to cancel and keep the charge. A hit breaks the tracks, stuns the crew for seven seconds and can finish damaged armor. The gun recovers even if the vehicle cannot move. Engineers can repair the tracks before repairing the hull. Keep infantry with your own tank, too.
 
 **Try the mechanized platoon.** Choose **Plan deployment → Mechanized → Start battle** on either map. Select scouts (**3**) and press **N** to board the light cavalry truck (**6**). Select rifles (**2**) and press **N** to board the platoon carrier (**5**). The inspector names the pickup before you commit. Right-click to drive. Once stopped, press **N** again to unload and take control of the squad.
@@ -283,6 +285,7 @@ The simulation audit checks seeded replay determinism, illegal crossings and num
 | I | Find the next idle unit |
 | U, then click | Crawl quietly and withhold fire for this leg. Previous hold-fire orders still apply on arrival. |
 | N | Board a nearby carrier or dismount a squad once stopped |
+| X then click exposed infantry | Close to grenade range with covering fire from selected teams |
 | X then click a spotted vehicle | Close assault with a foot squad’s one-use charge |
 | Right-click building, X then click building | Occupy a building, assault a defended building |
 | K, then click | Seek cover within 18 m of the chosen point |
