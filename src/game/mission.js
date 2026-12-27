@@ -90,7 +90,7 @@ export const laurelGateSites = [
   ['Riverfront Bridgehead', 492, 532, 'Use the inn and shops to cover the river road. A footbridge south of the inn leads to the old farm and Mynatt Ravine.'],
   ['Highline Overlook', 858, 180, '+22 m north ridge terrace reached via the concealed reverse-slope Bypass. Grants over-canopy LOS onto Laurel Gate rear and Y-Merge Bridge.'],
   ['Laurel Gate Arch', 820, 458, 'The 140 m US-441 gorge throat: Stone Gateway Arch, CCC Double-Arch Bridge, pillboxes B1-B2, and a dug-in 100mm AT gun. Smoke before breaching.'],
-  ['East Shoulder Bastion', 997, 596, '+16.5 m wooded south knob anchoring B3. Approach through Mynatt Ravine under cover. Sentries can still fire from the side ports.'],
+  ['East Shoulder Bastion', 997, 596, 'An air strike cracked B3. The crew still covers the western road. Follow Mynatt Ravine south of the hill and screen the side ports before climbing.'],
   ['Sugarlands Citadel', 1413, 430, 'Elevated +9.5 m flagstone Visitor Lodge HQ plaza overlooking Y-Merge. Hold Laurel Gate + Citadel for 45 seconds to achieve Breakthrough.']
 ];
 
@@ -109,7 +109,7 @@ const laurelGateMission = {
       { vl: 1, label: 'Highline Overlook', detail: 'Take the ridge or flank through Mynatt Ravine.' },
       { vl: 2, label: 'Laurel Gate → Citadel', detail: 'Smoke the guns. Clear the way for armor.' }
     ],
-    intel: 'Bunkers have 0.90 cover inside ±72° embrasure arcs — thermobaric Breach teams cut bunker cover by 55%. Expect a mobile reserve when VL-2 or VL-3 falls.'
+    intel: 'B3 on East Shoulder has 40% integrity after the strike. Flank it through Mynatt Ravine or use the Highline to bypass it. Hold the Gate and Lodge together to win.'
   },
   severia: {
     operation: 'Laurel Gate',
@@ -125,7 +125,7 @@ const laurelGateMission = {
       { vl: 1, label: 'Highline Overlook', detail: 'Watch the ridge road for armored scouts.' },
       { vl: 4, label: 'Sugarlands Citadel', detail: 'Use smoke to regroup at the lodge.' }
     ],
-    intel: 'Steep granite cliffs channel enemy vehicles onto US-441 and the North Bypass. Watch Mynatt Ravine for dismounted flankers.'
+    intel: 'The strike left B3 at 40% integrity. Cover the south slope from the trenches and watch the new gravel descent below the Highline.'
   }
 };
 

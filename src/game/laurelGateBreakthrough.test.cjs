@@ -65,13 +65,16 @@ test('Laurel Gate initializes entrenched bunker garrisons, holdFire ambushes, an
   assert.ok(even.units.some((u) => u.faction === 'severia' && u.typeId === 'sga_recon' && u.isReserve));
   assert.ok(odd.units.some((u) => u.faction === 'severia' && u.typeId === 'sga_tank' && u.isReserve));
 
-  // All 4 pillbox bunkers start garrisoned with 0.90 cover, holdFire ambush, and exact watchYaw
+  // The air strike only hit B3. Surviving crews still watch the assigned approaches.
   for (const bId of ['bunker_north_gate', 'bunker_south_bridge', 'bunker_east_knob', 'bunker_lodge_gate']) {
     const b = even.buildings.find((x) => x.id === bId);
     assert.equal(b.garrisonIds.length, 1, `${bId} must start garrisoned`);
     const u = even.units.find((x) => x.id === b.garrisonIds[0]);
     assert.equal(u.holdFire, true, `${bId} garrison must start holdFire ambush`);
-    assert.equal(u.cover, 0.90, `${bId} garrison must have 0.90 bunker cover`);
+    const bombed = bId === 'bunker_east_knob';
+    assert.equal(b.hp, bombed ? 200 : 500);
+    assert.equal(sim.buildingDamageStage(b), bombed ? 2 : 0);
+    assert.ok(Math.abs(u.cover - (bombed ? .576 : .90)) < 1e-6, bId + ' cover');
     assert.ok(Math.abs(u.windowYaw - b.watchYaw) < 1e-6, `${bId} watchYaw mismatch`);
   }
 });

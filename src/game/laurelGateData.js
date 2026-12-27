@@ -265,7 +265,9 @@ export const buildings = freezeRows([
   // 15-17: Center & East Knob Pillbox Bunkers (Hero #3)
   makeBunker('bunker_north_gate', 'Bunker B1 · North Gate', 12, -34, -55),
   makeBunker('bunker_south_bridge', 'Bunker B2 · South Bridge', 82, 44, -105),
-  makeBunker('bunker_east_knob', 'Bunker B3 · East Knob', 118, 104, -120),
+  // The opening strike has already fractured B3. The ordinary damage
+  // pipeline starts it at 40% integrity and keeps the shelter occupiable.
+  { ...makeBunker('bunker_east_knob', 'Bunker B3 · East Knob', 118, 104, -120), state: 'cutaway2' },
   // 18-20: Outposts & Gorge Sheds
   makeHouse('bypass_overlook_post', 'Highline Overlook Post', 38, -214, 10, 8, 0.12, 0.78, 260, 'station'),
   makeHouse('gorge_tool_shed', 'CCC Maintenance Shed', 175, 44, 11, 8, -0.05, 0.74, 220, 'depot'),
