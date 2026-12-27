@@ -800,6 +800,16 @@ export class StaticShadowCache {
     this._fboInternalFormat = null;
   }
 
+  // Studio hides the battle renderer without destroying it. Keep the
+  // shadow hook installed, but drop both sides of the cached depth copy.
+  releaseIdleResources() {
+    if (this._disposed) return;
+    this.invalidate('idle');
+    this._trackedShadowMap = null;
+    this._blitVerified = false;
+    this._releaseGlResources(this._contextLost);
+  }
+
   dispose() {
     if (this._disposed) return;
     this._disposed = true;

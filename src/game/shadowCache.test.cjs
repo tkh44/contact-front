@@ -676,3 +676,27 @@ test('StaticShadowCache renders animated building subtrees (_millRotor/_waterWhe
 
   h.cache.dispose();
 });
+
+test('switching to Studio frees shadow depth and returning to play rebakes once', () => {
+  const h = makeMockHarness({ mapSize: 2048 });
+  const hook = h.renderer.shadowMap.render;
+  h.renderFrame();
+  const oldMap = h.sun.shadow.map;
+  assert.equal(h.cache.getStats().estimatedVramBytes, 16 * 1024 * 1024);
+  h.cache.releaseIdleResources();
+  h.sun.shadow.map = null;
+  h.cache.releaseIdleResources();
+  assert.equal(h.cache.getStats().estimatedVramBytes, 0);
+  assert.equal(h.cache._trackedShadowMap, null);
+  assert.equal(h.cache.getStats().valid, false);
+  assert.equal(h.renderer.shadowMap.render, hook);
+  assert.equal(h.glCalls.filter(c => c[0] === 'deleteRenderbuffer').length, 1);
+  h.renderFrame();
+  assert.notEqual(h.sun.shadow.map, oldMap);
+  assert.equal(h.cache.getStats().misses, 2);
+  assert.equal(h.cache.getStats().blitVerified, true);
+  h.renderFrame();
+  assert.equal(h.cache.getStats().hits, 1);
+  h.cache.dispose();
+  assert.equal(h.glCalls.filter(c => c[0] === 'deleteRenderbuffer').length, 2);
+});

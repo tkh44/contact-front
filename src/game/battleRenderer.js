@@ -690,6 +690,7 @@ export class BattleRenderer {
   }
 
   releaseIdleResources() {
+    this._shadowCache?.releaseIdleResources();
     this._disposePostProcessing();
     if (this.sun?.shadow?.map) {
       this.sun.shadow.map.dispose();
