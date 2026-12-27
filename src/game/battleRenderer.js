@@ -59,7 +59,7 @@ import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
-import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
+import { occupiedSeats, isInsideBuilding, contactAssaultPlan, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
@@ -7010,7 +7010,7 @@ export class BattleRenderer {
       (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion,support);
     const sneak = this.targetingMode === 'SNEAK';
     const fast = this.targetingMode === 'FAST_MOVE' || sneak;
-    if (selected.length && preview && !(hover.buildingId && this.targetingMode==='ASSAULT' && !target?.unitData?.isVehicle) &&
+    if (selected.length && preview && !(this.targetingMode==='ASSAULT' && (enemy ? target.unitData.garrisonBuildingId : hover.buildingId)) &&
         (aiming || fast || (enemy && !this.targetingMode))) {
       const unit = selected[0].unitData;
       const point = !fast && enemy ? target.unitData : hover;
@@ -7019,6 +7019,12 @@ export class BattleRenderer {
       if (this.targetingMode==='ASSAULT' && enemy && point.isVehicle) {
         const {label,risk}=vehicleAssaultPreview(state,this.playerFaction,own,point);
         drawPath(selected[0],[point],risk?'#ff977c':'#a1edbc',true,label+' · '+meters);
+      } else if (this.targetingMode==='ASSAULT' && enemy) {
+        const plan=contactAssaultPlan(state,this.playerFaction,own,point,this._shiftHeld);
+        const lead=plan && this._unitRecords.get(plan.lead.id);
+        const label=!plan ? 'SELECT READY INFANTRY' : plan.cover.length ?
+          'CLOSE · '+plan.cover.length+' COVERING' : 'CLOSE · NO COVER FIRE';
+        drawPath(lead || selected[0],[point],plan?.cover.length?'#a1edbc':'#ffb274',true,label);
       } else if (fast || (this.targetingMode==='ATTACK_MOVE' && !enemy)) {
         // Ground orders measure the route. Enemy targets still measure line of fire.
         const move=movementPreview(state,own,this.targetingMode,hover,this.plannedOrders,this._shiftHeld);

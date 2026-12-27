@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('./runSimCli.js');
-const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash } = require('./simCore.js');
+const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash, contactAssaultPlan } = require('./simCore.js');
 const { getElevationAt } = require('./mapData.js');
 
 function place(u,x,z,yaw=0) {
@@ -186,3 +186,124 @@ test('a newly ordered assault stacks short of a live friendly frag and continues
   run(s,1);
   assert.ok(ally.z<184);
 });
+
+const closeOrder = (u, gun) => ({...order(u,'ASSAULT',gun.x,gun.z),targetUnitId:gun.id,closeContact:true});
+
+for (const side of ['orelia','severia']) {
+  test(side+' closes to frag range instead of sprinting through a spotted infantry position',()=>{
+    const {s,u,gun,ally}=skirmish(side,'scout',true);
+    place(u,0,204,Math.PI);
+    place(ally,8,213,Math.PI);
+    gun.holdFire=u.holdFire=ally.holdFire=true;
+    stepGameState(s);
+    const plan=contactAssaultPlan(s,side,[ally,u],gun);
+    assert.equal(plan.lead,u);
+    assert.deepEqual(plan.cover,[ally]);
+    assert.deepEqual(contactAssaultPlan(s,side,[ally,u],gun,true).cover,[]);
+    const cmd=closeOrder(u,gun);
+    const legacy=structuredClone(s);
+    stepGameState(legacy,[{...cmd,closeContact:undefined}]);
+    stepGameState(s,[cmd,{...order(ally,'FIRE',gun.x,gun.z),targetUnitId:gun.id}]);
+    const copy=structuredClone(s);
+    const events=run(s,8);
+    run(copy,8);
+    run(legacy,8);
+    assert.equal(computeStateHash(s),computeStateHash(copy));
+    assert.ok(events.some(e=>e.unitId===ally.id && e.type==='TRACER'));
+    // The crew can break in either direction. Measure from the ordered position.
+    assert.ok(u.z-175>=8 && u.z-175<=16, String(u.z));
+    assert.equal(events.filter(e=>e.type==='GRENADE_THROW' && e.unitId===u.id).length,1);
+    assert.equal(u.waypoints.length,0);
+    assert.equal(u.order,'IDLE');
+    assert.equal(u.speed,0);
+    assert.ok(legacy.units.find(t=>t.id===u.id).z < u.z-3);
+    assert.equal(ally.z,213);
+  });
+}
+
+test('a contact assault requires a visible opponent and never pursues into smoke',()=>{
+  const {s,u,gun}=skirmish();
+  place(u,0,209,Math.PI);
+  u.holdFire=gun.holdFire=true;
+  stepGameState(s);
+  stepGameState(s,[closeOrder(u,gun)]);
+  run(s,.5);
+  assert.ok(u.waypoints[0].contactId);
+  s.smokes.push({x:0,z:185,radius:5,maxRadius:5,density:1,ttl:300,maxTtl:300});
+  run(s,1);
+  assert.equal(u.waypoints.length,0);
+  assert.equal(u.targetUnitId,null);
+  assert.ok(u.z>199);
+  assert.equal(contactAssaultPlan(s,u.faction,[u],gun),null);
+  stepGameState(s,[order(u,'MOVE',9,221),closeOrder(u,gun)]);
+  assert.equal(u.order,'MOVE');
+  assert.ok(s.events.some(e=>e.reason==='NO_CONTACT'));
+});
+
+test('a spent team fires short of the enemy, then resumes the queued route',()=>{
+  const {s,u,gun}=skirmish();
+  u.grenades=0;
+  u.holdFire=gun.holdFire=true;
+  stepGameState(s);
+  stepGameState(s,[closeOrder(u,gun),{...order(u,'MOVE',0,211),queue:true}]);
+  assert.equal(u.pose,'crouched');
+  assert.equal(u.z,190);
+  assert.ok(u.ammo<u.maxAmmo);
+  run(s,1);
+  assert.equal(u.z,190);
+  run(s,3);
+  assert.ok(u.z>191);
+  assert.equal(u.order,'MOVE');
+});
+
+test('a flanking observer cannot draw an assault team into a fresh smoke screen',()=>{
+  const {s,u,gun,ally}=skirmish('orelia','scout',true);
+  place(u,0,210,Math.PI);
+  place(ally,18,175,-Math.PI/2);
+  u.holdFire=gun.holdFire=ally.holdFire=true;
+  stepGameState(s);
+  stepGameState(s,[closeOrder(u,gun)]);
+  run(s,.5);
+  s.smokes.push({x:0,z:190,radius:6,maxRadius:6,density:1,ttl:300,maxTtl:300});
+  stepGameState(s);
+  assert.equal(gun.spottedByOrelia,true);
+  assert.equal(u.waypoints.length,0);
+  assert.equal(u.targetUnitId,null);
+  assert.ok(s.events.some(e=>e.reason==='BLOCKED'));
+  assert.equal(contactAssaultPlan(s,u.faction,[u],gun),null);
+  assert.equal(contactAssaultPlan(s,u.faction,[u,ally],gun).lead,ally);
+});
+
+for (const side of ['orelia','severia']) {
+  test(side+' commander only closes on a spotted, isolated gun with a covered flank',()=>{
+    const {computeAiCommands}=require('./aiCommander.js');
+    const {s,u,gun,ally}=skirmish(side,'scout',true);
+    place(u,0,200,Math.PI);
+    place(ally,9,205,Math.PI);
+    gun.weaponYaw=Math.PI;
+    s.tick=35*55-(side==='orelia'?5:22);
+    s.factions[side].tactics.lastCounterTick=s.tick; // isolate the local response from the broader counterattack
+    s.timeSec=s.tick/SIM_TICK_RATE;
+    const spotted=side==='orelia'?'spottedByOrelia':'spottedBySeveria';
+    const plan=()=>computeAiCommands(s,side);
+    const assaults=()=>plan().filter(c=>c.closeContact);
+    gun[spotted]=true;
+    const pair=plan().filter(c=>c.targetUnitId===gun.id);
+    assert.deepEqual(pair.map(c=>[c.orderType,c.unitIds[0]]),[['ASSAULT',u.id],['FIRE',ally.id]]);
+    assert.equal(pair[0].closeContact,true);
+    gun[spotted]=false;
+    assert.equal(assaults().length,0);
+    gun[spotted]=true;
+    gun.weaponYaw=0;
+    assert.equal(assaults().length,0);
+    gun.weaponYaw=Math.PI;
+    ally.holdFire=true;
+    assert.equal(assaults().length,0);
+    ally.holdFire=false;
+    s.pendingStrikes.push({faction:side,strikeKind:'he',x:gun.x,z:gun.z});
+    assert.equal(assaults().length,0);
+    s.pendingStrikes=[];
+    s.units.push({...gun,id:'escort',x:8,crewWeapon:null});
+    assert.equal(assaults().length,0);
+  });
+}

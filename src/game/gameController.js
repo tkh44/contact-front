@@ -43,7 +43,7 @@ import {
 import {
   DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
-  UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag,
+  UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag, contactAssaultPlan,
   FORCE_BUDGET as BUDGET_CAP,
   buildTaskForce,
   PRESET_LOADOUTS,
@@ -319,7 +319,7 @@ export function initPlayableGame(rootEl) {
             <button type="button" class="cmd-btn" data-cmd="FIRE" title="Fire from here [F] · Click an enemy to focus or terrain to suppress for ${AREA_FIRE_SECONDS} seconds">
               <span class="cmd-key">F</span><span>Fire</span>
             </button>
-            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Assault [X] · Two teams alternate movement and covering fire at an occupied building. Target a spotted vehicle to plant a charge.">
+            <button type="button" class="cmd-btn" data-cmd="ASSAULT" title="Assault [X] · Click infantry to close to grenade range with covering fire, a building to clear it, or exposed armor to plant a charge.">
               <span class="cmd-key">X</span><span>Assault</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="HOLD_FIRE" title="Toggle Hold-Fire Ambush [Shift+F]">
@@ -645,7 +645,7 @@ export function initPlayableGame(rootEl) {
         ? 'Our armor is under close assault. Move away now or bring infantry alongside.'
         : charging ? 'Planting a charge. H cancels. If the tank loses its tracks, its gun can still recover.'
         : targetingMode === 'ASSAULT'
-        ? 'Click an isolated vehicle or a building. Pin nearby defenders first. H cancels the assault.'
+        ? 'Click enemy infantry, a building or isolated armor. Pin defenders first. H cancels.'
         : aimingSmoke
         ? 'Aim at the blue marker up the road. Smoke blocks both sides, so leave the flag clear. Esc cancels.'
         : screen ? 'Smoke planned. Press Space to fire. Wait for the cloud before crossing.'
@@ -763,6 +763,7 @@ export function initPlayableGame(rootEl) {
   function weaponStatus(unit) {
     if (unit.assaultTicks) return 'Charge ' + Math.ceil(assaultSeconds(unit)-unit.assaultTicks/SIM_TICK_RATE) + 's';
     if (unit.waypoints[0]?.vehicleId) return 'Closing';
+    if (unit.waypoints[0]?.contactId) return unit.waypoints[0].settleTick ? 'Close fire' : 'Closing';
     if (unit.stunnedTicks) return 'Stunned ' + Math.ceil(unit.stunnedTicks/SIM_TICK_RATE) + 's';
     if (unit.immobilized) return 'Tracks out';
     if (!unit.ammo && unit.rockets) return 'AT only';
@@ -984,7 +985,7 @@ export function initPlayableGame(rootEl) {
       RIDE: 'Ride & deploy · Click a destination · Infantry dismount on contact or arrival · Esc cancels',
       ATTACK_MOVE: selection.some(u=>u.passengerId) ? 'Advance · Click ground to dismount on contact or arrival · Esc cancels'
         : 'Advance · Click ground or an enemy to move and engage · Esc cancels',
-      ASSAULT: 'ASSAULT — Click a building or spotted vehicle · Two teams can cover each other on entry [Esc to cancel]',
+      ASSAULT: 'Assault · Infantry to close with cover fire · Building to clear · Vehicle to plant charge · Esc cancels',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'Screen · Aim off-map smoke · Esc cancels',
       OFFMAP_HE: 'Barrage · Aim off-map HE · Esc cancels'
@@ -1341,8 +1342,23 @@ export function initPlayableGame(rootEl) {
             setTargetingMode(null);
             return;
           }
-          const vehicle = targetingMode === 'ASSAULT' &&
-            state.units.find(u=>u.id===targetUnitId && u.isVehicle && hasContact(playerFaction,u));
+          const contact = targetingMode === 'ASSAULT' && targetUnitId &&
+            state.units.find(u=>u.id===targetUnitId && hasContact(playerFaction,u));
+          if (targetingMode === 'ASSAULT' && targetUnitId && !contact)
+            return pushRadio(orderProblems.NO_CONTACT,'danger');
+          if (contact && !contact.isVehicle && !contact.garrisonBuildingId && !(fromMap && buildingId)) {
+            const plan = contactAssaultPlan(state,playerFaction,ownUnits,contact,shiftKey);
+            if (!plan) return pushRadio('Choose ready infantry with ammo and a smoke-free approach.','danger');
+            const aim = {cmd:'ORDER_UNITS',faction:playerFaction,x:contact.x,z:contact.z,targetUnitId:contact.id};
+            enqueueCommand({...aim,unitIds:[plan.lead.id],orderType:'ASSAULT',closeContact:true,queue:Boolean(shiftKey)});
+            if (plan.cover.length) enqueueCommand({...aim,unitIds:plan.cover.map(u=>u.id),orderType:'FIRE'},true,false);
+            pushRadio(formatCallsign(plan.lead)+' closing'+(plan.cover.length ? ' · Covering fire from '+plan.cover.map(formatCallsign).join(', ') : ' · No covering team'));
+            audio.playRadioClick?.('order');
+            setTargetingMode(null);
+            return;
+          }
+          if (contact?.garrisonBuildingId) buildingId=contact.garrisonBuildingId;
+          const vehicle = contact?.isVehicle && contact;
           const storm = !vehicle && targetingMode === 'ASSAULT' && buildingId;
           const assigned = ownUnits.filter(u=>vehicle ? canAssaultVehicle(u) : targetingMode === 'SMOKE_FIRE' ? u.crewWeapon === 'mortar' :
             targetingMode === 'SEEK_COVER' || targetingMode === 'SNEAK' || storm ? canEnter(u) : true);

@@ -287,6 +287,7 @@ test('automatic return fire favors a real shooter, respects focus and cannot sho
   state.smokes.push({x:0,z:170,radius:16,density:1,ttl:12*hz,maxTtl:12*hz});
   const ammo=unit.ammo;
   ticks(state,2*hz);
+  assert.equal(state.smokes[0].radius,16);
   assert.equal(unit.autoTargetId,null);
   assert.equal(unit.ammo,ammo);
   ticks(state,4*hz);

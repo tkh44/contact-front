@@ -451,6 +451,28 @@ async function run(game) {
     assert.equal(renderer.followId,own.id);
     assert.ok(renderer.selectedUnitIds.has(own.id));
     assert.equal(own.autoTargetId,foe.id);
+    const buddy=state().units.find(u=>u.faction==='orelia' && u.maxCount===12);
+    const old={x:buddy.x,y:buddy.y,z:buddy.z};
+    Object.assign(buddy,{x:own.x+4,y:own.y,z:own.z+6});
+    renderer.callbacks.onSelectUnits([own.id,buddy.id]);
+    key('x');
+    renderer.callbacks.onWorldClick({x:foe.x,z:foe.z,targetUnitId:foe.id,buildingId:state().buildings[0].id});
+    assert.deepEqual(renderer.plannedOrders.map(c=>[c.orderType,c.unitIds[0],c.targetUnitId]),[
+      ['ASSAULT',own.id,foe.id],['FIRE',buddy.id,foe.id]
+    ]);
+    assert.equal(renderer.plannedOrders[0].closeContact,true);
+    key('Backspace');
+    assert.equal(renderer.plannedOrders.length,0);
+    key('x');
+    const mapHouse=state().buildings.find(b=>b.garrisonable);
+    renderer.callbacks.onWorldClick({x:mapHouse.x,z:mapHouse.z,fromMap:true,targetUnitId:foe.id,buildingId:mapHouse.id});
+    assert.equal(renderer.plannedOrders[0].buildingId,mapHouse.id);
+    assert.equal(renderer.plannedOrders[0].targetUnitId,null);
+    key('Backspace');
+    assert.equal(renderer.plannedOrders.length,0);
+    Object.assign(buddy,old);
+    renderer.callbacks.onSelectUnits([own.id]);
+    console.log('PASS  Assault on exposed infantry pairs a closing squad with covering fire and undoes both together');
     key('f');
     renderer.callbacks.onWorldClick({x:foe.x,z:foe.z,targetUnitId:foe.id});
     assert.equal(renderer.plannedOrders[0].orderType,'FIRE');
