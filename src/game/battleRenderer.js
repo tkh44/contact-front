@@ -63,7 +63,7 @@ import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWo
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
-  disposeSoldierRig, disposeRoleKitCache
+  disposeSoldierRig, disposeRoleKitCache, updateSquadFrustum, isSquadInFrustum, SQUAD_FRUSTUM_RADIUS
 } from './soldierRig.js';
 import {
   batchStaticProps, freezeStaticMatrices, prepareCanopyMeshes, setCanopyFade, precompileSceneAsync
@@ -171,6 +171,10 @@ function syncSoldierPose(rig, rec, m, alive, initial, paused) {
   m.poseStance = stance;
   m.pinned = pinned;
   m.alive = alive;
+  // A live stance change must finish blending even if the camera pans away.
+  if (changed && !initial && !paused) {
+    m.poseUntil = rig.mixer.time + rig._lodAccumDt + rig.crossfadeSeconds;
+  }
   // Repeated paused syncs must preserve the current stride, aim and recoil.
   if (!initial && !(paused && changed)) return;
   const previous = rig.currentClip;
@@ -5131,13 +5135,50 @@ export class BattleRenderer {
   }
 
   _animateFormation(rec, dt) {
-    if (!rec.motion || !dt) return;
+    if (!rec.motion) return;
+    // Squad-level frustum culling: test padded bounding sphere once per frame (zero alloc).
+    // Runs on dt === 0 too so panning while paused reveals squads entering view cleanly.
+    let inFrustum = true;
+    if (this.activeCamera && !rec.preview && !this.inMenu) {
+      const frameStamp = this._lastTime;
+      if (frameStamp == null || this._squadFrustumStamp !== frameStamp || this._squadFrustumCam !== this.activeCamera) {
+        updateSquadFrustum(this.activeCamera);
+        this._squadFrustumStamp = frameStamp;
+        this._squadFrustumCam = this.activeCamera;
+      }
+      const center = rec.displayCenter || rec.root.position;
+      const cullRadius = (this.camHeight ?? 100) > 180 ? 22 : SQUAD_FRUSTUM_RADIUS;
+      inFrustum = isSquadInFrustum(center, cullRadius);
+    }
+    // The marker tracks survivors. Fallen members share their render group
+    // but can be far behind, still in view even when the squad is culled.
+    let showBodies = inFrustum;
+    if (!inFrustum && rec.useSkeletalRig) {
+      for (let i = 0; i < rec.motion.length; i++) {
+        const m = rec.motion[i];
+        if (m?.alive !== false || !rec.soldierSlots[i].visible) continue;
+        const point = this._fallenCenter ??= new THREE.Vector3();
+        if (isSquadInFrustum(point.set(m.wx, m.wy, m.wz))) {
+          showBodies = true;
+          break;
+        }
+      }
+    }
+    if (rec.bodyGroup) rec.bodyGroup.visible = showBodies;
+    rec._frustumCulled = !showBodies;
+    if (!dt) return;
     const root = rec.root.position;
-    const marching = rec.activePose === 'march';
-    const crawling = rec.activePose === 'prone' && rec.unitData.order === 'SNEAK' && rec.unitData.speed > .05;
-    const sprint = rec.unitData.pose === 'sprint';
-    const rigs = rec.useSkeletalRig && rec.soldierRigs?.length ? rec.soldierRigs : null;
     const u = rec.unitData;
+    const marching = rec.activePose === 'march';
+    const crawling = rec.activePose === 'prone' && u.order === 'SNEAK' && u.speed > .05;
+    const sprint = u.pose === 'sprint';
+    const rigs = rec.useSkeletalRig && rec.soldierRigs?.length ? rec.soldierRigs : null;
+    if (rigs && rec._lodStagger == null) {
+      rec._lodStagger = (this._nextSquadLodStagger = (this._nextSquadLodStagger || 0) + 1);
+    }
+    const camHeight = this.camHeight ?? null;
+    const rigParams = rigs ? (this._rigUpdateParams ??= {}) : null;
+    const deadParams = rigs ? (this._deadRigParams ??= { alive: false, dt: 0, camHeight: null, lodStagger: null }) : null;
     // Use the simulation's remaining cycle so slow motion and pause agree.
     // Remember its observed peak in case a casualty extended the cycle.
     let reloadProgress = 0;
@@ -5155,10 +5196,14 @@ export class BattleRenderer {
       const rig = rigs?.[i];
       if (rig && (rec.isDead || rec.unitData.soldiers?.[i]?.alive === false)) {
         if (m) placeFallenSoldier(slot, m, root);
-        updateSoldierRig(rig, { alive: false, dt });
+        if (rig._deadFrozen) continue;
+        deadParams.dt = dt;
+        deadParams.camHeight = camHeight;
+        deadParams.lodStagger = rec._lodStagger;
+        updateSoldierRig(rig, deadParams);
         continue;
       }
-      if (!slot.visible) continue;
+      if (!m || !slot.visible) continue;
       const dx = m.tx - m.x, dz = m.tz - m.z;
       const distance = Math.hypot(dx, dz);
       const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
@@ -5172,12 +5217,19 @@ export class BattleRenderer {
       m.z += dz * fraction;
       const wx = root.x + m.x, wz = root.z + m.z;
       const vx = wx - m.wx, vz = wz - m.wz;
-      const travel = Math.hypot(vx, vz);
       m.wx = wx;
       m.wz = wz;
       sumX += m.x;
       sumZ += m.z;
       count++;
+      // Keep slot tracking and one-shot transitions live, but let settled
+      // offscreen soldiers sleep even when a casualty remains on camera.
+      if (!inFrustum && !(rig && rig.mixer.time < m.poseUntil)) {
+        slot.position.set(m.x, (m.wy ?? root.y) - root.y, m.z);
+        if (m.firePulse > 0) m.firePulse = Math.max(0, m.firePulse - dt);
+        continue;
+      }
+      const travel = Math.hypot(vx, vz);
       const soldierCrawling = m.animStance === 'crawl' || crawling;
       const soldierMarching = m.animStance === 'walk' || m.animStance === 'sprint' || marching || boundingMove;
       // Filter the clip decision only. Feed the mixer exact displacement,
@@ -5230,9 +5282,24 @@ export class BattleRenderer {
           if (m.checkWeapon && m.afterBurst>0 && m.afterBurst<.72)
             weaponCheck = Math.sin(Math.PI*m.afterBurst/.72);
         }
-        updateSoldierRig(rig, { stance:covering ? 'crouch_aim' : stance, speed, firing, pinned, alive:true,
-          aimYaw, dt, travel, stepOffset:(i*.381966+m.seed)%1, reloadProgress, pieceKick:u.weaponRecoil, inBuilding:rec.inBuilding,
-          watchPhase:atStation ? m.watchPhase : null, lean, weaponCheck });
+        rigParams.stance = covering ? 'crouch_aim' : stance;
+        rigParams.speed = speed;
+        rigParams.firing = firing;
+        rigParams.pinned = pinned;
+        rigParams.alive = true;
+        rigParams.aimYaw = aimYaw;
+        rigParams.dt = dt;
+        rigParams.travel = travel;
+        rigParams.stepOffset = (i*.381966+m.seed)%1;
+        rigParams.reloadProgress = reloadProgress;
+        rigParams.pieceKick = u.weaponRecoil;
+        rigParams.inBuilding = rec.inBuilding;
+        rigParams.watchPhase = atStation ? m.watchPhase : null;
+        rigParams.lean = lean;
+        rigParams.weaponCheck = weaponCheck;
+        rigParams.camHeight = camHeight;
+        rigParams.lodStagger = rec._lodStagger;
+        updateSoldierRig(rig, rigParams);
         continue;
       }
       // Advance with visible travel, including the interpolated frames between
@@ -5257,10 +5324,9 @@ export class BattleRenderer {
     // Keep the squad marker on its surviving members.
     if (count) {
       const x = sumX / count, z = sumZ / count;
-      const y = rec.inBuilding ? root.y : getSurfaceY(root.x + x, root.z + z);
+      const y = !inFrustum || rec.inBuilding ? root.y : getSurfaceY(root.x + x, root.z + z);
       rec.displayCenter.set(root.x + x, y, root.z + z);
-
-    }
+    } else if (!inFrustum) rec.displayCenter.copy(root);
   }
 
   // ============================================================================
@@ -8348,7 +8414,7 @@ export class BattleRenderer {
       else if (dt > 0) this._advanceInfantryAnchor(rec, dt);
       rec.visualHullYaw = lerpAngle(rec.visualHullYaw, rec.targetHullYaw, unitLerp);
       rec.visualTurretYaw = lerpAngle(rec.visualTurretYaw, rec.targetTurretYaw, turretLerp);
-      if (!rec.isVehicle && dt > 0) this._animateFormation(rec, dt);
+      if (!rec.isVehicle) this._animateFormation(rec, dt);
 
       if (rec.isVehicle) {
         rec.bodyGroup.rotation.y = rec.visualHullYaw;
