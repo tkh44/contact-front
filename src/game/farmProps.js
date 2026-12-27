@@ -195,13 +195,54 @@ export function addFarmProps(THREE, worldGroup, map) {
         1.12 * cos(a), .09, 1.52, .108, -.57, a);
     }
   });
-  model('windrow', p => {
-    for (let i = 0; i < 10; i++) {
-      const h = .15 + random() * .17;
-      p(taper, i % 3 ? 0xb79958 : 0xc5a464, (random() - .5) * .21,
-        h * .34, i * .86 - 3.87, .97 + random() * .58, h, 1.64);
+  // One continuous ridge per run. Ten uneven cross sections keep the
+  // placement seed stable, with the same three random draws per section.
+  {
+    const positions = [], colors = [], indices = [];
+    const ribs = 8;
+    for (let i=0; i<=11; i++) {
+      const t = i/11, taper = Math.min(1, t*4.5, (1-t)*4.5);
+      const height = taper ? .24+.15*random() : 0;
+      const drift = taper ? .2*(random()-.5) : 0;
+      const width = taper ? .48+.24*random() : .09;
+      for (let j=0; j<=ribs; j++) {
+        const u = 2*j/ribs-1, edge = Math.abs(u);
+        const straw = sin(i*6.84+j*15.33);
+        const x = drift + u*width*(.23+.77*taper) + .052*straw;
+        const y = height*taper*(1-edge**1.6)*(.92+.13*straw) - .069*edge;
+        positions.push(x,y,(t-.5)*9.17+.09*sin(5*i+j*1.7));
+        paint.setHex(j%3 ? 0xaf8b52 : 0xc8a363).multiplyScalar(.99-.46*edge+.13*straw);
+        colors.push(paint.r,paint.g,paint.b);
+        if (i && j) {
+          const a = i*(ribs+1)+j;
+          indices.push(a-ribs-2,a-1,a,a-ribs-2,a,a-ribs-1);
+        }
+      }
     }
-  });
+    // Short wisps follow the slope of each facet. Stagger their roots so
+    // highlights break across the ridge instead of tracing the entire seam.
+    const faces = indices.length;
+    for (let k=0;k<faces;k+=3) {
+      const a = indices[k]*3, b = indices[k+1]*3, c = indices[k+2]*3;
+      const n = positions.length/3;
+      const f = .23+.11*sin(k*14.2);
+      for (const [u,v] of [[f,.07],[f,.29],[.82,.11]]) {
+        for (let axis=0;axis<3;axis++) {
+          const h = axis===1 ? .015+.04*u : 0;
+          positions.push((1-u-v)*positions[a+axis]+u*positions[b+axis]+v*positions[c+axis]+h);
+        }
+        paint.setHex(k%5<2 ? 0x896436 : 0xc7a668);
+        colors.push(paint.r,paint.g,paint.b);
+      }
+      indices.push(n,n+2,n+1);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    models.set('windrow',{geometry,instances:[]});
+  }
 
   function wheels(p, z, spacing, color) {
     p(cube, iron, 0, .48, z, spacing * 2, .16, .14);

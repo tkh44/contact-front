@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP = 'axle';
 require('./runSimCli.js');
 
-const { westRoute, eastRoute } = require('./axleData.js');
+const { westRoute, eastRoute, roads } = require('./axleData.js');
 const { createInitialMapObjects, getElevationAt, getTerrainTypeAt, CROSSINGS } = require('./mapData.js');
-const { isInsideBuilding } = require('./buildingFootprint.js');
+const { isInsideBuilding, segmentIntersectsBox2D } = require('./buildingFootprint.js');
 const { EARTHWORKS, earthworkAt, earthworkSpots, excavation } = require('./earthworks.js');
 const { objectiveSites } = require('./objectiveDefense.js');
 
@@ -56,5 +56,13 @@ test('the convoy has usable roadside cover and the ruins respect initial damage'
     assert.ok(sites.some(s=>s.kind==='trench'),vl.name);
     assert.ok(sites.filter(s=>s.kind==='building').length>=2,vl.name);
     assert.ok(!ruins.some(b=>sites.some(s=>s.buildingId===b.id)));
+  }
+});
+
+test('Broken Axle buildings clear the full width of every link, including the lateral cobbled lane', () => {
+  const { buildings } = createInitialMapObjects();
+  for (const {x1,z1,x2,z2,halfWidth} of roads) for (const b of buildings) {
+    assert.ok(!segmentIntersectsBox2D(x1,z1,x2,z2,b,halfWidth),
+      b.name+' occupies road from '+[x1,z1]+' to '+[x2,z2]);
   }
 });
