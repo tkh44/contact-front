@@ -63,6 +63,8 @@ import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './cre
 import { contactAssaultPreview } from './operationsMap.js';
 import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
+import { createFrameUbo } from './frameUbo.js';
+import { TreeImpostorSystem } from './treeImpostors.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
@@ -71,8 +73,6 @@ import {
 import {
   batchStaticProps, freezeStaticMatrices, prepareCanopyMeshes, setCanopyFade, precompileSceneAsync
 } from './renderBatching.js';
-import { createFrameUbo } from './frameUbo.js';
-import { TreeImpostorSystem } from './treeImpostors.js';
 
 const hasRiver = !isOrchard && !isAxle;
 const hasSiverskRiver = hasRiver && !isLaurelGate;
