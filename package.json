@@ -15,7 +15,8 @@
     "cf:deploy": "cf deploy",
     "test:laurel": "node scripts/laurel_balance.cjs",
     "test:controller": "node scripts/controller_smoke.cjs && node scripts/controller_smoke.cjs --orchard && node scripts/controller_smoke.cjs --axle && node scripts/controller_smoke.cjs --laurelgate",
-    "test": "node --test src/game/*.test.cjs && node src/game/runSimCli.js 5"
+    "test": "node --test src/game/*.test.cjs && node src/game/runSimCli.js 5",
+    "audit:art": "node scripts/art/audit.cjs"
   },
   "keywords": [],
   "type": "commonjs",

@@ -1112,6 +1112,30 @@ export class BattleRenderer {
     const channels = { asphalt: 0, cobblestone: 1, mud_road: 2, trail: 2 };
     const segments = [...MapData.ROAD_SEGMENTS];
     if (isLaurelGate) segments.push(...MapData.RIDGE_TRAILS, ...wornTracks);
+    // Paving gives way to compacted soil at the farm entrances. These
+    // ruts are surface wear only, with no speed bonus beyond the hardtop.
+    if (hasSiverskRiver || isOrchard) {
+      const track = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
+      if (hasSiverskRiver) {
+        track(438,165,454,166,6.4);
+        track(453,166,465,169,4.6);
+        track(465,169,482,170,3.7);
+        track(453,165,456,153,3.3);
+        track(456,153,452,148,2.7);
+      } else {
+        for (const side of [-1,1]) {
+          const lane = (x,z,u,v,w) => track(side*x,side*z,side*u,side*v,w);
+          for (const end of [-205,205]) {
+            const dir = Math.sign(end);
+            lane(237,end,249,end,6.3);
+            lane(248,end,258,end-4*dir,4.3);
+            lane(258,end-4*dir,260,end-13*dir,3.7);
+            lane(260,end-13*dir,255,end-18*dir,3.2);
+            lane(255,end-18*dir,240,end-19*dir,2.6);
+          }
+        }
+      }
+    }
     if (hasSiverskRiver) {
       // Worn entrances in the gaps left by settlement paving. These are
       // visual tracks only and never change the simulation's road network.
@@ -3041,7 +3065,7 @@ export class BattleRenderer {
       const x = -110 + rand() * 265;
       const z = -146 + rand() * 18;
       const terr = getTerrainKind(x, z);
-      if (terr === 'asphalt' || terr === 'water' || terr === 'bridge' || terr === 'trail') continue;
+      if (terr === 'asphalt' || terr === 'water' || terr === 'bridge' || terr === 'trail' || terr === 'mud_road') continue;
       const sc = 0.75 + rand() ** 1.7 * 1.85;
       boulders.push({ x, y: getGroundY(x, z) + sc * 0.2, z, sx: sc * 1.25, sy: sc * 0.65, sz: sc * 0.95, yaw: rand() * Math.PI * 2, tone: 1 });
     }

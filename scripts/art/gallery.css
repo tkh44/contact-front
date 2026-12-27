@@ -1,0 +1,22 @@
+* { box-sizing:border-box }
+body { margin:0; color:oklch(94% .01 95); background:oklch(18% .013 195); font:1rem/1.5 system-ui,sans-serif }
+main { --gap:clamp(1rem,3vw,3rem); display:grid; grid-template-columns: minmax(var(--gap),1fr) minmax(0,94rem) minmax(var(--gap),1fr); gap:var(--gap) 0; padding-block:var(--gap) }
+main>* { grid-column:2; min-inline-size:0 }
+h1,h2,p { margin:0; text-wrap:pretty }
+h1 { font-size:clamp(2.5rem,6vw,5rem); letter-spacing:-.05em; line-height:1.12 }
+h2 { font-size:clamp(1.35rem,3vw,2rem); letter-spacing:-.025em }
+section,header,article { display:grid; align-content:start; gap:.75rem; overflow-wrap:anywhere }
+section { padding-block-start:1.5rem; border-block-start:1px solid oklch(40% .02 190) }
+p { max-inline-size:85ch }
+nav { display:flex; flex-wrap:wrap; gap:0 1rem }
+nav a { display:grid; min-block-size:44px; align-items:center }
+a { color:oklch(85% .135 79); text-underline-offset:.25em }
+@media (hover:hover) and (pointer:fine) { a:hover { color:oklch(97% .03 80) } }
+a:focus-visible { outline:3px solid currentColor; outline-offset:3px }
+a:active { opacity:.75 }
+div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap:1.75rem 1rem }
+article { gap:.45rem }
+article a,small { font: .875rem/1.5 ui-monospace,monospace; font-variant-numeric:tabular-nums }
+small { color:oklch(80% .026 186) }
+img { display:block; inline-size:100%; block-size:auto; margin-block-end:.75rem }
+.check { color:oklch(82% .064 164) }
