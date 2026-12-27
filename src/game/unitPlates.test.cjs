@@ -285,6 +285,34 @@ const vehicle = {id:'orelia_01',faction:'orelia',isVehicle:true,modelKey:'ifv',
 const rifles = {id:'orelia_02',faction:'orelia',modelKey:'infantry',carrierId:vehicle.id,
   aliveCount:7,maxCount:8,moraleState:'Stable'};
 
+test('the overhead plate leaves room beyond a prone soldier’s hips for both boots', async () => {
+  const view = await projectedView(27, true);
+  const rec = addPlateRecord(view,{...rifles,carrierId:null});
+  rec.activePose = 'prone';
+  rec.soldierSlots = [{visible:true,position:{x:0,y:0,z:-1.7}}];
+  paintPlates(view);
+  const boots = view.worldToScreen(0,2,-3.05);
+  const {x,y,w,h} = view._plateHits[0];
+  assert.ok(x > boots.x || x+w < boots.x || y > boots.y+4 || y+h < boots.y-4);
+});
+
+test('a spotted command plate clears the drone and stays fixed through its orbit', async () => {
+  const view = await projectedView(95);
+  const officer = addPlateRecord(view,{id:'severia_1', faction:'severia',modelKey:'officer_drone',
+    spottedByOrelia:true,aliveCount:4,maxCount:4,moraleState:'Stable'});
+  officer.droneObj = {position:{x:1.1,y:6,z:-1.1}};
+  paintPlates(view);
+  const {x,y,w,h} = view._plateHits[0];
+  const airframe = view.worldToScreen(1.1,8,-1.1);
+  assert.ok(y + h < airframe.y - 8);
+  officer.droneObj.position = {x:-1.1,y:5,z:1.1};
+  paintPlates(view);
+  assert.deepEqual([view._plateHits[0].x,view._plateHits[0].y,view._plateHits[0].w,view._plateHits[0].h],[x,y,w,h]);
+  officer.unitData.spottedByOrelia=false;
+  paintPlates(view);
+  assert.equal(view._plateHits.length,0);
+});
+
 test('overview cards shrink the painted area while preserving callsigns, sides and padded click targets', async () => {
   for (const overhead of [false,true]) {
     const view = await projectedView(420,overhead);

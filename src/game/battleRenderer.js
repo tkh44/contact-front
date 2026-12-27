@@ -4187,6 +4187,23 @@ export class BattleRenderer {
     const selRing = makeBase(isVehicle ? .937 : .755, 1, pal.primaryHex, 4);
     const outerSelRing = makeBase(isVehicle ? .90 : .58, isVehicle ? 1.034 : 1.145, 0x131814, 3);
     const selRingMat = selRing.material;
+    // Prone members share the standing squad's two instanced draws. On the
+    // elongated bases, taper the ends away from boots and rifle barrels.
+    if (!isVehicle) for (const ring of [selRing, outerSelRing]) {
+      ring.material.onBeforeCompile = shader => {
+        shader.vertexShader = 'varying float flank;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          flank = 1.0;
+          if (length(instanceMatrix[2].xyz) > 1.4 * length(instanceMatrix[0].xyz)) {
+            vec2 axis = normalize(position.xz);
+            flank = abs(axis.x);
+            transformed.xz = mix(position.xz, 0.89 * axis, 0.42);
+          }
+        `);
+        shader.fragmentShader = 'varying float flank;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',
+          'diffuseColor.a *= smoothstep(0.46, 0.77, flank);\n#include <opaque_fragment>');
+      };
+    }
     // Ground the silhouettes even when the distant shadow cascade has
     // less than one texel per boot. The mesh stays aligned with the slope.
     const contactShadow = makeBase(0, 1, 0x151914, 2);
@@ -4282,7 +4299,10 @@ export class BattleRenderer {
       placeCrewWeapon(rec.piece,rec,scale,getSurfaceY,dt);
     }
     if (!vehicle && rec.droneObj) {
-      rec.droneObj.scale.setScalar(scale);
+      // Keep the airframe distinct above the helmets as the rotors approach
+      // pixel size. The parent squad still owns fog and carrier visibility.
+      const airframe = preview ? 1 : 1 + .42 * THREE.MathUtils.smoothstep(height, 32, 195);
+      rec.droneObj.scale.setScalar(scale * airframe);
       rec.droneObj.position.y = (2.85 + Math.sin((this._elapsed || 0) * 2.6) * .22) * scale;
     }
 
@@ -4427,8 +4447,9 @@ export class BattleRenderer {
         const soldier = slots[i];
         const rig = rigs?.[i];
         const fallen = Boolean(rig && soldiers?.[i]?.alive === false);
-        const prone = fallen || activeProne || rig?.currentClip === 'crawl' || rig?.currentClip === 'death';
-        const flags = (soldier.visible ? 1 : 0) | (fallen ? 2 : 0) | (prone ? 4 : 0);
+        const crawling = rig ? rig.currentClip === 'crawl' : activeProne;
+        const prone = fallen || activeProne || crawling || rig?.currentClip === 'death';
+        const flags = (soldier.visible ? 1 : 0) | (fallen ? 2 : 0) | (prone ? 4 : 0) | (crawling ? 8 : 0);
         const off = i * 5;
         if (
           slotBuf[off + 4] !== flags ||
@@ -4456,8 +4477,9 @@ export class BattleRenderer {
       const soldier = slots[i];
       const rig = rigs?.[i];
       const fallen = Boolean(rig && soldiers?.[i]?.alive === false);
-      const prone = fallen || activeProne || rig?.currentClip === 'crawl' || rig?.currentClip === 'death';
-      const flags = (soldier.visible ? 1 : 0) | (fallen ? 2 : 0) | (prone ? 4 : 0);
+      const crawling = rig ? rig.currentClip === 'crawl' : activeProne;
+      const prone = fallen || activeProne || crawling || rig?.currentClip === 'death';
+      const flags = (soldier.visible ? 1 : 0) | (fallen ? 2 : 0) | (prone ? 4 : 0) | (crawling ? 8 : 0);
       const off = i * 5;
       slotBuf[off] = soldier.position.x;
       slotBuf[off + 1] = soldier.position.y;
@@ -4473,7 +4495,12 @@ export class BattleRenderer {
       marker.updateMatrix();
       rec.contactShadow.setMatrixAt(shadowCount++, marker.matrix);
       if (!visible || fallen) continue;
-      marker.scale.setScalar(scale * radius);
+      if (crawling) {
+        // A prone rifleman's feet extend farther behind the hips than the
+        // head extends forward. Keep both outlines on the same local axis.
+        marker.translateZ(-.13 * scale);
+        marker.scale.set((radius + .075) * scale, 1, (active ? .93 : .81) * scale);
+      } else marker.scale.setScalar(scale * radius);
       marker.updateMatrix();
       rec.outerSelRing.setMatrixAt(ringCount, marker.matrix);
       marker.matrix.elements[13] += .009;
@@ -4737,6 +4764,28 @@ export class BattleRenderer {
     return this._privateModel(g);
   }
 
+  _fieldDrone(faction) {
+    const template = this._soldierTemplates.get(faction + '_drone');
+    if (!template) return this._buildProceduralDrone(faction);
+    const drone = template.clone();
+    if (!drone.geometry?.attributes.color) return drone;
+
+    // Pale spars and a recognition band above the camera housing retain
+    // the dark rotor silhouette. Keep the original textures and one draw.
+    drone.geometry = template.geometry.clone();
+    drone.material = template.material.clone();
+    const { position, color } = drone.geometry.attributes;
+    const trim = new THREE.Color(factionPalette(faction).primaryHex);
+    const ivory = new THREE.Color(0xf7efd2);
+    for (let i = 0; i < position.count; i++) {
+      const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
+      if (y < -.012 || y > .078) continue;
+      const paint = x > .13 && x < .34 ? ivory : x < .115 && z > -.08 && z < .10 ? trim : null;
+      if (paint) color.setXYZ(i, paint.r, paint.g, paint.b);
+    }
+    return this._privateModel(drone);
+  }
+
   _buildProceduralDrone(faction) {
     const pal = factionPalette(faction);
     const g = new THREE.Group();
@@ -4846,8 +4895,7 @@ export class BattleRenderer {
       }
 
       if (rec.modelKey === 'officer_drone') {
-        const template = this._soldierTemplates.get(rec.faction + '_drone');
-        const drone = template ? template.clone() : this._buildProceduralDrone(rec.faction);
+        const drone = this._fieldDrone(rec.faction);
         drone.position.set(0, 2.8, 0);
         rec.bodyGroup.add(drone);
         rec.droneObj = drone;
