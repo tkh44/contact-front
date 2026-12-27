@@ -355,13 +355,17 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const point = view.worldToScreen(p.x,p.y+1,p.z);
     if (!point.visible || point.x < -6 || point.x > w+6 || point.y < -6 || point.y > h+6) continue;
     // Keep the marker off helmets and roof weapons in close inspection.
-    const radius = clamp(scale * (u.isVehicle ? 5.2 : 3.5),13,86) +
+    // Reserve the full hover path, so the HQ plate stays still as the drone bobs.
+    const radius = clamp(scale * (u.isVehicle ? 5.2 : rec.droneObj ? 7 : 3.5),13,rec.droneObj ? 120 : 86) +
       close * h * (u.isVehicle ? .16 : .128);
     let left=point.x-radius, right=point.x+radius, top=point.y-radius, bottom=point.y+radius;
     // One rectangle per squad even for two spread-out rifle elements.
     // At overview the minimum protected radius already covers the models.
     if (!u.isVehicle && view.camHeight<175 && rec.soldierSlots) {
-      const root=rec.root.position, pad=clamp(scale,6,16);
+      // A prone body extends about a metre either side of its slot, before
+      // applying the tactical size boost. Clear the boots as well as the hips.
+      const root=rec.root.position;
+      const pad=rec.activePose==='prone' ? clamp(2.1*scale,8,88) : clamp(scale,6,16);
       for (const slot of rec.soldierSlots) {
         if (!slot.visible) continue;
         const s=slot.position;

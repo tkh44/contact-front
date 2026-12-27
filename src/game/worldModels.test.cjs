@@ -221,6 +221,72 @@ test('tactical scale changes smoothly and never rescales formation spacing', asy
   assert.equal(rec.outerSelRing.visible, false);
 });
 
+test('prone arcs follow the individual crawl clip and yaw through mixed stance changes', async () => {
+  const {Matrix4,Vector3} = await import('three');
+  const view = await rendererWithTroops();
+  const state = createGameState({oreliaLoadout:['otf_rifle'], autoStartBattle:true});
+  view.camHeight = 95;
+  view._syncUnits(state);
+  const rec = view._unitRecords.get(state.units[0].id);
+  rec.activePose = 'prone';
+  rec.soldierSlots[0].rotation.y = Math.PI/2;
+  rec.soldierRigs[0].currentClip = 'pinned_duck';
+  const base = (i,ring=rec.selRing) => {
+    const m = new Matrix4();
+    ring.getMatrixAt(i,m);
+    return {p:new Vector3().setFromMatrixPosition(m), scale:new Vector3().setFromMatrixScale(m)};
+  };
+  view._updateUnitReadability(rec);
+  const standing = base(0), neighbor = base(1);
+  assert.equal(standing.scale.x, standing.scale.z);
+  rec.soldierRigs[0].currentClip = 'crawl';
+  view._updateUnitReadability(rec);
+  const prone = base(0);
+  assert.ok(prone.scale.z > 1.4 * prone.scale.x);
+  assert.ok(prone.p.x < standing.p.x);
+  assert.equal(prone.p.z, standing.p.z);
+  assert.deepEqual(prone.scale, base(0, rec.outerSelRing).scale);
+  assert.deepEqual(neighbor, base(1));
+  const version = rec.selRing.instanceMatrix.version;
+  view._updateUnitReadability(rec);
+  assert.equal(rec.selRing.instanceMatrix.version, version);
+  rec.soldierRigs[0].currentClip = 'idle';
+  view._updateUnitReadability(rec);
+  assert.deepEqual(base(0), standing);
+});
+
+test('drone markings stay on the visible command model and leave the pooled kit unchanged', async () => {
+  const view = await rendererWithTroops();
+  const state = createGameState({oreliaLoadout:['otf_command'],severiaLoadout:['sga_command'],autoStartBattle:true});
+  const enemy = state.units.find(u=>u.faction==='severia');
+  const template = view._soldierTemplates.get('severia_drone');
+  const original = template.geometry.attributes.color.array.slice();
+  enemy.spottedByOrelia = true;
+  view._syncUnits(state);
+  const rec = view._unitRecords.get(enemy.id);
+  const drone = rec.droneObj;
+  assert.equal(drone.parent,rec.bodyGroup);
+  assert.notEqual(drone.geometry,template.geometry);
+  assert.notDeepEqual(drone.geometry.attributes.color.array,original);
+  assert.deepEqual(template.geometry.attributes.color.array,original);
+  assert.equal(drone.material.map,template.material.map);
+  assert.equal(drone.material.depthTest,true);
+  view.camHeight = 22;
+  view._updateUnitReadability(rec);
+  assert.equal(drone.scale.x,rec.soldierSlots[0].scale.x);
+  view.camHeight = 230;
+  view._updateUnitReadability(rec);
+  assert.ok(drone.scale.x > rec.soldierSlots[0].scale.x);
+  enemy.spottedByOrelia = false;
+  view._syncUnits(state);
+  assert.equal(rec.root.visible,false);
+  let disposed = 0;
+  drone.geometry.addEventListener('dispose',()=>disposed++);
+  template.geometry.addEventListener('dispose',()=>assert.fail('shared drone disposed'));
+  view._syncUnits({...state,units:[]});
+  assert.equal(disposed,1);
+});
+
 test('specialist kit follows its role on both factions and never leaks into the pooled model', async () => {
   const { fitSpecialistKit } = require('./worldModels.js');
   const { Group } = await import('three');
