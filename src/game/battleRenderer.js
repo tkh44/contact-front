@@ -1,7 +1,7 @@
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { buildSiverskCrossings, buildTrestleFallback } from './siverskCrossings.js';
 import { buildLaurelCamp } from './laurelCamp.js';
-import { buildRoadSpan } from './laurelBridges.js';
+import { buildRoadSpan, buildFootbridge } from './laurelBridges.js';
 import { buildAppleRows } from './laurelOrchard.js';
 import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
 import { buildLaurelTown, wornTracks } from './laurelTown.js';
@@ -2065,7 +2065,6 @@ export class BattleRenderer {
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a746b, roughness: 0.90, metalness: 0.04 });
     const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x575652, roughness: 0.92, metalness: 0.05 });
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x3a3e44, roughness: 0.86, metalness: 0.06 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x353b40, roughness: 0.56, metalness: 0.62 });
     const timberMat = new THREE.MeshStandardMaterial({ color: 0x624d38, roughness: 0.88, metalness: 0.04 });
 
     for (const c of crossings) {
@@ -2119,60 +2118,7 @@ export class BattleRenderer {
       } else if (c.kind === 'bridge') {
         buildRoadSpan(grp, c);
       } else if (c.footOnly) {
-        // C4 West Prong Steel Truss Arch Footbridge (infantry-only)
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.26, c.width - 0.5), timberMat);
-        deck.position.set(0, c.deckY - 0.13, 0);
-        deck.castShadow = deck.receiveShadow = true;
-        deck.name = 'bridge-deck';
-        grp.add(deck);
-
-        const segs = 10;
-        const span = c.length - 3.0;
-        const archRise = 3.5;
-        for (const sz of [-(c.width * 0.5 - 0.22), c.width * 0.5 - 0.22]) {
-          // Bottom guardrail chord
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(c.length, 0.14, 0.14), steelMat);
-          rail.position.set(0, c.deckY + 1.05, sz);
-          rail.castShadow = true;
-          grp.add(rail);
-          // Parabolic steel arch rib + vertical hangers
-          for (let i = 0; i < segs; i++) {
-            const t0 = i / segs - 0.5;
-            const t1 = (i + 1) / segs - 0.5;
-            const x0 = t0 * span, x1 = t1 * span;
-            const y0 = c.deckY + archRise * (1 - 4 * t0 * t0);
-            const y1 = c.deckY + archRise * (1 - 4 * t1 * t1);
-            const dx = x1 - x0, dy = y1 - y0;
-            const segLen = Math.hypot(dx, dy);
-            const rib = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.08, 0.24, 0.22), steelMat);
-            rib.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, sz);
-            rib.rotation.z = Math.atan2(dy, dx);
-            rib.castShadow = true;
-            grp.add(rib);
-            if (i > 0) {
-              const hH = Math.max(1.05, y0 - c.deckY);
-              const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.12, hH, 0.12), steelMat);
-              hanger.position.set(x0, c.deckY + hH * 0.5, sz);
-              hanger.castShadow = true;
-              grp.add(hanger);
-            }
-          }
-        }
-        // Overhead arch cross-struts
-        for (const t of [-0.25, 0, 0.25]) {
-          const yTop = c.deckY + archRise * (1 - 4 * t * t);
-          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, c.width - 0.3), steelMat);
-          strut.position.set(t * span, yTop, 0);
-          strut.castShadow = true;
-          grp.add(strut);
-        }
-        // Stacked river-cobble abutments
-        for (const ax of [-c.halfLength + 1.2, c.halfLength - 1.2]) {
-          const abut = new THREE.Mesh(new THREE.BoxGeometry(2.8, c.deckY + 1.0, c.width + 0.6), stoneMat);
-          abut.position.set(ax, (c.deckY - 1.0) * 0.5, 0);
-          abut.castShadow = abut.receiveShadow = true;
-          grp.add(abut);
-        }
+        buildFootbridge(grp, c);
       } else {
         // C5 Gorge Boulder Shoal Ford (stepping river boulders + gravel shoal + bank guide posts)
         const rockGeo = new THREE.IcosahedronGeometry(1, 2);

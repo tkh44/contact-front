@@ -337,31 +337,36 @@ export function buildLaurelTown(parent, getSurfaceY) {
   merchant('town_outfitter_e2',-2.9,6.9,0x976435,['Gateway','FLY SHOP','#244748','#87351e']);
   merchant('town_river_inn',4.2,6.4,0x4c685d,['West Prong','RIVER INN','#724332','#2e4945']);
 
-  // C4 abutments end 20 cm beyond the timber deck. Keep the entire walk
-  // clear, with stone cheeks returning along the contour on either bank.
+  // C4. Stone aprons start flush with the planks. Match the two trail
+  // grades and tie both river walls back into the bridge railings.
   const bridge = crossings.find(c => c.footOnly);
   const bank = frame(bridge.x,bridge.z,bridge.yaw);
   for (const sign of [-1,1]) {
-    const abut = bridge.halfLength+.2, deck = bridge.deckY;
+    const abut = bridge.halfLength, deck = bridge.deckY;
     const at = (u,h,v) => bank(sign*u,h,v);
     const landing = sign < 0 ? 18.55 : 17.35;
     const length = (landing-abut)/4;
     for (let i=0; i<4; i++) {
       const u = abut+length*(i+.5);
       const top = deck+.025+Math.max(0,ground(at(landing,0,0))-deck)*i/4;
-      box(at(u,top-.65,0),length+.01,1.19,4.28,0x71685c,bridge.yaw);
-      box(at(u,top-.065,0),length-.016,.13,4.38,pick(slate),bridge.yaw);
+      box(at(u,top-.65,0),length+.01,1.16,bridge.width,0x71685c,bridge.yaw);
+      const n = 4+i%2, d = bridge.width/n, tint = Math.floor(random()*slate.length);
+      for (let j=0; j<n; j++) {
+        box(at(u,top-.065,(j+.5-n/2)*d),length-.016,.13,d-.018,slate[(j*2+tint)%slate.length],bridge.yaw);
+      }
     }
     for (const side of [-1,1]) {
       const rail = side*(bridge.halfWidth-.22);
-      for (const u of [15,landing]) {
-        box(at(u,deck+.55,rail),.15,1.13,.15,iron,bridge.yaw);
-        box(at(u,deck+1.14,rail),.2,.09,.2,0x7c6850,bridge.yaw);
+      const corner = 17.25;
+      box(at((abut+corner)/2,deck+.06,rail),corner-abut,.15,.32,0x817868,bridge.yaw);
+      for (const h of [.33,.68,1.06]) {
+        beam(at(abut,deck+h,rail),at(corner,deck+h,rail),h===1.06 ? .125 : .065,h===1.06 ? 0xbb8553 : iron);
       }
-      for (const h of [.53,1.05]) beam(at(15,deck+h,rail),at(landing,deck+h,rail),.09,iron);
+      box(at(corner,deck+.44,rail),.64,1.32,.63,0x746f69,bridge.yaw);
+      box(at(corner,deck+1.16,rail),.75,.16,.74,0xa99d87,bridge.yaw);
 
       const run = sign < 0 ? (side > 0 ? 33 : 24) : (side > 0 ? 18 : 13);
-      const wall = (v,h=0) => at(17.25,h,side*v);
+      const wall = (v,h=0) => at(corner,h,side*v);
       // Stagger the courses, vary the stone faces and tuck the footing
       // into the river slope. Gaps lead to short flights of fishing steps.
       const gap = sign < 0 ? 11 : 8;
@@ -388,11 +393,22 @@ export function buildLaurelTown(parent, getSurfaceY) {
           const p = wall(v,y+.69);
           box(wall(v,y+.31),.105,.78,.105,iron,bridge.yaw);
           box(wall(v,y+.03),.22,.08,.22,0x55483a,bridge.yaw);
-          if (prev && !(i===count-1 && count>4)) {
+          if (prev) {
             beam(prev,p,.095,iron);
             beam(prev.clone().addScaledVector(up,-.33),p.clone().addScaledVector(up,-.33),.06,iron);
           }
           prev = p;
+        }
+      }
+      // Guide each flight down toward the water, returning the rails onto
+      // the end posts so the openings read as stairs from above.
+      for (const edge of [gap-.14,gap+2.69]) {
+        const v = side*edge;
+        const foot = at(15.09,0,v);
+        const base = ground(foot)+.14;
+        box(at(15.09,base+.37,v),.11,.91,.11,iron,bridge.yaw);
+        for (const h of [.36,.69]) {
+          beam(wall(edge,ground(wall(edge))+.43+h),at(15.09,base+h,v),h===.69 ? .095 : .06,iron);
         }
       }
       for (let i=0; i<8; i++) {
