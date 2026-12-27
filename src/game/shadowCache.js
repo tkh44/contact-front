@@ -202,6 +202,15 @@ export function computeStaticSignature(sources) {
   return h >>> 0;
 }
 
+function isEffectivelyVisible(obj) {
+  let cur = obj;
+  while (cur) {
+    if (cur.visible === false) return false;
+    cur = cur.parent || null;
+  }
+  return true;
+}
+
 export class StaticShadowCache {
   constructor(options = {}) {
     this.renderer = options.renderer || null;
@@ -210,6 +219,7 @@ export class StaticShadowCache {
     this.dynamicGroups = (options.dynamicGroups || []).filter(Boolean);
     this.getCameraState = typeof options.getCameraState === 'function' ? options.getCameraState : null;
     this.getStaticSources = typeof options.getStaticSources === 'function' ? options.getStaticSources : null;
+    this.getDynamicSubtrees = typeof options.getDynamicSubtrees === 'function' ? options.getDynamicSubtrees : null;
 
     this.padFactor = options.padFactor ?? DEFAULT_PAD_FACTOR;
     this.zoomThreshold = options.zoomThreshold ?? DEFAULT_ZOOM_THRESHOLD;
@@ -246,9 +256,11 @@ export class StaticShadowCache {
       misses: 0,
       blits: 0,
       invalidations: 0,
-      fallbacks: 0
+      fallbacks: 0,
+      rehooks: 0
     };
 
+    this._hookedShadowMap = null;
     this._origShadowRender = null;
     this._onContextLost = null;
     this._onContextRestored = null;
@@ -258,10 +270,20 @@ export class StaticShadowCache {
     }
   }
 
+  _hookShadowMap() {
+    const sm = this.renderer?.shadowMap;
+    if (!sm || typeof sm.render !== 'function') return false;
+    if (this._hookedShadowMap === sm) return true;
+    const wasHooked = this._hookedShadowMap !== null;
+    this._hookedShadowMap = sm;
+    this._origShadowRender = sm.render;
+    sm.render = (lights, scene, camera) => this._renderShadowMap(lights, scene, camera);
+    if (wasHooked) this._stats.rehooks++;
+    return true;
+  }
+
   _attach() {
-    const shadowMap = this.renderer.shadowMap;
-    this._origShadowRender = shadowMap.render;
-    shadowMap.render = (lights, scene, camera) => this._renderShadowMap(lights, scene, camera);
+    this._hookShadowMap();
 
     const dom = this.renderer.domElement;
     if (dom && typeof dom.addEventListener === 'function') {
@@ -272,6 +294,14 @@ export class StaticShadowCache {
         this._staticSignature = null;
         this._lastMissReason = 'context-lost';
         this._releaseGlResources(true);
+        // Ensure Three.js onContextRestore copies safe update flags onto the fresh WebGLShadowMap.
+        if (this.renderer?.shadowMap) {
+          this.renderer.shadowMap.autoUpdate = true;
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+        if (this.sun?.shadow) {
+          this.sun.shadow.needsUpdate = true;
+        }
       };
       this._onContextRestored = () => {
         this._contextLost = false;
@@ -280,8 +310,22 @@ export class StaticShadowCache {
         this._blitVerified = false;
         this._staticSignature = null;
         this._lastMissReason = 'context-restored';
-        if (this._supported && !this._disposed) {
+        if (this._disposed) return;
+        this._supported = isWebGL2BlitSupported(this.renderer) && Boolean(this.sun?.shadow);
+        if (this._supported) {
           this._disabled = false;
+          // Three.js initGLContext() replaces renderer.shadowMap with a new WebGLShadowMap instance.
+          this._hookShadowMap();
+          if (this.renderer?.shadowMap) {
+            this.renderer.shadowMap.needsUpdate = true;
+          }
+          if (this.sun?.shadow) {
+            this.sun.shadow.needsUpdate = true;
+          }
+        } else if (this.renderer?.shadowMap) {
+          this._disabled = true;
+          this.renderer.shadowMap.autoUpdate = true;
+          this.renderer.shadowMap.needsUpdate = true;
         }
       };
       dom.addEventListener('webglcontextlost', this._onContextLost, false);
@@ -324,6 +368,7 @@ export class StaticShadowCache {
       blits: this._stats.blits,
       invalidations: this._stats.invalidations,
       fallbacks: this._stats.fallbacks,
+      rehooks: this._stats.rehooks,
       lastMissReason: this._lastMissReason,
       cachedSpan: this._cachedSpan,
       cachedViewSpan: this._cachedViewSpan,
@@ -342,6 +387,17 @@ export class StaticShadowCache {
   // Returns true when handled by the cache, or false to fall back to standard tight frustum.
   updateFrustum(camTarget, camHeight, sunDir, mapSize) {
     if (!this.isActive() || !this.sun || !camTarget || !sunDir) return false;
+    // Defense-in-depth: if Three.js replaced renderer.shadowMap (e.g. context restore in any listener order),
+    // re-hook the fresh instance once and force a clean static re-bake.
+    if (this.renderer?.shadowMap && this.renderer.shadowMap !== this._hookedShadowMap) {
+      this._hookShadowMap();
+      this._valid = false;
+      this._trackedShadowMap = null;
+      this._blitVerified = false;
+      this._lastMissReason = 'shadowmap-replaced';
+      this.renderer.shadowMap.needsUpdate = true;
+      if (this.sun?.shadow) this.sun.shadow.needsUpdate = true;
+    }
     const size = Math.max(1, mapSize || this.sun.shadow?.mapSize?.x || 2048);
     const viewSpan = clamp(camHeight * 1.10, MIN_VIEW_SPAN, MAX_VIEW_SPAN);
 
@@ -526,26 +582,55 @@ export class StaticShadowCache {
     this._runStandardShadowRender(lights, scene, camera);
   }
 
+  _collectDynamicSubtrees() {
+    if (!this.getDynamicSubtrees) return [];
+    const list = this.getDynamicSubtrees();
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i]) out.push(list[i]);
+    }
+    return out;
+  }
+
   _renderStaticBakePass(lights, scene, camera) {
     const sm = this.renderer.shadowMap;
-    const prevVis = this.dynamicGroups.map((g) => g.visible);
+    const dynamicSubtrees = this._collectDynamicSubtrees();
+    const prevGroupVis = this.dynamicGroups.map((g) => g.visible);
+    const prevSubVis = dynamicSubtrees.map((s) => s.visible);
     try {
       for (let i = 0; i < this.dynamicGroups.length; i++) {
         this.dynamicGroups[i].visible = false;
+      }
+      for (let i = 0; i < dynamicSubtrees.length; i++) {
+        dynamicSubtrees[i].visible = false;
       }
       sm.autoUpdate = false;
       sm.needsUpdate = true;
       this.sun.shadow.needsUpdate = true;
       this._origShadowRender.call(sm, lights, scene, camera);
     } finally {
+      for (let i = 0; i < dynamicSubtrees.length; i++) {
+        dynamicSubtrees[i].visible = prevSubVis[i];
+      }
       for (let i = 0; i < this.dynamicGroups.length; i++) {
-        this.dynamicGroups[i].visible = prevVis[i];
+        this.dynamicGroups[i].visible = prevGroupVis[i];
       }
     }
   }
 
   _renderDynamicOverlayPass(lights, scene, camera) {
     const sm = this.renderer.shadowMap;
+    // Capture animated subtrees inside static groups (e.g. rotating windmill rotor / gristmill waterwheel)
+    // that are currently visible in the live hierarchy before hiding staticGroups.
+    const dynamicSubtrees = this._collectDynamicSubtrees();
+    const visibleSubtrees = [];
+    for (let i = 0; i < dynamicSubtrees.length; i++) {
+      if (isEffectivelyVisible(dynamicSubtrees[i])) {
+        visibleSubtrees.push(dynamicSubtrees[i]);
+      }
+    }
+
     const prevVis = this.staticGroups.map((g) => g.visible);
     const prevClear = this.renderer.clear;
     const prevAutoClearDepth = this.renderer.autoClearDepth;
@@ -562,6 +647,14 @@ export class StaticShadowCache {
       sm.needsUpdate = true;
       this.sun.shadow.needsUpdate = true;
       this._origShadowRender.call(sm, lights, scene, camera);
+
+      // Render animated building subtrees directly with their already-computed world matrices
+      // onto the same shadow map without clearing depth or invalidating the static cache.
+      for (let i = 0; i < visibleSubtrees.length; i++) {
+        sm.needsUpdate = true;
+        this.sun.shadow.needsUpdate = true;
+        this._origShadowRender.call(sm, lights, visibleSubtrees[i], camera);
+      }
     } finally {
       this.renderer.clear = prevClear;
       this.renderer.autoClearDepth = prevAutoClearDepth;
@@ -720,10 +813,14 @@ export class StaticShadowCache {
     this._onContextLost = null;
     this._onContextRestored = null;
 
-    if (this._origShadowRender && this.renderer?.shadowMap) {
-      this.renderer.shadowMap.render = this._origShadowRender;
+    if (this._origShadowRender && this._hookedShadowMap) {
+      this._hookedShadowMap.render = this._origShadowRender;
+      this._hookedShadowMap.autoUpdate = true;
+    }
+    if (this.renderer?.shadowMap && this.renderer.shadowMap !== this._hookedShadowMap) {
       this.renderer.shadowMap.autoUpdate = true;
     }
+    this._hookedShadowMap = null;
     this._origShadowRender = null;
 
     this._releaseGlResources(this._contextLost);

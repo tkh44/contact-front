@@ -759,6 +759,7 @@ export class BattleRenderer {
           sun: this.sun,
           staticGroups: [this.worldGroup, this.buildingsGroup, this.forestsGroup, this.propsGroup],
           dynamicGroups: [this.unitsGroup],
+          getDynamicSubtrees: () => [this._millRotor, this._waterWheel],
           getCameraState: () => ({
             target: this.camTarget,
             height: this.camHeight,

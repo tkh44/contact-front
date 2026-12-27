@@ -169,42 +169,48 @@ function makeMockHarness(opts = {}) {
         }
       }
     },
-    shadowMap: {
-      enabled: true,
-      autoUpdate: true,
-      needsUpdate: false,
-      type: opts.shadowType ?? 1, // THREE.PCFShadowMap
-      render(lights, scene, camera) {
-        if (!this.enabled) return;
-        if (!this.autoUpdate && !this.needsUpdate) return;
-        for (const light of lights) {
-          if (!light.shadow.map) {
-            const rt = {
-              width: light.shadow.mapSize.x,
-              height: light.shadow.mapSize.y,
-              depthTexture: { format: 1026, type: 1014 }
-            };
-            light.shadow.map = rt;
-            renderer.properties.get(rt).__webglFramebuffer = { kind: 'shadowFbo', id: 900 + nextId++ };
+    shadowMap: null,
+    _makeShadowMap(type = opts.shadowType ?? 1) {
+      return {
+        enabled: true,
+        autoUpdate: true,
+        needsUpdate: false,
+        type,
+        render(lights, scene, camera) {
+          if (!this.enabled) return;
+          if (!this.autoUpdate && !this.needsUpdate) return;
+          for (const light of lights) {
+            if (!light.shadow.map) {
+              const rt = {
+                width: light.shadow.mapSize.x,
+                height: light.shadow.mapSize.y,
+                depthTexture: { format: 1026, type: 1014 }
+              };
+              light.shadow.map = rt;
+              renderer.properties.get(rt).__webglFramebuffer = { kind: 'shadowFbo', id: 900 + nextId++ };
+            }
+            const prev = renderer.getRenderTarget();
+            renderer.setRenderTarget(light.shadow.map);
+            renderer.clear();
+            shadowPassLogs.push({
+              root: scene,
+              staticVisible: [worldGroup.visible, buildingsGroup.visible, forestsGroup.visible, propsGroup.visible],
+              dynamicVisible: [unitsGroup.visible],
+              dynamicSubtreeVisible: (opts.dynamicSubtrees || []).map((s) => s.visible),
+              autoClearDepth: renderer.autoClearDepth,
+              span: light.shadow.camera.right,
+              centerX: light.target.position.x,
+              centerZ: light.target.position.z
+            });
+            light.shadow.needsUpdate = false;
+            renderer.setRenderTarget(prev);
           }
-          const prev = renderer.getRenderTarget();
-          renderer.setRenderTarget(light.shadow.map);
-          renderer.clear();
-          shadowPassLogs.push({
-            staticVisible: [worldGroup.visible, buildingsGroup.visible, forestsGroup.visible, propsGroup.visible],
-            dynamicVisible: [unitsGroup.visible],
-            autoClearDepth: renderer.autoClearDepth,
-            span: light.shadow.camera.right,
-            centerX: light.target.position.x,
-            centerZ: light.target.position.z
-          });
-          light.shadow.needsUpdate = false;
-          renderer.setRenderTarget(prev);
+          this.needsUpdate = false;
         }
-        this.needsUpdate = false;
-      }
+      };
     }
   };
+  renderer.shadowMap = renderer._makeShadowMap();
 
   const camTarget = makeVec3(0, 0, 0);
   const sunDir = { x: 0.79, y: 0.73, z: -0.52 };
@@ -236,6 +242,7 @@ function makeMockHarness(opts = {}) {
     sun,
     staticGroups: [worldGroup, buildingsGroup, forestsGroup, propsGroup],
     dynamicGroups: [unitsGroup],
+    getDynamicSubtrees: opts.dynamicSubtrees ? () => opts.dynamicSubtrees : null,
     getCameraState: () => ({ target: camTarget, height: camHeight, sunDir, mapSize }),
     getStaticSources: () => ({
       worldGroup,
@@ -541,4 +548,131 @@ test('resolveDepthInternalFormat and computeStaticSignature handle all depth for
   assert.equal(resolveDepthInternalFormat(gl, { format: 1027, type: 1015 }), gl.DEPTH32F_STENCIL8);
   assert.equal(resolveDepthInternalFormat(null, null), null);
   assert.equal(computeStaticSignature(null), 0);
+});
+
+test('StaticShadowCache re-hooks replaced renderer.shadowMap across multiple consecutive context loss/restore cycles', () => {
+  const h = makeMockHarness();
+  const initialSM = h.renderer.shadowMap;
+  h.renderFrame(); // miss #1 (autoUpdate becomes false)
+  h.renderFrame(); // hit #1
+  assert.equal(h.renderer.shadowMap.autoUpdate, false);
+  assert.equal(h.sun.shadow.map !== null, true);
+
+  // Simulate Three.js WebGLRenderer.onContextRestore() exactly (runs BEFORE StaticShadowCache listener):
+  // copies autoUpdate/needsUpdate onto a brand-new WebGLShadowMap instance.
+  const runLossRestoreCycle = () => {
+    h.setContextLost(true);
+    h.sun.shadow.map = null;
+    h.domElement.dispatch('webglcontextlost');
+
+    const prevSM = h.renderer.shadowMap;
+    const savedAuto = prevSM.autoUpdate;
+    const savedNeeds = prevSM.needsUpdate;
+    const savedType = prevSM.type;
+    const freshSM = h.renderer._makeShadowMap(savedType);
+    freshSM.autoUpdate = savedAuto;
+    freshSM.needsUpdate = savedNeeds;
+    h.renderer.shadowMap = freshSM;
+
+    h.setContextLost(false);
+    h.domElement.dispatch('webglcontextrestored');
+    return freshSM;
+  };
+
+  // Cycle 1
+  const sm2 = runLossRestoreCycle();
+  assert.notEqual(sm2, initialSM);
+  assert.equal(h.cache.getStats().rehooks, 1);
+  // Guard against double-wrapping if updateFrustum runs right after restore
+  h.cache.updateFrustum(h.camTarget, 120, h.sunDir, 2048);
+  assert.equal(h.cache.getStats().rehooks, 1);
+
+  h.renderFrame(); // re-bake on fresh shadowMap -> recreates sun.shadow.map!
+  assert.ok(h.sun.shadow.map, 'sun.shadow.map must be recreated after context restore #1');
+  assert.equal(h.cache.getStats().valid, true);
+  assert.equal(h.cache.getStats().misses, 2);
+  h.renderFrame(); // post-restore cache hit!
+  assert.equal(h.cache.getStats().hits, 2);
+
+  // Cycle 2 (consecutive loss/restore!)
+  const sm3 = runLossRestoreCycle();
+  assert.notEqual(sm3, sm2);
+  assert.equal(h.cache.getStats().rehooks, 2);
+
+  h.renderFrame(); // re-bake on cycle #2 fresh shadowMap
+  assert.ok(h.sun.shadow.map, 'sun.shadow.map must be recreated after context restore #2');
+  assert.equal(h.cache.getStats().valid, true);
+  assert.equal(h.cache.getStats().misses, 3);
+  h.renderFrame(); // post-restore cache hit #2!
+  assert.equal(h.cache.getStats().hits, 3);
+
+  // Also test defense-in-depth when shadowMap is replaced without dispatching restored event
+  const sm4 = h.renderer._makeShadowMap(1);
+  sm4.autoUpdate = false;
+  sm4.needsUpdate = false;
+  h.renderer.shadowMap = sm4;
+  h.cache.updateFrustum(h.camTarget, 120, h.sunDir, 2048);
+  assert.equal(h.cache.getStats().rehooks, 3);
+  h.sun.shadow.map = null;
+  h.renderFrame();
+  assert.ok(h.sun.shadow.map, 'defense-in-depth re-hook recreates shadow map');
+  assert.equal(h.cache.getStats().misses, 4);
+  h.renderFrame();
+  assert.equal(h.cache.getStats().hits, 4);
+
+  h.cache.dispose();
+  assert.equal(sm4.autoUpdate, true);
+});
+
+test('StaticShadowCache renders animated building subtrees (_millRotor/_waterWheel) dynamically every frame without breaking cache', () => {
+  const millGroup = { id: 600, visible: true, parent: null };
+  const millIntact = { id: 601, visible: true, parent: millGroup };
+  const millRotor = { id: 602, name: 'millRotor', visible: true, parent: millIntact };
+  const millDrive = { id: 603, visible: true, parent: millGroup };
+  const waterWheel = { id: 604, name: 'waterWheel', visible: true, parent: millDrive };
+
+  const h = makeMockHarness({ dynamicSubtrees: [millRotor, waterWheel] });
+  millGroup.parent = h.buildingsGroup;
+
+  // Frame 1 (cache miss):
+  // Pass 0: static bake -> units hidden AND millRotor/waterWheel hidden!
+  // Pass 1: dynamic overlay (scene, staticGroups hidden) -> units visible
+  // Pass 2: dynamic overlay (millRotor subtree) -> clear suppressed
+  // Pass 3: dynamic overlay (waterWheel subtree) -> clear suppressed
+  h.renderFrame();
+  assert.equal(h.shadowPassLogs.length, 4);
+  assert.deepEqual(h.shadowPassLogs[0].dynamicSubtreeVisible, [false, false]);
+  assert.equal(h.shadowPassLogs[1].staticVisible[1], false);
+  assert.equal(h.shadowPassLogs[2].root, millRotor);
+  assert.equal(h.shadowPassLogs[2].autoClearDepth, false);
+  assert.equal(h.shadowPassLogs[3].root, waterWheel);
+  assert.equal(h.shadowPassLogs[3].autoClearDepth, false);
+  assert.equal(h.getClearCount(), 1);
+  // Parentage and visibility completely preserved
+  assert.equal(millRotor.parent, millIntact);
+  assert.equal(waterWheel.parent, millDrive);
+  assert.equal(millRotor.visible, true);
+  assert.equal(waterWheel.visible, true);
+
+  // Frame 2 (steady cache hit): static NOT rebaked, both animated subtrees still render dynamically!
+  const beforeHit = h.shadowPassLogs.length;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().hits, 1);
+  assert.equal(h.cache.getStats().misses, 1);
+  const hitPasses = h.shadowPassLogs.slice(beforeHit);
+  assert.equal(hitPasses.length, 3); // scene(units) + millRotor + waterWheel
+  assert.equal(hitPasses[1].root, millRotor);
+  assert.equal(hitPasses[2].root, waterWheel);
+  assert.equal(h.getClearCount(), 1);
+
+  // Hide millIntact (e.g. cutaway or rubbled windmill): millRotor must NOT cast ghost shadow,
+  // while waterWheel (under still-visible millDrive) continues casting dynamic shadow!
+  millIntact.visible = false;
+  const beforeCutaway = h.shadowPassLogs.length;
+  h.renderFrame();
+  const cutawayPasses = h.shadowPassLogs.slice(beforeCutaway);
+  assert.equal(cutawayPasses.length, 2); // scene(units) + waterWheel only!
+  assert.equal(cutawayPasses[1].root, waterWheel);
+
+  h.cache.dispose();
 });
