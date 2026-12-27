@@ -7,10 +7,13 @@ const {getElevationAt}=require('./mapData.js');
 
 // Actual game orders and ballistics, including the reload, scatter and setup.
 // B3 is the same rotated plot seen in the player's East Knob screenshot.
-function exercise(type,occupied=true) {
+function exercise(type,occupied=true,asDeployed=false) {
   const s=createGameState({autoStartBattle:true,seed:2026,
     oreliaLoadout:['otf_'+type],severiaLoadout:['sga_support']});
   const [a,d]=s.units,b=s.buildings.find(site=>site.id==='bunker_east_knob');
+  // Keep a pristine reference for weapon calibration, independently of the
+  // pre-battle strike in this scenario. The live plot is checked below.
+  if (!asDeployed) Object.assign(b,{hp:b.maxHp,state:'intact'});
   function at(u,x,z) {
     Object.assign(u,{x,z,y:getElevationAt(x,z),holdFire:true,waypoints:[],
       hullYaw:Math.PI,turretYaw:Math.PI,weaponYaw:Math.PI});
@@ -36,7 +39,18 @@ function exercise(type,occupied=true) {
   return {s,a,d,b,fire,run};
 }
 
-test('East Knob tank HE progressively opens the bunker and dislodges the MG team',()=>{
+test('the air-struck B3 remains usable but falls to two direct tank HE hits',()=>{
+  const {run,b,d}=exercise('tank',true,true);
+  assert.equal(b.hp,200);
+  assert.ok(Math.abs(d.cover-.576)<1e-6);
+  const hits=run(500);
+  assert.deepEqual(hits.map(i=>i.hp),[65,0]);
+  assert.deepEqual(hits.map(i=>i.stage),[3,4]);
+  assert.equal(d.garrisonBuildingId,null);
+  assert.equal(b.state,'rubbled');
+});
+
+test('tank HE progressively opens an intact bunker and dislodges the MG team',()=>{
   const {run,d,b}=exercise('tank');
   const impacts=run(500);
   // Previously six direct impacts still left 170 HP and a garrison on 396 HP.
