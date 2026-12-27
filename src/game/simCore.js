@@ -3143,12 +3143,13 @@ function processCommands(state, commands, onlyUnitId = null) {
           continue;
         }
 
+        const queued = appendingRoute(u,cmdObj.queue);
         if (closeContact) {
           if (!hasContact(u.faction,targetUnit) || targetUnit.isVehicle || targetUnit.garrisonBuildingId) {
             rejectOrder(state,u,'NO_CONTACT');
             continue;
           }
-          if (!cmdObj.queue && state.smokes.some(sm=>crossesSmoke(u,targetUnit,sm))) {
+          if (!queued && state.smokes.some(sm=>crossesSmoke(u,targetUnit,sm))) {
             rejectOrder(state,u,'BLOCKED');
             continue;
           }
@@ -3177,7 +3178,6 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
 
         const enemy = targetUnit && targetUnit.faction !== u.faction ? targetUnit : null;
-        const queued = Boolean(cmdObj.queue && u.waypoints.length && !u.boardTargetId);
         const stormVehicle = orderType === 'ASSAULT' && enemy?.isVehicle;
         if (stormVehicle && (!canAssaultVehicle(u) || !hasContact(u.faction,enemy))) {
           rejectOrder(state,u,canAssaultVehicle(u)?'NO_CONTACT':'NO_CHARGE',enemy.id);
@@ -4101,15 +4101,34 @@ function closeAssault(state,u,wp) {
   return true;
 }
 
+// Shift only defers a smoke check when there is a real approach leg to finish.
+function appendingRoute(u, queue) {
+  return Boolean(queue && u.waypoints.length && !u.boardTargetId);
+}
+
+function readyForContact(u, side) {
+  return u.faction === side && u.alive && !u.carrierId && !u.abandoned &&
+    canEnter(u) && u.ammo && !u.stunnedTicks && !['Routed','Panicked','Pinned'].includes(u.moraleState);
+}
+
+function blockedApproach(state,u,target,queue) {
+  return !appendingRoute(u,queue) && state.smokes.some(sm=>crossesSmoke(u,target,sm));
+}
+
+export function contactAssaultBlocked(state,side,units,target,queue=false) {
+  if (!hasContact(side,target) || target.isVehicle || target.garrisonBuildingId) return false;
+  const candidates=units.filter(u=>readyForContact(u,side) && carriesFrag(u));
+  return candidates.length>0 && candidates.every(u=>blockedApproach(state,u,target,queue));
+}
+
 // One fire team closes on the identified position. Other selected teams
 // with a direct shot cover from here, never borrowing a spotter through smoke.
 // The controller records both orders so a rewind never has to re-pick a lead.
 export function contactAssaultPlan(state, side, units, target, queue = false) {
   if (!hasContact(side,target) || target.isVehicle || target.garrisonBuildingId) return null;
-  const ready = units.filter(u => u.faction === side && u.alive && !u.carrierId && !u.abandoned &&
-    canEnter(u) && u.ammo && !u.stunnedTicks && !['Routed','Panicked','Pinned'].includes(u.moraleState));
+  const ready = units.filter(u=>readyForContact(u,side));
   const distance = u => dist2D(u.x,u.z,target.x,target.z);
-  const lead = ready.filter(u => carriesFrag(u) && (queue || !state.smokes.some(sm=>crossesSmoke(u,target,sm))))
+  const lead = ready.filter(u => carriesFrag(u) && !blockedApproach(state,u,target,queue))
     .sort((a,b) => distance(a)-distance(b))[0];
   if (!lead) return null;
   const cover = queue ? [] : ready.filter(u => u !== lead && canEngage(state,u,target));

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('./runSimCli.js');
-const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash, contactAssaultPlan } = require('./simCore.js');
+const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash, contactAssaultPlan, contactAssaultBlocked } = require('./simCore.js');
 const { getElevationAt } = require('./mapData.js');
 
 function place(u,x,z,yaw=0) {
@@ -307,3 +307,39 @@ for (const side of ['orelia','severia']) {
     assert.equal(assaults().length,0);
   });
 }
+
+test('Shift assault through smoke without a pending route keeps the garrison and Hold Fire',()=>{
+  const {s,u,gun,ally}=skirmish('orelia','scout',true);
+  const b=s.buildings.find(b=>b.id==='bldg_house_sb_west');
+  place(u,b.x,b.z-7);
+  place(ally,b.x+9,b.z-32);
+  place(gun,b.x,b.z-32);
+  gun.holdFire=u.holdFire=ally.holdFire=true;
+  stepGameState(s,[order(u,'GARRISON',b.x,b.z,b.id)]);
+  s.smokes.push({x:b.x,z:b.z-15,radius:6,maxRadius:6,density:1,ttl:300,maxTtl:300});
+  stepGameState(s);
+  assert.equal(u.garrisonBuildingId,b.id);
+  assert.equal(u.holdFire,true);
+  assert.equal(gun.spottedByOrelia,true);
+  assert.equal(contactAssaultBlocked(s,u.faction,[u],gun,true),true);
+  assert.equal(contactAssaultPlan(s,u.faction,[u],gun,true),null);
+  stepGameState(s,[{...closeOrder(u,gun),queue:true}]);
+  assert.ok(s.events.some(e=>e.reason==='BLOCKED'));
+  assert.equal(u.garrisonBuildingId,b.id);
+  assert.equal(u.holdFire,true);
+  assert.equal(u.waypoints.length,0);
+});
+
+test('Shift assault after a real flank move can wait for the new approach angle',()=>{
+  const {s,u,gun,ally}=skirmish('orelia','scout',true);
+  place(u,0,210,Math.PI);
+  place(ally,18,175,-Math.PI/2);
+  u.holdFire=gun.holdFire=ally.holdFire=true;
+  s.smokes.push({x:0,z:190,radius:6,maxRadius:6,density:1,ttl:300,maxTtl:300});
+  stepGameState(s,[order(u,'MOVE',18,196)]);
+  assert.equal(contactAssaultBlocked(s,u.faction,[u],gun,true),false);
+  assert.equal(contactAssaultPlan(s,u.faction,[u],gun,true).lead,u);
+  stepGameState(s,[{...closeOrder(u,gun),queue:true}]);
+  assert.equal(u.order,'MOVE');
+  assert.equal(u.waypoints.at(-1).contactId,gun.id);
+});
