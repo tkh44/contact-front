@@ -18,6 +18,7 @@ import { dressProp, updatePropDetail } from './propVariants.js';
 import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
 import { bunkerInterior, syncBunkerDamage, BUNKER_FLOOR } from './bunkerInterior.js';
+import { eastBastion } from './eastBastion.js';
 import { drawSmokedDeck, tacticalPreview, plannedRoutes, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
@@ -2511,6 +2512,12 @@ export class BattleRenderer {
         cutaway2: bunkerInterior(b),
         rubbled: ruin
       };
+      if (b.id === 'bunker_east_knob') {
+        rec.bastion = eastBastion(b, getGroundY);
+        rec.roof = rec.bastion.getObjectByName('Shattered roof');
+        rec.bastion.visible = false;
+        rec.variants.cutaway2.add(rec.bastion);
+      }
     } else if (b.kind === 'lodge') {
       rec.variants = {
         intact: this._buildProceduralBuilding('lodge', localW, localH, localD, 'intact'),
@@ -3665,6 +3672,13 @@ export class BattleRenderer {
         desired = 'cutaway2';
       }
 
+      // The shell shares the open floor, gunports and damage bays. Lift only
+      // the surviving roof during inspection and keep the debris in place.
+      if (rec.bastion) {
+        rec.bastion.visible = stage === 2 || stage === 3;
+        rec.roof.visible = desired === 'intact' && stage === 2;
+        if (rec.bastion.visible) desired = 'cutaway2';
+      }
       const stageChanged = stage !== rec.damageStage;
       // Skip hidden exterior work during a sustained barrage on a garrison.
       // Closing inspection applies only the final stage to the original mesh.
