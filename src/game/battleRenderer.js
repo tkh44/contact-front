@@ -64,6 +64,8 @@ import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './cre
 import { contactAssaultPreview } from './operationsMap.js';
 import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
+import { createFrameUbo } from './frameUbo.js';
+import { TreeImpostorSystem } from './treeImpostors.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
@@ -537,6 +539,9 @@ export class BattleRenderer {
 
     // Build lighting, PBR terrain textures, shaders, terrain, river, bridge, tactical preview meshes, and 2D HUD overlay canvas
     this._setupLighting();
+    this._frameUbo = createFrameUbo(this.renderer);
+    this._treeImpostors = null;
+    this._treeImpostorSourceCount = 0;
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
@@ -565,6 +570,8 @@ export class BattleRenderer {
         // so they cannot issue cross-context GL deletes after restore.
         this._disposePostProcessing();
         this._disposeEnvironmentIBL();
+        this._treeImpostors?.onContextLost();
+        this._frameUbo?.onContextLost();
         if (this.sun?.shadow?.map) {
           this.sun.shadow.map.dispose();
           this.sun.shadow.map = null;
@@ -573,6 +580,11 @@ export class BattleRenderer {
       this._onContextRestored = () => {
         this._contextLost = false;
         this._buildEnvironmentIBL();
+        this._frameUbo?.onContextRestored();
+        if (this._treeImpostors) {
+          this._treeImpostors.onContextRestored(this.renderer, this._getImpostorLighting(), this.camHeight);
+          this._shadowCache?.invalidate?.();
+        }
         if (this._fowTexture) this._fowTexture.needsUpdate = true;
         this._bufferSize = null;
         this.resize();
@@ -2793,6 +2805,54 @@ export class BattleRenderer {
     if (!this._propBatchHandle && this._propRecords.size > 0) {
       this._schedulePropBatching();
     }
+
+    this._syncTreeImpostors();
+  }
+
+  _getImpostorLighting() {
+    return {
+      hemiSky: this.hemiLight?.color?.getHex?.() ?? (isLaurelGate ? 0xabbfd1 : 0xc4d8ec),
+      hemiGround: this.hemiLight?.groundColor?.getHex?.() ?? (isLaurelGate ? 0x7d6951 : 0x3b3529),
+      hemiIntensity: this.hemiLight?.intensity ?? (isLaurelGate ? 0.66 : 0.56),
+      sunDir: this._sunDir,
+      sunColor: this.sun?.color?.getHex?.() ?? (isLaurelGate ? 0xf0cca0 : 0xffefd5),
+      sunIntensity: this.sun?.intensity ?? (isLaurelGate ? 2.7 : 2.6),
+      rimColor: this.rimLight?.color?.getHex?.() ?? (isLaurelGate ? 0xbacde2 : 0x7a9ec4),
+      rimIntensity: this.rimLight?.intensity ?? (isLaurelGate ? 0.58 : 0.52),
+      rimPosition: this.rimLight?.position
+    };
+  }
+
+  _syncTreeImpostors() {
+    if (
+      !this.isWebGL ||
+      !this.renderer ||
+      typeof this.renderer.render !== 'function' ||
+      !this._woodlandKit ||
+      this._contextLost ||
+      this._disposed
+    ) {
+      return;
+    }
+    const sourceCount = (this._forestRecords?.size || 0) + (this._woodlandScreens?.length || 0);
+    if (sourceCount === 0 || (this._treeImpostors && this._treeImpostorSourceCount === sourceCount)) {
+      return;
+    }
+    if (!this._treeImpostors) {
+      this._treeImpostors = new TreeImpostorSystem({
+        kit: this._woodlandKit,
+        forestsGroup: this.forestsGroup,
+        frameUbo: this._frameUbo
+      });
+    }
+    if (!this._treeImpostors.atlasBaked) {
+      this._treeImpostors.bakeAtlas(this.renderer, this._getImpostorLighting());
+    }
+    this._treeImpostors.collectTrees(this._forestRecords, this._woodlandScreens || []);
+    this._treeImpostorSourceCount = sourceCount;
+    if (this._treeImpostors.updateForCameraHeight(this.camHeight)) {
+      this._shadowCache?.invalidate?.();
+    }
   }
 
   _createBuildingRecord(b) {
@@ -3766,6 +3826,7 @@ export class BattleRenderer {
     if (!force && rec.faded === fade) return;
     rec.faded = fade;
     setCanopyFade(rec.canopyMeshes, fade);
+    this._treeImpostors?.setSourceFaded(rec, fade);
     this._shadowCache?.invalidate?.();
   }
 
@@ -8412,6 +8473,16 @@ export class BattleRenderer {
     if (this._propBatchHandle?.updateForCameraHeight(this.camHeight)) {
       this._shadowCache?.invalidate?.();
     }
+    if (this._treeImpostors?.updateForCameraHeight(this.camHeight)) {
+      this._shadowCache?.invalidate?.();
+    }
+    this._frameUbo?.update({
+      elapsed: this._elapsed ?? 0,
+      sunDir: this._sunDir,
+      camHeight: this.camHeight,
+      camPos: this.activeCamera?.position,
+      zoom: this.activeCamera?.zoom ?? 1
+    });
 
     this._updateShadowFrustum();
   }
@@ -8563,6 +8634,13 @@ export class BattleRenderer {
     if (this._waterUniforms) {
       this._waterUniforms.uTime.value = t;
     }
+    this._frameUbo?.update({
+      elapsed: t,
+      sunDir: this._sunDir,
+      camHeight: this.camHeight,
+      camPos: this.activeCamera?.position,
+      zoom: this.activeCamera?.zoom ?? 1
+    });
 
     // 3. Periodic Fog-of-War LOS map refresh (~10 Hz)
     this._fowAccum += dt;
@@ -9056,6 +9134,14 @@ export class BattleRenderer {
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
+    }
+    if (this._treeImpostors) {
+      this._treeImpostors.dispose();
+      this._treeImpostors = null;
+    }
+    if (this._frameUbo) {
+      this._frameUbo.dispose();
+      this._frameUbo = null;
     }
     if (this._propRecords) {
       for (const grp of this._propRecords.values()) {
