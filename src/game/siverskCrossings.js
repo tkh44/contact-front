@@ -83,6 +83,91 @@ function ribbonBridge(parent) {
   build();
 }
 
+// Freight siding on the western shoulder. All steel, timber and hardware
+// join the rail batch. Keep the loading apron low and clear of the ford.
+function freightStop(x, grade, block, rand, pos, color, indices) {
+  const rust=0x814a31, dark=0x39322c, timber=0x604536, chalk=0xe5d9b7, red=0xa73a21;
+  const top=grade(192.15)+1.02;
+  for(const s of [-1,1]) {
+    const rx=x+s*.81;
+    // Paired steel shoes clamp to the rail. Raking braces transfer the
+    // buffer load back to the last sleepers beneath the stop board.
+    block(rx,grade(192.52)+.06,192.52,.48,.17,2.84,dark);
+    for(const z of [191.24,193.76]) {
+      const y=grade(z),rise=top-y,run=z-192.15;
+      block(rx,(top+y)/2,(z+192.15)/2,.26,.26,Math.hypot(run,rise),rust,0,Math.atan2(rise,run));
+      block(rx,y+.18,z,.56,.19,.38,0x706151);
+    }
+    block(rx,top-.47,192.15,.24,1.16,.27,dark);
+    block(rx,top,191.86,.5,.46,.63,dark);
+    block(rx,top,191.51,.64,.56,.14,0x76695a);
+    block(rx,top,191.43,.51,.45,.04,0x433831);
+  }
+  for(const level of [-1,1]) block(x,top+level*.19,192.15,3.83,.37,.42,timber);
+  for(let i=-3;i<=3;i++) block(x+i*.537,top,192.15,.531,.79,.44,i%2?chalk:red);
+  block(x,top+.8,192.15,.12,1.25,.14,dark);
+  block(x,top+1.32,192.15,.92,.84,.1,chalk);
+  block(x,top+1.32,192.15,.74,.66,.13,red);
+  for(const side of [-1,1]) block(x,top+1.32,192.15+side*.08,.58,.14,.04,chalk);
+
+  // A weathered, irregular fan of ballast joins the existing fill. The
+  // first and last rows sink into the terrain, including the rear berm.
+  const tint=new THREE.Color();
+  for(let row=0;row<=27;row++) for(let col=0;col<=14;col++) {
+    const edge=Math.min(row,27-row,col,14-col);
+    const px=x-13.6+col+(rand()-.5)*.73;
+    const z=173+row+(rand()-.5)*.79;
+    const raised=col>9 && row>=21 && row<26;
+    const toe=edge+.68*Math.sin(row*.72+col*.54)-Math.max(0,Math.abs(row-13)-10)*.31;
+    const h=edge===0?-.105:Math.min(.037+rand()*.02,(toe-.45)*.08)+(raised ? .26*rand() : 0);
+    pos.push(px,ground(px,z)+h,z);
+    tint.setHex(raised?0x6e6152:toe<1.75?0x544e39:0x736857).multiplyScalar(.66+rand()*.57);
+    color.push(tint.r,tint.g,tint.b);
+    const i=pos.length/3-1;
+    if (row&&col) indices.push(i-16,i-1,i,i-16,i,i-15);
+  }
+  // Loose ballast migrates beyond the graded shoulder.
+  for(let i=0;i<106;i++) {
+    const end=i%3, px=x-(end===0?12.65+rand()*1.36:rand()*12.66);
+    const z=end===0?174+rand()*24:(end===1?174:198)+rand()*2.3-1.15;
+    const size=.08+rand()*.23;
+    block(px,ground(px,z)+.023,z,size*1.2,size*.77,size,
+      [0x837868,0x62564b,0x4f473d][i%3],rand()*3,rand(),rand());
+  }
+  // Low freight landing, board seams, coping stones, bollards and steps.
+  const y=grade(184)+.52;
+  for(let i=0;i<10;i++) {
+    const z=176.8+i*1.51;
+    block(x-4.46,y-.64,z,4.23,1.02,1.5,i%2?0x746959:0x625b50);
+    for(const side of [-1,1]) block(x-4.46+side*2.05,y-.09,z,.32,.22,1.48,0xa59980);
+  }
+  for(let i=0;i<48;i++) block(x-4.46,y-.075,176.2+i*.314,3.88,.15,.301,
+    [0x765b43,0x5d4939,0x83694d,0x705a46][i%4]);
+  for(let i=0;i<4;i++) block(x-4.46,y-.18-i*.225,191.32+i*.52,2.37,.42,.57,0x978a73);
+  for(const z of [177.1,183.6,190.1]) {
+    block(x-2.68,y+.23,z,.19,.51,.21,dark);
+    block(x-2.68,y+.47,z,.33,.09,.36,rust);
+  }
+  // Strapped stacks of spare ties and replacement rails on timber bearers.
+  for(const [dx,z,layers] of [[-5.24,178.1,3],[-5.24,181.43,2],[-9.43,192.81,4],[-9.43,196.07,3]]) {
+    const px=x+dx, base=dx>-7 ? y : ground(px,z)+.055;
+    for(let i=0;i<layers;i++) for(let j=-2;j<=2;j++)
+      block(px+j*.38,base+.11+i*.225,z+rand()*.13,.358,.223,2.86,
+        [0x483629,0x594635,0x775c45][(i+j+3)%3]);
+    for(const s of [-1,1]) {
+      block(px,base+layers*.225,z+s*.91,1.92,.034,.087,dark);
+      for(const side of [-1,1])
+        block(px+side*.96,base+layers*.112,z+s*.91,.026,layers*.225,.087,dark);
+    }
+  }
+  for(const z of [177.6,182,186.4]) block(x-9.27,ground(x-9.27,z)+.14,z,3.41,.19,.29,timber);
+  for(let i=0;i<6;i++) {
+    const px=x-10.54+i*.5, base=ground(px,182)+.24;
+    block(px,base+.12,182,.13,.22,11.45,rust);
+    block(px,base+.24,182,.23,.065,11.45,0x71665a);
+  }
+}
+
 function railBed(parent) {
   const { block, build } = batch(parent, 'western-freight-line');
   const x = -326;
@@ -191,7 +276,11 @@ function railBed(parent) {
         if (Math.floor(s)%12===5) block(rx,y-.09,z,.14,.088,.57,0x775538,yaw,pitch);
       }
     }
-    // The freight spur ends in a timber stop, not a square-cut strip of dirt.
+    if (bank>0) {
+      freightStop(x,grade,block,rand,pos,color,indices);
+      continue;
+    }
+    // The quiet northern end retains the original short timber stop.
     for(const side of [-1,1]) {
       block(x+side*.81,grade(193)+.36,bank*193,.18,1.14,.21,oxide);
       block(x+side*.81,grade(193)+.37,bank*193.45,.14,.15,1.4,rust,0,bank*.75);

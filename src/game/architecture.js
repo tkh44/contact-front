@@ -115,12 +115,86 @@ function dressCottage(model,b,cross) {
   model.add(finish());
 }
 
+// The four rail-quarter blocks share an imported hip roof. Replace only
+// the three stock chimney stacks on the cloned cap. Keep its gutters,
+// weathering, ventilators and textures and batch the new services below.
+function districtRoof(model,b,ridge,box) {
+  const layout={
+    bldg_apt_sq_west:'dormers', bldg_apt_sq_north:'stacks',
+    bldg_apt_river_east:'rooflights', bldg_apt_depot:'loft'
+  }[b.id];
+  if(!layout) return false;
+  const cap=model.children.find(section=>section.name.startsWith('Roof_'));
+  cap?.traverse(mesh=>{
+    if(['Stack_Brick_1K','Concrete_Panel_1K'].includes(mesh.material?.name)) mesh.visible=false;
+  });
+  function flue(x,z,w,h) {
+    const top=ridge+h;
+    box(0x885544,x,ridge+(h-1.3)/2,z,w,h+1.3,.65);
+    for(const lift of [-.21,-.06]) box(lift<-.1?0x6d4539:0xafa389,x,top+lift,z,w+.14,.12,.81);
+    for(const side of [-1,1]) {
+      box(steel,x+side*w*.24,top+.11,z,.21,.23,.23);
+      box(tar,x+side*w*.24,top+.23,z,.155,.023,.17);
+    }
+  }
+  if(layout==='rooflights') {
+    flue(-2.92,-.82,1.03,.65);
+    flue(2.92,-.82,1.03,.65);
+    // Each glazing bar follows the actual slope. Set the lights clear of
+    // the original service hatch on the east side.
+    for(const x of [-3.23,-2.02,-.81,.4]) {
+      box(steel,x,ridge-.85,2.02,1.06,.118,1.46,0,.422);
+      box(0x628087,x,ridge-.78,2.05,.92,.087,1.29,0,.422);
+      box(cream,x,ridge-.725,2.08,.04,.054,1.37,0,.422);
+    }
+  } else if(layout==='stacks') {
+    // Tall paired brick stacks and rows of snow guards on the north block.
+    for(const s of [-1,1]) {
+      flue(s*2.32,.44,1.21,1.15);
+      for(const z of [2.26,2.78]) {
+        const y=ridge-z*.45+.19;
+        box(zinc,0,y,s*z,9.57,.083,.065);
+        for(let i=-5;i<=5;i++) box(steel,i*.93,y-.12,s*z,.058,.29,.07);
+      }
+    }
+  } else if(layout==='dormers') {
+    flue(0,-.68,.79,.71);
+    for(const x of [-1.73,1.73]) {
+      box(0x4a5a54,x,ridge-.66,1.62,1.46,1.27,1.76);
+      box(0x29383c,x,ridge-.4,2.525,1.22,.65,.075);
+      for(let j=0;j<5;j++) box(steel,x,ridge+.274,.62+j*.38,.075,.074,.385);
+      for(const i of [-1,0,1]) box(cream,x+i*.608,ridge-.4,2.582,.058,.71,.059);
+      for(const s of [-1,1]) {
+        box(cream,x,ridge-.4+s*.34,2.584,1.32,.055,.07);
+        box(0x435654,x+s*.41,ridge+.09,1.53,.97,.098,2.39,0,0,-s*.39);
+        box(cream,x+s*.41,ridge+.05,2.728,.97,.1,.064,0,0,-s*.39);
+      }
+      for(let i=0;i<4;i++) box(steel,x,ridge-.012+.074*i,2.483,1.38-i*.37,.092,.076);
+    }
+  } else {
+    // Platform Flats has an enclosed corrugated roof plant with louvres.
+    box(0x695043,0,ridge-.18,-.37,3.61,2.02,1.69);
+    for(const s of [-1,1]) {
+      box(tar,s*.86,ridge+.39,.498,1.39,.7,.072);
+      for(let j=0;j<5;j++)box(zinc,s*.86,ridge+.13+j*.138,.56,1.41,.054,.125,0,.29);
+    }
+    box(steel,0,ridge+.89,-.37,3.94,.15,2.03,0,-.068);
+    for(let j=-7;j<=7;j++)box(zinc,j*.26,ridge+.98,-.37,.038,.044,2.04,0,-.068);
+    // Access ladder returning over the west parapet.
+    for(const x of [-1.73,-1.39]) box(0xa38247,x,ridge+.28,.673,.048,2.23,.061);
+    for(let j=0;j<10;j++) box(0x9e834a,-1.56,ridge-.61+j*.219,.69,.37,.039,.056);
+    flue(-3.38,.56,.72,.57);
+  }
+  return true;
+}
+
 // Measurements below are in the panel block's own model space. Enclose
 // selected loggias in glazing and painted steel, leaving others open.
 export function dressPanelBlock(model,b) {
   const {box,finish}=architecturalBatch('Glazed loggias and district heating');
   const seed=plotSeed(b), floors=b.stories===4?4:3;
   const ridge=9.24+(floors-3)*2.4;
+  const customRoof=districtRoof(model,b,ridge,box);
   for(const s of [-1,1]) {
     for(let k=1;k<floors;k++) {
       const base=.38+k*2.4, x=4.08*s;
@@ -140,6 +214,7 @@ export function dressPanelBlock(model,b) {
     box(cream,x,2.43,3.16,.36,.14,.052);
     for(let j=-6;j<=6;j++)box(j%2?steel:zinc,x+j*.17,2.29,3.56,.168,.075,1.17,0,.13);
     box(paint[seed%4],x,2.145,4.135,2.24,.18,.07);
+    if(customRoof) continue;
     // Roof access catwalk and folded repairs on opposite slopes.
     const px=s*(1.38+(seed%3)*.27),z=s*2.11;
     for(let j=0;j<4;j++) {
@@ -161,7 +236,7 @@ export function dressPanelBlock(model,b) {
     box(cream,0,3.22,3.35,1.46,1.48,.41);
     box(enamel,0,3.22,3.58,1.19,.41,.08);
     box(enamel,0,3.22,3.58,.41,1.19,.085);
-  } else {
+  } else if(!customRoof) {
     const x=seed%2?-.79:.86;
     box(tar,x,ridge+.04,0,1.57,.105,.64);
     for(let j=-3;j<=3;j++)box(zinc,x+.21*j,ridge+.109,0,.17,.038,.59);
