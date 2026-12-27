@@ -2064,11 +2064,10 @@ export function initPlayableGame(rootEl) {
         const who = ev.faction === 'orelia' ? 'Orelia (OTF)' : 'Severia (SGA)';
         pushRadio(`${who} secured ${ev.vlName || ev.name || 'Victory Location'}!`, ev.faction === playerFaction ? 'good' : 'danger', ev);
       } else if (t === 'RESERVE_COMMITTED') {
-        const laneName = ev.lane === 'bypass' ? 'Highline Bypass' : ev.lane === 'ravine' ? 'Mynatt Ravine' : 'US-441 Gorge';
         pushRadio(
           playerFaction === 'orelia'
-            ? `Intel: Severian Mobile Reserve counterattacking via ${laneName}!`
-            : `Mobile Reserve committed from Motor Pool toward ${laneName}.`,
+            ? 'Severian Mobile Reserve mobilized at the Motor Pool!'
+            : 'Mobile Reserve ready at the Motor Pool.',
           playerFaction === 'orelia' ? 'danger' : 'good',
           ev
         );
