@@ -18,6 +18,7 @@ import { mountSupportCommands } from './supportCommands.js';
 import { mortarSupport } from './fireSupport.js';
 import { forcePlanner } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
+import { mountReconReveal } from './reconReveal.js';
 import { missionFor, dispatchFor } from './mission.js';
 import { replaySession, forkCheckpoint, SKIP, saveAttempt } from './replaySession.js';
 import { mountReplayLibrary, downloadReplay } from './replayLibrary.js';
@@ -375,7 +376,9 @@ export function initPlayableGame(rootEl) {
   `;
 
   // DOM handles
+  const canvasHostEl = rootEl.querySelector('#game-canvas-host');
   const canvasEl = rootEl.querySelector('#game-battle-canvas');
+  let reconReveal = null;
   const errorBannerEl = rootEl.querySelector('#game-error-banner');
   const errorTitleEl = rootEl.querySelector('#game-error-title');
   const errorDetailEl = rootEl.querySelector('#game-error-detail');
@@ -461,6 +464,7 @@ export function initPlayableGame(rootEl) {
     resetFieldPreviews();
     hud.hidden = true;
     renderer?.setMenu(true);
+    reconReveal?.setBriefingOpen(true);
     briefingModalEl.hidden = false;
     briefingModalEl.classList.add('field-menu');
     const saveLabel = checkpoint ? (checkpoint.history.initialOpts.playerFaction === 'orelia' ? 'OTF' : 'SGA') +
@@ -1488,6 +1492,13 @@ export function initPlayableGame(rootEl) {
       });
 
       rootEl.querySelector('#chart-status').hidden = renderer.isWebGL;
+      reconReveal?.dispose?.();
+      reconReveal = renderer.getAssetLoader?.()
+        ? mountReconReveal(canvasHostEl, renderer.getAssetLoader(), {
+            enabled: Boolean(renderer.isWebGL),
+            briefingOpen
+          })
+        : null;
       renderer.setRenderStyle?.(renderStyle);
       renderer.setCutawayAll?.(cutawayAll);
       renderer.resize?.();
@@ -1711,6 +1722,8 @@ export function initPlayableGame(rootEl) {
 
     if (!renderer) initRenderer();
     renderer?.setMenu(false);
+    renderer?.notifyBattleStart?.();
+    reconReveal?.setBriefingOpen(false);
     if (renderer) renderer.timeScale = paused ? 0 : simSpeed;
     setTargetingMode(null);
     const own = state.units.filter(u => !u.isConvoy && u.faction === playerFaction);
@@ -4334,6 +4347,8 @@ export function initPlayableGame(rootEl) {
       window.removeEventListener('pointercancel', releaseMap);
       window.removeEventListener('blur', releaseMap);
       disconnectMp();
+      reconReveal?.dispose?.();
+      reconReveal = null;
       renderer?.dispose?.();
       audio?.dispose?.();
     }

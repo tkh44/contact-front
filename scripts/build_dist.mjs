@@ -229,15 +229,20 @@ function main() {
     `[build_dist] Copied ${previewCount} concept previews, and ${textureCount} PBR terrain textures`
   );
 
-  // Write Cloudflare Static Assets _headers and .assetsignore
+  // Write Cloudflare Static Assets _headers and .assetsignore.
+  // Note: Cloudflare _headers matches URL pathnames only (not query strings), while
+  // every runtime /assets/models/*.glb fetch appends ?v=<sha256-16> from __MODEL_VERSIONS__
+  // (in assetSource.js & assetPriority.js). Changed GLBs always request a new ?v= cache key,
+  // so immutable 1-year caching is safe for delivered models. Terrain textures are unversioned
+  // paths, so they use a 7-day fresh + 30-day stale-while-revalidate lifetime instead.
   const headersContent = [
     ...(solo ? ['/*', '  X-Robots-Tag: noindex, nofollow', ''] : []),
     '/assets/models/*.glb',
     '  Content-Type: model/gltf-binary',
-    '  Cache-Control: public, max-age=86400',
+    '  Cache-Control: public, max-age=31536000, immutable',
     '',
     '/assets/textures/*',
-    '  Cache-Control: public, max-age=86400',
+    '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
     '',
     '/runtime/*',
     '  Cache-Control: public, max-age=31536000, immutable',
