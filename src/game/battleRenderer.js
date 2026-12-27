@@ -5183,6 +5183,14 @@ export class BattleRenderer {
       rec._lodStagger = (this._nextSquadLodStagger = (this._nextSquadLodStagger || 0) + 1);
     }
     const camHeight = this.camHeight ?? null;
+    // Never turn a rifle toward the live coordinates of an unseen contact.
+    // Area fire uses the ordered point. Window sentries keep their own arcs.
+    const targetId = u.autoTargetId || u.targetUnitId || u.fireOrder?.targetUnitId;
+    const target = targetId ? this._unitRecords.get(targetId) : null;
+    const point = target?.root.visible && !target.isDead ? target.unitData
+      : !targetId && u.fireOrder;
+    const bearing = rigs && !rec.inBuilding && !rec.piece && Number.isFinite(point?.x) && Number.isFinite(point.z)
+      ? Math.atan2(point.x - u.x, point.z - u.z) : null;
     const rigParams = rigs ? (this._rigUpdateParams ??= {}) : null;
     const deadParams = rigs ? (this._deadRigParams ??= { alive: false, dt: 0, camHeight: null, lodStagger: null }) : null;
     // Use the simulation's remaining cycle so slow motion and pause agree.
@@ -5228,9 +5236,10 @@ export class BattleRenderer {
       sumX += m.x;
       sumZ += m.z;
       count++;
+      if (m.aimHold > 0) m.aimHold = Math.max(0, m.aimHold - dt);
       // Keep slot tracking and one-shot transitions live, but let settled
       // offscreen soldiers sleep even when a casualty remains on camera.
-      if (!inFrustum && !(rig && rig.mixer.time < m.poseUntil)) {
+      if (!inFrustum && !(rig && (rig.mixer.time < m.poseUntil || rig.mixer.time < rig.blendUntil))) {
         slot.position.set(m.x, (m.wy ?? root.y) - root.y, m.z);
         if (m.firePulse > 0) m.firePulse = Math.max(0, m.firePulse - dt);
         continue;
@@ -5245,9 +5254,16 @@ export class BattleRenderer {
       const speed = rig ? previousSpeed + (instantaneous - previousSpeed) * (1 - Math.exp(-14*dt)) : instantaneous;
       m.gaitSpeed = speed;
       const inStep = rig ? speed > .35 : (soldierMarching || soldierCrawling) && travel > .15 * dt;
-      // Only standing, uncommitted soldiers watch a sector. Main weapon
-      // orientation otherwise follows the actual movement, cover yaw, or attack.
-      const yaw = inStep && travel > .001 ? Math.atan2(vx, vz) : m.facing;
+      // Small corrections belong to the shoulders. Pivot the feet only
+      // when the new sector is beyond a comfortable upper-body turn.
+      const shot = m.aimHold > 0 && Number.isFinite(m.shotYaw) ? m.shotYaw : bearing;
+      const braced = rig && shot != null && !rec.inBuilding && !rec.piece && !soldierPinned(u, m);
+      let yaw = inStep && travel > .001 ? Math.atan2(vx, vz) : m.facing;
+      if (braced && !inStep) {
+        const offset = lerpAngle(m.yaw, shot, 1) - m.yaw;
+        // Tripods turn with the slot, without a shoulder joint.
+        yaw = rig.launcher ? shot : m.yaw + offset - clamp(offset, -.52, .52);
+      }
       const scanning = rec.scanning && (!rig || !m.hasCoverYaw) && m.gait < .01;
       const watch = rig ? 0 : watchSector(slot,m,i,this._elapsed || 0,scanning);
       const desired = yaw + watch;
@@ -5274,6 +5290,7 @@ export class BattleRenderer {
         let aimYaw = scanning && !inStep
           ? .38 * Math.sin((this._elapsed || 0) * .62 + m.seed + i * 2.4)
           : clamp(lerpAngle(m.yaw, m.facing, 1) - m.yaw, -.78, .78);
+        if (braced) aimYaw = lerpAngle(m.yaw, shot, 1) - m.yaw;
         let weaponCheck = 0, lean = 0;
         if (atStation && !pinned) {
           const phase = m.watchTime*(.84+.39*m.watchPhase) + m.watchPhase*2*Math.PI;
@@ -5291,6 +5308,7 @@ export class BattleRenderer {
         rigParams.stance = covering ? 'crouch_aim' : stance;
         rigParams.speed = speed;
         rigParams.firing = firing;
+        rigParams.braced = braced;
         rigParams.pinned = pinned;
         rigParams.alive = true;
         rigParams.aimYaw = aimYaw;
@@ -6633,9 +6651,10 @@ export class BattleRenderer {
               const m=shooter.motion?.[idx];
               if (m) {
                 m.firePulse = .25;
+                m.shotYaw = ev.yaw;
+                m.aimHold = .68;
                 if (m.station != null) {
                   m.afterBurst = 1.11;
-                  m.shotYaw = ev.yaw;
                   m.checkWeapon = ++m.bursts % (ev.weaponKind==='mg' ? 2 : 3) === 0;
                 }
               }
