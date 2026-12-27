@@ -238,15 +238,15 @@ export function addFarmProps(THREE, worldGroup, map) {
     const positions = [], colors = [], indices = [];
     const ribs = 8;
     for (let i=0; i<=11; i++) {
-      const t = i/11, taper = Math.min(1, t*4.5, (1-t)*4.5);
+      const t = i/11, taper = Math.min(1, t*8, (1-t)*8);
       const height = taper ? .24+.15*random() : 0;
       const drift = taper ? .2*(random()-.5) : 0;
-      const width = taper ? .48+.24*random() : .09;
+      const width = taper ? .64+.29*random() : .49;
       for (let j=0; j<=ribs; j++) {
         const u = 2*j/ribs-1, edge = Math.abs(u);
         const straw = sin(i*6.84+j*15.33);
-        const x = drift + u*width*(.23+.77*taper) + .052*straw;
-        const y = height*taper*(1-edge**1.6)*(.92+.13*straw) - .069*edge;
+        const x = drift + u*width*(.84+.16*taper) + .052*straw;
+        const y = (taper ? height*taper : .12)*(1-edge**2.3)*(.92+.13*straw) - .069*edge;
         positions.push(x,y,(t-.5)*9.17+.09*sin(5*i+j*1.7));
         paint.setHex(j%3 ? 0xaf8b52 : 0xc8a363).multiplyScalar(.99-.46*edge+.13*straw);
         colors.push(paint.r,paint.g,paint.b);
@@ -384,6 +384,16 @@ export function addFarmProps(THREE, worldGroup, map) {
       p(tube, 0x87785c, x + .16, .964, z, .09, .024, .09);
     }
   });
+  // A low tool chest and a single oil drum beside the disc harrow.
+  // Keep the same one-metre footprint and placement random stream.
+  model('service-tools', p => {
+    p(tube, 0x40564c, -.42,.46,.04,.63,.93,.63);
+    for (const y of [.22,.64,.93]) p(tube,iron,-.42,y,.04,.653,.034,.653);
+    p(cube,0x865038,.33,.26,0,.73,.51,1.04);
+    p(cube,0x58392c,.33,.535,0,.77,.061,1.08);
+    for (const z of [-.34,.34]) p(cube,iron,.33,.57,z,.78,.034,.06);
+    p(cube,0x998771,.711,.446,0,.044,.11,.18);
+  });
   model('post-box', p => {
     p(cube, 0x6c5540, 0, .67, 0, .15, 1.48, .16);
     p(cube, 0x486376, 0, 1.36, 0, .58, .44, .29);
@@ -477,7 +487,7 @@ export function addFarmProps(THREE, worldGroup, map) {
     }
     if (i % 3 !== 0) {
       at(crop === 1 ? 'disc-harrow' : 'grain-trailer', -edge, end, 4.35, random()*.63 + (end > 0 ? PI : 0));
-      at('oil-drums', -edge, end - Math.sign(end)*6, 1, random());
+      at(crop === 1 ? 'service-tools' : 'oil-drums', -edge, end - Math.sign(end)*6, 1, random());
     }
   }
   // Old metal post boxes at farm entrances. Keep the highway verges clear.

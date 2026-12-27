@@ -111,3 +111,18 @@ test('specialist equipment keeps distinct profiles within the original draw budg
   const radio=profile('pack_radio',1), drone=profile('pack_drone',1), ammo=profile('pack_ammo',1);
   assert.ok(radio.y>drone.y && drone.z>ammo.z);
 });
+
+test('an empty mortar section retains its stance and useful silhouette without stores',async()=>{
+  const {Box3,Vector3}=await import('three');
+  const {makeCrewWeapon}=require('./crewWeaponModels.js');
+  for(const faction of ['orelia','severia']){
+    const [light,medium]=['mortar_light','mortar_medium'].map(variant=>{
+      const {mount,stores,tube}=makeCrewWeapon({faction,variant,crewWeapon:'mortar'});
+      stores.visible=false;
+      const size=new Box3().setFromObject(mount).getSize(new Vector3());
+      return {width:size.x,angle:tube.rotation.x};
+    });
+    assert.ok(medium.width>light.width*1.6,faction+' leg spread');
+    assert.ok(medium.angle>light.angle+.15,faction+' bore profile');
+  }
+});

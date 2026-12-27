@@ -69,6 +69,7 @@ export function collapsedMasonry(b) {
       const ridge=.52+.18*Math.sin(x*.66+phase+z*.48)+.14*Math.cos(z*.73-x*.28)+.42*rand();
       const drop=clamp(1-.69*Math.hypot(x/W,z/D));
       const v=V(x,base-.13+fade*(.25+rise*(.14+drop)*ridge+spoil(x,z)*(.85+.4*rand())),z);
+      v.exposed=v.y>=base;
       v.ao=(.50+rand()*.5)*(.63+drop*.46);
       row.push(v);
     }
@@ -385,7 +386,10 @@ export function collapsedMasonry(b) {
   }
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++) {
     const a=grid[j][i],d=grid[j+1][i],e=grid[j][i+1],f=grid[j+1][i+1];
-    face(0x746c61,a,d,e);face(0x746c61,e,d,f);
+    // Cut the buried skirt back to the last exposed triangle. It is
+    // otherwise a perfect rectangle when inspected outside the terrain.
+    if (a.exposed || d.exposed || e.exposed) face(0x746c61,a,d,e);
+    if (e.exposed || d.exposed || f.exposed) face(0x746c61,e,d,f);
   }
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));

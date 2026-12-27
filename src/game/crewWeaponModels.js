@@ -49,10 +49,10 @@ function buildMortar(rig,c,heavy) {
   const length = heavy ? 1.68 : 1.29;
   const width = heavy ? .18 : .131;
   const disk = heavy ? .94 : .65;
-  const angle = heavy ? .52 : .45;
+  const angle = heavy ? .56 : .365;
   const foot = -.28;
   const height=.125;
-  const legSpread = heavy ? .645 : .412;
+  const legSpread = heavy ? .68 : .375;
   const legReach = heavy ? .92 : .64;
   const parts=[
     ['tube',steel,0,.046,foot,disk,.078,disk],
@@ -110,6 +110,15 @@ function buildMortar(rig,c,heavy) {
         ['box',c.paint,side*.29,.103,foot,.34,.09,.56],
         ['box',edge,side*.365,.15,foot,.044,.03,.55],
         ['tube',steel,side*legSpread,.13,legReach,.117,.082,.117]);
+    }
+    // Paired recoil sleeves straddle the tube and give the section
+    // weapon a wide head even after the ammunition has run out.
+    for (const side of [-1,1]) {
+      const xx=side*.157;
+      parts.push(rod(c.shade,.103,xx,ay-.21,az-.128,xx,ay+.12,az+.077),
+        rod(edge,.105,xx,ay+.07,az+.046,xx,ay+.113,az+.073),
+        ['tube',c.light,xx,ay-.18,az-.11,.113,.055,.113,angle],
+        ['box',steel,side*.204,ay-.16,az+.14,.092,.125,.20]);
     }
     parts.push(rod(steel,.048,0,.26,.44,0,ay-.16,az+.14),
       ['rim',c.light,0,.47,az+.14,.30,.30,.30,rightAngle],

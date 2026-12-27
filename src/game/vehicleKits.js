@@ -101,9 +101,16 @@ export function bustleParts() {
   for(const s of [-1,1]){
     // Two banks of spare links, lashed to the outside of the turret basket.
     parts.push(['box',steel,.79*s,.52,-2.283,.836,.385,.106]);
+    for (const dir of [-1,1]) {
+      parts.push(['box',iron,.79*s,.52+dir*.166,-2.218,.85,.033,.039],
+        ['box',rim,.79*s+dir*.334,.52,-2.213,.047,.39,.034]);
+    }
     for(let i=0;i<5;i++){
       const x=s*(.457+i*.166);
-      parts.push(['box',0x515144,x,.545,-2.363,.143,.342,.077],
+      parts.push(['box',0x484c40,x,.52,-2.224,.14,.268,.03],
+        ['box',iron,x,.52,-2.204,.049,.193,.018],
+        ['box',rim,x,.622,-2.204,.093,.024,.019],
+        ['box',0x515144,x,.545,-2.363,.143,.342,.077],
         ['box',iron,x,.542,-2.41,.083,.211,.04],
         ['box',rim,x,.683,-2.416,.148,.033,.024]);
     }

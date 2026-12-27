@@ -106,7 +106,13 @@ export function assistantPack(p, kind) {
     for (const s of [-1,1]) parts.push(['box',p.webbing,0,-.17+s*.09,-.302,.285,.141,.092],
       ['box',p.gunSteel,0,-.115+s*.09,-.306,.292,.022,.098],
       ['box',p.brass,0,-.139+s*.09,-.358,.045,.042,.011]);
+    // Both web straps wrap over the lid and return around the bottom.
     for (const side of [-1,1]) parts.push(
+      ['box',p.packTrim,side*.094,-.149,-.101,.027,.333,.022],
+      ['box',p.webbing,side*.094,.026,-.219,.034,.033,.26],
+      ['box',p.packTrim,side*.094,-.321,-.219,.03,.019,.26],
+      ['box',p.brass,side*.094,-.075,-.083,.044,.051,.017],
+      ['box',p.packTrim,side*.094,-.075,-.071,.026,.023,.01],
       ['tube',p.packTrim,side*.177,-.154,-.223,.084,.292,.084],
       ['tube',p.webbing,side*.177,-.019,-.223,.093,.055,.093],
       ['box',p.packTrim,side*.098,-.169,-.357,.021,.351,.016],
