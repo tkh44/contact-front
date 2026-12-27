@@ -32,6 +32,7 @@ export class CommandPlan {
       if (!cmd.unitIds?.includes(unit.id)) continue;
       if (cmd.cmd === 'BOARD' || cmd.cmd === 'DISEMBARK') order=cmd.cmd;
       if (cmd.cmd === 'SET_HOLD_FIRE') hold = cmd.holdFire;
+      if (cmd.cmd === 'ESCORT') order=cmd.vehicleId ? 'ESCORT' : 'RELEASE';
       if (cmd.cmd === 'POP_UNIT_SMOKE') smoke = false;
       if (cmd.cmd === 'ORDER_UNITS') {
         order = cmd.orderType;

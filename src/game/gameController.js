@@ -1,3 +1,4 @@
+import { escortChoice } from './armorEscort.js';
 import { commandBenefits, commandStatus, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
@@ -817,6 +818,7 @@ export function initPlayableGame(rootEl) {
         : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
+        : u.escortId ? 'Escort '+u.escortId.split('_').pop().padStart(2,'0')
         : u.fireOrder?.relay ? assistedStatus(u,true)
         : future.hold ? 'Ambush' : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
           ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
@@ -1997,6 +1999,9 @@ export function initPlayableGame(rootEl) {
         }
         pushRadio(label+(riding?' aboard · Dismount on contact or arrival':boarded?' aboard · Q to advance and dismount':ev.emergency?' bailed out · Suppressed':' dismounted'),
           ev.emergency?'danger':'info',ev,ev.unitId,boarded ? aboard : () => !team?.carrierId);
+      } else if (t==='ESCORT_SMOKE' && ev.faction===playerFaction) {
+        const car=state.units.find(u=>u.id===ev.vehicleId);
+        if (car) pushRadio(formatCallsign(car)+' · Engineers deployed smoke','good',ev,ev.vehicleId);
       } else if ((t==='MISSILE_WARNING' || t==='GUIDANCE_LOST') && ev.faction===playerFaction) {
         const target = state.units.find(u=>u.id===ev.unitId && u.faction===playerFaction && u.isVehicle && u.alive);
         if (!target) continue;
@@ -2491,18 +2496,36 @@ export function initPlayableGame(rootEl) {
       ? `<button data-tool="RIDE" aria-pressed="${targetingMode === 'RIDE'}" title="Carry ${choice.teams?.length>1 ? choice.teams.length+' teams' : unitLabel(choice.team)} and dismount on contact or arrival">Ride &amp; deploy</button>` : '';
     const transport = units.some(t=>t.boardTargetId) ? '' : choice?.problem && choice.problem!=='PLANNED' && (units.length>1 || infantry.length)
       ? `<span class="seat-shortfall">${choice.reasonText}</span>` : choice ? `<button data-tool="TRANSPORT" title="${transportTitle(choice)}" ${queued || choice.problem ? 'disabled' : ''}><kbd>N</kbd> ${queued ? 'Planned' : choice.label}</button>${ride}` : '';
-    if (!infantry.length) return transport ? `<div class="squad-tools">${transport}</div>` : '';
+    const pair=!deploying && escortChoice(state,units);
+    let escort='';
+    if (pair) {
+      const {crew,vehicle,linked}=pair;
+      const pending=pendingLocalCmds.find(c=>c.cmd==='ESCORT' && c.unitIds?.includes(crew.id));
+      const label=linked ? 'Release '+formatCallsign(units[0]===vehicle ? crew : vehicle)
+        : units.length===1 && units[0]===vehicle ? 'Call '+formatCallsign(crew) : 'Escort '+formatCallsign(vehicle);
+      const tip=linked ? 'End escort. Engineers remain on foot and repair nearby armor.'
+        : 'Keep engineers alongside this vehicle for repairs, close defense and automatic missile smoke. Rush or reverse to move at full speed.';
+      escort=`<button data-escort="${crew.id}" data-hull="${linked ? '' : vehicle.id}" title="${tip}" ${pending || (!linked && crew.moraleState!=='Stable') ? 'disabled' : ''}>${pending ? (pending.vehicleId ? 'Escort planned' : 'Release planned') : label}</button>`;
+    }
+    if (!infantry.length) return transport || escort ? `<div class="squad-tools">${escort}${transport}</div>` : '';
     if (deploying) return `<div class="squad-tools">
       <button data-tool="SNEAK" aria-pressed="${infantry.every(u => u.deployProne)}" title="Toggle prone posture in place"><kbd>U</kbd> Prone</button>${transport}</div>`;
     return `<div class="squad-tools">
-      <button data-tool="SEEK_COVER" aria-pressed="${targetingMode === 'SEEK_COVER'}" title="Infantry take the best cover within 18 m of your click"><kbd>K</kbd> Seek cover</button>
+      ${escort}<button data-tool="SEEK_COVER" aria-pressed="${targetingMode === 'SEEK_COVER'}" title="Infantry take the best cover within 18 m of your click"><kbd>K</kbd> Seek cover</button>
       <button data-tool="SNEAK" title="Crawl and withhold fire until arrival" aria-pressed="${targetingMode === 'SNEAK'}"><kbd>U</kbd> Sneak</button>${rally}${transport}</div>`;
   }
 
   inspectorEl.addEventListener('click', e => {
     const button = e.target.closest('button');
     if (!button || button.disabled) return;
-    if (button.dataset.tool) executeCommandAction(button.dataset.tool);
+    if (button.dataset.escort && mode!=='replay') {
+      const pair=escortChoice(state,getSelectedOwnUnits());
+      if (!pair || pair.crew.id!==button.dataset.escort ||
+          (pair.linked ? '' : pair.vehicle.id)!==button.dataset.hull) return;
+      enqueueCommand({cmd:'ESCORT',faction:playerFaction,unitIds:[pair.crew.id],vehicleId:pair.linked ? null : pair.vehicle.id});
+      pushRadio(formatCallsign(pair.crew)+(pair.linked ? ' · End escort' : ' · Escort '+formatCallsign(pair.vehicle))+(paused ? ' on resume' : ''));
+      renderInspector();
+    } else if (button.dataset.tool) executeCommandAction(button.dataset.tool);
     else if (button.dataset.unload && mode!=='replay') {
       const team=state.units.find(t=>t.id===button.dataset.unload && t.faction===playerFaction);
       const vehicle=team?.carrierId && state.units.find(v=>v.id===team.carrierId);
@@ -2543,6 +2566,8 @@ export function initPlayableGame(rootEl) {
     const target=crew.repairingId && state.units.find(t=>t.id===crew.repairingId && t.alive);
     const parts=crew.repairParts ? crew.repairParts+' parts' : 'Tracks only';
     if (!target) {
+      const car=crew.escortId && state.units.find(v=>v.id===crew.escortId && v.alive);
+      if (car) return 'Escort '+formatCallsign(car)+' · '+Math.round(Math.hypot(car.x-crew.x,car.z-crew.z))+' m · '+(crew.holdFire ? 'Smoke held' : 'Auto smoke '+crew.smokeCharges)+' · '+parts;
       const assist=crew.waypoints[0]?.repairApproach;
       const vehicle=assist && state.units.find(t=>t.id===assist && t.alive);
       const inPlace=crew.repairInPlace || crew.holdFire || crew.deployProne || !(state.repairVersion>=2);
@@ -2643,6 +2668,7 @@ export function initPlayableGame(rootEl) {
     if (isVehicle) {
       const part = primary.faction===playerFaction && componentInfo(primary);
       const repairCrew = primary.faction===playerFaction && state.units.find(t=>t.alive && t.faction===playerFaction && t.repairingId===primary.id);
+      const escort=primary.faction===playerFaction && state.units.find(t=>t.alive && t.escortId===primary.id);
       const arm = primary.armor || {};
       const eraTotal = primary.maxEraBlocks ?? primary.eraBlocks ?? 0;
       const eraCur = primary.eraBlocks ?? 0;
@@ -2655,6 +2681,7 @@ export function initPlayableGame(rootEl) {
               : ''
           }
         </div>
+        ${escort && !repairCrew ? `<div class="crew-hint">${formatCallsign(escort)} · ${Math.round(Math.hypot(escort.x-primary.x,escort.z-primary.z))} m · ${escort.holdFire ? 'Smoke held' : 'Auto smoke '+escort.smokeCharges}</div>` : ''}
         ${part ? `<div class="crew-hint">${part.label} · ${part.effect}</div>` : ''}
         ${repairCrew ? `<div class="crew-hint">${engineerStatus(repairCrew)}</div>`
           : primary.immobilized && primary.faction===playerFaction ? '<div class="crew-hint">Tracks out · Bring engineers within 14 m</div>' : ''}

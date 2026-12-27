@@ -1244,10 +1244,22 @@ function planCommands(state, faction, opts = null) {
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
   const {tactics:t, offmap} = state.factions[faction];
   const isSouth = faction === 'orelia';
-  const busyIds = new Set(myUnits.filter(u => u.order === 'ASSAULT' || u.boardTargetId || u.pickupTeamId || u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
+  const busyIds = new Set(myUnits.filter(u => u.escortId || u.order === 'ASSAULT' || u.boardTargetId || u.pickupTeamId || u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
     t.withdrawing[u.id] || ['Routed','Panicked'].includes(u.moraleState)).map(u => u.id));
   const cmds = opts?.doctrine === 'frontal_charge' || (isOrchard && state.timeSec < 42)
     ? [] : stormNearbyGarrison(state, faction, myUnits, spottedEnemies, busyIds);
+  // An idle engineer that reaches a damaged main tank stays with it.
+  // Leave the opening, convoy assignments and ordered assaults alone.
+  if (state.escortVersion>=2 && !state.convoy && state.timeSec>40) {
+    const team=myUnits.find(u=>u.variant==='engineer' && !busyIds.has(u.id) && u.order==='IDLE' &&
+      !u.waypoints.length && !u.garrisonBuildingId && !u.holdFire && !u.fireOrder && u.moraleState==='Stable');
+    const car=team && myUnits.find(v=>v.modelKey==='tank' && (v.immobilized || v.hp<v.maxHp*.85) &&
+      distance(team,v)<=24 && !myUnits.some(u=>u.escortId===v.id));
+    if (car) {
+      busyIds.add(team.id);
+      cmds.push({cmd:'ESCORT',faction,unitIds:[team.id],vehicleId:car.id});
+    }
+  }
   if (isLaurelGate) {
     const strategic = faction === 'severia'
       ? planLaurelGateSeveria(state, allies, spottedEnemies, myUnits, t, offmap, busyIds)

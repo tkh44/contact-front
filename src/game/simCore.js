@@ -1,3 +1,4 @@
+import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screenPoint } from './armorEscort.js';
 import { stepMissile } from './missileGuidance.js';
 import { componentInfo, componentSteps, damageComponent, serviceComponent } from './vehicleDamage.js';
 import { RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
@@ -1343,6 +1344,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    escortVersion: opts.escortVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     trafficVersion: opts.trafficVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     repairVersion: opts.repairVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     // Earlier tapes steer missiles to the exact live position every tick.
@@ -2411,6 +2413,7 @@ function planApproach(state, team, vehicle) {
 }
 
 function startBoardApproach(state, team, vehicle, route) {
+  endEscort(team);
   if (team.boardTargetId) clearBoarding(state, team);
   // Use the local formation at the current anchor, including a house exit
   // or scenario placement made before this tick's formation update.
@@ -2877,6 +2880,10 @@ function processCommands(state, commands, onlyUnitId = null) {
       continue;
     }
 
+    if (kind==='ESCORT') {
+      assignEscort(state,cmdObj);
+      continue;
+    }
     if (kind === 'CONVOY') {
       if (state.convoy) convoyOrder(state, cmdObj);
       continue;
@@ -3051,6 +3058,7 @@ function processCommands(state, commands, onlyUnitId = null) {
             continue;
           }
           if (u.garrisonBuildingId) u.windowYaw = Math.atan2(point.x-u.x, point.z-u.z);
+          endEscort(u);
           setFireOrder(state, u, point, orderType, solution);
           recordTactic(state, cmdObj, u);
         }
@@ -3096,6 +3104,10 @@ function processCommands(state, commands, onlyUnitId = null) {
           u.moraleState !== 'Routed' &&
           u.moraleState !== 'Panicked'
       );
+      // A group advance keeps the pair together. Orders to the team
+      // alone take precedence over the standing escort.
+      if (!focus && !clickedBuilding && ['MOVE','ATTACK_MOVE','FAST_MOVE','REVERSE'].includes(orderType))
+        selected=selected.filter(u=>!u.escortId || !selected.some(v=>v.id===u.escortId));
       if (selected.length === 0) continue;
 
       if (deploySneak && !hasPoint) {
@@ -3141,6 +3153,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         if (onlyUnitId && u.id !== onlyUnitId && orderType !== 'GARRISON' && !clickedBuilding) continue;
 
         if (orderType === 'STOP') {
+          endEscort(u);
           if (state.repairVersion>=2 && u.variant==='engineer') u.repairInPlace=true;
           replaceBoardOrder(state,u,true);
           u.autoDeploy=false;
@@ -3239,6 +3252,7 @@ function processCommands(state, commands, onlyUnitId = null) {
           destZ = enemy.z;
           if (!queued && canEngage(state, u, enemy)) {
             replaceBoardOrder(state,u);
+            endEscort(u);
             activateLeg(u, 'IDLE', enemy.id);
             u.waypoints.length = 0;
             u.targetFacingYaw = u.hullYaw;
@@ -3337,6 +3351,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
         // Only the short fallback toward home is legal while pinned.
         // Arbitrary map destinations and automatic rout paths must still stop.
+        endEscort(u);
         if (state.repairVersion>=2 && u.variant==='engineer')
           u.repairInPlace = ['SNEAK','SEEK_COVER','FALLBACK'].includes(effectiveOrder);
         if (stormVehicle) for (const wp of newWps) wp.vehicleId=enemy.id;
@@ -4499,7 +4514,8 @@ function updateUnitMovement(state, unit) {
   if (unit.moraleState === 'Pinned') condMult *= 0.38;
   else if (unit.moraleState === 'Cowering') condMult *= 0.65;
 
-  const cruiseSpeed = baseSpeed * terrMult * condMult * (componentInfo(unit)?.speed ?? 1);
+  const freeSpeed = baseSpeed * terrMult * condMult * (componentInfo(unit)?.speed ?? 1);
+  const cruiseSpeed = unit.isVehicle ? columnSpeed(state,unit,freeSpeed,activeOrder) : freeSpeed;
   const dirX = dx / dist;
   const dirZ = dz / dist;
 
@@ -5109,6 +5125,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
 
   let best = null;
   let bestScore = -1e9;
+  const protectedHull=unit.escortId && resolveUnit(state,unit.escortId);
 
   for (let i = 0; i < state.units.length; i++) {
     const foe = state.units[i];
@@ -5124,6 +5141,12 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
     let score = -d * 0.6;
     if (foe.id===unit.recentAttackerId) score+=100;
+    // Score only visible, shootable threats. A close assault on the
+    // escorted vehicle outranks an ordinary rifle exchange.
+    if (protectedHull && !foe.isVehicle) {
+      if (dist2D(foe.x,foe.z,protectedHull.x,protectedHull.z)<25) score+=240;
+      else if (foe.id===protectedHull.recentAttackerId || foe.modelKey==='atgm' || foe.variant==='at_gun') score+=140;
+    }
     // The occupants of the assigned house take precedence over distant fire.
     if (foe.garrisonBuildingId && foe.garrisonBuildingId === unit.assaultSupport?.buildingId) score += 270;
     else if (unit.order === 'ASSAULT' && foe.garrisonBuildingId &&
@@ -6019,6 +6042,7 @@ function advanceMissile(state,p,target) {
       (hasContact(target.faction,shooter) || (!target.stunnedTicks &&
         dist2D(p.x,p.z,target.x,target.z)<=120*(componentInfo(target)?.sight ?? 1) && hasClearShot(state,target,p)))) {
     p.warned=true;
+    p.warnedAt=state.tick;
     missileNotice(state,p,target,'MISSILE_WARNING');
   }
   const impact=stepMissile(state,p,target,shooter,SIM_DT);
@@ -6339,6 +6363,45 @@ function serviceDue(state,interval) {
   return Math.floor(state.tick*23/(20*interval)) !== Math.floor((state.tick-1)*23/(20*interval));
 }
 
+function updateEscort(state,crew) {
+  const car=resolveUnit(state,crew.escortId);
+  if (!escortCrew(crew) || !escortVehicle(car) || crew.faction!==car.faction ||
+      crew.moraleState==='Routed' || crew.moraleState==='Panicked') {
+    endEscort(crew);
+    return;
+  }
+  if (crew.moraleState!=='Stable' || crew.stunnedTicks || crew.fireOrder) return;
+  const point=screenPoint(state,crew,car,Math.ceil(.35*SIM_TICK_RATE));
+  if (point && hasClearShot(state,crew,car) &&
+      !state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+        segmentIntersectsBox2D(crew.x,crew.z,point.x,point.z,b))) {
+    processCommands(state,[{cmd:'POP_UNIT_SMOKE',faction:crew.faction,unitIds:[crew.id],...point}]);
+    state.events.push({type:'ESCORT_SMOKE',faction:crew.faction,unitId:crew.id,vehicleId:car.id,x:car.x,z:car.z});
+  }
+  const gap=dist2D(crew.x,crew.z,car.x,car.z);
+  const following=crew.waypoints[0]?.escortLeg;
+  if (crew.waypoints.length && !following) return;
+  // A little slack prevents constant shuffling at a halt. Close right up
+  // to a damaged hull when smoke obscures the normal service position.
+  const handsOn=needsRepair(crew,car) && !hasClearShot(state,crew,car);
+  if (gap <= (handsOn ? 5.7 : following ? 8 : 11)) {
+    if (following) { crew.waypoints.length=0; crew.order='IDLE'; }
+    return;
+  }
+  if (state.tick<crew.escortRetry) return;
+  crew.escortRetry=state.tick+SIM_TICK_RATE/2;
+  const pace=gap>14 || car.speed>3 ? 'FAST_MOVE' : 'MOVE';
+  const t=1-(handsOn ? 4.5 : 6)/gap;
+  const goalX=crew.x+(car.x-crew.x)*t, goalZ=crew.z+(car.z-crew.z)*t;
+  const end=crew.waypoints.at(-1);
+  if (end && dist2D(end.x,end.z,goalX,goalZ)<2 && end.orderType===pace) return;
+  let path=buildTacticalWaypoints(state,crew,goalX,goalZ,pace,null);
+  if (!path.length) path=buildTacticalWaypoints(state,crew,car.x,car.z,pace,null);
+  for (const wp of path) wp.escortLeg=true;
+  crew.waypoints=path;
+  crew.order=path.length ? pace : 'IDLE';
+}
+
 function needsRepair(crew,u) {
   return u?.alive && u.isVehicle && u.faction===crew.faction && u.speed<=.1 && !u.waypoints.length &&
     (u.immobilized || u.damagedComponent || u.hp<fieldLimit(u));
@@ -6375,6 +6438,7 @@ function serviceArmor(state, crew) {
   let target = null, best = Infinity;
   const walk = state.repairVersion>=2 && crew.order==='IDLE' && canApproachRepair(crew,state);
   for (const u of state.units) {
+    if (crew.escortId && crew.escortId!==u.id) continue;
     if (!needsRepair(crew,u) || (!crew.repairParts && !u.immobilized)) continue;
     const range = dist2D(u.x, u.z, crew.x, crew.z);
     // A thrown track takes priority over routine hull work, including
@@ -6462,6 +6526,7 @@ export function stepGameState(state, commands = []) {
       continue;
     }
     updateMoraleAndStamina(state, u);
+    if (u.escortId) updateEscort(state,u);
     updateUnitMovement(state, u);
     if (u.deployProne && u.speed > 0) u.deployProne = false;
     updateSupplies(state, u);
@@ -6659,6 +6724,11 @@ export function computeStateHash(state) {
     if (u.trackService) mixInt(15000+u.trackService);
     if (u.variant === 'engineer') {
       mixInt(Math.round(u.repairParts * 10));
+      if (u.escortId) {
+        mixInt(7441);
+        mixInt(Number(u.escortId.split('_').pop()));
+        mixInt(u.escortRetry);
+      }
       if (u.repairInPlace) mixInt(7421);
       if (u.waypoints[0]?.repairApproach) mixInt(7422);
     }
