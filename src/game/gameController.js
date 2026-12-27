@@ -10,7 +10,7 @@ import { crewPanel } from './crewPanel.js';
 import { assaultSeconds, canAssaultVehicle, hasContact, vehicleCondition } from './armor.js';
 import { garrisonSites, garrisonSite, isPostId, canEnter, buildingIntel, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
-import { reviewPanel } from './reviewPanel.js';
+import { reviewPanel, withVehicleLosses } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
@@ -3941,10 +3941,14 @@ export function initPlayableGame(rootEl) {
     const duration = formatClock((state.tick || 0) / SIM_TICK_RATE);
     const oStats = state.factions?.orelia?.stats || {};
     const sStats = state.factions?.severia?.stats || {};
-    const review = isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
+    const canReplay = reportReplay && !mismatch;
+    const history = isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
       ${state.units.filter(u=>u.isConvoy).map(u=>`<div><b>${u.shortName}</b><span>${u.route==='west'?'West Depot':u.route==='east'?'East Silos':'At farm'}</span><strong data-status="${u.convoyStatus}">${u.convoyStatus}</strong></div>`).join('')}
-    </section>`} : reviewPanel(state, SIM_TICK_RATE, formatClock, reportReplay && !mismatch);
-
+    </section>`} : reviewPanel(state, SIM_TICK_RATE, formatClock, canReplay);
+    const review = withVehicleLosses(history, state, {
+      faction:playerFaction, callsign:formatCallsign, time:tick=>formatClock(tick/SIM_TICK_RATE),
+      canReplay, sources:HIT_SOURCES
+    });
 
     aarModalEl.innerHTML = `
       <div class="game-modal-card review-card" role="dialog" aria-modal="true" aria-label="After-Action Report">
