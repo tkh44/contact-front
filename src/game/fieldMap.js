@@ -434,7 +434,16 @@ export function drawEngagements(ctx,state,selection,project,tag,width,height,cha
   const links = [];
   for (const unit of selection) {
     const contacts = combatContacts(state,unit);
-    if (contacts.length) links.push(...contacts.slice(0,3));
+    for (const contact of contacts.slice(0,3)) {
+      // The hull warning already marks this particular inbound shot. Keep
+      // other engagements, return fire and the operations chart unchanged.
+      if (!chart && contact.incoming && state.projectiles?.some(p=>p.kind==='atgm' && p.warned &&
+          p.targetUnitId===unit.id && p.attackerId===contact.foe.id)) {
+        if (!contact.outgoing) continue;
+        contact.incoming=false;
+      }
+      links.push(contact);
+    }
     if (links.length >= 6) break;
   }
   if (!links.length) return;
