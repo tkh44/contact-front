@@ -163,7 +163,8 @@ function polylineToSegments(kind, halfWidth, pts, roadId) {
 }
 
 // Switchbacks follow the rock face instead of flattening the entire ridge.
-// Keep them separate from wheeled routes in the tactical map and road mask.
+// The middle cut is a full-width unpaved service grade. The two outer
+// paths stay narrow and have steep foot-only sections.
 export const ridgeTrails = freezeRows([
   ...polylineToSegments('trail', 3.5, [
     { x: -162, z: -90.33, y: 5.033 },
@@ -176,7 +177,7 @@ export const ridgeTrails = freezeRows([
     { x: -139, z: -194, y: 22.0 },
     { x: -136, z: -231.14, y: 19.674 }
   ], 'loggersTrace'),
-  ...polylineToSegments('trail', 3.5, [
+  ...polylineToSegments('mud_road', 6.5, [
     { x: -35, z: -45, y: 5.37 },
     { x: -34, z: -86, y: 5.4 },
     { x: -44, z: -118, y: 5.6 },
@@ -649,12 +650,12 @@ function blendGradedRoads(x, z, h) {
     const dz = z - (s.z1 + vz * t);
     const dist = Math.sqrt(dx * dx + dz * dz);
     // A road cut needs a wider shoulder to blend the crest and toes.
-    const skirt = s.roadId === 'timberGrade' ? 24 : s.kind === 'trail' ? 15 :
+    const skirt = s.roadId === 'timberGrade' ? 24 : s.kind === 'mud_road' ? 16 : s.kind === 'trail' ? 15 :
       s.kind === 'forest' ? 6.0 : s.halfWidth + 5.5;
     if (dist >= skirt) continue;
     // At the junction the paved crown sets the grade, ending the
     // switchback flush with the shoulder instead of dimpling the asphalt.
-    if (s.kind === 'trail' && onPavement) continue;
+    if ((s.kind === 'trail' || s.kind === 'mud_road') && onPavement) continue;
     const w = 1 - smoothstep(s.halfWidth + 0.4, skirt, dist);
     if (i < roads.length && w === 1) onPavement = true;
     const segY = s.y1 + (s.y2 - s.y1) * t;
@@ -709,7 +710,7 @@ let slopeGrid = null;
 let terrainGrid = null;
 
 const TERRAIN_NAMES = Object.freeze([
-  'field', 'asphalt', 'cobblestone', 'urban', 'forest', 'bridge', 'footbridge', 'ford', 'cliff', 'water', 'trail'
+  'field', 'asphalt', 'cobblestone', 'urban', 'forest', 'bridge', 'footbridge', 'ford', 'cliff', 'water', 'trail', 'mud_road'
 ]);
 
 function distToSegSq(px, pz, x1, z1, x2, z2) {
@@ -738,7 +739,7 @@ function computeTerrainCode(x, z, slope) {
   }
   if (slope > 0.45) return 8;
   for (const seg of ridgeTrails) {
-    if (distToSegSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2) <= seg.halfWidth ** 2) return 10;
+    if (distToSegSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2) <= seg.halfWidth ** 2) return seg.kind === 'mud_road' ? 11 : 10;
   }
   if (isCourtyard(x, z)) return 3;
   for (let i = 0; i < forests.length; i++) {

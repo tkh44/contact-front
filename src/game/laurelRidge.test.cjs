@@ -14,10 +14,11 @@ for (const seg of map.RIDGE_TRAILS) {
   trails.get(seg.roadId).push(seg);
 }
 
-test('Highline has a continuous timber road and three graded walking routes through the escarpment', () => {
+test('Highline has a continuous timber road, a gravel switchback and two walking trails through the escarpment', () => {
   assert.equal(trails.size, 3);
   for (const path of [timber, ...trails.values()]) {
     const paved = path === timber;
+    const service = path[0].kind === 'mud_road';
     assert.ok(path[0].z1 > -110 && path.at(-1).z2 < -175);
     let steep = false;
     for (const r of path) {
@@ -27,17 +28,18 @@ test('Highline has a continuous timber road and three graded walking routes thro
         const terrain = map.getTerrainTypeAt(x, z);
         const grade = map.getSlopeAt(x, z);
         const where = r.roadId + ' at ' + x + ', ' + z;
-        assert.ok(terrain === 'asphalt' || (!paved && terrain === 'trail'), where);
+        assert.ok(terrain === 'asphalt' || terrain === path[0].kind, where);
         assert.ok(grade < (paved ? .11 : .29), where + ' gradient ' + grade);
         assert.ok(map.getSpeedMultiplierAt(x,z,'infantry') >= 1, where);
         if (paved) assert.ok(map.getSpeedMultiplierAt(x,z,'wheeled') > 1, where);
-        if (!paved && grade > .16) {
+        if (service) assert.ok(map.getSpeedMultiplierAt(x,z,'wheeled') > 0, where);
+        if (!paved && !service && grade > .16) {
           assert.equal(map.getSpeedMultiplierAt(x,z,'wheeled'), 0, where);
           steep = true;
         }
       }
     }
-    assert.ok(paved || steep, path[0].roadId + ' needs a climbing section');
+    assert.ok(paved || service || steep, path[0].roadId + ' needs a climbing section');
   }
 });
 
@@ -72,5 +74,32 @@ test('A single order in either direction follows the hillside instead of shortcu
   for (const downhill of [false,true]) {
     for (const model of ['btr','tank']) checkMove(timber,model,downhill);
     for (const path of trails.values()) checkMove(path,'infantry',downhill);
+  }
+});
+
+test('A full carrier takes the local switchback instead of detouring through the timber yard', () => {
+  const points = [{x:-72,z:-198}, {x:-44,z:-113}];
+  for (const [start, goal] of [points, points.slice().reverse()]) {
+    const state = createGameState({ seed:2026, autoStartBattle:true });
+    const friendly = key => state.units.find(u => u.faction === 'orelia' && u.modelKey === key && !u.variant);
+    const car = friendly('btr'), rifles = friendly('infantry');
+    const guard = state.units.find(u => u.faction === 'severia' && !u.isVehicle && !u.garrisonBuildingId);
+    state.units = [car, rifles, guard];
+    Object.assign(guard, {x:460, z:225, holdFire:true});
+    Object.assign(car, start, {y:map.getElevationAt(start.x,start.z), holdFire:true, passengerId:rifles.id});
+    Object.assign(rifles, start, {carrierId:car.id});
+    assert.equal(rifles.aliveCount, 12);
+    const order = {cmd:'ORDER_UNITS', faction:car.faction, unitIds:[car.id], orderType:'MOVE', ...goal};
+    let distance = 0;
+    for (let tick = 0; tick < SIM_TICK_RATE * 45; tick++) {
+      const {x,z} = car;
+      stepGameState(state, tick ? [] : [order]);
+      distance += Math.hypot(car.x-x, car.z-z);
+      assert.ok(map.getSpeedMultiplierAt(car.x,car.z,car) > 0);
+      assert.equal(rifles.carrierId,car.id);
+      if (!car.waypoints.length) break;
+    }
+    assert.ok(Math.hypot(car.x-goal.x,car.z-goal.z) < .25, 'carrier stalled');
+    assert.ok(distance < 125, 'carrier travelled ' + distance + ' m');
   }
 });

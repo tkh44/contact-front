@@ -99,7 +99,8 @@ function laurelGateTopoSvg() {
     <rect x="1338" y="370" width="150" height="96" rx="14" fill="#6b685d" opacity=".52"/>
     ${forestDots}
     <path d="M460 754 Q780 752 1025 744 Q1170 695 1358 560" fill="none" stroke="#856e4d" stroke-width="5" stroke-dasharray="10 8" opacity=".78"/>
-    <path d="${RIDGE_TRAILS.map(r => `M${sx(r.x1)} ${sy(r.z1)} L${sx(r.x2)} ${sy(r.z2)}`).join(' ')}" fill="none" stroke="#c3ac7e" stroke-width="4" stroke-dasharray="10 8"/>
+    <path d="${RIDGE_TRAILS.filter(r => r.kind === 'trail').map(r => `M${sx(r.x1)} ${sy(r.z1)} L${sx(r.x2)} ${sy(r.z2)}`).join(' ')}" fill="none" stroke="#c3ac7e" stroke-width="4" stroke-dasharray="10 8"/>
+    <path d="${RIDGE_TRAILS.filter(r => r.kind === 'mud_road').map(r => `M${sx(r.x1)} ${sy(r.z1)} L${sx(r.x2)} ${sy(r.z2)}`).join(' ')}" fill="none" stroke="#c3ac7e" stroke-width="12" stroke-linecap="round"/>
     ${roadLines}
     <path d="${riverPath}" fill="none" stroke="#2c4d5b" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="${riverPath}" fill="none" stroke="#6d99aa" stroke-width="10" stroke-dasharray="22 18" stroke-linecap="round" opacity=".55"/>

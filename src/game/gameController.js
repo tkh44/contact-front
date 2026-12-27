@@ -2987,14 +2987,15 @@ export function initPlayableGame(rootEl) {
 
     // Carry the actual graded switchbacks through to the command map.
     dst.strokeStyle = '#c3ac7e';
-    dst.lineWidth = Math.max(1.2, 3 * pxM);
-    dst.setLineDash([Math.max(2, 7 * pxM), Math.max(2, 6 * pxM)]);
-    dst.beginPath();
     for (const r of RIDGE_TRAILS) {
+      const service = r.kind === 'mud_road';
+      dst.lineWidth = Math.max(service ? 2 : 1.2, (service ? r.halfWidth * 2 : 3) * pxM);
+      dst.setLineDash(service ? [] : [Math.max(2, 7 * pxM), Math.max(2, 6 * pxM)]);
+      dst.beginPath();
       dst.moveTo(sx(r.x1), sy(r.z1));
       dst.lineTo(sx(r.x2), sy(r.z2));
+      dst.stroke();
     }
-    dst.stroke();
     dst.setLineDash([]);
 
     // Wheeled roads + US-441/Bypass centerlines

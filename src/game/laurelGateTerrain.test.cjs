@@ -167,7 +167,7 @@ test('Laurel Gate tactical deployment presets and 3 opening orders produce valid
 });
 
 test('Laurel Gate keeps the full road width clear and reserves the occupied camp', () => {
-  for (const road of lg.roads) {
+  for (const road of [...lg.roads, ...lg.ridgeTrails.filter(r => r.kind === 'mud_road')]) {
     const { x1, z1, x2, z2, halfWidth } = road;
     assert.ok(halfWidth >= 6.5, road.roadId);
     const dx = x2 - x1, dz = z2 - z1;

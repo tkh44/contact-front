@@ -835,6 +835,9 @@ export function getSpeedMultiplierAt(x, z, unitOrMobility = 'infantry') {
   const terr = getTerrainTypeAt(x, z);
   if (isLaurelGate) {
     if (terr === 'cliff' && laurelGate.slopeAt(x, z) > 0.75) return 0;
+    // A graded gravel switchback carries vehicles at reduced speed. Keep
+    // infantry on its prepared surface instead of cutting over the bluff.
+    if (terr === 'mud_road') return normalizeMobilityType(unitOrMobility) === 'infantry' ? 1 : .88;
     // Wheels can cross the level dirt approaches, but not the steep cuts.
     if (terr === 'trail' && normalizeMobilityType(unitOrMobility) === 'wheeled' && laurelGate.slopeAt(x, z) > .13) return 0;
     if (x > 380 && laurelGate.campBlocked(x, z, normalizeMobilityType(unitOrMobility) === 'infantry' ? .42 : 2.5)) return 0;
