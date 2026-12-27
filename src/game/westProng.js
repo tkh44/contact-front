@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleRiver } from './laurelGateData.js';
 import { FBM_GLSL } from './battlefieldAtmosphere.js';
 
 // All distances are metres in river coordinates. Downstream starts at the NE
@@ -6,6 +7,14 @@ import { FBM_GLSL } from './battlefieldAtmosphere.js';
 const REACH = 15;
 const smooth = THREE.MathUtils.smoothstep;
 const clamp = THREE.MathUtils.clamp;
+
+// Water downstream of Boulder Shoal runs lower than the upstream reach.
+const downstreamDepth = .26;
+export function millWheelSite(b) {
+  const offset = -13;
+  const x = b.x-offset*Math.sin(b.rotY), z = b.z+offset*Math.cos(b.rotY);
+  return { x, z, offset, y:sampleRiver(x,z).bedY+downstreamDepth, bearingReach:1.77, pierOffset:1.06 };
+}
 
 function channel(poly, ford) {
   const raw = [];
@@ -37,7 +46,7 @@ function channel(poly, ford) {
     }
     // Shallow, smoothly descending sill at the ford. Keep the downstream
     // waterline lower, so the shallows never drain into an uphill current.
-    const y = bed + 0.79 - 0.53 * smooth(s, shoal - 22, shoal - 5);
+    const y = bed + 0.79 - (0.79-downstreamDepth) * smooth(s, shoal - 22, shoal - 5);
     return { x: x / (2 * n + 1), z: z / (2 * n + 1), y, s };
   });
   rows.forEach((row, i) => {
@@ -129,18 +138,24 @@ function wakeField(rows) {
   const ds = rows.at(-1).s / width, dv = REACH * 2 / height;
   function stamp(s, v, r) {
     const x0 = Math.max(0, Math.floor((s - r * 2.4) / ds));
-    const x1 = Math.min(width, Math.ceil((s + r * 6) / ds));
+    const x1 = Math.min(width, Math.ceil((s + r * 8) / ds));
     const y0 = Math.max(0, Math.floor((v + REACH - r * 3) / dv));
     const y1 = Math.min(height, Math.ceil((v + REACH + r * 3) / dv));
+    const phase = Math.sin(v*7.57+s*12.23);
     for (let y = y0; y < y1; y++) {
-      const across = Math.abs(((y + 0.5) * dv - REACH - v) / r);
+      const lateral = ((y + 0.5) * dv - REACH - v) / r;
       for (let x = x0; x < x1; x++) {
         const downstream = ((x + 0.5) * ds - s) / r;
-        const radial = Math.hypot(downstream, across);
-        const collar = (1 - smooth(radial, 0.77, 1.75)) * (1 - smooth(downstream, 0, 1.25));
-        const wave = Math.abs(across - 0.75 - downstream * 0.24);
-        const wake = smooth(downstream, -0.6, 0.8) * (1 - smooth(downstream, 1, 5.8))
-          * (1 - smooth(wave, 0.08, 0.94 + downstream * 0.08));
+        const radial = Math.hypot(downstream, lateral);
+        // A short bow splash, then two unequal streaks of aerated water.
+        // Vary the deflection with each stone so a rock bar reads as a riffle.
+        const collar = .66 * (1-smooth(Math.hypot(downstream*1.14,lateral),.68,1.55))
+          * (1-smooth(downstream,-.45,.8));
+        const offset = lateral - downstream*.066*phase - .13*Math.sin(downstream*1.9 + phase*3);
+        const wave = Math.abs(Math.abs(offset) - .71 - downstream*.095);
+        const strength = .79 + .17*Math.sign(offset)*phase;
+        const wake = strength*smooth(downstream,-.65,.75)*(1-smooth(downstream,1.1,7.5))
+          * (1-smooth(wave,.035,.69+downstream*.047));
         const p = (y * width + x) * 4;
         pixels[p] = Math.max(pixels[p], 255 * wake);
         pixels[p + 1] = Math.max(pixels[p + 1], 255 * collar);
@@ -253,6 +268,16 @@ export function buildWestProng(map, bounds, group, uniforms, geometry) {
       point.setFromMatrixPosition(matrix);
       size.setFromMatrixScale(matrix);
       wakes.rock(point.x, point.y, point.z, (size.x + size.z) * 0.5, size.y);
+    }
+    const mill = map.INITIAL_BUILDINGS.find(b => b.id === 'mynatt_mill');
+    if (mill) {
+      const site = millWheelSite(mill);
+      // The two stone bearing piers remain in the water even after collapse.
+      const c = Math.cos(mill.rotY), s = Math.sin(mill.rotY);
+      for (const u of [-site.pierOffset,site.pierOffset]) {
+        wakes.rock(site.x+u*c+site.bearingReach*s, site.y, site.z+u*s-site.bearingReach*c, .67, 1);
+      }
+      wakes.rock(site.x-1.1*c, site.y, site.z-1.1*s, 1.3, 1);
     }
     const pier = map.CROSSINGS.find(c => c.id === 'c1_ccc_bridge');
     wakes.rock(pier.x, 3, pier.z + pier.halfWidth, 1.45, 3);

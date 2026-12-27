@@ -22,6 +22,7 @@ const trackRuns = [
   [2.3, [-214,65],[-205,90],[-183,108],[-178,130],[-176,137]],
   [1.8, [-160,96],[-158,109],[-172,121],[-176,137]],
   [2.3, [-168,171],[-165,179],[-161,187],[-150,193],[-127,187],[-105,173],[-76,162],[-59,150],[-58,142]],
+  [1.65, [-146,192],[-144,184],[-138,176],[-135.7,168]],
   [1.8, [-164,183],[-189,190],[-215,206],[-247,214],[-286,212],[-314,210],[-359,216]],
   [1.9, [-151,193],[-142,200],[-119,209],[-64,214],[-16,214],[19,209],[62,214],[105,209],[137,206],[179,195],[220,176],[251,143],[285,115],[335,78]],
   [3.2, [-224,-240],[-207,-231],[-190,-227],[-168,-228],[-144,-230],[-133,-234]],
@@ -487,13 +488,13 @@ export function buildLaurelTown(parent, getSurfaceY) {
     }
   }
   placeSign(265,-151,.38,3.2,'FIRE WATCH','RANGER  04');
-  placeSign(-137,188,-.22,3.4,'West Prong','GRIST MILL');
+  placeSign(-141,173,-.25,3.4,'West Prong','GRIST MILL');
   placeSign(215,112,.12,3.6,'Sugarlands','APPLE HOUSE');
   merchant('orchard_packhouse',-2.4,6.8,0x923823,['CIDER','WIND FALLS','#744023','#554627']);
 
   // Cordwood stacks with sawn ends and individual crib stakes.
   for (const [x,z,yaw] of [[-187,-218,.12],[-178,-217,.12],[-188,-214,.12],
-    [-212,-222,-.25],[-222,-225,-.12],[-149,194,-.21],[-136,174,-.21]]) {
+    [-212,-222,-.25],[-222,-225,-.12],[-151,198,-.21],[-129,173,-.21]]) {
     const at=frame(x,z,yaw);
     for (const d of [-1,1]) {
       const p=at(d*2.45,0,0);
@@ -516,32 +517,6 @@ export function buildLaurelTown(parent, getSurfaceY) {
         beam(p,p.clone().lerp(ends[1-k],-.005),.35,pick([0xc3915a,0xd9ad75,0xb98850]),true);
       }
     }
-  }
-
-  // The mill's dry overshot wheel faces the footbridge. The wooden race
-  // stays on its own trestles so the deck and its railings remain clear.
-  {
-    const mill=frame(-147,184,-.18), hub=ground(mill(0,0,-6.2))+2.46;
-    const rim=(angle,d,r=2.25)=>mill(r*Math.cos(angle),hub+r*Math.sin(angle),d);
-    const step=Math.PI/12;
-    for (let i=0;i<24;i++) {
-      const a=i*step;
-      for (const d of [-5.52,-6.86]) {
-        beam(rim(a,d),rim(a+step,d),.22,0x5d3820);
-        beam(rim(a,d,2.39),rim(a+step,d,2.39),.067,iron);
-        if (!(i%3)) beam(mill(0,hub,d),rim(a,d),.19,timber);
-      }
-      beam(rim(a,-5.54),rim(a,-6.84),.25,0x94643c);
-    }
-    beam(mill(0,hub,-4.1),mill(0,hub,-7.5),.46,iron,true);
-    for (const k of [-1,1]) {
-      post(mill(k*.83,hub,-7.25),.24,0x4f3420,-.18);
-      beam(mill(k*.83,hub-1.3,-7.25),mill(0,hub,-7.25),.15,timber);
-      for (const x of [2.4,6.4,10.4]) post(mill(x,hub+2.83,-6.2+k*.62),.22,timber,-.18);
-      box(mill(6.1,hub+2.96,-6.2+k*.64),10.4,.46,.13,0x775131,-.18);
-    }
-    box(mill(0,hub-.14,-7.25),2.4,.26,.36,timber,-.18);
-    box(mill(6.1,hub+2.76,-6.2),10.5,.16,1.3,0x523823,-.18);
   }
 
   // Triangulated fire-watch radio mast and white/red obstruction bands.

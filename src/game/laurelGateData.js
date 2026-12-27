@@ -285,7 +285,7 @@ export const buildings = freezeRows([
   makeApartment('town_creek_suites', 'Creekside Suites', -308, -22, 17, 10, 2, -.03),
   makeHouse('riverfront_boathouse', 'Riverbend Canoe Rental', -261, 69, 14, 9, -.16, .74, 220, 'station'),
   makeHouse('highline_timber_office', 'Highline Timber Office', -199, -218, 12, 8, -.08, .74, 220, 'depot'),
-  makeHouse('mynatt_mill', 'West Prong Gristmill', -147, 184, 13, 9, -.18, .74, 220, 'depot'),
+  makeHouse('mynatt_mill', 'West Prong Gristmill', -137, 163.5, 13, 9, Math.atan2(-28,108), .74, 220, 'depot'),
   makeHouse('highline_fire_warden', 'Fire Warden Station', 255, -166, 12, 8, .26, .74, 220, 'station'),
   makeHouse('orchard_packhouse', 'Apple Packing Barn', 205, 104, 13, 9, .12, .74, 220, 'depot')
 ]);

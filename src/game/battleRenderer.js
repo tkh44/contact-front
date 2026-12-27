@@ -46,6 +46,7 @@ import { isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
 import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
 import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
+import { buildGristmill } from './laurelGristmill.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
 import { fieldMap, harvestShader } from './farmland.js';
@@ -2493,6 +2494,13 @@ export class BattleRenderer {
       rec.variants = { intact:motelHouse(b), cutaway2:interior(b), rubbled:ruin };
     } else if (b.kind === 'church') {
       rec.variants = { intact:churchExterior(), cutaway2:interior(b), rubbled:ruin };
+    } else if (isLaurelGate && b.id === 'mynatt_mill') {
+      const { house, footing, drive, wheel } = buildGristmill(b, y);
+      rec.variants = { intact:house, cutaway2:interior(b), rubbled:ruin };
+      group.add(footing, drive);
+      rec.millDrive = drive;
+      rec.millFooting = footing;
+      this._waterWheel = wheel;
     } else if (b.kind === 'windmill') {
       const { rotor, ...variants } = buildWindmill();
       this._millRotor = rotor;
@@ -2553,7 +2561,7 @@ export class BattleRenderer {
 
     // Keep the standard house cutaway and rubble states for the rural buildings.
     const homestead = isLaurelGate && (
-      ['mynatt_pavilion_w', 'orchard_packhouse', 'mynatt_mill'].includes(b.id) ? 'mynatt_cantilever_barn' :
+      ['mynatt_pavilion_w', 'orchard_packhouse'].includes(b.id) ? 'mynatt_cantilever_barn' :
       ['mynatt_cabin_e', 'highline_timber_office', 'highline_fire_warden'].includes(b.id) ? 'mynatt_log_cabin' : null
     );
     const landmark = homestead ||
@@ -2626,6 +2634,11 @@ export class BattleRenderer {
           if (this._disposed) return;
           if (rec.motel || b.kind === 'house') {
             dressHouse(rec.variants.intact,gltf.scene);
+            if (rec.millDrive) {
+              dressHouse(rec.millFooting, gltf.scene);
+              dressHouse(rec.millDrive, gltf.scene);
+              dressHouse(this._waterWheel, gltf.scene);
+            }
             this._preparePbrTree(rec.variants.intact);
             this._redraw = true;
             return;
@@ -3681,6 +3694,7 @@ export class BattleRenderer {
         if (desired === 'rubbled') rec.ensureRuin?.();
         else rec.loadVariant?.(desired);
         rec.activeVariant = desired;
+        if (rec.millDrive) rec.millDrive.visible = desired !== 'rubbled';
         for (const k of ['intact', 'cutaway2', 'rubbled']) {
           if (rec.variants[k]) rec.variants[k].visible = k === desired;
         }
@@ -7533,6 +7547,7 @@ export class BattleRenderer {
     this._elapsed += dt;
     const t = this._elapsed;
     if (this._millRotor) this._millRotor.rotation.z = .61 - .32 * t;
+    if (this._waterWheel) this._waterWheel.rotation.z = -.31 * t;
 
     // 1. Smooth WASD / Arrow-Key Camera Panning & Zoom Damping
     if (this._keys.size > 0) {
