@@ -5044,10 +5044,10 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
     if (foe.id===previous) score+=14;
     if (foe.isVehicle) {
       if (unit.atgmAmmo > 0 || def.mainWeapon === 'cannon_125mm' || unit.variant === 'at_gun') score += 160;
-      if (state.missileVersion>=2 && unit.atgmAmmo && coveredByMissile(state,unit,foe)) score-=185;
       else if (def.mainWeapon === 'autocannon_30mm') score += foe.modelKey === 'tank' ? -40 : 95;
       else if (def.lightAtRange && d <= def.lightAtRange) score += 75;
       else score -= 110; // Rifles don't waste magazines plinking MBT front glacis when infantry are near
+      if (state.missileVersion>=2 && unit.atgmAmmo && coveredByMissile(state,unit,foe)) score-=185;
     } else {
       if (def.modelKey === 'atgm') score -= 45; // ATGM teams prefer saving reveal for armor
       else score += 85;
