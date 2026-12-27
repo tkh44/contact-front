@@ -385,6 +385,7 @@
 .game-hud-cmdbar .fire-support .cmd-btn.is-active :is(svg,.cmd-key,.support-status) { color: inherit; }
 @media (hover: hover) and (pointer: fine) {
   .game-hud-cmdbar .fire-support .cmd-btn:hover:not(:disabled,.is-active) {
+    color: var(--paper);
     background: color-mix(in oklch, var(--round) 21%, var(--ink));
     box-shadow: inset 0 -2px var(--round);
   }
