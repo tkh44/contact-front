@@ -14,6 +14,8 @@ import { reviewPanel } from './reviewPanel.js';
 import { multiplayerEnabled } from './features.js';
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
+import { mountSupportPanel } from './supportPanel.js';
+import { mortarSupport } from './fireSupport.js';
 import { forcePlanner } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { missionFor, dispatchFor } from './mission.js';
@@ -153,7 +155,8 @@ export function initPlayableGame(rootEl) {
   let paused = false;
   let renderStyle = 'pbr'; // 'pbr' | 'cc2'
   let cutawayAll = false;
-  let targetingMode = null;
+  let targetingMode = null, mapSupportAim = null;
+  const isMortarCall = mode => mode==='MORTAR_HE' || mode==='MORTAR_SMOKE';
   let briefingOpen = true;
   let activeDeployPreset = isLaurelGate ? null : 'default';
   const gatePlans = { left_flank: 'highline_hook', center: 'gorge_breach', default: 'double_envelopment' };
@@ -349,6 +352,7 @@ export function initPlayableGame(rootEl) {
         <div class="game-hud-minimap hud-interactive" aria-label="Tactical Minimap">
           <div class="minimap-head">
             <button type="button" id="map-toggle" aria-expanded="false" aria-controls="game-minimap-canvas">Expand [O]</button>
+            <button type="button" id="map-support" aria-controls="fire-support-panel" hidden aria-expanded="false" title="Fire support [Shift+B]">Fire support</button>
             <button type="button" id="opening-toggle" title="Pause and plan orders for unassigned units [P]" aria-controls="orders-desk" aria-expanded="false" hidden>Plans [P]</button>
             <span>N ↑</span>
             <span id="minimap-coords">0, 0</span>
@@ -399,6 +403,16 @@ export function initPlayableGame(rootEl) {
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 16V8h13l4 4v4h-2m-12 0h8M6 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0M9 4v6m-3-3 3 3 3-3"/></svg>
       <span class="cmd-key">N</span><span id="cmd-label-transport">Board</span>
     </button>`);
+  const supportPanel = mountSupportPanel(cmdBarEl,executeCommandAction);
+  const mapSupport = rootEl.querySelector('#map-support');
+  mapSupport.onclick = () => executeCommandAction('SUPPORT');
+  rootEl.addEventListener('pointerdown', dismissSupport, true);
+  function dismissSupport(event) {
+    if (supportPanel.isOpen() && !cmdBarEl.contains(event.target) && !mapSupport.contains(event.target)) {
+      supportPanel.close();
+      mapSupport.setAttribute('aria-expanded','false');
+    }
+  }
   const btnSlow = rootEl.querySelector('#btn-hud-slow');
   const btnSpeed1 = rootEl.querySelector('#btn-hud-speed1');
   const btnSpeed2 = rootEl.querySelector('#btn-hud-speed2');
@@ -911,7 +925,40 @@ export function initPlayableGame(rootEl) {
     }
   }
 
+  function supportOrders() {
+    return mode==='mp' ? Array.from(mp.localCmdsByTick.values()).flat() : pendingLocalCmds;
+  }
+
+  function requestMortar(x,z,fromMap) {
+    if (mode==='replay' || state.done || state.phase!=='battle') return;
+    const smoke=targetingMode==='MORTAR_SMOKE';
+    const {crew,reason}=mortarSupport(state,playerFaction,supportOrders(),targetingMode,{x,z});
+    if (!crew) {
+      pushRadio(reason,'info');
+      updateCommandBarState();
+      return;
+    }
+    // Keep the preview and committed source in sync when a tube goes
+    // offline between cursor hover and click. Never spend a barrage here.
+    const shown=fromMap ? mapSupportAim : renderer?.supportAim;
+    if (shown?.mode===targetingMode && shown.crewId!==crew.id &&
+        Math.hypot(shown.x-x,shown.z-z)<2) {
+      pushRadio('Crew changed · Check the new aim and click again.');
+      return;
+    }
+    const label=formatCallsign(crew)+' · '+(smoke?'Smoke ×1':'HE ×'+Math.min(2,crew.ammo));
+    enqueueCommand({cmd:'ORDER_UNITS',faction:playerFaction,unitIds:[crew.id],
+      orderType:smoke?'SMOKE_FIRE':'FIRE',x,z,queue:false},false,false);
+    renderer?.acknowledgeOrder(x,z,(paused?'PLANNED · ':'')+label);
+    pushRadio((paused?'Planned · ':'')+label,'info');
+    audio.playRadioClick?.('artillery');
+    setTargetingMode(null);
+  }
+
   function setTargetingMode(nextMode) {
+    supportPanel.close();
+    mapSupportAim=null;
+    if (renderer) renderer.supportAim=null;
     targetingMode = nextMode;
     clearTransportHover();
     for (const button of inspectorEl.querySelectorAll('[data-tool][aria-pressed]')) {
@@ -919,7 +966,7 @@ export function initPlayableGame(rootEl) {
       button.setAttribute('aria-pressed',String((action === 'POP_SMOKE' ? 'SMOKE_FIRE' : action) === nextMode));
     }
     if (renderer && typeof renderer.setTargetingMode === 'function') {
-      renderer.screenSuggestion = guide && isOrchard && nextMode === 'SMOKE_FIRE'
+      renderer.screenSuggestion = guide && isOrchard && (nextMode === 'SMOKE_FIRE' || nextMode === 'MORTAR_SMOKE')
         ? {x:0,z:playerFaction === 'orelia' ? -65 : 65} : null;
       renderer.setTargetingMode(nextMode);
     }
@@ -927,6 +974,8 @@ export function initPlayableGame(rootEl) {
     const mortarOnly = selection.every(u=>u.crewWeapon === 'mortar');
     const gunOnly = selection.every(u=>u.crewWeapon === 'gun');
     const labels = {
+      MORTAR_HE: 'Mortar HE · Click ground for one crew to fire · O for ranges · Esc cancels',
+      MORTAR_SMOKE: 'Mortar smoke · Click ground for one smoke round · O for ranges · Esc cancels',
       SMOKE_FIRE: 'Mortar smoke · Click to screen both ways · O for range map · Esc cancels',
       SNEAK: 'Sneak · Crawl quietly and hold fire until arrival · Click ground · Esc cancels',
       SEEK_COVER: 'Seek cover · Click near trees, rubble or defenses · Infantry only · Esc cancels',
@@ -1258,7 +1307,7 @@ export function initPlayableGame(rootEl) {
         },
         onDeployDrag: handleDeployDrag,
         onDeployAim: event => handleDeployDrag({ ...event, button: 'right', phase: event.active ? 'move' : 'end' }),
-        onWorldClick: ({ x, z, targetUnitId, buildingId, shiftKey }) => {
+        onWorldClick: ({ x, z, targetUnitId, buildingId, shiftKey, fromMap }) => {
           audio.unlock?.();
           if (canPreviewDeploy() && buildingId) {
             pressedHouse = null;
@@ -1267,7 +1316,13 @@ export function initPlayableGame(rootEl) {
             return;
           }
           if (!targetingMode || !state) return;
+          if (isMortarCall(targetingMode)) return requestMortar(x,z,fromMap);
           if (targetingMode === 'OFFMAP_HE' || targetingMode === 'OFFMAP_SMOKE') {
+            updateCommandBarState();
+            if (cmdBarEl.querySelector(`[data-cmd="${targetingMode}"]`).disabled) {
+              pushRadio('Support unavailable · Check remaining calls.');
+              return setTargetingMode(null);
+            }
             const strikeKind = targetingMode === 'OFFMAP_HE' ? 'he' : 'smoke';
             enqueueCommand({
               cmd: 'CALL_OFFMAP',
@@ -1278,9 +1333,8 @@ export function initPlayableGame(rootEl) {
             });
             audio.playRadioClick?.('artillery');
             pushRadio(
-              strikeKind === 'he'
-                ? `Off-map HE mortar barrage called at (${Math.round(x)}, ${Math.round(z)})!`
-                : `Off-map smoke screen called at (${Math.round(x)}, ${Math.round(z)})!`,
+              (strikeKind==='he'?'Barrage':'Smoke screen') + (paused?' planned':' called') +
+                ` at (${Math.round(x)}, ${Math.round(z)})`,
               strikeKind === 'he' ? 'danger' : 'info'
             );
             setTargetingMode(null);
@@ -2507,21 +2561,25 @@ export function initPlayableGame(rootEl) {
   function updateCommandBarState() {
     if (!state) return;
     const charges = getSupportCharges(state, playerFaction);
-    for (const order of pendingLocalCmds) {
+    const orders=supportOrders();
+    if (renderer) renderer.supportOrders=orders;
+    for (const order of orders) {
       if (order.cmd !== 'CALL_OFFMAP') continue;
       charges[order.strikeKind]--;
-      charges[order.strikeKind + 'Cooldown'] = order.strikeKind === 'he' ? 6 : 4;
+      charges[order.strikeKind + 'Cooldown'] = Infinity;
     }
     const ownUnits = getSelectedOwnUnits();
     const mortarOnly = ownUnits.length && ownUnits.every(u=>u.crewWeapon==='mortar');
     const gunOnly = ownUnits.length && ownUnits.every(u=>u.crewWeapon==='gun');
     const anyHoldFire = ownUnits.some(u => plan.project(u).hold);
 
-    const smokeLabel = cmdBarEl.querySelector('#cmd-label-smoke');
-    const heLabel = cmdBarEl.querySelector('#cmd-label-he');
-    if (smokeLabel) smokeLabel.textContent = charges.smokeCooldown > 0 ? `Wait ${Math.ceil(charges.smokeCooldown)}s` : `Screen ${charges.smoke}`;
-    if (heLabel) heLabel.textContent = charges.heCooldown > 0 ? `Wait ${Math.ceil(charges.heCooldown)}s` : `Barrage ${charges.he}`;
-
+    function callStatus(kind) {
+      const delay=charges[kind+'Cooldown'];
+      if (delay===Infinity) return paused ? 'Planned' : 'Requested';
+      if (!charges[kind]) return 'No calls';
+      if (delay>0) return 'Wait '+Math.ceil(delay)+' s';
+      return charges[kind]+(charges[kind]===1?' call':' calls');
+    }
     cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
       const cmd = btn.dataset.cmd;
       let isActiveBtn = false;
@@ -2581,10 +2639,25 @@ export function initPlayableGame(rootEl) {
       const deployOrder = state.phase === 'deploy' && ['HOLD_FIRE', 'TRANSPORT'].includes(cmd);
       btn.disabled = disabled || (!viewControl && (mode === 'replay' || (state.phase !== 'battle' && !deployOrder)));
     });
+    const disabled=state.phase!=='battle' || state.done || mode==='replay';
+    supportPanel.update({he:callStatus('he'),smoke:callStatus('smoke'),
+      mortarHE:mortarSupport(state,playerFaction,orders,'MORTAR_HE'),
+      mortarSmoke:mortarSupport(state,playerFaction,orders,'MORTAR_SMOKE'),
+      active:targetingMode,disabled});
+    mapSupport.hidden=!mapOpen || disabled || Boolean(proposal);
+    mapSupport.setAttribute('aria-expanded',String(supportPanel.isOpen()));
   }
 
   function executeCommandAction(cmd) {
     audio.unlock?.();
+    if (cmd==='SUPPORT') {
+      if (!state || state.phase!=='battle' || state.done || mode==='replay' || proposal) return;
+      if (targetingMode) setTargetingMode(null);
+      supportPanel.toggle();
+      updateCommandBarState();
+      return;
+    }
+    supportPanel.close();
     if (cmd === 'ALERT') return focusIncident(lastIncident);
     if (cmd === 'FOLLOW') {
       const unit = getSelectedOwnUnits().find(u => u.id === primarySelectedId);
@@ -2724,7 +2797,7 @@ export function initPlayableGame(rootEl) {
     }
 
     // Targeting modes
-    if (cmd === 'FIRE' || cmd === 'FAST_MOVE' || cmd === 'ATTACK_MOVE' || cmd === 'ASSAULT' || cmd === 'OFFMAP_SMOKE' || cmd === 'OFFMAP_HE') {
+    if (isMortarCall(cmd) || cmd === 'FIRE' || cmd === 'FAST_MOVE' || cmd === 'ATTACK_MOVE' || cmd === 'ASSAULT' || cmd === 'OFFMAP_SMOKE' || cmd === 'OFFMAP_HE') {
       setTargetingMode(targetingMode === cmd ? null : cmd);
     }
   }
@@ -2797,6 +2870,10 @@ export function initPlayableGame(rootEl) {
   };
   function mapOrderHelp() {
     if (!mapOpen || proposal) return;
+    if (isMortarCall(targetingMode)) {
+      mapHelp.textContent=(targetingMode==='MORTAR_HE'?'Mortar HE':'Mortar smoke')+' · Click ground to call one crew · Esc cancels';
+      return;
+    }
     const indirect = (targetingMode==='SMOKE_FIRE'||targetingMode==='FIRE') &&
       getSelectedOwnUnits().some(u=>u.crewWeapon==='mortar');
     const supply = !targetingMode && getSelectedOwnUnits().some(u => lowAmmo(u) || u.reserveUsed || (u.crewWeapon==='mortar' && !u.crewSmoke));
@@ -2808,8 +2885,11 @@ export function initPlayableGame(rootEl) {
   function setMapOpen(open) {
     if (!open && proposal) closeProposal();
     if (mapOpen === open) return;
+    supportPanel.close();
     mapOpen = open;
+    mapSupportAim = null;
     mapPointer = null;
+    updateCommandBarState();
     minimapDragging = false;
     mapContacts = [];
     mapPanel.classList.toggle('expanded', open);
@@ -3140,6 +3220,7 @@ export function initPlayableGame(rootEl) {
 
     if (mapOpen) mapContacts = drawOperations(ctx,state,{
       side:playerFaction, selected:selectedUnitIds, pending:pendingLocalCmds, proposal,
+      supportOrders:supportOrders(),onSupportAim:aim=>{mapSupportAim=aim;},
       suggestion:renderer?.screenSuggestion, pointer:mapPointer, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
     },worldToMini);
     drawPassengerBadges(ctx);
@@ -3189,6 +3270,7 @@ export function initPlayableGame(rootEl) {
     const rect = minimapCanvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * minimapCanvas.width;
     const my = ((e.clientY - rect.top) / rect.height) * minimapCanvas.height;
+    if (isMortarCall(targetingMode)) return miniToWorld(mx,my);
     const unit = mapOpen && mapContacts.find(c => c.unitId && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
     const cache = !unit && mapOpen && mapContacts.find(c=>c.crate && Math.abs(mx-c.x)<=c.hw && Math.abs(my-c.y)<=c.hh);
     if (cache) return [cache.crate.x,cache.crate.z];
@@ -3205,7 +3287,7 @@ export function initPlayableGame(rootEl) {
       const aimed = targetingMode === 'FIRE' || targetingMode === 'ATTACK_MOVE' || targetingMode === 'ASSAULT';
       const target = aimed && (mapOpen || targetingMode === 'FIRE') && mapFireTarget(state, playerFaction, wx, wz);
       const house = targetingMode==='ASSAULT' && mapOpen && buildingAt(wx,wz);
-      renderer?.callbacks.onWorldClick({x:house ? wx : target?.x ?? wx, z:house ? wz : target?.z ?? wz,
+      renderer?.callbacks.onWorldClick({fromMap:true,x:house ? wx : target?.x ?? wx, z:house ? wz : target?.z ?? wz,
         targetUnitId:target?.id, buildingId:house?.id, shiftKey:e.shiftKey});
       return;
     }
@@ -3911,6 +3993,11 @@ export function initPlayableGame(rootEl) {
       return;
     }
     if (k === 'escape') {
+      if (supportPanel.isOpen()) {
+        supportPanel.close();
+        updateCommandBarState();
+        return;
+      }
       if (mapOpen && !targetingMode) {
         setMapOpen(false);
         return;
@@ -3989,7 +4076,7 @@ export function initPlayableGame(rootEl) {
     }
 
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const legacy = e.shiftKey && { f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
+    const legacy = e.shiftKey && { b:'SUPPORT', f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
     if (legacy || actions[k]) executeCommandAction(legacy || actions[k]);
   }
 
@@ -4125,6 +4212,7 @@ export function initPlayableGame(rootEl) {
       isActive = false;
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      rootEl.removeEventListener('pointerdown', dismissSupport, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointermove', dragMap);
       window.removeEventListener('pointerup', releaseMap);

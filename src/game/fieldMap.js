@@ -8,6 +8,7 @@ import {
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
 import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, RELAY_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { unitLabel } from './unitPlates.js';
+import { mortarSupport } from './fireSupport.js';
 import { isOrchard, isAxle, mapId } from './scenario.js';
 import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
 import { westRoute,eastRoute } from './axleData.js';
@@ -561,8 +562,42 @@ export function relaySeconds(order,tick) {
   return Math.max(0,Math.ceil((order.untilTick-tick+1)/SIM_TICK_RATE));
 }
 
-export function drawFireLanes(ctx, state, units, pending, aim, project, tag, side, suggestion) {
+// Both maps preview the same fixed terrain point and the same idle tube.
+// A range reference is useful even when no tube can reach the cursor, but
+// it must never be treated as the crew approved for that point.
+export function mortarPreview(state, side, orders, mode, point) {
+  if (mode !== 'MORTAR_HE' && mode !== 'MORTAR_SMOKE') return null;
+  const target = point ? {x:point.x, z:point.z} : null;
+  const result = mortarSupport(state,side,orders,mode,target);
+  const rangeCrew = result.crew || (result.ready ? mortarSupport(state,side,orders,mode).crew : null);
+  const aim = target && {...target,mode,crewId:result.crew?.id ?? null};
+  return {...result, rangeCrew, aim};
+}
+
+export function drawFireLanes(ctx, state, units, pending, aim, project, tag, side, suggestion, support) {
+  if (support) {
+    units = support.crew ? [support.crew] : [];
+    aim = support.aim && {x:support.aim.x,z:support.aim.z,smoke:support.aim.mode==='MORTAR_SMOKE'};
+  }
   drawMortarTiming(ctx, state, side, project, tag, suggestion, aim);
+  if (support && !aim) return;
+  if (support && !support.crew) {
+    const p = project(aim.x,aim.z);
+    if (p.visible) {
+      ctx.save();
+      ctx.strokeStyle='#ff907b';
+      ctx.lineWidth=2;
+      ctx.beginPath();
+      for (const sign of [-1,1]) {
+        ctx.moveTo(p.x-6,p.y+6*sign);
+        ctx.lineTo(p.x+6,p.y-6*sign);
+      }
+      ctx.stroke();
+      ctx.restore();
+      tag(p,support.reason,'#ff907b',true,20);
+    }
+    return;
+  }
   const lanes = [];
   for (const u of units) {
     let order = u.fireOrder;
@@ -582,7 +617,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
       ? state.units.find(t => t.id === order.targetUnitId && visibleEnemy(u.faction,t)) : {x:order.x,z:order.z});
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) continue;
     const smoke = preview ? !!aim.smoke : order.orderType === 'SMOKE_FIRE';
-    const solution = fireSolution(state, u, point, smoke ? 'SMOKE_FIRE' : 'FIRE');
+    const solution = support?.solution || fireSolution(state, u, point, smoke ? 'SMOKE_FIRE' : 'FIRE');
     if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') solution.reason = 'RETREATING';
     const planned = !preview && order.cmd === 'ORDER_UNITS';
     const ordnance = u.crewWeapon === 'mortar' || u.crewWeapon === 'gun';
@@ -662,7 +697,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
       ctx.fillStyle = color+'1c';
       ctx.fill();
       stroke(planned ? [5,4] : [], 1.45);
-      if (ordnance && solution.scatter > 0 && !smoke && !reason) {
+      if (ordnance && solution.scatter > 0 && (!smoke || support) && !reason) {
         const outer = radius + solution.scatter;
         ctx.beginPath();
         for (let i=0; i<=40; i++) {
@@ -696,7 +731,11 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     if (solution.breachShot) label='THERMOBARIC ×1';
     if (point.isVehicle && u.maxRockets) label = 'AT ×' + u.rockets + ' · ' + armorArc(point,u.x,u.z).toUpperCase();
     if (point.isVehicle && salvo && point.speed>.7) label += ' · MOVING';
-    if (aim && assisted.length && assisted.length < ready.length) {
+    if (support) {
+      const call = u.id.split('_').pop().padStart(2,'0') + ' ' + unitLabel(u);
+      label = call + ' · ' + (smoke ? 'SMOKE ×1' : label) +
+        ' · ' + solution.flightSeconds.toFixed(1) + 's flight · ±' + Math.ceil(solution.scatter) + ' m';
+    } else if (aim && assisted.length && assisted.length < ready.length) {
       label = (ready.length-assisted.length)+' DIRECT · '+assisted.length+' SUPPRESS ONLY';
     } else if (solution.relay && !problem) {
       const seconds = aim || planned ? RELAY_FIRE_SECONDS : relaySeconds(u.fireOrder,state.tick);

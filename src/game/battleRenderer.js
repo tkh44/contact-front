@@ -32,7 +32,7 @@ import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { terrainObstruction } from './terrainSight.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
-import { vehicleAssaultPreview, combatContacts, drawEngagements, drawFieldMap, drawFireLanes, visibleEnemy } from './fieldMap.js';
+import { vehicleAssaultPreview, combatContacts, drawEngagements, drawFieldMap, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -5071,7 +5071,7 @@ export class BattleRenderer {
   _updateTargetingGizmo() {
     const mode = this.targetingMode;
     // Strike and fire footprints are projected on the terrain in both renderers.
-    if (!mode || !this._pointer || this._panDrag || mode === 'FIRE' || mode === 'SMOKE_FIRE' || mode === 'SEEK_COVER' || mode.startsWith('OFFMAP_')) {
+    if (!mode || !this._pointer || this._panDrag || mode === 'FIRE' || mode === 'SMOKE_FIRE' || mode === 'SEEK_COVER' || mode.startsWith('MORTAR_') || mode.startsWith('OFFMAP_')) {
       this._targetRingGroup.visible = false;
       return;
     }
@@ -6170,6 +6170,37 @@ export class BattleRenderer {
     tag(center,label,color,risk,gap);
   }
 
+  _drawMortarEnvelope(ctx, crew) {
+    const def = getUnitDefinition(crew.typeId);
+    const bounds = MapData.MAP_BOUNDS;
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7,5]);
+    for (const radius of [def.minRange,def.mainRange]) {
+      if (!radius) continue;
+      ctx.strokeStyle = radius === def.minRange ? '#ff9e77dc' : '#91f8d1d0';
+      ctx.beginPath();
+      let joined = false;
+      const steps = radius < 100 ? 64 : 144;
+      for (let i=0; i<=steps; i++) {
+        const a = i*2*Math.PI/steps;
+        const x = crew.x + radius*Math.cos(a), z = crew.z + radius*Math.sin(a);
+        if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
+          joined = false;
+          continue;
+        }
+        const p = this.worldToScreen(x,getSurfaceY(x,z)+.35,z);
+        if (p.visible) {
+          if (joined) ctx.lineTo(p.x,p.y);
+          else ctx.moveTo(p.x,p.y);
+        }
+        joined = p.visible;
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   _drawRoutes(ctx, tags, planned=previewOrders(this._latestState,this.plannedOrders)) {
     const state = this._latestState;
     if (state?.phase !== 'battle') return;
@@ -6228,6 +6259,10 @@ export class BattleRenderer {
     const enemy = target?.root.visible && !target.isDead && visibleEnemy(this.playerFaction, target.unitData);
     const aiming = this.targetingMode === 'ATTACK_MOVE' || this.targetingMode === 'ASSAULT';
     const preview = this._pointer && !this._rightDrag && !this._panDrag && !this._leftDrag;
+    const support = mortarPreview(state,this.playerFaction,this.supportOrders || this.plannedOrders || [],
+      this.targetingMode,preview && hover);
+    this.supportAim = support?.aim || null;
+    if (support?.rangeCrew && preview) this._drawMortarEnvelope(ctx,support.rangeCrew);
     const fireAim = preview && this.targetingMode === 'SMOKE_FIRE'
       ? {x:hover.x,z:hover.z,smoke:true}
       : preview && this.targetingMode === 'FIRE'
@@ -6253,8 +6288,13 @@ export class BattleRenderer {
     }
     tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,planned,
       (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag);
-    drawFireLanes(ctx,state,own,planned,fireAim,
-      (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion);
+    // Orders borrowed from the support bar remain visible during planning
+    // even though the player kept their maneuver group selected.
+    const shooters = !this.targetingMode && planned.length ? own.concat(state.units.filter(u =>
+      u.faction === this.playerFaction && u.alive && u.crewWeapon === 'mortar' && !this.selectedUnitIds.has(u.id) &&
+      planned.some(c => (c.orderType === 'FIRE' || c.orderType === 'SMOKE_FIRE') && c.unitIds?.includes(u.id)))) : own;
+    drawFireLanes(ctx,state,shooters,planned,fireAim,
+      (x,z,y) => this.worldToScreen(x,(y ?? getSurfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion,support);
     const sneak = this.targetingMode === 'SNEAK';
     const fast = this.targetingMode === 'FAST_MOVE' || sneak;
     if (selected.length && preview && !(hover.buildingId && this.targetingMode==='ASSAULT' && !target?.unitData?.isVehicle) &&
@@ -6955,6 +6995,7 @@ export class BattleRenderer {
       this._onPointerLeave();
     };
     this._onPointerLeave = () => {
+      this.supportAim = null;
       this._pointer = null;
       this.canvas.style.cursor = this.targetingMode ? 'crosshair' : 'default';
       const { hoverUnitId, friendlyUnitId, buildingId } = this._hoverWorld;
@@ -7257,6 +7298,7 @@ export class BattleRenderer {
   setTargetingMode(mode) {
     this._redraw = true;
     this.cancelGesture();
+    this.supportAim = null;
     this.targetingMode = mode || null;
     this._updateTargetingGizmo();
     if (this.canvas) {

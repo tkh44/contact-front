@@ -5,7 +5,7 @@ import { PONTOON_BOUNDS } from './mapData.js';
 import { previewOrders } from './objectiveOrders.js';
 import { drawGarrison } from './garrisonView.js';
 import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
-import { vehicleAssaultPreview, drawEngagements, drawFireLanes, visibleEnemy } from './fieldMap.js';
+import { vehicleAssaultPreview, drawEngagements, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
 import { strikeProfile } from './strikeProfile.js';
 import { getUnitDefinition, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
@@ -37,9 +37,11 @@ export function drawOperations(ctx, state, controls, project) {
   const tasks = missionFor(side).tasks;
   // Keep the approach readable behind a single, calibrated firing envelope.
   // The impact preview is still computed for every shooter in a group.
-  const piece = state.units.find(u=>selected.has(u.id) && u.alive && u.faction===side &&
+  const support = mortarPreview(state,side,controls.supportOrders || controls.pending,targeting,pointer);
+  controls.onSupportAim?.(support?.aim || null);
+  const piece = support ? support.rangeCrew : state.units.find(u=>selected.has(u.id) && u.alive && u.faction===side &&
     !u.abandoned && (u.crewWeapon==='mortar'||u.crewWeapon==='gun'));
-  if (piece && !controls.proposal && (!targeting || targeting==='SMOKE_FIRE' || targeting==='FIRE')) {
+  if (piece && !controls.proposal && (support || !targeting || targeting==='SMOKE_FIRE' || targeting==='FIRE')) {
     const def = getUnitDefinition(piece.typeId);
     const [x,y] = project(piece.x,piece.z);
     ctx.save();
@@ -310,7 +312,7 @@ export function drawOperations(ctx, state, controls, project) {
   },(end,label,color,risk,gap) => {
     const dy = gap+13*scale;
     tag(end.x,end.y+(end.y < dy+13*scale ? dy : -dy),label,color);
-  },side,controls.suggestion);
+  },side,controls.suggestion,support);
   if (pointer && !targeting && !controls.proposal) {
     const site=labels.find(l=>l.crate && Math.hypot(pointer.x-l.crate.x,pointer.z-l.crate.z)<CRATE_REACH);
     if (site) tag(site.x,site.y-29*scale,'Ammo · Stop within 16 m','#9af5b6');

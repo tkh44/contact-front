@@ -1078,3 +1078,176 @@
 .cover-state > span { margin-inline-start: auto; }
 .cover-state[data-stage="2"] { color: var(--brass); }
 .cover-state[data-stage="3"] { color: var(--signal-danger); }
+/* One stable launcher at the end of the deck, even when Board appears.
+   The tray stays inside the HUD pointer boundary and clears the terrain. */
+.game-hud-cmdbar { position: relative; }
+.support-trigger {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  grid-column: -3 / -1;
+  grid-row: 1;
+  min-inline-size: 0;
+  padding: .65rem .12rem .25rem;
+  gap: .34rem;
+  font: 700 .8rem/1.13 var(--body-face);
+  color: var(--brass);
+  background: color-mix(in oklch, var(--brass) 11%, transparent);
+  border: 1px solid color-mix(in oklch, var(--brass) 43%, transparent);
+}
+.support-trigger svg { inline-size: 2.25em; block-size: auto; }
+.support-key {
+  position: absolute;
+  inset-block-start: .21rem;
+  inset-inline-start: .26rem;
+  font: 500 .65rem/1 var(--readout);
+}
+.support-trigger::after {
+  content: "";
+  position: absolute;
+  inset-block-start: .45rem;
+  inset-inline-end: .4rem;
+  inline-size: .38rem;
+  aspect-ratio: 1;
+  border-inline-start: 1.5px solid;
+  border-block-start: 1.5px solid;
+  rotate: 45deg;
+}
+.support-trigger[aria-expanded="true"]::after { rotate: 225deg; }
+.support-trigger:is(.is-active,[aria-expanded="true"]) {
+  color: var(--ink);
+  background: var(--brass);
+}
+.game-hud-cmdwrap:has(.support-panel:not([hidden])) { z-index: 16; }
+.game-hud-cmdwrap:has(.support-panel:not([hidden])) :is(.field-hint,.targeting-banner) {
+  visibility: hidden;
+}
+.support-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: calc(100% + .45rem);
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .28rem;
+  inline-size: min(100%,25rem);
+  max-block-size: max(6rem,100cqb - 9rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: .35rem;
+  border: 1px solid var(--rule);
+  border-block-start: 2px solid var(--brass);
+  background: var(--ink);
+  box-shadow: 0 .75rem 2rem oklch(0 0 none / .5);
+}
+.support-panel p {
+  grid-column: 1 / -1;
+  margin: .2rem .42rem .3rem;
+  font: 500 .77rem/1.3 var(--body-face);
+  color: var(--fg-muted);
+}
+.support-panel header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: .44rem;
+}
+.support-panel header strong {
+  font: 700 1.07rem/1 var(--display-face);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--paper);
+}
+.support-close {
+  display: flex;
+  align-items: center;
+  gap: .48rem;
+  min-block-size: 2rem;
+  padding-inline: .55rem;
+  font: 500 .72rem/1 var(--readout);
+  color: var(--fg-muted);
+  background: transparent;
+  border: none;
+}
+.support-close span { font: 500 1.27rem/1 var(--body-face); }
+.game-hud-cmdbar .support-panel .cmd-btn {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  justify-items: start;
+  align-content: center;
+  min-block-size: 3.86rem;
+  padding: .55rem;
+  gap: .19rem .45rem;
+  border: 0;
+  background: color-mix(in oklch, var(--paper) 8%, var(--ink));
+  text-align: start;
+  white-space: normal;
+  font: 600 .88rem/1.15 var(--body-face);
+}
+.support-panel .cmd-btn strong { grid-column: 2; }
+.game-hud-cmdbar .support-panel .cmd-btn .cmd-key {
+  position: static;
+  grid-area: 1 / 3;
+  font-size: .72rem;
+}
+.game-hud-cmdbar .support-panel .cmd-btn svg {
+  grid-area: 1 / 1 / 3;
+  inline-size: 1.5em;
+  color: oklch(.84 .09 226);
+}
+.game-hud-cmdbar .support-panel .is-danger svg { color: var(--signal-danger); }
+.support-status {
+  grid-column: 2 / -1;
+  font: 500 .7rem/1.28 var(--readout);
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.game-hud-cmdbar .support-panel .cmd-btn:disabled {
+  opacity: 1;
+  background: color-mix(in oklch, var(--paper) 3%, var(--ink));
+  color: var(--fg-muted);
+}
+.support-panel .cmd-btn:disabled svg { opacity: .48; }
+.support-panel .cmd-btn:disabled .support-status { color: var(--brass); }
+.game-hud-cmdbar .support-panel .cmd-btn.is-active { box-shadow: inset 0 -2px var(--brass); }
+@container commands (inline-size < 51rem) {
+  .support-trigger {
+    grid-column: -2 / -1;
+    grid-row: 1 / span 2;
+    font-size: clamp(.68rem,.55rem + .5cqi,.8rem);
+    text-wrap: balance;
+  }
+}
+.game-hud-minimap:not(.expanded) #map-support,
+.game-hud-minimap.planning #map-support { display: none; }
+.minimap-head #map-support {
+  padding: .25rem .38rem;
+  font: 600 .73rem/1.36 var(--body-face);
+  color: var(--brass);
+  background: color-mix(in oklch,var(--brass) 12%,var(--ink));
+  border: none;
+}
+.expanded .minimap-head { flex-wrap: wrap; }
+@media (hover: hover) and (pointer: fine) {
+  .game-hud-layer :is(.support-trigger,.support-close,#map-support):hover:not(:disabled) {
+    background: var(--brass);
+    color: var(--ink);
+  }
+}
+@container (block-size < 35rem) {
+  /* Only the map fits in a shallow window. Keep its launcher connected to
+     the same tray, without reviving the hidden command bar behind it. */
+  .game-hud-layer:has(.expanded) .game-hud-cmdwrap:has(#fire-support-panel:not([hidden])) {
+    display: flex;
+    inset-block-end: 50%;
+    transform: translate(-50%,50%);
+    inline-size: min(25rem, 96%);
+  }
+  .game-hud-layer:has(.expanded) .game-hud-cmdbar { display: contents; }
+  .game-hud-layer:has(.expanded) .game-hud-cmdbar > button,
+  .game-hud-layer:has(.expanded) .game-hud-cmdwrap > :is(.field-hint,.targeting-banner) { display: none; }
+  .game-hud-layer:has(.expanded) .support-panel { position: static; max-block-size: 94cqb; }
+}
