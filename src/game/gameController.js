@@ -1,6 +1,7 @@
 import { commandBenefits, commandStatus, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
+import { createPanelRectCache } from './layoutCache.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
@@ -2102,14 +2103,16 @@ export function initPlayableGame(rootEl) {
   let nextHud = 0;
   let nextInspector = 0;
   const hudPanels = hud.querySelectorAll('#convoy-panel, .hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar');
+  const hudRects = createPanelRectCache([hud, ...hudPanels]);
   function reserveHudSpace() {
-    if (!renderer || hud.hidden || !hud.clientWidth) return;
-    const origin = hud.getBoundingClientRect();
+    if (!renderer || hud.hidden) return;
+    const origin = hudRects.getRect(hud);
+    if (!origin?.width) return;
     renderer.hudObstacles = [];
     for (const panel of hudPanels) {
-      const rect = panel.getBoundingClientRect();
+      const rect = hudRects.getRect(panel);
       if (mapOpen && panel === mapPanel) continue;
-      if (rect.width && rect.height) renderer.hudObstacles.push({
+      if (rect?.width && rect.height) renderer.hudObstacles.push({
         x: rect.left - origin.left, y: rect.top - origin.top, w: rect.width, h: rect.height
       });
     }
@@ -4333,6 +4336,7 @@ export function initPlayableGame(rootEl) {
       window.removeEventListener('pointerup', releaseMap);
       window.removeEventListener('pointercancel', releaseMap);
       window.removeEventListener('blur', releaseMap);
+      hudRects.dispose();
       disconnectMp();
       renderer?.dispose?.();
       audio?.dispose?.();

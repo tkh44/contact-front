@@ -8,7 +8,7 @@ import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
 import { buildLaurelTown, wornTracks } from './laurelTown.js';
 import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
-import { movementPreview } from './movementPreview.js';
+import { movementPreview, assaultRoutePreview } from './movementPreview.js';
 import { previewOrders } from './objectiveOrders.js';
 import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
 import { siverskCottage, dressPanelBlock, dressGranary } from './architecture.js';
@@ -5706,7 +5706,7 @@ export class BattleRenderer {
     const snap = (mode === 'ATTACK_MOVE' || mode === 'ASSAULT') &&
       target?.root.visible && !target.isDead && visibleEnemy(this.playerFaction,target.unitData);
     let point = snap ? target.unitData : this._hoverWorld;
-    if (!snap && ['FAST_MOVE','SNEAK','ATTACK_MOVE'].includes(mode)) {
+    if (!snap && ['FAST_MOVE','SNEAK','ATTACK_MOVE','ASSAULT'].includes(mode)) {
       const own = [...this.selectedUnitIds].map(id=>this._unitRecords.get(id))
         .filter(rec=>rec?.root.visible && !rec.isDead && rec.faction===this.playerFaction)
         .map(rec=>rec.unitData);
@@ -7038,12 +7038,25 @@ export class BattleRenderer {
       const meters = Math.round(distance) + ' m';
       if (this.targetingMode==='ASSAULT' && enemy && point.isVehicle) {
         const {label,risk}=vehicleAssaultPreview(state,this.playerFaction,own,point);
-        drawPath(selected[0],[point],risk?'#ff977c':'#a1edbc',true,label+' · '+meters);
+        const route=assaultRoutePreview(state,own,point,this.plannedOrders,this._shiftHeld,false);
+        if (route?.path.length) {
+          const rec=this._unitRecords.get(route.unit.id) || selected[0];
+          drawPath(rec,route.path,risk?'#ff977c':'#a1edbc',true,label+' · '+Math.round(route.distance)+' m');
+        } else {
+          const end=this.worldToScreen(point.x,getSurfaceY(point.x,point.z)+.4,point.z);
+          if (end.visible) tag(end,risk ? label : 'NO ROUTE','#ff977c',true);
+        }
       } else if (this.targetingMode==='ASSAULT' && enemy) {
         const preview = contactAssaultPreview(state,this.playerFaction,own,point,this._shiftHeld);
         const lead = preview.lead && this._unitRecords.get(preview.lead.id);
-        drawPath(lead || selected[0],[point],preview.color,true,preview.label);
-      } else if (fast || (this.targetingMode==='ATTACK_MOVE' && !enemy)) {
+        const route = preview.lead && assaultRoutePreview(state,[preview.lead],point,this.plannedOrders,this._shiftHeld,true);
+        if (route?.path.length) {
+          drawPath(lead || selected[0],route.path,preview.color,true,preview.label);
+        } else {
+          const end=this.worldToScreen(point.x,getSurfaceY(point.x,point.z)+.4,point.z);
+          if (end.visible) tag(end,preview.label,preview.color,true);
+        }
+      } else if (fast || ((this.targetingMode==='ATTACK_MOVE' || this.targetingMode==='ASSAULT') && !enemy)) {
         // Ground orders measure the route. Enemy targets still measure line of fire.
         const move=movementPreview(state,own,this.targetingMode,hover,this.plannedOrders,this._shiftHeld);
         if (move) {
@@ -7257,23 +7270,45 @@ export class BattleRenderer {
       const x=rd.destination?.x ?? rd.anchorX, z=rd.destination?.z ?? rd.anchorZ;
       const scr = this.worldToScreen(x,getSurfaceY(x,z)+1.5,z);
       if (rd.warning && rd.destination) {
-        const origin=this.worldToScreen(rd.anchorX,getSurfaceY(rd.anchorX,rd.anchorZ)+.4,rd.anchorZ);
+        const origin=this.worldToScreen(rd.anchorX,Math.max(0,getSurfaceY(rd.anchorX,rd.anchorZ))+.35,rd.anchorZ);
+        const destPt=this.worldToScreen(x,getSurfaceY(x,z)+.35,z);
         ctx.save();
-        ctx.beginPath(); ctx.moveTo(origin.x,origin.y); ctx.lineTo(scr.x,scr.y);
-        ctx.strokeStyle='#ffbf64'; ctx.lineWidth=2; ctx.setLineDash([4,4]); ctx.stroke();
+        if (origin.visible && destPt.visible) {
+          ctx.beginPath(); ctx.moveTo(origin.x,origin.y); ctx.lineTo(destPt.x,destPt.y);
+          ctx.strokeStyle='#ffbf64'; ctx.lineWidth=2; ctx.setLineDash([5,4]); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (origin.visible) {
+          ctx.strokeStyle='#ff8f73'; ctx.lineWidth=2;
+          ctx.beginPath();
+          ctx.moveTo(origin.x-5,origin.y-5); ctx.lineTo(origin.x+5,origin.y+5);
+          ctx.moveTo(origin.x+5,origin.y-5); ctx.lineTo(origin.x-5,origin.y+5);
+          ctx.stroke();
+        }
+        if (destPt.visible) {
+          ctx.strokeStyle='rgba(12,18,16,0.85)'; ctx.lineWidth=4.5;
+          ctx.beginPath(); ctx.arc(destPt.x,destPt.y,8.5,0,Math.PI*2); ctx.stroke();
+          ctx.strokeStyle='#ffd178'; ctx.lineWidth=2;
+          ctx.beginPath(); ctx.arc(destPt.x,destPt.y,8.5,0,Math.PI*2); ctx.stroke();
+          ctx.fillStyle='#ffbf64';
+          ctx.beginPath(); ctx.arc(destPt.x,destPt.y,2.8,0,Math.PI*2); ctx.fill();
+        }
         ctx.restore();
       }
       if (scr.visible) {
         const highCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'high').length;
         const medCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'medium').length;
         const deg = Math.round(((THREE.MathUtils.radToDeg(rd.facingYaw) % 360) + 360) % 360);
-        const txt = rd.warning ? rd.warning.toUpperCase() : rd.buildingId
-          ? (isPostId(rd.buildingId) ? 'WATCH PERIMETER · ' : 'WATCH WINDOWS · ') + deg + '°'
-          : highCount > 0
-            ? `COVER: HIGH (${highCount}) · HDG ${deg}°`
-            : medCount > 0
-              ? `COVER: MEDIUM (${medCount}) · HDG ${deg}°`
-              : `OPEN GROUND · HDG ${deg}°`;
+        const baseWarn = rd.dragLabel || rd.warning?.toUpperCase();
+        const txt = baseWarn
+          ? (rd.dragged && !rd.blocked ? `${baseWarn} · HDG ${deg}°` : baseWarn)
+          : rd.buildingId
+            ? (isPostId(rd.buildingId) ? 'WATCH PERIMETER · ' : 'WATCH WINDOWS · ') + deg + '°'
+            : highCount > 0
+              ? `COVER: HIGH (${highCount}) · HDG ${deg}°`
+              : medCount > 0
+                ? `COVER: MEDIUM (${medCount}) · HDG ${deg}°`
+                : `OPEN GROUND · HDG ${deg}°`;
         ctx.font = roomy ? '700 13px ui-monospace, monospace' : '700 12px ui-monospace, monospace';
         const tw = Math.ceil(ctx.measureText(txt).width) + 16;
         const box = placePlate(scr,tw,tagHeight,12,screen,blocked,centers);
@@ -7464,6 +7499,8 @@ export class BattleRenderer {
           if (move?.warning) {
             rd.destination=move.destination;
             rd.warning=move.warning;
+            rd.dragLabel=move.dragLabel;
+            rd.snapKind=move.snapKind;
             rd.blocked=!move.destination;
             rd.coverSpots=[];
           }
