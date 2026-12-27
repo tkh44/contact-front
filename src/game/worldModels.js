@@ -501,7 +501,7 @@ export function placeTrees(kit, group, placements, canopy, stand) {
       const { w, h } = tree;
       dummy.position.set(x, ground(x, z) - .06, z);
       dummy.rotation.y = angle;
-      dummy.scale.set(w, h, w);
+      dummy.scale.set(w, h, w*(tree.aspect ?? 1));
       dummy.updateMatrix();
       bark.setMatrixAt(i, dummy.matrix);
       crown?.setMatrixAt(i, dummy.matrix);
@@ -637,9 +637,19 @@ export function buildWoodland(kit, group, f, canopy) {
     for (const { x, z } of orchardRows(f)) {
       if (!clearPlantingSite(x, z, plantingMargin)) continue;
       const tree = treePlacement(x, z, rand, 0);
-      tree.w = .76 + rand() * .15;
-      tree.h = .39 + rand() * .084;
-      tree.tint.setHex([0xf3fbbd,0xd4ecae,0xdbe797,0xc9eac0][Math.floor(rand()*4)]);
+      if (isAxle) {
+        // Use the forked broadleaf canopy here. Its upper sprays fill the
+        // ring of bare branches seen from above on an open birch crown.
+        tree.species = 'maple';
+        tree.w = .52 + rand()*.24;
+        tree.h = .38 + rand()*.15;
+        tree.aspect = .72 + rand()*.28;
+        tree.tint.setHex([0xb8dc8a,0xd9df9a,0xefbd72,0xc4cf87,0xafd39e][Math.floor(rand()*5)]);
+      } else {
+        tree.w = .76 + rand() * .15;
+        tree.h = .39 + rand() * .084;
+        tree.tint.setHex([0xf3fbbd,0xd4ecae,0xdbe797,0xc9eac0][Math.floor(rand()*4)]);
+      }
       trees.push(tree);
     }
     placeTrees(kit, group, trees, canopy);

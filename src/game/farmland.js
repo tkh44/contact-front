@@ -150,8 +150,13 @@ export const harvestShader = `
   ${isAxle ? `
   // The final crop code has a warm, broken canopy over darker wheel lanes.
   float flower = smoothstep(.86,.98,plot.b);
-  vec3 sunflower = mix(vec3(.235,.194,.034),vec3(.63,.40,.025),
-    smoothstep(.15,.82,swath+.18*furrow+.25*(midN-.5)));
+  // Gaps in the seed heads reveal olive foliage and earth. Keep the
+  // individual rows soft enough to read yellow team rings over the crop.
+  float blooms = smoothstep(.26,.79,.52*midN+.30*swath+.18*microN+.14*wear);
+  vec3 sunflower = mix(vec3(.111,.108,.041),vec3(.326,.225,.066),blooms);
+  sunflower *= .86+.24*grain;
+  furrow *= 1.-flower*(.73-.45*blooms);
+  pair *= 1.-flower*.55;
   stubble = mix(stubble, sunflower, flower);
   ` : ''}
   stubble *= .65 + .51*macroN + .20*plot.a + .46*(swath-.5) + .25*wear;

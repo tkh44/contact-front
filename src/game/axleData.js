@@ -33,7 +33,8 @@ export const roads = freezeRows([
   // a shorter lateral link let the escort move ahead of a change of plan.
   ...lane([-87,12],[-28,-12],[49,-19],[93,-2]),
   ...lane([-315,-231],[-240,-263],[-57,-233],[68,-250],[239,-275],[315,-231]),
-  ...lane([-212,-92],[-115,-127],[29,-130],[145,-72]),
+  // Clear the Wheelwright yard between the roadside barrier and shell hole.
+  ...lane([-212,-92],[-197,-98],[-183,-124],[-115,-127],[29,-130],[145,-72]),
   ...track([0,240],[-104,214],[-193,167],[-239,99],[-220,22],[-212,-92]),
   ...track([10,155],[123,130],[217,48],[227,-127]),
   ...track([-239,99],[-157,72],[-87,12]),
@@ -82,7 +83,7 @@ export const buildings = freezeRows([
   house('compressor','Smashed Pumphouse',313,-267,.08,'rubbled'),
   house('stables','East Stables',258,-127,-.12,'intact','dairy'),
   house('forge','Ruined Workshop',202,-137,.09,'rubbled'),
-  house('lock','Lock Keeper’s House',124,-88,.13,'intact','lodge'),
+  house('lock','Lock Keeper’s House',129,-98,.13,'intact','lodge'),
   house('gatehouse','Canal Cottage',167,-58,.17,'cutaway2','dovecote'),
   house('pear','Pear Farm',113,107,-.1,'intact','orchard'),
   house('apiary','Apiary',-164,98,-.13,'intact','lodge'),
