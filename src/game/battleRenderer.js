@@ -473,7 +473,7 @@ export class BattleRenderer {
     this._consumedEvents = new WeakSet();
     this._blastLights = [];
     for (let i = 0; i < 4; i++) {
-      const pl = new THREE.PointLight(0xff8a30, 0, 72, 1.35);
+      const pl = new THREE.PointLight(0xff8a30, 0, 44, 2.0);
       pl.position.set(0, -50, 0);
       this.scene.add(pl);
       this._blastLights.push({
@@ -481,7 +481,7 @@ export class BattleRenderer {
         active: false,
         age: 0,
         duration: 2.1,
-        peak: 180,
+        peak: 110,
         basePos: new THREE.Vector3()
       });
     }
@@ -722,8 +722,16 @@ export class BattleRenderer {
       this.composer.setPixelRatio(1);
       this.composer.setSize(w, h);
       this.renderPass = new RenderPass(this.scene, this.activeCamera);
-      // Threshold 1.15 ensures normal sunlit PBR surfaces stay crisp while HDR blasts/sparks/tracers bloom
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.34, 1.15);
+      // High threshold (1.85) + clamped high-pass ceiling prevents sunlit terrain/smoke strobing or full-field bloom whiteouts
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.20, 1.85);
+      if (this.bloomPass.materialHighPassFilter?.fragmentShader) {
+        this.bloomPass.materialHighPassFilter.fragmentShader =
+          this.bloomPass.materialHighPassFilter.fragmentShader.replace(
+            'gl_FragColor = mix( outputColor, texel, alpha );',
+            'vec4 clampedTexel = vec4( min( texel.rgb, vec3( 3.2 ) ), texel.a );\n\t\t\tgl_FragColor = mix( outputColor, clampedTexel, alpha );'
+          );
+        this.bloomPass.materialHighPassFilter.needsUpdate = true;
+      }
       this.outputPass = new OutputPass();
       this.composer.addPass(this.renderPass);
       this.composer.addPass(this.bloomPass);
@@ -6080,14 +6088,15 @@ export class BattleRenderer {
       }
       if (slot.light.intensity < chosen.light.intensity) chosen = slot;
     }
+    const cappedPeak = clamp(peakIntensity * 0.55, 18, 135);
     chosen.active = true;
     chosen.age = 0;
     chosen.duration = duration;
-    chosen.peak = peakIntensity;
+    chosen.peak = cappedPeak;
     chosen.basePos.copy(worldPos);
-    chosen.light.position.set(worldPos.x, worldPos.y + 3.2, worldPos.z);
-    chosen.light.intensity = peakIntensity;
-    chosen.light.color.setHex(0xffc278);
+    chosen.light.position.set(worldPos.x, worldPos.y + 3.0, worldPos.z);
+    chosen.light.intensity = cappedPeak;
+    chosen.light.color.setHex(0xffb464);
 
     // Distance-attenuated concussive camera shake
     const camDist = Math.hypot(worldPos.x - this.camTarget.x, worldPos.z - this.camTarget.z);
@@ -8058,7 +8067,7 @@ export class BattleRenderer {
     this.sun.intensity = isLaurelGate ? (isCC2 ? 2.48 : 2.7) : (isCC2 ? 2.42 : 2.6);
     this.hemiLight.intensity = isLaurelGate ? (isCC2 ? 0.52 : 0.66) : (isCC2 ? 0.44 : 0.56);
     if (this.bloomPass) {
-      this.bloomPass.strength = isCC2 ? 0.2 : 0.36;
+      this.bloomPass.strength = isCC2 ? 0.16 : 0.22;
     }
     this.scene.background.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x222c36 : 0x181e24);
     if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x7b8fa1 : 0xb7b4a6);
@@ -8599,8 +8608,9 @@ export class BattleRenderer {
     this._atmosphere?.update(dt, this.camTarget);
     this._radioChatter?.advance(dt);
 
-    // 6. Update pooled dynamic blast PointLights & muzzle flash decay
+    // 6. Update pooled dynamic blast PointLights (with combined energy cap so clustered HE blasts never whiteout terrain!)
     let strongestLight = null;
+    let totalBlastIntensity = 0;
     for (const slot of this._blastLights) {
       if (!slot.active) continue;
       slot.age += dt;
@@ -8612,21 +8622,29 @@ export class BattleRenderer {
       const a = slot.age;
       const primary = slot.peak * Math.exp(-a * 6.5);
       const pulseArg = (a - 0.34) / 0.15;
-      const secondary = slot.peak * 0.34 * Math.exp(-pulseArg * pulseArg);
-      const emberTail = slot.peak * 0.14 * Math.exp(-Math.max(0, a - 0.45) * 2.0);
-      const flicker = 0.84 + 0.16 * Math.sin(t * 45) * Math.cos(t * 29);
-      slot.light.intensity = Math.max(0, (primary + secondary + emberTail) * flicker);
-      slot.light.position.y = slot.basePos.y + 3.0 + Math.min(5.0, a * 2.6);
-      slot.light.color.setHex(a < 0.09 ? 0xffe0a8 : a < 0.55 ? 0xff7f24 : 0xee450e);
+      const secondary = slot.peak * 0.32 * Math.exp(-pulseArg * pulseArg);
+      const emberTail = slot.peak * 0.12 * Math.exp(-Math.max(0, a - 0.45) * 2.0);
+      const flicker = 0.86 + 0.14 * Math.sin(t * 45) * Math.cos(t * 29);
+      const rawI = Math.max(0, (primary + secondary + emberTail) * flicker);
+      slot.light.intensity = rawI;
+      totalBlastIntensity += rawI;
+      slot.light.position.y = slot.basePos.y + 2.8 + Math.min(4.5, a * 2.4);
+      slot.light.color.setHex(a < 0.09 ? 0xffd08c : a < 0.55 ? 0xff7b22 : 0xee450e);
 
       if (!strongestLight || slot.light.intensity > strongestLight.light.intensity) {
         strongestLight = slot;
       }
     }
+    if (totalBlastIntensity > 165) {
+      const norm = 165 / totalBlastIntensity;
+      for (const slot of this._blastLights) {
+        if (slot.active) slot.light.intensity *= norm;
+      }
+    }
     if (this._waterUniforms) {
       if (strongestLight && strongestLight.light.intensity > 1) {
         this._waterUniforms.uBlastPos.value.copy(strongestLight.light.position);
-        this._waterUniforms.uBlastIntensity.value = strongestLight.light.intensity;
+        this._waterUniforms.uBlastIntensity.value = Math.min(45, strongestLight.light.intensity * 0.45);
       } else {
         this._waterUniforms.uBlastIntensity.value = 0;
       }
