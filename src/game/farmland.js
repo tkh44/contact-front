@@ -118,10 +118,19 @@ export function fieldMap(THREE, bounds) {
       }
     }
   }
+  const tex = new THREE.DataTexture(data,width,depth,THREE.RGBAFormat);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  if (parcels.length) clearTreeMargins(tex,bounds,[{trees:INITIAL_FORESTS}]);
+  else tex.needsUpdate = true;
+  return tex;
+}
+
+export function clearTreeMargins(tex, bounds, screens) {
+  const {width,depth,minX,minZ} = bounds;
+  const {data} = tex.image;
   // Subtract the woodland footprint from the cultivation mask. Leave a
   // grass headland beyond the last trunks, with a meandering plough line.
-  for (const {x:cx,z:cz,radius} of INITIAL_FORESTS) {
-    if (!parcels.length) break;
+  for (const {trees} of screens) for (const {x:cx,z:cz,radius=0} of trees) {
     const r = Math.ceil(radius+18);
     for (let z=Math.max(minZ,Math.floor(cz-r)); z<Math.min(minZ+depth,cz+r); z++) {
       for (let x=Math.max(minX,Math.floor(cx-r)); x<Math.min(minX+width,cx+r); x++) {
@@ -133,10 +142,7 @@ export function fieldMap(THREE, bounds) {
       }
     }
   }
-  const tex = new THREE.DataTexture(data,width,depth,THREE.RGBAFormat);
-  tex.minFilter = tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
-  return tex;
 }
 
 // Keep tractor tracks in metres. The furrows resolve to a tonal wash as
@@ -144,6 +150,14 @@ export function fieldMap(THREE, bounds) {
 export const harvestShader = `
   vec4 plot = texture2D(uFieldMap, (wp - uMapMin) / uMapSize);
   float edge = (plot.r - 0.502)*18.2 + wear * 1.65 + (macroN - .5) * 4.8;
+  ${isOrchard ? `
+  // Keep a turning apron through the existing breaks in the orchard hedge.
+  vec2 gate = wp.x>0. ? vec2(266.,177.) : vec2(-284.,-187.);
+  vec2 gateOffset = wp-gate;
+  float gateDepth = -sign(gate.y)*gateOffset.y - abs(gateOffset.x)*.35;
+  float gateYard = length(gateOffset*vec2(.81,.63));
+  edge = min(edge,gateYard-7.7+1.7*wear);
+  ` : ''}
   float sine = (plot.g - .502)*.5;
   vec2 across = vec2(sqrt(1.-sine*sine),sine);
   float crossRow = dot(wp,across) + .35*sin(wp.y*.11+plot.a*6.) + .13*midN;
@@ -191,7 +205,7 @@ export const harvestShader = `
   ` : ''}
   stubble *= 1. + (.12 + .07*plowed)*furrow - .30*pair - .28*scrape;
   float openGround = smoothstep(1.,1.84,min(roadDist.r,min(roadDist.g,roadDist.b)))
-        * smoothstep(.15,.7,network.a) * (1.-smoothstep(.0,.8,vBiomeB.x));
+        * smoothstep(.39,.94,network.a+.14*wear) * (1.-smoothstep(.0,.8,vBiomeB.x));
   ${!isOrchard && !isAxle && !isLaurelGate ? `
   // End the furrows at the Birch Lane gate and workshop fence.
   vec2 farmYard = abs(wp - vec2(-138.5,157.5)) - vec2(25.5,21.5);

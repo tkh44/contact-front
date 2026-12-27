@@ -6,7 +6,7 @@ require('./runSimCli.js');
 const { BattleRenderer } = require('./battleRenderer.js');
 const { createInitialMapObjects, getTerrainTypeAt, MAP_BOUNDS } = require('./mapData.js');
 const { EARTHWORKS } = require('./earthworks.js');
-const { orchardRows } = require('./farmland.js');
+const { orchardRows, clearTreeMargins } = require('./farmland.js');
 const { buildWoodland, createWoodlandKit } = require('./worldModels.js');
 
 test('Vale terrain has no bridge row or wet banks and follows the actual setup area', async () => {
@@ -32,6 +32,14 @@ test('Vale terrain has no bridge row or wet banks and follows the actual setup a
   const fields = uFieldMap.value.image.data;
   assert.ok(fields[offset(-229,-266)] < 128);
   assert.equal(fields[offset(-207,-266)], 255);
+  // Decorative trees arrive after the base texture. Only their immediate
+  // turf changes, with the rest of the parcel and its crop channels intact.
+  const at = offset(-207,-266);
+  const crop = fields.slice(at+1,at+4);
+  clearTreeMargins(uFieldMap.value, MAP_BOUNDS, [{trees:[{x:-207.4,z:-266.3}]}]);
+  assert.ok(fields[at] < 128);
+  assert.deepEqual(fields.slice(at+1,at+4), crop);
+  assert.equal(fields[offset(-187,-266)], 255);
   const { position, aBiomeB } = renderer.terrainMesh.geometry.attributes;
   const {widthSegments:nx,heightSegments:nz,height} = renderer.terrainMesh.geometry.parameters;
   for (let i = 0; i < position.count; i++) {

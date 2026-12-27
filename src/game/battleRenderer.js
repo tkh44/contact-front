@@ -52,7 +52,7 @@ import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
 import { buildGristmill } from './laurelGristmill.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
-import { fieldMap, harvestShader } from './farmland.js';
+import { fieldMap, harvestShader, clearTreeMargins } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
@@ -1201,7 +1201,11 @@ export class BattleRenderer {
       const track = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
       if (hasSiverskRiver) {
         // The lateral highways meet the ford tracks in worn turning aprons.
-        for (const z of [-235,235]) track(-320,z,-310,z,6.4);
+        for (const side of [-1,1]) {
+          track(-316,235*side,-298,235*side,6.6);
+          track(-310,232*side,-302,235*side,4.5);
+          track(-312,224*side,-310,232*side,4.3);
+        }
         track(214,235,220,234,6.4);
         // North spur follows the grassy gap under the field boundary.
         track(253,-235,272,-235,6.6);
@@ -1731,18 +1735,25 @@ export class BattleRenderer {
           ${isLaurelGate ? `
             // Project bedding onto both vertical planes. Warped, discontinuous
             // joints break the beds across the face and fray the turf at its rim.
-            float cliffMask = smoothstep(.065,.21,1. - vNormalY + .068 * wear) * (1. - vGroundDetail.x);
+            // Let tongues of turf and scree reach into the rim at different elevations.
+            float outcrop = vnoise(rotM*wp*vec2(.032,.075)+warp*.87);
+            float weather = .43*(outcrop-.5)+.25*(macroN-.5)+.13*wear;
+            float slope = 1.-vNormalY;
+            float cliffMask = smoothstep(.075,.26,slope + weather*smoothstep(.012,.14,slope)) * (1.-vGroundDetail.x);
             vec2 rockNormal = vec2(0.);
             if (cliffMask > 0.) {
-              float height = vWorldPos.y + dot(wp,vec2(.085,-.047)) + 4.8 * macroN + 1.3 * midN;
-              vec2 strike = wp * .17 + vec2(.052,-.037) * height + warp * .53;
+              float height = vWorldPos.y + dot(wp,vec2(.085,-.047)) + 7.8*macroN + 2.4*midN;
+              vec2 strike = wp*.14 + vec2(.072,-.041)*height + warp*.83 + vec2(outcrop,-outcrop)*2.1;
               float beds = mix(fbm(vec2(strike.x,height * .49)),fbm(vec2(strike.y,height * .49)),vGroundDetail.y);
               float fracture = vnoise(strike * 1.82 + vec2(beds,-beds) * .48);
               float fissure = 1. - smoothstep(.012,.095,abs(fracture - .49));
               float seam = 1. - smoothstep(.015,.085,abs(beds - .42));
               float split = max(fissure * smoothstep(.28,.56,beds),seam * smoothstep(.32,.72,fracture));
               vec3 stone = mix(vec3(.057,.067,.076),vec3(.194,.188,.169),smoothstep(.19,.78,beds + .21 * wear));
-              stone *= (.83 + .26 * grain + .17 * (fracture - .5)) * (1. - .44 * split);
+              float moss = smoothstep(.54,.84,.6*swale+.4*microN+.49*(.55-outcrop));
+              stone = mix(stone,meadow*.83,moss*.81);
+              stone *= (.54+.33*grain+.38*outcrop+.29*(fracture-.5)+.27*wear) *
+                (1.-.36*split*smoothstep(.18,.67,midN+.22*tuft));
               base = mix(base,stone,cliffMask);
               rockNormal = (nrMud.xy - .5) * .68 + vec2(fracture - .5,beds - .5) * .58;
             }
@@ -1825,14 +1836,28 @@ export class BattleRenderer {
             // Only erode the ends, leaving through streets intact.
             ${isOrchard ? `
               float endDist = max(240.-abs(wp.x),abs(abs(wp.y)-205.)-10.);
+              // Narrow tractor wear disappears into the grass headland.
+              trail *= 1.-smoothstep(1.,8.,gateDepth+wear*3.)*(1.-smoothstep(8.,12.,gateYard));
             ` : `
               float eastEnd = wp.y < 0. ? 260. : 220.;
-              float lateral = max(min(wp.x+320.,eastEnd-wp.x),abs(abs(wp.y)-235.)-10.);
+              float lateral = max(min((wp.x+308.)*.63,eastEnd-wp.x),abs(abs(wp.y)-235.)-10.);
+              // Wheels swing onto the ford road across the loose aggregate.
+              float turn = length(vec2(wp.x+301.,abs(wp.y)-224.));
+              float turnWheel = abs(abs(turn-11.)-1.74);
+              float sweep = smoothstep(-316.,-312.,wp.x)*(1.-smoothstep(-302.,-296.,wp.x))*
+                smoothstep(222.,226.,abs(wp.y))*(1.-smoothstep(238.,242.,abs(wp.y)));
+              colMud *= 1.-.54*sweep*(1.-smoothstep(.14,.89,turnWheel+.23*wear));
               float endDist = min(lateral,max(440.-wp.x,abs(wp.y-165.)-10.));
             `}
             float hardtop = smoothstep(-2.8,5.8,endDist+wear*3.6+(midN-.5)*3.7);
             ${isOrchard ? 'cobble *= hardtop;' : 'road *= hardtop;'}
             paint *= hardtop;
+          ` : ''}
+          ${isLaurelGate ? `
+            // Fade out both lane stripes before reaching the Mynatt turning head.
+            float spur = smoothstep(-229.,-214.,wp.x+4.*wear)*(1.-smoothstep(10.,14.,abs(wp.y-218.)));
+            paint *= 1.-smoothstep(.0,.45,spur);
+            road *= 1.-spur;
           ` : ''}
           vec3 pigment = mix(vec3(0.48, 0.45, 0.38), vec3(0.61, 0.42, 0.10), center);
           colAsphalt = mix(colAsphalt, pigment, max(side, center) * paint * junction * 0.74);
@@ -2579,6 +2604,9 @@ export class BattleRenderer {
         if (hasRiver) {
           this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
         }
+        // Decorative copses are placed after roads, buildings and hedges.
+        const field = this._terrainUniforms?.uFieldMap?.value;
+        if (field) clearTreeMargins(field, getMapBounds(), this._woodlandScreens);
         if (isAxle) this._parish = addAxleLandscape(this.worldGroup);
         addFarmProps(THREE, this.worldGroup, MapData);
         dressEarthworks(this.worldGroup);
@@ -3410,8 +3438,23 @@ export class BattleRenderer {
       }
     };
     // Sugarlands Visitor Lodge +9.5m flagstone plaza south & west stone terrace curb
-    addWallRun(334, 8, 398, 8, 1.35, 0.9);
-    addWallRun(334, -46, 334, 8, 1.15, 0.85);
+    // Leave both drives and the west trench approach open. Short returns
+    // and individual coping stones reveal the terrace from above.
+    addWallRun(334,-31,334,-10,.94,.77);
+    addWallRun(334,-4,336,5,.86,.78);
+    addWallRun(336,5,341,8,.86,.78);
+    addWallRun(341,8,354,8,.86,.78);
+    addWallRun(365,8,379,8,.91,.81);
+    addWallRun(392,8,399,6,.81,.76);
+    for (const wall of wallBlocks.slice()) {
+      const count = Math.ceil(wall.len/1.33);
+      for (let i=0;i<count;i++) {
+        const offset = ((i+.5)/count-.5)*wall.len;
+        wallBlocks.push({...wall,x:wall.x+Math.cos(wall.yaw)*offset,
+          z:wall.z-Math.sin(wall.yaw)*offset,y:wall.y+wall.h*.5+.068,
+          len:wall.len/count-.086,h:.16,thick:wall.thick+.14,cap:true});
+      }
+    }
     // Gorge creekside stone retaining walls along US-441 shoulders
     addWallRun(-95, 19, -46, 18, 1.2, 0.82);
     addWallRun(70, 20, 128, 22, 1.2, 0.82);
@@ -3439,7 +3482,8 @@ export class BattleRenderer {
         dummy.scale.set(w.len, w.h, w.thick);
         dummy.updateMatrix();
         wallMesh.setMatrixAt(idx, dummy.matrix);
-        wallMesh.setColorAt(idx, color.setHex([0xd2ccc2, 0xc4beb4, 0xdad4ca][idx % 3]));
+        color.setHex([0xd2ccc2, 0xc4beb4, 0xdad4ca][idx % 3]);
+        wallMesh.setColorAt(idx,w.cap ? color.multiplyScalar(2.9) : color);
       });
       this.worldGroup.add(wallMesh);
     }
