@@ -2043,6 +2043,7 @@ function skipLeg(state, unit) {
   if (route.length) {
     route[0].activate = unit.waypoints[0].activate;
     if (goal.vehicleId) for (const wp of route) wp.vehicleId=goal.vehicleId;
+    if (goal.contactId) for (const wp of route) wp.contactId=goal.contactId;
   }
   unit.waypoints.splice(0, last + 1, ...route);
 }
@@ -3035,6 +3036,9 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
         continue;
       }
+      // Only new, explicitly marked X orders use the open-ground assault.
+      // Older tapes with an infantry target retain their original route.
+      const closeContact = orderType === 'ASSAULT' && cmdObj.closeContact === true;
       const seeking = orderType === 'SEEK_COVER';
       const deploySneak = orderType === 'SNEAK' && state.phase === 'deploy';
       const hasPoint = Number.isFinite(Number(cmdObj.x)) && Number.isFinite(Number(cmdObj.z));
@@ -3139,6 +3143,20 @@ function processCommands(state, commands, onlyUnitId = null) {
           continue;
         }
 
+        if (closeContact) {
+          if (!hasContact(u.faction,targetUnit) || targetUnit.isVehicle || targetUnit.garrisonBuildingId) {
+            rejectOrder(state,u,'NO_CONTACT');
+            continue;
+          }
+          if (!cmdObj.queue && state.smokes.some(sm=>crossesSmoke(u,targetUnit,sm))) {
+            rejectOrder(state,u,'BLOCKED');
+            continue;
+          }
+          if (!carriesFrag(u) || !u.ammo || u.abandoned) {
+            rejectOrder(state,u,'NO_WEAPON');
+            continue;
+          }
+        }
         if (orderType !== 'SNEAK') u.deployProne = false;
         const deploy = orderType==='RIDE' || (u.passengerId && orderType==='ATTACK_MOVE' && !focus && !cmdObj.queue);
         let effectiveOrder = deploy ? 'ATTACK_MOVE' : orderType;
@@ -3183,7 +3201,7 @@ function processCommands(state, commands, onlyUnitId = null) {
           }
           continue;
         }
-        if (stormVehicle) {
+        if (stormVehicle || closeContact) {
           destX=enemy.x;
           destZ=enemy.z;
         } else if (focus && enemy) {
@@ -3299,6 +3317,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         // Only the short fallback toward home is legal while pinned.
         // Arbitrary map destinations and automatic rout paths must still stop.
         if (stormVehicle) for (const wp of newWps) wp.vehicleId=enemy.id;
+        if (closeContact) for (const wp of newWps) wp.contactId=enemy.id;
         if (localRetreat) for (const wp of newWps) wp.breakContact = true;
         if (queued) {
           newWps[0].activate = { targetUnitId: enemy?.id || null };
@@ -3616,14 +3635,18 @@ function shotObstruction(state, viewer, target, hit = null, screen = null) {
   return rayObstruction(state,port,target,hit,screen);
 }
 
+function crossesSmoke(viewer, target, sm) {
+  return sm.density >= .25 &&
+    segmentCircleDistSq(viewer.x,viewer.z,target.x,target.z,sm.x,sm.z) <= (sm.radius*.92)**2;
+}
+
 function rayObstruction(state, viewer, target, hit, screen) {
   const dx = target.x - viewer.x, dz = target.z - viewer.z;
   const rayLengthSq = dx * dx + dz * dz || 1;
   const sample = hit && {};
   for (const sm of state.smokes) {
-    if (sm.density < 0.25) continue;
+    if (!crossesSmoke(viewer,target,sm)) continue;
     const r = sm.radius * 0.92;
-    if (segmentCircleDistSq(viewer.x, viewer.z, target.x, target.z, sm.x, sm.z) > r*r) continue;
     if (screen) {
       if ((screen.cloud && screen.cloud!==sm) || dist2D(viewer.x,viewer.z,sm.x,sm.z)<=r ||
           dist2D(target.x,target.z,sm.x,sm.z)<=r) return 'BLOCKED';
@@ -4078,6 +4101,52 @@ function closeAssault(state,u,wp) {
   return true;
 }
 
+// One fire team closes on the identified position. Other selected teams
+// with a direct shot cover from here, never borrowing a spotter through smoke.
+// The controller records both orders so a rewind never has to re-pick a lead.
+export function contactAssaultPlan(state, side, units, target, queue = false) {
+  if (!hasContact(side,target) || target.isVehicle || target.garrisonBuildingId) return null;
+  const ready = units.filter(u => u.faction === side && u.alive && !u.carrierId && !u.abandoned &&
+    canEnter(u) && u.ammo && !u.stunnedTicks && !['Routed','Panicked','Pinned'].includes(u.moraleState));
+  const distance = u => dist2D(u.x,u.z,target.x,target.z);
+  const lead = ready.filter(u => carriesFrag(u) && (queue || !state.smokes.some(sm=>crossesSmoke(u,target,sm))))
+    .sort((a,b) => distance(a)-distance(b))[0];
+  if (!lead) return null;
+  const cover = queue ? [] : ready.filter(u => u !== lead && canEngage(state,u,target));
+  return {lead, cover};
+}
+
+// Stop short of an exposed team instead of sprinting through its centre.
+// The destination is fixed. A retreat does not pull the squad down the map.
+function closeOnContact(state,u,wp) {
+  const foe = state.units.find(t=>t.id===wp.contactId);
+  const seen = hasContact(u.faction,foe);
+  const obscured = seen && state.smokes.some(sm=>crossesSmoke(u,foe,sm));
+  const lost = !seen || obscured || foe.garrisonBuildingId || u.holdFire || !u.ammo;
+  if (state.projectiles.some(p=>p.kind==='grenade' && p.attackerId===u.id)) {
+    u.speed = u.vx = u.vz = 0;
+    u.pose = 'crouched';
+    return true;
+  }
+  const distance = lost ? Infinity : dist2D(u.x,u.z,foe.x,foe.z);
+  if (!lost && distance > 16 && !wp.settleTick) return false;
+  if (!lost && distance > 8 && !wp.settleTick && !hasClearShot(state,u,foe)) return false;
+  if (!lost && distance <= 18) {
+    u.speed = u.vx = u.vz = 0;
+    u.pose = 'crouched';
+    u.targetFacingYaw = Math.atan2(foe.x-u.x,foe.z-u.z);
+    // Let the throwing team finish the exchange before releasing a queued
+    // move. A legal rifle burst takes the place of an unsafe or spent frag.
+    wp.settleTick ??= state.tick + Math.ceil(1.6*SIM_TICK_RATE);
+    if (state.tick < wp.settleTick) return true;
+  }
+  if (obscured) rejectOrder(state,u,'BLOCKED');
+  skipLeg(state,u);
+  if (!u.waypoints.length && !lost) u.targetUnitId=foe.id;
+  if (u.speed) brakeUnit(state,u);
+  return true;
+}
+
 function updateUnitMovement(state, unit) {
   const def = getUnitDefinition(unit.typeId);
   if (!def) return;
@@ -4167,6 +4236,7 @@ function updateUnitMovement(state, unit) {
   }
 
   if (wp.vehicleId && closeAssault(state,unit,wp)) return;
+  if (wp.contactId && closeOnContact(state,unit,wp)) return;
 
   // Focused fire stops at the first clear shot, including on a crossing.
   // A ground attack-move continues across the deck to avoid blocking traffic.
@@ -4477,6 +4547,7 @@ function updateUnitMovement(state, unit) {
     const leg = unit.waypoints.findIndex(p => p.facingYaw !== null);
     const end = unit.waypoints[leg] || wp;
     const route = buildTacticalWaypoints(state, unit, end.x, end.z, activeOrder, end.facingYaw, end.buildingId);
+    if (end.contactId) for (const legPoint of route) legPoint.contactId=end.contactId;
     if (route.length) unit.waypoints.splice(0, Math.max(1, leg + 1), ...route);
     else { unit.waypoints.splice(0, Math.max(1, leg + 1)); unit.order = 'IDLE'; }
     nx = unit.x;
@@ -6303,7 +6374,14 @@ export function computeStateHash(state) {
       mixInt(u.assaultTicks);
       mixInt(u.immobilized ? 1 : 0);
     }
-    for (const wp of u.waypoints) if (wp.vehicleId) mixInt(Number(wp.vehicleId.split('_').pop()));
+    for (const wp of u.waypoints) {
+      if (wp.vehicleId) mixInt(Number(wp.vehicleId.split('_').pop()));
+      if (wp.contactId) {
+        mixInt(7531);
+        mixInt(Number(wp.contactId.split('_').pop()));
+        mixInt(wp.settleTick || 0);
+      }
+    }
     mixInt(u.eraBlocks);
     if (u.fireOrder) {
       mixInt(u.fireOrder.untilTick);
