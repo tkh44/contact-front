@@ -66,3 +66,19 @@ test('Broken Axle buildings clear the full width of every link, including the la
       b.name+' occupies road from '+[x1,z1]+' to '+[x2,z2]);
   }
 });
+
+test('Broken Axle keeps all nine grain trailers and their drawbars out of hedgerows', () => {
+  const THREE = require('three');
+  const { addFarmProps } = require('./farmProps.js');
+  const { hedgeAt } = require('./hedges.js');
+  const group = new THREE.Group();
+  addFarmProps(THREE, group, require('./mapData.js'));
+  const trailers = group.getObjectByName('farm-grain-trailer');
+  assert.equal(trailers.count, 9);
+  const matrix = new THREE.Matrix4();
+  for (let i = 0; i < trailers.count; i++) {
+    trailers.getMatrixAt(i, matrix);
+    const {x,z} = new THREE.Vector3().setFromMatrixPosition(matrix);
+    assert.equal(hedgeAt(x,z,4.35), false, 'trailer at ' + x + ', ' + z);
+  }
+});

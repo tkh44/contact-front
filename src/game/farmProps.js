@@ -368,9 +368,10 @@ export function addFarmProps(THREE, worldGroup, map) {
   const stagingWidth = isAxle || isOrchard ? 137 : 76;
   function place(name, x, z, angle, radius, scale = 1, hitch = null) {
     const r = radius * scale;
+    if (hedgeAt(x,z,r)) return;
     if (siversk && (yards.some(([l,h,n,s]) => x>l-r && x<h+r && z>n-r && z<s+r) ||
         (z>154-r && z<235+r && Math.abs(x+143+Math.max(0,z-199)*10/36)<4+r) ||
-        hedgeAt(x,z,r) || nearRoad(map,x,z,r,r,1))) return;
+        nearRoad(map,x,z,r,r,1))) return;
     if (nearEarthwork(x,z,r) || Math.abs(x) + r > 476 || Math.abs(z) + r > 316 ||
         (Math.abs(x) < stagingWidth + r && Math.abs(z) > map.SETUP_ZONES.orelia.minZ - r) || ground(x,z) < 1.7) return;
     if (buildings.some(b => Math.abs(b.x-x)<b.rx+r+2 && Math.abs(b.z-z)<b.rz+r+2) ||
@@ -402,8 +403,19 @@ export function addFarmProps(THREE, worldGroup, map) {
   }
   for (const [i, [cx,cz,w,d,angle,crop]] of parcels.entries()) {
     const c = cos(angle), s = sin(angle);
-    const at = (name, u, v, radius, extra = 0, scale = 1) =>
-      place(name, cx + u*c - v*s, cz + u*s + v*c, angle + extra, radius, scale);
+    const at = (name, u, v, radius, extra = 0, scale = 1) => {
+      const x = cx + u*c - v*s, z = cz + u*s + v*c;
+      // An adjacent plot can plant its hedge across this headland. Slide
+      // equipment inward without changing the authored field or hedge cover.
+      if (!siversk && hedgeAt(x,z,radius*scale)) {
+        for (const [du,dv] of [[7,0],[0,7],[7,7],[12,0],[0,12]]) {
+          const a = u - Math.sign(u)*du, b = v - Math.sign(v)*dv;
+          if (place(name,cx+a*c-b*s,cz+a*s+b*c,angle+extra,radius,scale)) break;
+        }
+        return;
+      }
+      place(name,x,z,angle+extra,radius,scale);
+    };
     const edge = (i % 2 ? 1 : -1) * (w/2 - 8);
     const end = (i % 3 ? 1 : -1) * (d/2 - 8);
     if (crop === 0) {
