@@ -11,7 +11,13 @@ const { openingOrders } = require('./openingOrders.js');
 const { getTerrainTypeAt } = require('./mapData.js');
 const { westRoute, eastRoute } = require('./axleData.js');
 
-const battle = () => createGameState({seed:2026,autoStartBattle:true});
+const battle = missileVersion => createGameState({seed:2026,autoStartBattle:true,missileVersion});
+// Keep the original commands, deadlines and mission seeds playable on old
+// recordings. Re-run each scenario with the current guidance and reactions.
+function missionTest(title,run) {
+  test(title+' (legacy missiles)',()=>run(1));
+  test(title+' (current missiles)',()=>run(2));
+}
 const convoy = state => state.units.filter(t=>t.isConvoy);
 const dispatch = (truck, action) => ({cmd:'CONVOY',faction:'orelia',unitId:truck.id,action});
 function advance(state,seconds) {
@@ -111,17 +117,20 @@ test('no deliveries means no victory even when all defenders are gone and all fl
   assert.equal(state.winner,'severia');
 });
 
-test('the opening preset alone leaves a live ambush beyond the bend',()=>{
-  const state=battle();
+missionTest('the opening preset alone leaves a live ambush beyond the bend',missileVersion=>{
+  const state=battle(missileVersion);
   const orders=[...openingOrders(state,'orelia','west',[],new Set()),...convoy(state).map(t=>dispatch(t,'west'))];
   let losses=0;
-  while(!state.done && state.timeSec<135){
+  // A missed missile can leave the gunner finishing the job with the cannon.
+  const deadline=missileVersion===1 ? 135 : 150;
+  while(!state.done && state.timeSec<deadline){
     const cmds=computeAiCommands(state,'severia');
     if (!state.tick) cmds.push(...orders);
     stepGameState(state,cmds);
     losses+=state.events.filter(e=>e.type==='CONVOY_LOST').length;
   }
   assert.equal(state.winReason,'convoy_lost');
+  assert.equal(state.winner,'severia');
   assert.equal(losses,2);
   assert.equal(state.convoy.lost,2);
   assert.equal(convoy(state).filter(t=>!t.alive && t.convoyStatus==='lost').length,2);
@@ -205,13 +214,16 @@ test('unobserved plans and pressure on both bends keep the mobile defenders at h
 });
 
 for (const road of ['west','east']) {
-  test('an escorted '+road+' push draws reinforcements across the map, wins and replays deterministically',()=>{
+  missionTest('an escorted '+road+' push draws reinforcements across the map, wins and replays deterministically',missileVersion=>{
     const seed=road==='west'?2027:2026;
-    const state=createGameState({seed,autoStartBattle:true}), history=createReplayRecorder({seed,autoStartBattle:true});
+    const opts={seed,autoStartBattle:true,missileVersion};
+    const state=createGameState(opts), history=createReplayRecorder(opts);
     const trucks=convoy(state),west=road==='west';
     const escorts=state.units.filter(u=>u.faction==='orelia'&&!u.isConvoy&&!u.isOfficer);
     const push=(units,goal)=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:units.map(u=>u.id),
       x:goal.x,z:goal.z,objectiveId:goal.id,faction:'orelia'});
+    const clearStation=west && missileVersion===2;
+    const station=state.buildings.find(b=>b.id==='bldg_station');
     const relief=state.units.find(u=>u.typeId==='sga_recon');
     assert.ok(west ? relief.x>0 : relief.x<0);
     let crossed=false, warning=false, reserve=false;
@@ -219,9 +231,19 @@ for (const road of ['west','east']) {
       const commands=computeAiCommands(state,'severia');
       if (!state.tick) commands.push(...openingOrders(state,'orelia',road,[],new Set()));
       if (state.tick===60*SIM_TICK_RATE) commands.push(push(escorts.filter(u=>!u.isVehicle),state.vls[west?3:4]));
-      if (state.tick===105*SIM_TICK_RATE) commands.push(push(escorts,state.vls[west?1:2]));
+      // Give the western infantry time to reach the bend before committing
+      // the IFV. A lone vehicle at the depot is exposed to the reserve.
+      if (state.tick===(clearStation?150:105)*SIM_TICK_RATE) commands.push(push(escorts,state.vls[west?1:2]));
       if (!west && state.tick===129*SIM_TICK_RATE) commands.push(push(escorts.filter(u=>u.isVehicle),{x:264,z:-249}));
       if (state.tick===206*SIM_TICK_RATE) commands.push(...trucks.map(t=>dispatch(t,road)));
+      // The freight office overlooks the pump. Prepare that known building
+      // with two barrages and send in the rifles and engineers after lift.
+      if (clearStation && (state.tick===220*SIM_TICK_RATE || state.tick===235*SIM_TICK_RATE))
+        commands.push({cmd:'CALL_OFFMAP',faction:'orelia',strikeKind:'he',x:station.x,z:station.z});
+      if (clearStation && state.tick===250*SIM_TICK_RATE) commands.push({
+        cmd:'ORDER_UNITS',orderType:'ASSAULT',faction:'orelia',x:station.x,z:station.z,
+        unitIds:escorts.filter(u=>u.alive && (u.typeId==='otf_rifle'||u.variant==='engineer')).map(u=>u.id)
+      });
       if (commands.length) history.record(state.tick+1,commands);
       stepGameState(state,commands);
       crossed ||= west ? relief.x<0 : relief.x>0;
@@ -232,26 +254,33 @@ for (const road of ['west','east']) {
     assert.ok(warning && reserve,'a lookout reports both enemy responses');
     assert.equal(state.winReason,'convoy_delivered');
     assert.equal(state.convoy.delivered,2);
-    const replay=stepReplayPlayback(history.finalize(state),state.tick);
+    assert.equal(state.winner,'orelia');
+    // A tape recorded before guided rounds changed had no version field.
+    const tape=history.finalize(state);
+    if (missileVersion===1) delete tape.initialOpts.missileVersion;
+    const replay=stepReplayPlayback(tape,state.tick);
+    assert.equal(replay.missileVersion,missileVersion);
     assert.deepEqual(replay.convoy,state.convoy);
     assert.equal(computeStateHash(replay),computeStateHash(state));
   });
 }
 
-test('a west push draws both reserves and two survivors can break through east',()=>{
-  const state=battle(), [lead,...survivors]=convoy(state);
+missionTest('a west push draws both reserves and two survivors can break through east',missileVersion=>{
+  const state=battle(missileVersion), [lead,...survivors]=convoy(state);
   const escorts=state.units.filter(u=>u.faction==='orelia' && !u.isConvoy).map(u=>u.id);
   const push=v=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:escorts,
     x:v.x,z:v.z,objectiveId:v.id,faction:'orelia'});
   const reserve=state.units.find(u=>u.typeId==='sga_ifv');
   const rifle=state.units.find(u=>u.typeId==='otf_rifle');
-  let barrage=false;
+  // Send the follow-up trucks while the reserve is west of the exit.
+  const departure=missileVersion===1 ? 285 : 240;
+  let barrage=false, lastCorrection=0;
   while (!state.done && state.timeSec<450) {
     const commands=computeAiCommands(state,'severia');
     if (!state.tick) commands.push(...openingOrders(state,'orelia','west',[],new Set()),dispatch(lead,'west'));
     if (state.tick===95*SIM_TICK_RATE) commands.push(push(state.vls[4]));
     if (state.tick===183*SIM_TICK_RATE) commands.push(push(state.vls[2]));
-    if (state.tick===285*SIM_TICK_RATE) commands.push(...survivors.map(t=>dispatch(t,'east')));
+    if (state.tick===departure*SIM_TICK_RATE) commands.push(...survivors.map(t=>dispatch(t,'east')));
     // The IFV can swing back from the west. Screen the eastern exit and
     // call fire only once the returning reserve has actually been spotted.
     if (state.tick===220*SIM_TICK_RATE) commands.push({cmd:'ORDER_UNITS',faction:'orelia',
@@ -261,12 +290,24 @@ test('a west push draws both reserves and two survivors can break through east',
         x:reserve.x+(reserve.speed>1?16:0),z:reserve.z});
       barrage=true;
     }
+    // As the trucks clear the fork, observe the return road once per
+    // second. Allow ten seconds for the salvo to land before correcting
+    // onto a visible hull with four seconds of lead.
+    if (missileVersion===2 && barrage && state.timeSec>departure+45 && state.tick%SIM_TICK_RATE===0 &&
+        state.timeSec>lastCorrection+10 && reserve.alive && reserve.spottedByOrelia && reserve.x>80 &&
+        state.factions.orelia.offmap.he && !state.factions.orelia.offmap.heCooldown) {
+      commands.push({cmd:'CALL_OFFMAP',faction:'orelia',strikeKind:'he',
+        x:reserve.x+reserve.vx*4,z:reserve.z+reserve.vz*4});
+      lastCorrection=state.timeSec;
+    }
     stepGameState(state,commands);
   }
   assert.ok(barrage,'the west reserve returns to challenge the eastern exit');
+  if (missileVersion===2) assert.ok(lastCorrection>departure,'the convoy receives observed fire support');
   assert.equal(lead.convoyStatus,'lost');
   assert.equal(state.units.filter(u=>u.responseRoute==='west').length,2);
   assert.equal(state.winReason,'convoy_delivered');
+  assert.equal(state.winner,'orelia');
   assert.deepEqual(state.convoy,{delivered:2,lost:1});
 });
 
