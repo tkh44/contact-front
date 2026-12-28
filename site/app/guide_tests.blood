@@ -1,0 +1,37 @@
+namespace front_app
+
+priv fn render(s: State) -> str {
+    let v = web.View.new<Msg>()
+    draw(s, mut v)
+    v.render_html(.Static)
+}
+
+test "server markup launches every map without JavaScript" {
+    let html = render(initial(""))
+    assert html.contains("/play/?map=orchard")
+    assert html.contains("/play/?map=axle")
+    assert html.contains("/play/?map=siversk")
+    assert html.contains("/play/?map=laurelgate")
+    assert html.contains("campaign=hq")
+    assert !html.contains(".glb")
+}
+
+test "the island updates game and terrain links and restores history" {
+    let s = initial("")
+    let cmds = web.Cmds.new<Msg>()
+    init(mut s, mut cmds)
+    assert !on(mut s, .Orchard, web.Event.text(web.EVENT_CLICK, "1,0"), mut cmds)
+    assert s.mission == Msg.Siversk
+    assert on(mut s, .Axle, web.Event.text(web.EVENT_CLICK, "0,0"), mut cmds)
+    let html = render(s)
+    assert html.contains("/play/?map=axle")
+    assert html.contains("/guide/terrain/?map=axle")
+    assert html.contains("/guide/axle.webp")
+    assert html.contains("Play Broken Axle")
+    assert restore(mut s, "/guide/#laurelgate")
+    assert s.mission == Msg.Laurel
+    assert restore(mut s, "/#orchard")
+    assert s.mission == Msg.Orchard
+    assert restore(mut s, "/#invalid")
+    assert s.mission == Msg.Siversk
+}

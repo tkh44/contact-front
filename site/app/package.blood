@@ -1,0 +1,9 @@
+Package {
+    name: "front_app"
+    src: "."
+    entry: "front_app.root"
+    deps: [Dep { name: "web", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_*"] }
+}
