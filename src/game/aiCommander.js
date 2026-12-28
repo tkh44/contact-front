@@ -803,6 +803,14 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
     }
   }
 
+  // Screen the Overlook when the main column leaves staging. The smaller
+  // northern wing of a split attack waits until closer to conserve smoke.
+  const screenStart = doctrine === 'bypass_hook' ? -200 : -150;
+  if (state.scoutVersion >= 2 && (doctrine === 'bypass_hook' || doctrine === 'double_envelopment') &&
+      vl2.owner !== faction && !bypassDescending && myUnits.some(u => u.z < -155 && u.x > screenStart && u.x < 30)) {
+    lgRequestSmoke(state, faction, allies, cmds, offmap, { x: 30, z: -169 }, flags);
+  }
+
   // 82mm Mortar + Off-map HE bunker / AT-gun / trench suppression
   const knownFortTargets = [];
   if (smokeBreach) {

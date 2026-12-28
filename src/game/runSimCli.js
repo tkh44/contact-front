@@ -226,7 +226,12 @@ async function runHeadlessSuite(battleCount = 100) {
       );
       if (scenMod.mapId === 'siversk') {
         // Keep the original simulation for recordings made before each rule change.
-        assert(runA.hash==='0xD152BB2C', `Siversk blast behavior changed: ${runA.hash}`);
+        assert(runA.hash==='0x77FF5322', `Siversk scout behavior changed: ${runA.hash}`);
+        const patrol=runSingleBattle(testSeed,true,{scoutVersion:1});
+        delete patrol.replayJson.initialOpts.scoutVersion;
+        assert(patrol.hash==='0xD152BB2C' &&
+          computeStateHash(stepReplayPlayback(patrol.replayJson,patrol.state.tick))===patrol.hash,
+          `Siversk patrol replay changed: ${patrol.hash}`);
         const escort=runSingleBattle(testSeed,true,{mortarVersion:1});
         delete escort.replayJson.initialOpts.mortarVersion;
         assert(escort.hash==='0x66B4DF0A' &&

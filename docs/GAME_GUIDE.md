@@ -41,7 +41,7 @@ A **75-point scout patrol** brings a sniper, a spotter and a rifleman. They can 
 
 **Aim** counts down the time to steady the rifle. **Reload** counts down the four seconds before the sniper can aim again. With the spotter alive, aiming takes 1.6 seconds. Losing the spotter slows it to 2.5 seconds and reduces accuracy. If the sniper falls, the survivors keep their carbines. The inspector shows the health of each soldier beside their role.
 
-Against a stationary, exposed target, a fresh sniper with a spotter has a 95% chance to hit at 50 m, 85% at 150 m and 50% at 300 m. Cover still matters. At less than 45 m the patrol uses its carbines. Suppressors soften the report, but firing can still give away the position. Use **Shift+F** to watch without firing.
+Against a stationary, exposed target, a fresh sniper with a spotter has a 95% chance to hit at 50 m, 85% at 150 m and 50% at 300 m. Cover still matters. At less than 45 m the patrol uses its carbines. A spotter adds up to five percentage points on follow-up shots. The first shot exposes the team for one second. Continuing to fire at the same target stretches that to 2.5 seconds. Smoke interrupts aim. Use **Shift+F** to watch without firing.
 
 ### What the command team buys
 
