@@ -1,3 +1,4 @@
+import { createBloodSight } from './bloodSight.js';
 import { MAP_BOUNDS, INITIAL_FORESTS, getElevationAt, getTerrainTypeAt } from './mapData.js';
 
 // Terrain and forest footprints are fixed for the life of a battle. Sample
@@ -41,6 +42,12 @@ function rasterize(groves) {
 }
 
 const mapWoods = rasterize(INITIAL_FORESTS);
+// Only the hosted replay worker receives the kernel. Live simulation and
+// multiplayer always use the same JS rules, including on machines without Wasm.
+const cast = typeof __SIGHT_WASM__ === 'string' &&
+  cols === 481 && rows === 321 && minX === -480 && minZ === -320 && CELL === 2 && WOOD_DEPTH === 22
+  ? createBloodSight(__SIGHT_WASM__, currentHeights, mapWoods) : null;
+
 const masks = new WeakMap([[INITIAL_FORESTS, mapWoods]]);
 function woodsFor(groves) {
   if (!groves.length) return null;
@@ -69,6 +76,14 @@ export function terrainObstruction(state, viewer, target, hit = null) {
   const woods = length >= WOOD_DEPTH && woodsFor(state?.forests ?? INITIAL_FORESTS);
   const steps = Math.ceil(length / CELL);
   const spacing = length / steps;
+  if (cast && heights === currentHeights && (!woods || woods === mapWoods) &&
+      viewer.x >= minX && viewer.x <= MAP_BOUNDS.maxX && viewer.z >= minZ && viewer.z <= MAP_BOUNDS.maxZ &&
+      target.x >= minX && target.x <= MAP_BOUNDS.maxX && target.z >= minZ && target.z <= MAP_BOUNDS.maxZ) {
+    const t = cast(viewer.x, viewer.z, dx, dz, fromY, toY, steps, spacing, woods);
+    if (t === 0) return null;
+    if (hit) hit.t = Math.abs(t);
+    return t > 0 ? 'RIDGE' : 'WOODS';
+  }
   let wooded = 0;
   // Equal midpoint samples give both directions the same terrain and avoid
   // charging either endpoint for a whole extra cell at a treeline.

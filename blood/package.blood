@@ -1,0 +1,8 @@
+Package {
+    name: "sight"
+    src: "."
+    entry: "sight.cast"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["cast"] }
+}

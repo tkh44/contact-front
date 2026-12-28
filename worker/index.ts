@@ -318,6 +318,17 @@ export class MatchRoom extends DurableObject<Env> {
     }
     if (!msg || typeof msg.type !== 'string') return;
 
+    // A named WebSocket can only create or join its own Durable Object.
+    // Check before detaching a player or updating the SQLite snapshot.
+    if (msg.type === 'CREATE_ROOM' || msg.type === 'JOIN_ROOM') {
+      const code = normalizeRoomCode(msg.roomCode);
+      if (!this.ctx.id.equals(this.env.MATCH_ROOM.idFromName(code))) {
+        safeSend(ws, { type: 'ERROR', message: 'Room code does not match the connection.' });
+        return;
+      }
+      msg.roomCode = code;
+    }
+
     switch (msg.type) {
       case 'PING': {
         safeSend(ws, { type: 'PONG', t: typeof msg.t === 'number' ? msg.t : Date.now() });
@@ -594,8 +605,8 @@ export class MatchRoom extends DurableObject<Env> {
 }
 
 /**
- * Dynamic WebSocket router for clients that connect to `/ws` first (matching `server.js` /
- * `gameController.js`) and send `{ type: "CREATE_ROOM" | "JOIN_ROOM", roomCode }` as their
+ * Legacy WebSocket router for clients that connect to `/ws` first
+ * and send `{ type: "CREATE_ROOM" | "JOIN_ROOM", roomCode }` as their
  * initial JSON frame. Connects each room session to its own isolated `MatchRoom` Durable Object
  * via `env.MATCH_ROOM.getByName(roomCode)`.
  */

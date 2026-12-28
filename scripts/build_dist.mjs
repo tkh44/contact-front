@@ -83,12 +83,34 @@ async function main() {
     modelVersions[file] = createHash('sha256').update(data).digest('hex').slice(0,16);
   }
 
+  // Keep the worker (including its tiny Blood module) off the cold path.
+  // Fingerprint it separately so cached clients always get matching rules.
+  const replay = buildSync({
+    absWorkingDir: ROOT_DIR,
+    entryPoints: ['src/game/replayWorker.js'],
+    define: { __SIGHT_WASM__: JSON.stringify(fs.readFileSync(path.join(ROOT_DIR, 'blood/sight.wasm'), 'base64')) },
+    entryNames: 'runtime/[name]-[hash]',
+    outdir: DIST_DIR,
+    format: 'esm',
+    bundle: true,
+    minify: true,
+    metafile: true
+  });
+  const workerPath = Object.keys(replay.metafile.outputs).find(file => file.endsWith('.js'));
+  const workerUrl = '/' + path.relative(DIST_DIR, path.resolve(ROOT_DIR, workerPath)).split(path.sep).join('/');
+  console.log('[build_dist] Replay worker ' + workerUrl);
+
   // A single module avoids chained requests for Three, its addons and the
   // dynamically imported game controller. Only fingerprinted files are immutable.
   const result = buildSync({
     absWorkingDir: ROOT_DIR,
     entryPoints: ['src/app.js'],
-    define: { __SOLO_BUILD__: String(solo), __MODEL_VERSIONS__: JSON.stringify(modelVersions) },
+    define: {
+      __SOLO_BUILD__: String(solo),
+      __MODEL_VERSIONS__: JSON.stringify(modelVersions),
+      __REPLAY_WORKER_URL__: JSON.stringify(workerUrl),
+      __SIGHT_WASM__: 'null'
+    },
     entryNames: 'runtime/[name]-[hash]',
     outdir: DIST_DIR,
     format: 'esm',
@@ -133,6 +155,7 @@ async function main() {
   if (compressSummary.textureMode === 'ktx2' && copiedBasisFiles < 2) {
     throw new Error('KTX2 build requires self-hosted basis_transcoder.js + basis_transcoder.wasm in assets/decoders/basis/');
   }
+  copyDirRecursive(path.join(ROOT_DIR, 'guide'), path.join(DIST_DIR, 'guide'));
   copyDirRecursive(path.join(ROOT_DIR, 'assets', 'type'), path.join(DIST_DIR, 'assets', 'type'));
   copyDirRecursive(path.join(ROOT_DIR, 'docs', 'map-room'), path.join(DIST_DIR, 'map-room'));
   const previewCount = copyDirRecursive(

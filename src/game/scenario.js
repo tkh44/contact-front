@@ -6,7 +6,10 @@ export const RULESET_VERSION = 3;
 
 function initialMap() {
   if (typeof window === 'undefined') {
-    const map = typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP;
+    // Workers cannot read the document URL or the player's localStorage.
+    const map = typeof self !== 'undefined' && self.location
+      ? new URLSearchParams(self.location.search).get('map')
+      : typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP;
     return map === 'orchard' || map === 'axle' || map === 'laurelgate' ? map : 'siversk';
   }
   const requested = new URLSearchParams(window.location.search).get('map');

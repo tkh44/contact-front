@@ -12,14 +12,14 @@ module.exports = (async () => {
       previewUrls: true,
       observability: {
         enabled: true,
-        headSamplingRate: 1,
+        headSamplingRate: 0.05,
         logs: {
           enabled: true,
           invocationLogs: true
         },
         traces: {
           enabled: true,
-          headSamplingRate: 1
+          headSamplingRate: 0.01
         }
       },
       assets: {

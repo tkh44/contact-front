@@ -13,6 +13,7 @@ import { assaultSeconds, canAssaultVehicle, hasContact, vehicleCondition } from 
 import { garrisonSites, garrisonSite, isPostId, canEnter, buildingIntel, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
 import { reviewPanel, withVehicleLosses } from './reviewPanel.js';
+import { roomCodeForInput, roomSocketUrl } from './roomRoute.js';
 import { multiplayerEnabled } from './features.js';
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
@@ -228,6 +229,7 @@ export function initPlayableGame(rootEl) {
     localSentUpToTick: -1,
     localCmdsByTick: new Map(),
     remoteCmdsByTick: new Map(),
+    localHashesByTick: new Map(),
     remoteHashesByTick: new Map(),
     waitingForPeer: false
   };
@@ -1676,6 +1678,7 @@ export function initPlayableGame(rootEl) {
     minimapFlashes.length = 0;
     mp.localCmdsByTick.clear();
     mp.remoteCmdsByTick.clear();
+    mp.localHashesByTick.clear();
     mp.remoteHashesByTick.clear();
     mp.localSentUpToTick = -1;
     mp.waitingForPeer = false;
@@ -1816,7 +1819,8 @@ export function initPlayableGame(rootEl) {
       const sendTick = curTick + LOCKSTEP_DELAY_TICKS;
       if (mp.ws && mp.ws.readyState === WebSocket.OPEN && mp.localSentUpToTick < sendTick) {
         const outgoing = mp.localCmdsByTick.get(sendTick) || [];
-        const hash = curTick % 30 === 0 ? computeStateHash(state) : null;
+        const hash = curTick % SIM_TICK_RATE === 0 ? computeStateHash(state) : null;
+        if (hash) mp.localHashesByTick.set(sendTick, hash);
         mp.ws.send(
           JSON.stringify({
             type: 'TICK_CMDS',
@@ -1840,7 +1844,16 @@ export function initPlayableGame(rootEl) {
       mp.localCmdsByTick.delete(curTick);
       mp.remoteCmdsByTick.delete(curTick);
       cmds = playerFaction === 'orelia' ? [...localCmds, ...remoteCmds] : [...remoteCmds, ...localCmds];
+      // Hashes travel with future commands. Compare the two snapshots
+      // captured at the sending tick, never against the state two ticks later.
+      const localHash = mp.localHashesByTick.get(curTick);
+      const remoteHash = mp.remoteHashesByTick.get(curTick);
+      mp.localHashesByTick.delete(curTick);
       mp.remoteHashesByTick.delete(curTick);
+      if (localHash && remoteHash && localHash !== remoteHash) {
+        abandonRoom('Match out of sync at tick ' + (curTick - LOCKSTEP_DELAY_TICKS) + '. Rejoin to restart.');
+        return;
+      }
 
       if (replayRecorder && cmds.length && typeof replayRecorder.record === 'function') {
         replayRecorder.record(curTick + 1, cmds);
@@ -3586,8 +3599,10 @@ export function initPlayableGame(rootEl) {
     if (typeof __SOLO_BUILD__ !== 'undefined' && __SOLO_BUILD__) return;
     if (!multiplayerEnabled || isOrchard || isAxle) return;
     disconnectMp();
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws`;
+    // Pin both the URL and the first message to the same room, even if
+    // the player edits the input while the socket is opening.
+    const roomCode = mp.roomCode;
+    const wsUrl = roomSocketUrl(window.location, roomCode);
     mp.status = `Connecting to ${wsUrl}...`;
     renderBriefingModal();
 
@@ -3601,13 +3616,13 @@ export function initPlayableGame(rootEl) {
         ws.send(
           JSON.stringify({
             type: 'CREATE_ROOM',
-            roomCode: mp.roomCode,
+            roomCode,
             faction: playerFaction,
             seed: Math.floor(1000 + Math.random() * 90000)
           })
         );
       } else {
-        ws.send(JSON.stringify({ type: 'JOIN_ROOM', roomCode: mp.roomCode }));
+        ws.send(JSON.stringify({ type: 'JOIN_ROOM', roomCode }));
       }
     });
 
@@ -3970,7 +3985,7 @@ export function initPlayableGame(rootEl) {
     // MP room controls
     const roomInput = briefingModalEl.querySelector('#mp-room-input');
     roomInput?.addEventListener('input', () => {
-      mp.roomCode = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24) || 'BRIDGE-1';
+      mp.roomCode = roomCodeForInput(roomInput.value);
     });
     briefingModalEl.querySelector('#btn-mp-create')?.addEventListener('click', () => connectMp('create'));
     briefingModalEl.querySelector('#btn-mp-join')?.addEventListener('click', () => connectMp('join'));

@@ -1,0 +1,38 @@
+# Mission guide, replay performance and hosting
+
+## Entry points
+
+Open `/guide/` to see the four missions without downloading Three.js, battlefield models, or the replay worker. The field manual and map previews run locally. For direct links use `/guide/#orchard`, `/guide/#axle`, `/guide/#siversk` or `/guide/#laurelgate`. The Play button loads `/?map=…` on the same origin, preserving existing game links and local saves. The game still loads its 3D preview on the game route.
+
+Both hosted builds copy [guide/](../guide/) verbatim. Its cold load has a 1 MiB regression test including fonts. In a browser, check the Network tab with the cache disabled on each direct link. Expect zero requests for GLBs or files under `/runtime/` until Play.
+
+## Where the work runs
+
+- Three.js, live battles and multiplayer lockstep use the original main-thread simulation. The renderer trims offscreen ends of the terrain index buffer per camera and updates bounds when unit markers move. It restores the full range after each draw.
+- Imported recording verification and long timeline jumps use a dedicated browser worker. Requests include the map and use the same command interpreter as live play. A newer seek supersedes old callbacks. Cancelling a session releases the worker. A blocked worker, invalid reply or 15 seconds without progress triggers the local reconstruction path. See [replay takeover](replay-takeover.md).
+- Hosted worker bundles include [sight.wasm](../blood/sight.wasm). The module receives the current height and forest grids once per worker. It returns the signed fraction of the first blocking sample. Positive means a ridge, negative means trees, and zero means clear. Custom woodland, legacy elevation data and out-of-map rays retain JS behavior. A browser that blocks Wasm compilation can still run the worker in JS.
+- Local unbundled development uses a JS worker. The offline build runs cooperative JS on the main thread, without fetching worker code or Wasm. Preserve these paths when testing changes.
+
+### Rebuild the terrain module
+
+The checked-in binary lets normal builds use npm alone. To edit [sight.blood](../blood/sight.blood), use Blood 0.0.25 with Clang and wasm-ld on PATH, or set `BLOOD_BIN` to the compiler executable. From the repository root run
+
+```sh
+npm run build:sight
+node --test src/game/bloodSight.test.cjs src/game/replayWorker.test.cjs
+npm run check:solo
+```
+
+The compiler script runs tests, check and lint before rebuilding for wasm32-unknown-unknown. Commit the source and binary together. The JS parity tests compare obstruction type and precise impact fraction on all maps. If you change the grid, geometry rules or replay version, revisit the dispatch guard in [terrainSight.js](../src/game/terrainSight.js) and keep past recordings reproducible.
+
+### Verify the packaged game
+
+Run `npm run preview:solo`. Load a mission through the guide and import a completed replay on that map. Watch the fingerprinted worker request with the same map query. Scrub quickly, rewind, choose **Play from here** and return to the original. Repeat on a different map, then with worker requests blocked. Use the same saved commands and seed when comparing performance. Measure frame times separately from draw counts and replay duration.
+
+## Cloudflare
+
+Static files go through [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The solo build has no dynamic backend. Keep the `/ws`, `/ws/*` and `/api/*` exceptions narrow in [multiplayer configuration](../cloudflare.config.ts). Sample observability at 5% with traces at 1%. Check the account's actual ingestion and storage after a load test. `npm run cf:build` prepares the assets directory before Wrangler validates it and runs the configured build. It does not deploy.
+
+The client opens `/ws?room=CODE` directly on a hibernatable SQLite MatchRoom. Both relays check the named room against creation and join messages. Older clients can still use `/ws`. Peers send one packet each per simulation tick and compare hashes captured two ticks before the target tick. A mismatch ends the session instead of letting the players continue divergent battles.
+
+A 15-minute two-player match at 30 Hz sends 54,000 incoming gameplay messages. With the [20-to-1 Durable Objects accounting rule](https://developers.cloudflare.com/durable-objects/platform/pricing/), that is about 2,700 request equivalents plus upgrades, lobby traffic and alarms. Direct routing removes the outer forwarding step. It does not change this message count. Waiting for three ticks per packet could reduce the count by two thirds but would consume the two-tick input lead. Retain 30 Hz until testing latency, jitter and confirmed empty command ranges. Measure active room duration and the account's other usage before budgeting. No account spending limits are set by this project.

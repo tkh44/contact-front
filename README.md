@@ -52,21 +52,26 @@ The [game guide](docs/GAME_GUIDE.md) covers tactics and systems. Open **Field ma
 
 ## Quickstart
 
-Use Node.js 22.15 or later and npm. Node.js 24 or later also runs the optional controller tests.
+Use Node.js 22.19 or later and npm. Node.js 24 or later also runs the optional controller tests.
 
 ```sh
 npm ci
 npm start
 ```
 
-Open `http://127.0.0.1:4173/`. The local server includes a WebSocket lobby. Two players can connect to the same server and join the same room. The public single-player site and offline build omit the lobby. The 3D view requires WebGL2, with a tactical map fallback.
+Open the [mission guide](http://127.0.0.1:4173/guide/) for a lightweight preview of all four battles, or [go straight to the game](http://127.0.0.1:4173/). Each image marker opens a short field manual. Share a particular briefing with a link like [Laurel Gate](http://127.0.0.1:4173/guide/#laurelgate).
+
+The local server includes a WebSocket lobby. Two players can connect to the same server and join the same room. The public single-player site and offline build omit the lobby. The 3D view requires WebGL2, with a tactical map fallback.
 
 | Task | Command | Result |
 | --- | --- | --- |
 | Play offline | `npm run build:offline` | Open `playtest/index.html` directly and keep the folder together. |
 | Build static assets | `npm run build:dist` | Writes the standard distribution to `dist/`. |
 | Build single-player | `npm run build:solo` | Writes the public site to `dist-solo/`. |
+| Build multiplayer | `npm run cf:build` | Builds the Cloudflare Worker and static assets without publishing. |
 | Preview single-player | `npm run preview:solo` | Runs the local Workers preview. Stop it before rebuilding. |
+
+The browser runs replay verification and long seeks in a Web Worker. Hosted builds include the checked-in Blood WebAssembly terrain module. Local source and offline play work without a Blood compiler. See [performance and hosting](docs/performance.md) for the build, fallback paths and cost tradeoffs.
 
 ### Tests and distribution
 

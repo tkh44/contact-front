@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 
 const ROOT_DIR = path.resolve(__dirname);
 const HOST = '127.0.0.1';
-const PORT = Number(process.env.PORT) || 4173;
+const PORT = Number(process.env.PORT ?? 4173);
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_WS_PAYLOAD = 512 * 1024;
 
@@ -142,6 +142,12 @@ function handleWsMessage(client, rawText) {
     return;
   }
   if (!msg || typeof msg.type !== 'string') return;
+
+  if (client.route && (msg.type === 'CREATE_ROOM' || msg.type === 'JOIN_ROOM') &&
+      normalizeRoomCode(msg.roomCode) !== client.route) {
+    wsSend(client, { type: 'ERROR', message: 'Room code does not match the connection.' });
+    return;
+  }
 
   switch (msg.type) {
     case 'PING': {
@@ -322,9 +328,10 @@ function handleWsMessage(client, rawText) {
   }
 }
 
-function attachWsClient(socket, initialHead) {
+function attachWsClient(socket, initialHead, route) {
   const client = {
     id: nextClientId++,
+    route,
     socket,
     roomCode: null,
     faction: null,
@@ -452,6 +459,10 @@ const server = http.createServer((req, res) => {
     return sendError(res, 400, 'Bad Request');
   }
 
+  if (pathname === '/guide') {
+    res.writeHead(302, { Location: '/guide/' });
+    return res.end();
+  }
   if (pathname === '/') {
     pathname = '/index.html';
   }
@@ -500,8 +511,12 @@ const server = http.createServer((req, res) => {
 
 server.on('upgrade', (req, socket, head) => {
   let pathname = '';
+  let route;
   try {
-    pathname = new URL(req.url, `http://${HOST}:${PORT}`).pathname;
+    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    pathname = url.pathname;
+    const room = url.searchParams.get('room');
+    route = room ? normalizeRoomCode(room) : null;
   } catch {
     socket.destroy();
     return;
@@ -529,9 +544,9 @@ server.on('upgrade', (req, socket, head) => {
       '\r\n'
   );
 
-  attachWsClient(socket, head);
+  attachWsClient(socket, head, route);
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`CONTACT FRONT: THE LAST SPAN server + Lockstep WS listening at http://${HOST}:${PORT} (WS: /ws)`);
+  console.log(`CONTACT FRONT: THE LAST SPAN server + Lockstep WS listening at http://${HOST}:${server.address().port} (WS: /ws)`);
 });

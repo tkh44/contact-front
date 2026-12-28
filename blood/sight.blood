@@ -1,0 +1,49 @@
+namespace sight
+
+/// Map coordinates in grid indices are nonnegative here.
+/// Match JS Math.round including numbers just below a half.
+priv fn nearest(x: f64) -> u64 {
+    let lower = x.floor()
+    lower.to_u64() + if x - lower >= 0.5 { 1 } else { 0 }
+}
+
+/// A positive midpoint fraction indicates a ridge, a negative one woods.
+/// The host supplies Contact Front's standard 481 x 321 two-meter grid.
+@export("cast")
+pub fn cast(heights: [f32], woods: [u8], x: f64, z: f64, dx: f64, dz: f64, from_y: f64, to_y: f64, steps: u32, spacing: f64) -> f64 {
+    let wooded: u32 = 0
+    for i in 0..steps.to_u64() {
+        let t = (i.to_f64() + 0.5) / steps.to_f64()
+        let col = nearest((x + dx * t + 480.0) / 2.0)
+        let row = nearest((z + dz * t + 320.0) / 2.0)
+        let index = row * 481 + col
+        let clearance = from_y + t * (to_y - from_y) - heights[index].to_f64()
+        if clearance <= 0.0 { return t }
+        if woods.len() > 0 && woods[index] != 0 && clearance <= 8.0 {
+            wooded += 1
+            if wooded.to_f64() * spacing >= 22.0 { return -t }
+        } else {
+            wooded = 0
+        }
+    }
+    0.0
+}
+
+test "ridge intercepts a ray at the first midpoint" {
+    let h: [f32; 2] = [0.0, 8.0]
+    let w: [u8; 2] = [0, 0]
+    assert cast(h, w, -480.0, -320.0, 4.0, 0.0, 2.1, 2.1, 2, 2.0) == 0.25
+}
+
+test "woodland needs 22 uninterrupted meters" {
+    let h: [f32; 12] = [0.0; 12]
+    let w: [u8; 12] = [1; 12]
+    assert cast(h, w, -480.0, -320.0, 22.0, 0.0, 2.1, 2.1, 11, 2.0) == -(10.5 / 11.0)
+    assert cast(h, w, -480.0, -320.0, 20.0, 0.0, 2.1, 2.1, 10, 2.0) == 0.0
+}
+
+test "half-grid ties match JavaScript" {
+    assert nearest(0.49999999999999994) == 0
+    assert nearest(0.5) == 1
+    assert nearest(2.5) == 3
+}

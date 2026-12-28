@@ -74,7 +74,7 @@ window.HTMLElement.prototype.getBoundingClientRect = function () {
 
 class Peer extends window.EventTarget {
   static OPEN = 1;
-  constructor() { super(); Peer.socket = this; }
+  constructor(url) { super(); Peer.socket = this; this.url = new URL(url); }
   open() { this.readyState = Peer.OPEN; this.dispatchEvent(new window.Event('open')); }
   send(json) { this.sent = JSON.parse(json); }
   receive(data) { this.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify(data) })); }
@@ -975,10 +975,15 @@ async function run(game) {
 
   click('[data-side="orelia"]');
   click('[data-choice="mp"]');
+  const room = el('#mp-room-input');
+  room.value = 'qa';
+  room.dispatchEvent(new window.Event('input'));
   click('#btn-mp-create');
   const peer = Peer.socket;
   peer.open();
   assert.equal(peer.sent.type, 'CREATE_ROOM');
+  assert.equal(peer.url.searchParams.get('room'), 'QA');
+  assert.equal(peer.sent.roomCode, 'QA');
   peer.receive({ type: 'ROOM_JOINED', faction: 'orelia', roomCode: 'QA', seed: 479, isHost: true });
   peer.receive({ type: 'PEER_JOINED', players: { orelia: true, severia: true } });
   click('#btn-mp-ready');
@@ -986,13 +991,14 @@ async function run(game) {
   assert.ok(peer.sent.ready && peer.sent.loadout.length);
   peer.receive({ type: 'MATCH_START', seed: 479,
     loadouts: { orelia: peer.sent.loadout, severia: ['sga_rifle'] } });
+  const initialHash = computeStateHash(state());
   frames(8);
   assert.equal(state().units.filter(u => u.faction === 'severia').length, 1);
   assert.equal(peer.sent.type, 'TICK_CMDS');
   const waitingAt = state().tick;
   frames(3);
   assert.equal(state().tick, waitingAt, 'Lockstep waits for the peer');
-  peer.receive({ type: 'TICK_CMDS', tick: waitingAt, cmds: [] });
+  peer.receive({ type: 'TICK_CMDS', tick: waitingAt, cmds: [], hash: initialHash });
   frames(3);
   assert.equal(state().tick, waitingAt + 1);
   assert.ok(el('#btn-hud-briefing').disabled, 'Connected match must not exit silently');
@@ -1003,6 +1009,20 @@ async function run(game) {
   assert.ok(!back || back.disabled || !/resume/i.test(back.textContent), 'No Resume on disconnected match');
   check();
   console.log('PASS  Multiplayer connection and peer-loss recovery');
+
+  click('#btn-mp-join');
+  const retry = Peer.socket;
+  retry.open();
+  assert.equal(retry.sent.type, 'JOIN_ROOM');
+  retry.receive({ type: 'ROOM_JOINED', faction: 'severia', roomCode: 'QA', seed: 479 });
+  retry.receive({ type: 'MATCH_START', seed: 479,
+    loadouts: { orelia: ['otf_rifle'], severia: ['sga_rifle'] } });
+  frames(8);
+  retry.receive({ type: 'TICK_CMDS', tick: state().tick, cmds: [], hash: 'mismatch' });
+  frames(3);
+  assert.equal(retry.readyState, 3);
+  assert.match(el('#game-briefing-modal').textContent, /out of sync at tick 0/);
+  console.log('PASS  Direct room join and tick-aligned desync detection');
 }
 
 el('#panel-play').hidden = false;
