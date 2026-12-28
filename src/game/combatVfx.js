@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
+const EMBER_LIFT = .65;
 const DEFAULT_BOUNDS = Object.freeze({
   minX: -480,
   maxX: 480,
@@ -2034,7 +2035,7 @@ export class CombatVfxBank {
     const i = p.count < p.cap ? p.count++ : 0;
     const i3 = i * 3, i4 = i * 4, i2 = i * 2;
     p.aPos[i3] = cx + Math.cos(theta) * radius;
-    p.aPos[i3 + 1] = baseY + 0.65;
+    p.aPos[i3 + 1] = baseY + EMBER_LIFT;
     p.aPos[i3 + 2] = cz + Math.sin(theta) * radius;
     p.aVel[i3] = 0; p.aVel[i3 + 1] = riseSpeed; p.aVel[i3 + 2] = 0;
     p.aColor[i4] = r; p.aColor[i4 + 1] = g; p.aColor[i4 + 2] = b; p.aColor[i4 + 3] = delayAge < 0 ? 0 : 0.95;
@@ -2536,8 +2537,9 @@ export class CombatVfxBank {
 
   // Armor ricochet: metallic HDR flash + directional incandescent spark shower + embers + high-angle deflected tracer streak!
   spawnRicochet(x, z, yOffset = 1.4, opts = {}) {
-    const baseY = Number.isFinite(opts.y) ? opts.y : this.getSurfaceY(x, z);
-    const py = baseY + yOffset;
+    // Simulation hits already carry an absolute plate height. Only legacy
+    // callers without a hit point supply a height above the local terrain.
+    const py = Number.isFinite(opts.y) ? opts.y : this.getSurfaceY(x,z) + yOffset;
 
     this._allocFlash(x, py, z, 1.65, 3.4, 0.11, 3.6, 2.85, 1.45, 1.0, 12.0);
     this._triggerMuzzleLight(x, py, z, 42, 0.075, false);
@@ -2568,7 +2570,7 @@ export class CombatVfxBank {
     // 6 swirling incandescent embers
     for (let e = 0; e < 6; e++) {
       this._allocEmber(
-        x, z, baseY, 0.4 + Math.random() * 0.9,
+        x, z, py - EMBER_LIFT, 0.4 + Math.random() * 0.9,
         Math.random() * TAU, (Math.random() > 0.5 ? 1 : -1) * 3.5,
         3.2 + Math.random() * 3.2, 3.0, 1.45, 0.35, 1.2, 0, 1.1 + Math.random() * 0.45
       );
