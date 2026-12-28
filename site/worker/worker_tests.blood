@@ -1,0 +1,25 @@
+namespace front_worker_tests
+
+priv fn action(path: str, query: str) -> str {
+    let raw = "GET\nhttps://example.test${path}?${query}\nexample.test\n${path}\n${query}\n\n0\n\n"
+    front_worker.route(web.WorkerReq.parse(raw)).encode()
+}
+
+test "bare root loads the homepage with the solo site's privacy policy" {
+    let response = action("/", "")
+    assert response.starts_with("ASSET 0 1\n")
+    assert response.contains("H:X-Content-Type-Options:nosniff\n")
+    assert response.contains("H:Referrer-Policy:strict-origin-when-cross-origin\n")
+}
+
+test "old root bookmarks preserve the exact game query" {
+    for query in ["map=siversk", "map=laurelgate&side=orelia", "a=%26+b&a=%3F%2F", "map="] {
+        assert action("/", query) == "REDIRECT 307 /play/?${query}\n\n"
+    }
+}
+
+test "play, guide, and assets with queries never enter the redirect" {
+    for path in ["/play/", "/guide/", "/guide/terrain/atlas.wasm", "/runtime/app.js", "/ws"] {
+        assert action(path, "map=orchard&v=123").starts_with("ASSET 0 1\n")
+    }
+}

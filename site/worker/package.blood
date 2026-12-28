@@ -1,0 +1,9 @@
+Package {
+    name: "front_worker"
+    src: "."
+    entry: "front_worker.root"
+    deps: [Dep { name: "web", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_http_handle"] }
+}
