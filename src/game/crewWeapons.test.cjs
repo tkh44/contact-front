@@ -152,9 +152,14 @@ test('loss of operator hands the tube to the loader without a refill, loss of se
   const state=exercise(['otf_mortar_light','otf_rifle']);
   const [u]=state.units;
   u.ammo=6;
-  for (const s of u.soldiers) s.hp=1;
-  const burst=()=>state.pendingStrikes.push({strikeKind:'he',faction:'severia',x:u.x,z:u.z,
-    caliberMm:82,scatter:0,radius:6,shellsLeft:1,nextShellTick:state.tick+1});
+  // Isolate a handoff. A shell centred on three wounded crew can now kill
+  // them together, so land fragments on the current gunner's side only.
+  const burst=()=>{
+    u.soldiers[u.operatorIndex].hp=1;
+    state.pendingStrikes.push({strikeKind:'he',faction:'severia',
+      x:u.x-4*Math.cos(u.weaponYaw),z:u.z+4*Math.sin(u.weaponYaw),
+      caliberMm:82,scatter:0,radius:6,shellsLeft:1,nextShellTick:state.tick+1});
+  };
   const point={x:u.x,z:u.z-100};
   burst();
   stepGameState(state,[order(u,point)]);
