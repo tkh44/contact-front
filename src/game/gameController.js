@@ -381,6 +381,9 @@ export function initPlayableGame(rootEl) {
   `;
 
   // DOM handles
+  const AbortCtor = rootEl?.ownerDocument?.defaultView?.AbortController || (typeof window !== 'undefined' ? window.AbortController : null);
+  const uiAbort = typeof AbortCtor === 'function' ? new AbortCtor() : null;
+  const uiSignal = uiAbort ? { signal: uiAbort.signal } : undefined;
   const canvasHostEl = rootEl.querySelector('#game-canvas-host');
   const canvasEl = rootEl.querySelector('#game-battle-canvas');
   let reconReveal = null;
@@ -1251,7 +1254,7 @@ export function initPlayableGame(rootEl) {
     if (e.button !== 0 || e.shiftKey || e.altKey || !canPreviewDeploy() || !getSelectedOwnUnits().some(canEnter)) return;
     const point = renderer?.screenToWorld(e.clientX, e.clientY);
     if (point) pressedHouse = buildingAt(point.x, point.z);
-  });
+  }, uiSignal);
 
   function initRenderer() {
     if (renderer) {
@@ -1527,7 +1530,7 @@ export function initPlayableGame(rootEl) {
     initRenderer();
     if (state) syncRendererFull();
     resetFieldPreviews();
-  });
+  }, uiSignal);
 
   function syncRendererSelection() {
     if (!renderer) return;
@@ -1539,13 +1542,14 @@ export function initPlayableGame(rootEl) {
     }
   }
 
-  function syncRendererFull() {
+  function syncRendererFull(extraOpts = null) {
     if (!renderer || !state) return;
     if (typeof renderer.syncState === 'function') {
       renderer.syncState(state, {
         replayMode:mode==='replay', playerFaction,
         selectedUnitIds: Array.from(selectedUnitIds),
-        cutawayAll
+        cutawayAll,
+        ...(extraOpts || {})
       });
     } else if (typeof renderer.updateState === 'function') {
       renderer.updateState(state, playerFaction, Array.from(selectedUnitIds));
@@ -1586,7 +1590,7 @@ export function initPlayableGame(rootEl) {
       selectedUnitIds = new Set(state.units.filter(u => u.alive && u.faction === playerFaction && selectedUnitIds.has(u.id)).map(u => u.id));
       primarySelectedId = [...selectedUnitIds][0] || null;
       buildRoster();
-      syncRendererFull();
+      syncRendererFull({ isSeek: true });
       updateAllHud();
     }, () => {
       pendingSeek = null;
@@ -2202,11 +2206,20 @@ export function initPlayableGame(rootEl) {
     let advanced = false;
     if (state && !paused && !state.done) {
       const effectiveSpeed = mode === 'mp' ? 1 : simSpeed;
-      accumulator += rawDt * effectiveSpeed;
       const stepDt = 1 / SIM_TICK_RATE;
+      const maxSteps = 3;
+      const maxCarry = stepDt * maxSteps;
+      accumulator = mode === 'mp'
+        ? accumulator + rawDt * effectiveSpeed
+        : Math.min(accumulator + rawDt * effectiveSpeed, maxCarry);
       let stepsThisFrame = 0;
-      const maxSteps = effectiveSpeed > 1 ? 6 : 3;
+      const useSimBudget = mode !== 'mp' && effectiveSpeed > 1;
+      const simStartMs = useSimBudget ? performance.now() : 0;
+      const simBudgetMs = 6.5;
       while (accumulator >= stepDt && stepsThisFrame < maxSteps) {
+        if (useSimBudget && stepsThisFrame > 0 && performance.now() - simStartMs >= simBudgetMs) {
+          break;
+        }
         advanceOneSimTick();
         advanced = true;
         accumulator -= stepDt;
@@ -2326,13 +2339,13 @@ export function initPlayableGame(rootEl) {
           if (!vl) return;
           if (targetingMode) renderer?.callbacks.onWorldClick({ x:vl.x, z:vl.z, shiftKey:e.shiftKey });
           else renderer?.focusWorldPos?.(vl.x, vl.z);
-        });
+        }, uiSignal);
         btn.addEventListener('contextmenu', e => {
           e.preventDefault();
           const vl = getVls(state)[Number(btn.dataset.focusVl)];
           if (state.phase !== 'battle' || !vl || mode === 'replay') return;
           renderer?.callbacks.onRightClickOrder({ x:vl.x, z:vl.z, queue:e.shiftKey });
-        });
+        }, uiSignal);
       });
     }
     for (const btn of vlBarEl.children) {
@@ -2557,7 +2570,7 @@ export function initPlayableGame(rootEl) {
       selectPlatoon([id]);
       frameSelection();
     }
-  });
+  }, uiSignal);
 
   function transportStrip(vehicle) {
     if (vehicle.faction !== playerFaction || !(vehicle.seats > 0)) return '';
@@ -3016,7 +3029,7 @@ export function initPlayableGame(rootEl) {
   }
 
   cmdBarEl.querySelectorAll('.cmd-btn').forEach((btn) => {
-    btn.addEventListener('click', () => executeCommandAction(btn.dataset.cmd));
+    btn.addEventListener('click', () => executeCommandAction(btn.dataset.cmd), uiSignal);
   });
 
   // The map is a second order surface. Space retains explicit control over time.
@@ -3129,8 +3142,8 @@ export function initPlayableGame(rootEl) {
     const [x,z] = readMapPoint(e);
     mapPointer = {x,z,shiftKey:e.shiftKey};
     minimapCoordsEl.textContent = Math.round(x)+', '+Math.round(z);
-  });
-  minimapCanvas.addEventListener('pointerleave', () => { mapPointer = null; });
+  }, uiSignal);
+  minimapCanvas.addEventListener('pointerleave', () => { mapPointer = null; }, uiSignal);
 
   // --- Interactive Minimap (Canvas 2D) ---
   function worldToMini(wx, wz) {
@@ -3531,15 +3544,15 @@ export function initPlayableGame(rootEl) {
       minimapDragging = true;
       panFromMinimapEvent(e);
     }
-  });
+  }, uiSignal);
   function dragMap(e) {
     if (minimapDragging) panFromMinimapEvent(e);
   }
-  window.addEventListener('pointermove', dragMap);
+  window.addEventListener('pointermove', dragMap, uiSignal);
   const releaseMap = () => { minimapDragging = false; };
-  window.addEventListener('pointerup', releaseMap);
-  window.addEventListener('pointercancel', releaseMap);
-  window.addEventListener('blur', releaseMap);
+  window.addEventListener('pointerup', releaseMap, uiSignal);
+  window.addEventListener('pointercancel', releaseMap, uiSignal);
+  window.addEventListener('blur', releaseMap, uiSignal);
   minimapCanvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (proposal || !state || mode === 'replay') return;
@@ -3551,7 +3564,7 @@ export function initPlayableGame(rootEl) {
     const target = !(hit && carrier) && mapOpen && mapFireTarget(state, playerFaction, wx, wz);
     renderer?.callbacks.onRightClickOrder({ x: wx, z: wz, targetUnitId: target?.id, friendlyUnitId: carrier?.id,
       buildingId: (mapOpen || state.phase === 'deploy') && buildingAt(wx, wz)?.id, queue: e.shiftKey });
-  });
+  }, uiSignal);
 
   // --- Multiplayer WebSocket Client ---
   function disconnectMp() {
@@ -4136,31 +4149,31 @@ export function initPlayableGame(rootEl) {
     if (mode === 'mp' || state.phase !== 'battle') return;
     paused = !paused;
     updateTopHud();
-  });
+  }, uiSignal);
   btnSlow.addEventListener('click', () => {
     simSpeed = 0.5;
     updateTopHud();
-  });
+  }, uiSignal);
   btnSpeed1.addEventListener('click', () => {
     simSpeed = 1;
     updateTopHud();
-  });
+  }, uiSignal);
   btnSpeed2.addEventListener('click', () => {
     if (mode === 'mp') return;
     simSpeed = 2;
     updateTopHud();
-  });
-  btnStyle.addEventListener('click', () => executeCommandAction('STYLE'));
+  }, uiSignal);
+  btnStyle.addEventListener('click', () => executeCommandAction('STYLE'), uiSignal);
   btnMute.addEventListener('click', () => {
     audio.toggleMute?.();
     updateTopHud();
-  });
+  }, uiSignal);
   btnBriefing.addEventListener('click', () => {
     cancelSeek();
     if (returnReport) restoreReport();
     else if (state.done) renderAarModal();
     else openPlanner(mode, Boolean(viewer) || state.phase === 'battle');
-  });
+  }, uiSignal);
   function setActiveDeployPreset(presetId) {
     activeDeployPreset = presetId;
     for (const button of presetButtons) {
@@ -4175,7 +4188,7 @@ export function initPlayableGame(rootEl) {
       enqueueCommand({ cmd: 'APPLY_DEPLOY_PRESET', faction: playerFaction, presetId });
       audio.playRadioClick('order');
       pushRadio(`${button.textContent} formation selected.`, 'good');
-    });
+    }, uiSignal);
   }
   btnStartBattle.addEventListener('click', () => {
     if (!state || mode === 'replay' || state.phase !== 'deploy') return;
@@ -4184,10 +4197,10 @@ export function initPlayableGame(rootEl) {
     enqueueCommand({ cmd: 'START_BATTLE', faction: playerFaction });
     deployBarEl.hidden = true;
     resetFieldPreviews();
-  });
+  }, uiSignal);
   btnOpenReq.addEventListener('click', () => {
     openPlanner(mode);
-  });
+  }, uiSignal);
 
   // --- Global Keyboard Hotkeys (Active only when Play tab is visible & no input focused) ---
   function onKeyDown(e) {
@@ -4377,8 +4390,13 @@ export function initPlayableGame(rootEl) {
   }
   stagePreview();
 
+  let destroyed = false;
+  let resizeRafId = null;
+  let resizeTimerId = null;
+
   return {
     setActive(active) {
+      if (destroyed) return;
       const next = Boolean(active);
       if (isActive === next) return;
       isActive = next;
@@ -4392,13 +4410,29 @@ export function initPlayableGame(rootEl) {
         if (renderer) renderer.suspended = false;
         refreshIdleDeployPreview();
         renderer?.resize?.();
-        requestAnimationFrame(() => renderer?.resize?.());
-        setTimeout(() => renderer?.resize?.(), 120);
+        if (resizeRafId) cancelAnimationFrame(resizeRafId);
+        resizeRafId = requestAnimationFrame(() => {
+          resizeRafId = null;
+          if (!destroyed) renderer?.resize?.();
+        });
+        if (resizeTimerId !== null) clearTimeout(resizeTimerId);
+        resizeTimerId = setTimeout(() => {
+          resizeTimerId = null;
+          if (!destroyed) renderer?.resize?.();
+        }, 120);
         updateAllHud();
         lastFrameMs = 0;
         accumulator = 0;
         if (!rafId) rafId = requestAnimationFrame(frameLoop);
       } else {
+        if (resizeRafId) {
+          cancelAnimationFrame(resizeRafId);
+          resizeRafId = null;
+        }
+        if (resizeTimerId !== null) {
+          clearTimeout(resizeTimerId);
+          resizeTimerId = null;
+        }
         if (renderer) {
           minimapDragging = false;
           setTargetingMode(null);
@@ -4436,22 +4470,69 @@ export function initPlayableGame(rootEl) {
       startNewMatch({ autoStartBattle: true });
     },
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
       viewer?.cancel();
+      viewer = null;
       verification?.cancel();
+      verification = null;
       isActive = false;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (resizeRafId) {
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = null;
+      }
+      if (resizeTimerId !== null) {
+        clearTimeout(resizeTimerId);
+        resizeTimerId = null;
+      }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointermove', dragMap);
       window.removeEventListener('pointerup', releaseMap);
       window.removeEventListener('pointercancel', releaseMap);
       window.removeEventListener('blur', releaseMap);
+      uiAbort?.abort();
       hudRects.dispose();
       disconnectMp();
       reconReveal?.dispose?.();
       reconReveal = null;
       renderer?.dispose?.();
+      renderer = null;
       audio?.dispose?.();
+      selectedUnitIds.clear();
+      controlGroups.clear();
+      pinAlerts.clear();
+      visibleContacts.clear();
+      plan.drain();
+      committed.clear();
+      radioFeed.length = 0;
+      minimapFlashes.length = 0;
+      state = null;
+      activeReplay = null;
+      lastFinishedReplay = null;
+      bookmark = null;
+      returnReport = null;
+      for (const el of rootEl.querySelectorAll('*')) {
+        if (el.onclick) el.onclick = null;
+        if (el.oninput) el.oninput = null;
+        if (el.onchange) el.onchange = null;
+        if (el.onkeydown) el.onkeydown = null;
+      }
+      briefingModalEl.replaceChildren();
+      aarModalEl.replaceChildren();
+      inspectorEl.replaceChildren();
+      roster.replaceChildren();
+      vlBarEl.replaceChildren();
+      timelineEl.replaceChildren();
+      cmdBarEl.replaceChildren();
+      radioFeedEl.replaceChildren();
+      hud.replaceChildren();
+      canvasHostEl.replaceChildren();
+      rootEl.replaceChildren();
     }
   };
 }
