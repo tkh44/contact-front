@@ -166,8 +166,12 @@ async function main() {
     path.join(ROOT_DIR, 'assets', 'textures'),
     path.join(DIST_DIR, 'assets', 'textures')
   );
+  const audioCount = copyDirRecursive(
+    path.join(ROOT_DIR, 'assets', 'audio'),
+    path.join(DIST_DIR, 'assets', 'audio')
+  );
   console.log(
-    `[build_dist] Copied ${previewCount} concept previews, and ${textureCount} PBR terrain textures`
+    `[build_dist] Copied ${previewCount} concept previews, ${textureCount} PBR terrain textures, and ${audioCount} audio assets`
   );
 
   // Write Cloudflare Static Assets _headers and .assetsignore.
@@ -184,6 +188,14 @@ async function main() {
     '',
     '/assets/textures/*',
     '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
+    '',
+    '/assets/audio/radio/*.ogg',
+    '  Content-Type: audio/ogg',
+    '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
+    '',
+    '/assets/audio/radio/manifest.json',
+    '  Content-Type: application/json; charset=utf-8',
+    '  Cache-Control: public, max-age=3600, stale-while-revalidate=86400',
     '',
     '/runtime/*',
     '  Cache-Control: public, max-age=31536000, immutable',
