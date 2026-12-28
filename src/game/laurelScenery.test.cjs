@@ -51,7 +51,7 @@ test('Laurel trees leave paths, river banks, earthwork rims and fighting bays cl
     }
     const rec = { canopyMeshes, faded:false };
     renderer._setForestCanopyFade(rec, true);
-    assert.ok(canopyMeshes.every(m => m.material.opacity < .1 && !m.castShadow));
+    assert.ok(canopyMeshes.every(m => m.material.opacity < .1 && m.castShadow));
     renderer._setForestCanopyFade(rec, false);
     assert.ok(canopyMeshes.every(m => m.material.opacity === 1 && m.castShadow));
   }

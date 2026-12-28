@@ -8,6 +8,12 @@ export const WRECK_STAGES = Object.freeze({
   HAZE: 'haze'
 });
 
+// UnrealBloomPass high-pass threshold is 1.85 (Rec.709 luminance).
+// Smoke-flame peak luminance is ~2.21 * heat^2 and additive ember peak
+// luminance is ~1.07 * glow; below these cutoffs zero pixels cross 1.85.
+export const WRECK_BLOOM_HEAT_THRESHOLD = 0.70;
+export const EMBER_BLOOM_GLOW_THRESHOLD = 0.78;
+
 // The renderer passes the wreck itself as the output to avoid allocating a
 // thermal sample every frame. Keep the curves continuous at both transitions.
 export function getWreckThermalState(age, out = {}) {
@@ -662,12 +668,26 @@ export class BattlefieldAtmosphere {
     if (embers.count) embers.mesh.instanceColor.needsUpdate = true;
   }
 
-  hasActiveFire() {
-    if (this.embers.count > 0) return true;
+  hasActiveBloom() {
     for (let i = 0; i < this._wreckList.length; i++) {
-      if (this._wreckList[i].stage === WRECK_STAGES.FIRE || this._wreckList[i].emberHeat > .25) return true;
+      const w = this._wreckList[i];
+      if (w.stage === WRECK_STAGES.FIRE && w.emberHeat * w.intensity > WRECK_BLOOM_HEAT_THRESHOLD) {
+        return true;
+      }
+    }
+    const slots = this.embers.slots;
+    for (let i = 0; i < this.embers.count; i++) {
+      const p = slots[i];
+      if (p.life <= 0) continue;
+      const age = Math.max(0, this.simTime - p.born);
+      if (age >= p.life) continue;
+      if (p.heat * (1 - age / p.life) > EMBER_BLOOM_GLOW_THRESHOLD) return true;
     }
     return false;
+  }
+
+  hasActiveFire() {
+    return this.hasActiveBloom();
   }
 
   getNearestBurningWreck(x, z, maxDist = 140) {

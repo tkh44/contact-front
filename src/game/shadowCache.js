@@ -76,8 +76,9 @@ export function isWebGL2BlitSupported(renderer) {
 }
 
 // Allocation-free structural signature of static shadow-casting groups & records.
-// Detects building damage stages, cutaway toggles, rubble collapses, forest canopy fades,
+// Detects building damage stages, cutaway toggles, rubble collapses,
 // late GLB swaps (buildings, bridges, props), and batched/instanced prop updates automatically.
+// Tactical canopy visibility fades are excluded because trees stay physically grounded.
 export function computeStaticSignature(sources) {
   if (!sources) return 0;
   let h = 2166136261;
@@ -168,7 +169,6 @@ export function computeStaticSignature(sources) {
     const iter = typeof forestRecords.values === 'function' ? forestRecords.values() : forestRecords;
     for (const rec of iter) {
       if (!rec) continue;
-      h = hashMix(h, rec.faded ? 11 : 10);
       h = hashMix(h, rec.group?.children?.length | 0);
     }
   }
@@ -176,9 +176,6 @@ export function computeStaticSignature(sources) {
   const woodlandScreens = sources.woodlandScreens;
   if (woodlandScreens) {
     h = hashMix(h, woodlandScreens.length | 0);
-    for (let i = 0; i < woodlandScreens.length; i++) {
-      h = hashMix(h, woodlandScreens[i]?.faded ? 13 : 12);
-    }
   }
 
   const propsGroup = sources.propsGroup;
@@ -705,7 +702,7 @@ export class StaticShadowCache {
         }
       }
 
-      // Detect building damage, cutaway switches, forest canopy fades, and late GLB swaps automatically.
+      // Detect building damage, cutaway switches, and late GLB swaps automatically.
       if (this.getStaticSources) {
         const sig = computeStaticSignature(this.getStaticSources());
         if (this._staticSignature !== null && sig !== this._staticSignature) {
