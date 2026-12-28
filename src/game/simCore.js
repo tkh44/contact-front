@@ -1347,6 +1347,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    ordnanceVersion: opts.ordnanceVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
     mortarVersion: opts.mortarVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     gunBlastVersion: opts.gunBlastVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     escortVersion: opts.escortVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -5147,8 +5148,17 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
       u.cover=buildingProtection(hit.b);
       u.coverQuality=coverGrade(u.cover);
     }
+    const mannedGun=u.crewWeapon==='gun' && !u.abandoned;
     if (state.mortarVersion>=2 && kind!=='gun_ap' && !u.isVehicle &&
-        (u.crewWeapon!=='gun' || u.abandoned)) {
+        (!mannedGun || (state.ordnanceVersion>=2 && state.gunBlastVersion>=2))) {
+      // Only a close HE hit can damage the gun. At the edge of the blast
+      // its outlying crew are still exposed, even if the breech is clear.
+      if (mannedGun && !hit && kind!=='thermobaric') {
+        const distance=dist2D(x,z,u.x,u.z);
+        const impact=1-distance/radius*.72;
+        if (distance<=radius && hitGunPosition(state,u,x,z,distance,caliberMm,
+          rawDamage*impact,suppressionPower*impact,attacker)) continue;
+      }
       hitBlastTeam(state,u,x,z,radius,caliberMm,rawDamage,suppressionPower,attacker,hit,kind);
       continue;
     }
@@ -5587,8 +5597,19 @@ function impactGrenade(state, p) {
   for (const u of state.units) {
     if (!u.alive || u.isVehicle || u.carrierId) continue;
     if (p.buildingId) {
-      if (u.garrisonBuildingId === p.buildingId)
+      if (u.garrisonBuildingId !== p.buildingId) continue;
+      if (!(state.ordnanceVersion>=2)) {
         applyInfantryDamage(state,u,78,74,attacker,u.cover*.25);
+        continue;
+      }
+      // Concussion carries indoors, but fragments cannot reach every window
+      // of a large building. Resolve the closest pair before any reassignment.
+      const distance=s=>dist2D(p.x,p.z,s.worldX,s.worldZ);
+      const near=u.soldiers.filter(s=>s.alive && distance(s)<=p.radius)
+        .sort((a,b)=>distance(a)-distance(b)).slice(0,2);
+      const cover=u.cover*.25;
+      applyInfantryDamage(state,u,near.length ? 78 : 0,74,attacker,cover,near[0]);
+      if (near[1]) applyInfantryDamage(state,u,78*.72,0,attacker,cover,near[1]);
     } else if (state.mortarVersion>=2) {
       if (!u.garrisonBuildingId || isPostId(u.garrisonBuildingId))
         hitBlastTeam(state,u,p.x,p.z,p.radius,40,85,76,attacker,null,'grenade');
