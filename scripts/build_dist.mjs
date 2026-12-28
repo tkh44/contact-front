@@ -63,13 +63,14 @@ async function main() {
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   ensureDir(DIST_DIR);
 
-  // Non-destructively compress assets/models/*.glb (EXT_texture_webp + KHR_mesh_quantization +
-  // EXT_meshopt_compression + shared texture deduplication) with SHA-256 content-hash caching.
+  // Non-destructively compress assets/models/*.glb (KHR_texture_basisu KTX2 with
+  // EXT_texture_webp fallback + KHR_mesh_quantization + EXT_meshopt_compression +
+  // shared texture deduplication) with SHA-256 content-hash caching.
   const modelsSrcDir = path.join(ROOT_DIR, 'assets', 'models');
   const modelsDestDir = path.join(DIST_DIR, 'assets', 'models');
   ensureDir(modelsDestDir);
 
-  await compressModelDirectory(modelsSrcDir, modelsDestDir, {
+  const compressSummary = await compressModelDirectory(modelsSrcDir, modelsDestDir, {
     maxAssetBytes: MAX_ASSET_BYTES
   });
 
@@ -118,12 +119,19 @@ async function main() {
   fs.copyFileSync(path.join(ROOT_DIR, 'node_modules/three/LICENSE'), path.join(DIST_DIR, 'THREE-LICENSE.txt'));
   const basisSrcDir = path.join(ROOT_DIR, 'node_modules/three/examples/jsm/libs/basis');
   const basisDestDir = path.join(DIST_DIR, 'assets', 'decoders', 'basis');
+  let copiedBasisFiles = 0;
   if (fs.existsSync(basisSrcDir)) {
     ensureDir(basisDestDir);
     for (const file of ['basis_transcoder.js', 'basis_transcoder.wasm']) {
       const src = path.join(basisSrcDir, file);
-      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(basisDestDir, file));
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, path.join(basisDestDir, file));
+        copiedBasisFiles += 1;
+      }
     }
+  }
+  if (compressSummary.textureMode === 'ktx2' && copiedBasisFiles < 2) {
+    throw new Error('KTX2 build requires self-hosted basis_transcoder.js + basis_transcoder.wasm in assets/decoders/basis/');
   }
   copyDirRecursive(path.join(ROOT_DIR, 'assets', 'type'), path.join(DIST_DIR, 'assets', 'type'));
   copyDirRecursive(path.join(ROOT_DIR, 'docs', 'map-room'), path.join(DIST_DIR, 'map-room'));
@@ -157,7 +165,18 @@ async function main() {
     '/runtime/*',
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
+    '/assets/models/shared/*.ktx2',
+    '  Content-Type: image/ktx2',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
     '/assets/models/shared/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/assets/decoders/basis/*.wasm',
+    '  Content-Type: application/wasm',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/assets/decoders/basis/*',
     '  Cache-Control: public, max-age=31536000, immutable',
     ''
   ].join('\n');
