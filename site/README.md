@@ -19,7 +19,9 @@ Visit /, /guide/#orchard, /guide/terrain/?map=axle, /play/ and /?map=orchard&cam
 
 Use [the Studio builder](builder/studio.blood) to add a titled link with a preview image or a silent gameplay clip with a poster. Include only project work cleared for public release. List each new file explicitly in [build.sh](build.sh) and keep video preload disabled. Use relative assets inside standalone studies and include a link back to /studio/.
 
-Run npm run check:solo and try the preview at phone width. From /studio/ check /overview/, /studio3d/, /gallery/, /textures/, /maps/ and /engine/ as well as the map studies and clips. Verify the new piece opens directly, Back works and the page fits without horizontal scrolling. Share the branch, file paths and a short description on the studio board for the next release.
+Run npm run check:solo and try the preview at phone width. From /studio/ check /overview/, /studio3d/, /gallery/, /textures/, /maps/, /engine/ and /audio/ as well as the map studies and clips. Verify the new piece opens directly, Back works and the page fits without horizontal scrolling. Share the branch, file paths and a short description on the studio board for the next release.
+
+Radio & Audio also opens at /#audio. The player uses the original Ogg Opus files with AAC copies for browsers without Ogg Opus support. To add a voice clip, include the .ogg and matching .m4a in assets/audio/radio and update manifest.json. Check individual playback and the sequence on a touch device.
 
 ## Deploy
 

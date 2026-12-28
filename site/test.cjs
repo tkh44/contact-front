@@ -50,7 +50,7 @@ test('Studio links every original section to a working game entry point', () => 
   }
   assert.doesNotMatch(studio, /<script/);
   const play = asset('play/index.html').toString();
-  for (const id of ['overview', 'studio3d', 'gallery', 'textures', 'maps', 'engine']) {
+  for (const id of ['overview', 'studio3d', 'gallery', 'textures', 'maps', 'engine', 'audio']) {
     assert.ok(studio.includes('href="/' + id + '/"'), id);
     const shell = asset(id + '/index.html').toString();
     assert.ok(shell.includes('data-initial-tab="' + id + '"'), id);
@@ -61,7 +61,7 @@ test('Studio links every original section to a working game entry point', () => 
 
 test('Studio ships its map studies, previews and on-demand footage', () => {
   const studio = asset('studio/index.html').toString();
-  for (const href of ['/map-room/', '/map-room/first-look', '/guide/terrain/']) {
+  for (const href of ['/map-room/', '/map-room/first-look', '/guide/terrain/', '/campaign-endings/']) {
     assert.ok(studio.includes('href="' + href + '"'));
   }
   const videos = studio.match(/<video\b[^>]*>/g) || [];
@@ -75,5 +75,24 @@ test('Studio ships its map studies, previews and on-demand footage', () => {
     const file = url.split(/[?#]/)[0];
     const suffix = file.endsWith('/') ? 'index.html' : path.extname(file) ? '' : '.html';
     assert.ok(asset(file + suffix).length > 0, url);
+  }
+});
+
+test('legacy audio bookmarks open the player and every clip has a mobile fallback', () => {
+  const location = asset(manifest.assets['location.js']).toString();
+  for (const hash of ['#audio', '#gallery', '#orchard']) {
+    let target;
+    require('node:vm').runInNewContext(location, {
+      location: { pathname: '/', hash, replace(url) { target = url; } },
+      window: { addEventListener() {} },
+      document: { querySelector() { return null; } }
+    });
+    assert.equal(target, hash === '#orchard' ? undefined : '/play/' + hash);
+  }
+  const { samples } = JSON.parse(asset('assets/audio/radio/manifest.json'));
+  assert.ok(samples.length >= 10);
+  for (const clip of samples) {
+    assert.equal(asset(clip.url).toString('ascii', 0, 4), 'OggS');
+    assert.equal(asset(clip.url.replace(/\.ogg$/, '.m4a')).toString('ascii', 4, 8), 'ftyp');
   }
 });

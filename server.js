@@ -26,6 +26,7 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.bin': 'application/octet-stream'

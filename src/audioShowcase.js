@@ -103,7 +103,22 @@ export function initAudioShowcase(root) {
   let manifest = null;
   let activeFilter = 'all';
   let sequenceToken = 0;
-  let activeSeqAudio = null;
+  // Reuse one player for successive transmissions after the user's tap.
+  const sequencePlayer = new Audio();
+  let finishTransmission = null;
+  const useOpus = !!sequencePlayer.canPlayType('audio/ogg; codecs="opus"');
+  function clipSource(clip) {
+    return useOpus ? clip.url : clip.url.replace(/[.]ogg$/, '.m4a');
+  }
+  function cancelSequence() {
+    sequenceToken += 1;
+    finishTransmission?.(false);
+    sequencePlayer.pause();
+    if (sequencePlayer.hasAttribute('src')) {
+      sequencePlayer.removeAttribute('src');
+      sequencePlayer.load();
+    }
+  }
 
   root.innerHTML = `
     <div class="section-header">
@@ -112,12 +127,12 @@ export function initAudioShowcase(root) {
         <h2>Radio &amp; Audio</h2>
       </div>
       <p class="muted audio-header-lead">
-        Synthesized locally with <code>Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign</code> (Apache-2.0) and
-        processed through a warm <code>280–2450 Hz</code> VHF military radio DSP chain.
+        Hear both sides of the battle, or select Trailer for the voiceover.
       </p>
     </div>
 
-    <section class="panel-card is-primary audio-pipeline-card" aria-label="Voice pipeline summary">
+    <details class="panel-card audio-pipeline-card">
+      <summary>How the voices were made</summary>
       <div class="card-meta">
         <div>
           <p class="eyebrow">VoiceDesign + VHF DSP Pipeline</p>
@@ -135,7 +150,7 @@ export function initAudioShowcase(root) {
         <li>DSP: 280–2450 Hz VHF Bandpass</li>
         <li>Lazy Load: 0 KB until Play</li>
       </ul>
-    </section>
+    </details>
 
     <div class="audio-controls-stack">
       <div class="vfx-bar audio-toolbar" role="region" aria-label="Audio playback and faction filters">
@@ -154,7 +169,7 @@ export function initAudioShowcase(root) {
         </div>
         <div class="audio-toolbar-actions">
           <button type="button" class="btn btn-primary" id="audio-play-seq" disabled>
-            Play Radio Battle Sequence
+            Play radio sequence
           </button>
           <button type="button" class="btn" id="audio-stop-all">
             Stop
@@ -193,16 +208,7 @@ export function initAudioShowcase(root) {
   }
 
   function stop({ silent = false } = {}) {
-    sequenceToken += 1;
-    if (activeSeqAudio) {
-      try {
-        activeSeqAudio.pause();
-        activeSeqAudio.currentTime = 0;
-      } catch {
-        // ignore audio reset issues
-      }
-      activeSeqAudio = null;
-    }
+    cancelSequence();
     gridEl.querySelectorAll('audio').forEach((audioEl) => {
       try {
         audioEl.pause();
@@ -240,7 +246,7 @@ export function initAudioShowcase(root) {
         const urg = urgencyBadgeMeta(clip.urgency);
         const bitrate = clip.bitrate_kbps ?? (clip.is_radio ? 18 : 48);
         const processing = clip.is_radio ? 'VHF 280–2450 Hz' : 'Studio Master';
-        const src = `./${String(clip.url || '').replace(/^\.?\//, '')}`;
+        const src = clipSource(clip);
         return `
         <article
           class="panel-card audio-card audio-faction-${escapeHtml(clip.faction.toLowerCase())}"
@@ -291,16 +297,7 @@ export function initAudioShowcase(root) {
 
       audioEl.addEventListener('play', () => {
         // Cancel any automated sequence and pause sibling players
-        sequenceToken += 1;
-        if (activeSeqAudio) {
-          try {
-            activeSeqAudio.pause();
-            activeSeqAudio.currentTime = 0;
-          } catch {
-            // ignore
-          }
-          activeSeqAudio = null;
-        }
+        cancelSequence();
         gridEl.querySelectorAll('audio').forEach((other) => {
           if (other !== audioEl && !other.paused) {
             other.pause();
@@ -312,6 +309,12 @@ export function initAudioShowcase(root) {
         }
       });
 
+      audioEl.addEventListener('pause', () => {
+        if (!audioEl.ended && card?.classList.contains('is-playing')) {
+          card.classList.remove('is-playing');
+          statusEl.textContent = 'Paused. Press play to resume.';
+        }
+      });
       audioEl.addEventListener('ended', () => {
         if (card?.classList.contains('is-playing')) {
           card.classList.remove('is-playing');
@@ -324,7 +327,7 @@ export function initAudioShowcase(root) {
   async function playRadioBattleSequence() {
     if (!manifest) return;
     stop({ silent: true });
-    if (activeFilter === 'Trailer') {
+    if (activeFilter !== 'all') {
       activeFilter = 'all';
       syncFilterButtons(computeAudioSummary(manifest));
       renderCards();
@@ -341,20 +344,27 @@ export function initAudioShowcase(root) {
       highlightCard(clip.id);
       statusEl.textContent = `Transmitting ${i + 1}/${radioClips.length} [${clip.faction} / ${clip.callsign}]: “${clip.text}”`;
 
-      const src = `./${String(clip.url || '').replace(/^\.?\//, '')}`;
-      await new Promise((resolve) => {
-        const audio = new Audio(src);
-        activeSeqAudio = audio;
-        const done = () => {
-          if (activeSeqAudio === audio) activeSeqAudio = null;
-          resolve();
+      const played = await new Promise((resolve) => {
+        // A source change fires abort for the preceding clip, even after it ended.
+        const finish = (ok) => {
+          if (finishTransmission !== finish) return;
+          finishTransmission = null;
+          sequencePlayer.onended = sequencePlayer.onerror = null;
+          resolve(ok);
         };
-        audio.addEventListener('ended', done, { once: true });
-        audio.addEventListener('error', done, { once: true });
-        audio.play().catch(done);
+        finishTransmission = finish;
+        sequencePlayer.onended = () => finish(true);
+        sequencePlayer.onerror = () => finish(false);
+        sequencePlayer.src = clipSource(clip);
+        sequencePlayer.play().catch(() => finish(false));
       });
 
       if (token !== sequenceToken) return;
+      if (!played) {
+        clearPlayingHighlight();
+        statusEl.textContent = 'Playback interrupted. Tap a clip to listen individually.';
+        return;
+      }
       if (i < radioClips.length - 1) {
         await new Promise((r) => setTimeout(r, 550));
       }
@@ -399,8 +409,8 @@ export function initAudioShowcase(root) {
         <li>License: ${escapeHtml(manifest.license || 'Apache-2.0')}</li>
         <li>Pass: ${escapeHtml(manifest.version || 'v2.1')}</li>
         <li>${summary.radioClips} Radio Opus: ${summary.radioOpusKb} KB</li>
-        <li>Total Footprint: ${summary.totalOpusKb} KB</li>
-        <li>Lazy Load: preload="none"</li>
+        <li>Opus total: ${summary.totalOpusKb} KB</li>
+        <li>Playback format: ${useOpus ? 'Ogg Opus' : 'AAC'}</li>
       `;
       playSeqBtn.disabled = summary.radioClips === 0;
       syncFilterButtons(summary);

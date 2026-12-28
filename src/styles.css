@@ -1167,10 +1167,11 @@ dialog.lightbox::backdrop {
 @media (hover:hover) and (pointer:fine) {
   .studio-link:hover { text-decoration:underline; text-underline-offset:.2em }
 }
-@media (width < 65rem) {
+@media (width < 76rem) {
   .topbar-inner { position:relative; gap:.4rem; padding-block:.45rem }
-  .brand img { inline-size:5rem }
-  .studio-link { margin-inline-end:5.6rem; padding-inline:.35rem }
+  .brand img { inline-size:clamp(4.35rem,22vw,5rem) }
+  .studio-link { margin-inline-end:8.6rem; padding-inline:.25rem; font-size:1rem }
+  #tab-audio { position:absolute; inset-block-start:.45rem; inset-inline-end:4.85rem; inline-size:3.55rem }
   .nav-tabs {
     display:grid; inline-size:100%;
     grid-template-columns:repeat(3,minmax(0,1fr));
@@ -1180,7 +1181,7 @@ dialog.lightbox::backdrop {
   .nav-tab { padding-inline:.12rem; font-size:clamp(.89rem,3.9vw,1.1rem); letter-spacing:.012em; justify-content:center; background:var(--surface) }
   .nav-tab.is-active { background:var(--accent-subtle); color:var(--accent) }
   .nav-tab-play {
-    position:absolute; inset-block-start:.45rem; inset-inline-end:0; inline-size:5.2rem;
+    position:absolute; inset-block-start:.45rem; inset-inline-end:0; inline-size:4.6rem;
     margin:0; background:var(--accent); color:var(--surface-deep);
   }
   .dashboard-main { padding-block:var(--space-m) }
@@ -1409,4 +1410,15 @@ dialog.lightbox::backdrop {
   font-family: var(--font-mono);
   color: var(--fg-muted);
   text-align: end;
+}
+
+.audio-pipeline-card { display:block; overflow-wrap:anywhere; padding-block:.3rem }
+.audio-pipeline-card summary { cursor:pointer; font-weight:600; color:var(--accent); line-height:2.75rem }
+.audio-pipeline-card[open] > * + * { margin-block-start:var(--space-s) }
+.audio-player { min-inline-size:0; block-size:2.8rem }
+@media (width < 38rem) {
+  .audio-toolbar-actions, #audio-filter-row { inline-size:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .audio-toolbar-actions { grid-template-columns:1fr auto }
+  .audio-toolbar .btn { padding-inline:.55rem; white-space:normal }
+  .audio-stats { grid-template-columns:1fr }
 }

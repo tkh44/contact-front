@@ -22,6 +22,8 @@ h2 { font-size:clamp(1.65rem,3.4vw,2.6rem); margin-block:1.35em .6em; display:fl
 h2::after { content:""; block-size:1px; background:var(--line); flex:1 }
 nav,section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap) }
 nav a { display:grid; isolation:isolate; position:relative; border:1px solid var(--line); background:oklch(22% .01 190) }
+nav a[href="/audio/"] { grid-column:1 / -1 }
+nav a[href="/audio/"] img { aspect-ratio:auto; block-size:clamp(6rem,17vw,12rem) }
 nav img,nav span { grid-area:1 / 1 }
 nav img, video { display:block; inline-size:100%; aspect-ratio:16/9; object-fit:cover }
 nav span { display:flex; justify-content:space-between; align-items:end; padding:clamp(.6rem,1.4vw,1.25rem); font:600 clamp(1.1rem,2.15vw,1.8rem)/1.1 var(--display); background:linear-gradient(transparent 20%,color-mix(in oklch,var(--ink) 98%,transparent)); text-transform:uppercase }

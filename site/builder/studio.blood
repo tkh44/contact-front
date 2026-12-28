@@ -32,7 +32,7 @@ priv fn film(mut v: web.View<web.NoMsg>, title: str, file: str, still: str) {
 }
 
 priv fn studio(css: str) -> web.Document {
-    let h = head("Studio · Contact Front", "Explore the field manual, 3D models, maps, game art and battle footage.")
+    let h = head("Studio · Contact Front", "Explore the field manual, 3D models, maps, radio calls, game art and battle footage.")
     h.stylesheet("/src/game/type.css")
     h.stylesheet(css)
     let v = web.View.new<web.NoMsg>()
@@ -45,6 +45,7 @@ priv fn studio(css: str) -> web.Document {
         v.h1 { v => v.text("Studio") }
         v.nav { v =>
             v.aria_label("Studio sections")
+            section_link(mut v, Section {title:"Radio & Audio", blurb:"Listen to nine battlefield transmissions and the trailer voiceover.", href:"/audio/", image:"/studio/images/laurel-approach.webp"})
             section_link(mut v, Section {title:"Field manual", blurb:"Guides, controls and the command reference for each map.", href:"/overview/", image:"/guide/orchard-thumb.webp"})
             section_link(mut v, Section {title:"3D models", blurb:"Rotate the unit, vehicle and landmark models and test effects live.", href:"/studio3d/", image:"/studio/images/field-teams.jpg"})
             section_link(mut v, Section {title:"Gallery", blurb:"Gameplay and concept art from the four battlefields.", href:"/gallery/", image:"/studio/images/axle-church.webp"})
