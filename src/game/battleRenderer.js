@@ -3803,7 +3803,6 @@ export class BattleRenderer {
     rec.faded = fade;
     setCanopyFade(rec.canopyMeshes, fade);
     this._treeImpostors?.setSourceFaded(rec, fade);
-    this._shadowCache?.invalidate?.();
   }
 
   _schedulePropBatching() {
@@ -8728,7 +8727,7 @@ export class BattleRenderer {
     const useComposer = this.isWebGL && this.renderStyle !== 'cc2' && !this.inMenu;
     const needsBloom =
       useComposer &&
-      (this._atmosphere?.hasActiveFire?.() ||
+      (this._atmosphere?.hasActiveBloom?.() ||
         this._combatVfx?.hasActiveBloom?.() ||
         this.vfxItems.some(item => item.kind === 'flash' || item.kind === 'fireball'));
     if (useComposer) {

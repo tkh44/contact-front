@@ -487,9 +487,11 @@ export function setCanopyFade(canopyMeshes, fade) {
       m.depthWrite = !faded;
       m.userData.canopyFadeUniform.value = faded ? CANOPY_FADED_DITHER : 0.0;
     }
-    // Orchard fruit is solid but never casts a shadow, even after a rewind.
+    // Keep castShadow stable across tactical canopy fades: trees are physically
+    // still present, so ground shadows remain grounded and StaticShadowCache stays warm.
+    // Non-shadowing canopies (e.g. orchard fruit) keep their base false flag.
     mesh.userData.canopyBaseCastShadow ??= mesh.castShadow;
-    mesh.castShadow = !faded && mesh.userData.canopyBaseCastShadow;
+    mesh.castShadow = mesh.userData.canopyBaseCastShadow;
   }
 }
 

@@ -310,13 +310,15 @@ test('Zero-recompile canopy fade never toggles material.needsUpdate or material.
 
   // Repeatedly toggle via BattleRenderer.prototype._setForestCanopyFade
   const rec = { canopyMeshes: [canopy], faded: false };
+  let shadowInvalidations = 0;
+  const mockRendererCtx = { _shadowCache: { invalidate() { shadowInvalidations++; } } };
   for (let i = 0; i < 6; i++) {
     const fade = i % 2 === 0;
-    BattleRenderer.prototype._setForestCanopyFade.call({}, rec, fade);
+    BattleRenderer.prototype._setForestCanopyFade.call(mockRendererCtx, rec, fade);
     assert.equal(mat.version, initialVersion, 'material.needsUpdate must NEVER be set on canopy fade toggle');
     assert.equal(mat.transparent, false, 'material.transparent must remain false (opaque Bayer dither)');
     assert.equal(mat.depthWrite, !fade);
-    assert.equal(canopy.castShadow, !fade);
+    assert.equal(canopy.castShadow, true, 'canopy castShadow must stay stable across tactical fades');
     if (fade) {
       assert.ok(mat.opacity < 0.1);
       assert.ok(mockShader.uniforms.uCanopyFade.value > 0.85);
@@ -325,6 +327,7 @@ test('Zero-recompile canopy fade never toggles material.needsUpdate or material.
       assert.equal(mockShader.uniforms.uCanopyFade.value, 0);
     }
   }
+  assert.equal(shadowInvalidations, 0, '_setForestCanopyFade must never invalidate StaticShadowCache');
 
   // Also test direct setCanopyFade on an unprepared material AND solid awning (alphaTest === 0)
   const freshMat = new THREE.MeshLambertMaterial({ alphaTest: 0.36 });

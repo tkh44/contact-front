@@ -365,7 +365,7 @@ test('StaticShadowCache bakes static once then hits on steady frames and small p
   h.cache.dispose();
 });
 
-test('StaticShadowCache invalidates automatically on building damage, cutaways, canopy fades, and GLB swaps', () => {
+test('StaticShadowCache invalidates automatically on building damage, cutaways, and GLB swaps without thrashing on canopy fades', () => {
   const h = makeMockHarness();
   h.renderFrame(); // initial miss
   h.renderFrame(); // hit #1
@@ -391,36 +391,64 @@ test('StaticShadowCache invalidates automatically on building damage, cutaways, 
   h.renderFrame();
   assert.equal(h.cache.getStats().misses, 4);
 
-  // Forest canopy fade toggle
+  // Forest & woodland screen tactical canopy fade toggles must stay cache HITS (zero static rebuilds!)
+  const sigBeforeFade = computeStaticSignature({
+    worldGroup: h.worldGroup,
+    bridgeGroup: h.bridgeGroup,
+    buildingsGroup: h.buildingsGroup,
+    forestsGroup: h.forestsGroup,
+    propsGroup: h.propsGroup,
+    buildingRecords: h.buildingRecords,
+    forestRecords: h.forestRecords,
+    woodlandScreens: h.woodlandScreens
+  });
   h.forestRecords.get('f1').faded = true;
   h.renderFrame();
-  assert.equal(h.cache.getStats().misses, 5);
+  assert.equal(h.cache.getStats().misses, 4);
+  assert.equal(h.cache.getStats().hits, 2);
 
-  // Woodland screen canopy fade toggle
   h.woodlandScreens[0].faded = true;
   h.renderFrame();
-  assert.equal(h.cache.getStats().misses, 6);
+  assert.equal(h.cache.getStats().misses, 4);
+  assert.equal(h.cache.getStats().hits, 3);
+
+  const sigAfterFade = computeStaticSignature({
+    worldGroup: h.worldGroup,
+    bridgeGroup: h.bridgeGroup,
+    buildingsGroup: h.buildingsGroup,
+    forestsGroup: h.forestsGroup,
+    propsGroup: h.propsGroup,
+    buildingRecords: h.buildingRecords,
+    forestRecords: h.forestRecords,
+    woodlandScreens: h.woodlandScreens
+  });
+  assert.equal(sigAfterFade, sigBeforeFade, 'tactical canopy fade must not mutate static shadow signature');
+
+  // Structural forest change (adding a child mesh) STILL invalidates cleanly
+  h.forestRecords.get('f1').group.children.push({ id: 202 });
+  h.renderFrame();
+  assert.equal(h.cache.getStats().misses, 5);
 
   // Late prop GLB swap
   h.propsGroup.children[0].children[0] = { id: 777 };
   h.renderFrame();
-  assert.equal(h.cache.getStats().misses, 7);
+  assert.equal(h.cache.getStats().misses, 6);
 
   // Late bridge GLB swap
   h.bridgeGroup.children[0].children[0] = { id: 888 };
   h.renderFrame();
-  assert.equal(h.cache.getStats().misses, 8);
+  assert.equal(h.cache.getStats().misses, 7);
 
   // Manual invalidation
   h.cache.invalidate('test-manual');
   h.renderFrame();
-  assert.equal(h.cache.getStats().misses, 9);
+  assert.equal(h.cache.getStats().misses, 8);
   assert.equal(h.cache.getStats().lastMissReason, 'test-manual');
 
   // Next steady frame returns cleanly to cache hit
   h.renderFrame();
-  assert.equal(h.cache.getStats().hits, 2);
-  assert.equal(h.cache.getStats().misses, 9);
+  assert.equal(h.cache.getStats().hits, 4);
+  assert.equal(h.cache.getStats().misses, 8);
 
   h.cache.dispose();
 });

@@ -1,7 +1,14 @@
 const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
 require('./runSimCli.js');
-const { BattlefieldAtmosphere, WRECK_STAGES, getWreckThermalState, getWind } = require('./battlefieldAtmosphere.js');
+const {
+  BattlefieldAtmosphere,
+  WRECK_STAGES,
+  WRECK_BLOOM_HEAT_THRESHOLD,
+  EMBER_BLOOM_GLOW_THRESHOLD,
+  getWreckThermalState,
+  getWind
+} = require('./battlefieldAtmosphere.js');
 const { RadioChatter, RADIO_CATEGORIES, subscribeRadioChatter, drawRadioChatterTicker } = require('./radioChatter.js');
 const { BattleRenderer } = require('./battleRenderer.js');
 const { SKELETAL_CLIP_NAMES, extractSoldierRigTemplate, disposeRoleKitCache } = require('./soldierRig.js');
@@ -216,6 +223,62 @@ test('scorch decals align to sloped terrain normals and hasActiveFire tracks fir
   a.clear();
   assert.equal(a.hasActiveFire(), false);
   a.dispose();
+});
+
+test('hasActiveBloom gates UnrealBloomPass strictly on super-threshold flames and bright embers', t => {
+  const { a } = field(t);
+  assert.equal(a.hasActiveBloom(), false);
+
+  // Ruined buildings emit only low-glow sparks (heat <= 0.54) and never lock bloom on.
+  a.registerRuinedBuilding('farm', origin, 10, 10);
+  a.update(0.5, origin);
+  assert.ok(a.embers.count > 0, 'ruin should spawn dim embers');
+  assert.equal(a.hasActiveBloom(), false, 'sub-threshold ruin embers must not request bloom');
+  assert.equal(a.hasActiveFire(), false);
+
+  // Heavy wreck requests bloom while hot in FIRE stage, then shuts off cleanly before SMOKE.
+  a.clear();
+  const heavy = a.registerWreck('heavy_tank', origin, { isHeavy: true });
+  assert.equal(a.hasActiveBloom(), true);
+  for (let i = 0; i < 10; i++) a.update(1, origin); // t=10s: heat ~0.96 > 0.70
+  assert.equal(heavy.stage, WRECK_STAGES.FIRE);
+  assert.equal(a.hasActiveBloom(), true);
+  // Advance into SMOKE stage (t=40s) with active low-glow embers still spawning
+  for (let i = 0; i < 30; i++) a.update(1, origin);
+  assert.equal(heavy.stage, WRECK_STAGES.SMOKE);
+  assert.ok(a.embers.count > 0, 'SMOKE stage still emits dim sparks');
+  assert.ok(heavy.emberHeat * heavy.intensity <= WRECK_BLOOM_HEAT_THRESHOLD);
+  assert.equal(a.hasActiveBloom(), false, 'SMOKE stage wreck & dim embers must not lock 15-pass bloom on');
+  // Remains false across the rest of the 118s legacy lock window (t=40..130s)
+  for (let i = 0; i < 90; i++) {
+    a.update(1, origin);
+    assert.equal(a.hasActiveBloom(), false, `bloom must remain off at t=${41 + i}s`);
+  }
+
+  // Standard wreck also turns off cleanly well before SMOKE stage (intensity=0.9 -> cutoff ~15.1s).
+  a.clear();
+  const light = a.registerWreck('ifv', origin, { isHeavy: false });
+  assert.equal(a.hasActiveBloom(), true);
+  for (let i = 0; i < 20; i++) a.update(1, origin);
+  assert.equal(light.stage, WRECK_STAGES.FIRE);
+  assert.equal(a.hasActiveBloom(), false, 'standard wreck cooled below bloom threshold must release bloom');
+
+  // Hull-hit sparks (heat=2.4) trigger bloom briefly, then release once glow drops below threshold.
+  a.clear();
+  a.recordHullHit(0, 0, 0, true);
+  assert.equal(a.hasActiveBloom(), true, 'fresh hull-hit sparks (heat=2.4) must trigger bloom');
+  // Force a deterministic spark life to verify exact threshold handoff before expiry
+  a.embers.count = 1;
+  const spark = a.embers.slots[0];
+  spark.born = a.simTime;
+  spark.life = 1.0;
+  spark.heat = 2.4;
+  a.update(0.5, origin); // glow = 1.2 > 0.78
+  assert.equal(a.hasActiveBloom(), true);
+  a.update(0.25, origin); // age = 0.75 -> glow = 0.6 <= 0.78 (still alive!)
+  assert.equal(a.embers.count, 1);
+  assert.ok(spark.heat * (1 - spark.age / spark.life) <= EMBER_BLOOM_GLOW_THRESHOLD);
+  assert.equal(a.hasActiveBloom(), false, 'dimming spark below EMBER_BLOOM_GLOW_THRESHOLD must release bloom before expiry');
 });
 
 const side = 'orelia';
