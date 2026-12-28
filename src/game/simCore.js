@@ -4479,7 +4479,16 @@ function updateUnitMovement(state, unit) {
   // open ground and cover. Stop on the same side as the preview.
   const smoothSteering = state.movementVersion >= 2 && unit.isVehicle;
   const coverStop = activeOrder === 'SEEK_COVER' && wp.facingYaw !== null;
-  const arriveRadius = coverStop ? .04 : unit.waypoints.length === 1 ? .22 : (smoothSteering ? 1.6 : .5);
+  let smoothArrive = smoothSteering && unit.speed > 1.2 && !wp.escape && unit.waypoints.length > 1;
+  if (smoothArrive) {
+    const nextWp = unit.waypoints[1];
+    const ndx = nextWp.x - wp.x, ndz = nextWp.z - wp.z;
+    const nd = Math.hypot(ndx, ndz);
+    if (nd > 1e-4 && (dx * ndx + dz * ndz) / ((dist || 1) * nd) < -0.1) smoothArrive = false;
+  }
+  const arriveRadius = coverStop ? .04 : unit.waypoints.length === 1 ? .22
+    : wp.escape ? .22
+    : (smoothArrive ? 1.6 : .5);
   if (dist <= arriveRadius) {
     if (coverStop) {
       unit.x = wp.x;
@@ -4618,17 +4627,69 @@ function updateUnitMovement(state, unit) {
       sepZ=pass.z-dirZ;
     }
   }
-  // movementVersion >= 2: damp lateral separation across narrow crossings so vehicles stay off curbs.
-  if (smoothSteering && (sepX || sepZ)) {
+  // movementVersion >= 2: curb-aware lateral separation and opposing lane yield on narrow crossings.
+  if (smoothSteering) {
     const span = getCrossingAt(unit.x, unit.z);
     if (span) {
       const ax = Number.isFinite(span.cos) ? span.cos : 0;
       const az = Number.isFinite(span.sin) ? span.sin : 1;
-      const along = sepX * ax + sepZ * az;
-      const across = -sepX * az + sepZ * ax;
-      const damped = across * 0.15;
-      sepX = along * ax - damped * az;
-      sepZ = along * az + damped * ax;
+      const cx = span.x ?? span.centerX;
+      const cz = span.z ?? 0;
+      const halfW = span.halfWidth ?? (span.maxX - span.minX) * 0.5;
+      const deckPad = isLaurelGate ? 2.0 : (span.id === 'western_ford' ? 1.8 : 2.4);
+      const usableHalfW = Math.max(0.8, halfW - deckPad);
+      const curbLimit = Math.max(0.4, usableHalfW - 1.2);
+      const deckAcross = -(unit.x - cx) * az + (unit.z - cz) * ax;
+      const myAlongDir = dirX * ax + dirZ * az;
+
+      let opposingYield = 0;
+      let opposingAhead = false;
+      if (Math.abs(myAlongDir) > 0.35) {
+        const targetLat = Math.min(4.4, usableHalfW * 1.4);
+        for (let i = 0; i < state.units.length; i++) {
+          const other = state.units[i];
+          if (other.id === unit.id || !other.alive || !other.isVehicle || other.garrisonBuildingId) continue;
+          const relX = other.x - unit.x;
+          const relZ = other.z - unit.z;
+          const aheadAlong = (relX * ax + relZ * az) * Math.sign(myAlongDir);
+          if (aheadAlong < -3.0 || aheadAlong > 16.0) continue;
+          let otherAlongDir = 0;
+          if (other.waypoints && other.waypoints.length) {
+            const owx = other.waypoints[0].x - other.x;
+            const owz = other.waypoints[0].z - other.z;
+            const owLen = Math.hypot(owx, owz);
+            if (owLen > 0.1) otherAlongDir = (owx * ax + owz * az) / owLen;
+          } else if (other.speed > 0.5) {
+            otherAlongDir = (other.vx * ax + other.vz * az) / other.speed;
+          }
+          if (myAlongDir * otherAlongDir >= -0.35) continue;
+          const otherAcross = -(other.x - cx) * az + (other.z - cz) * ax;
+          const latDiff = deckAcross - otherAcross;
+          if (Math.abs(latDiff) >= targetLat) continue;
+          opposingAhead = true;
+          const side = Math.abs(latDiff) > 0.25 ? Math.sign(latDiff) : (myAlongDir >= 0 ? 1 : -1);
+          if (side * deckAcross < curbLimit) {
+            const room = Math.min(1, (curbLimit - side * deckAcross) / 1.2);
+            const need = 1 - Math.abs(latDiff) / targetLat;
+            const proximity = 1 - Math.max(0, aheadAlong) / 18.0;
+            opposingYield += side * 0.45 * need * proximity * room;
+          }
+        }
+      }
+
+      if (sepX || sepZ || opposingYield) {
+        let along = sepX * ax + sepZ * az;
+        let across = -sepX * az + sepZ * ax;
+        if (opposingAhead && along * myAlongDir < 0) {
+          along *= 0.2;
+        }
+        const nearCurb = Math.abs(deckAcross) > curbLimit;
+        const towardCurb = nearCurb && (across * deckAcross > 0);
+        let damped = across * (towardCurb ? 0.15 : opposingAhead ? 1.0 : 0.55) + opposingYield;
+        if (nearCurb && damped * deckAcross > 0) damped *= 0.15;
+        sepX = along * ax - damped * az;
+        sepZ = along * az + damped * ax;
+      }
     }
   }
 
@@ -4702,6 +4763,7 @@ function updateUnitMovement(state, unit) {
     const end = unit.waypoints[leg] || wp;
     const route = buildTacticalWaypoints(state, unit, end.x, end.z, activeOrder, end.facingYaw, end.buildingId);
     if (end.contactId) for (const legPoint of route) legPoint.contactId=end.contactId;
+    if (smoothSteering && route.length > 1) route[0].escape = true;
     if (route.length) unit.waypoints.splice(0, Math.max(1, leg + 1), ...route);
     else { unit.waypoints.splice(0, Math.max(1, leg + 1)); unit.order = 'IDLE'; }
     nx = unit.x;
