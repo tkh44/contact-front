@@ -4,19 +4,20 @@ const assert = require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP = 'axle';
 require('./runSimCli.js');
 const { createGameState, stepGameState, SIM_TICK_RATE, computeStateHash,
-  createReplayRecorder, stepReplayPlayback, isInsideBuilding } = require('./simCore.js');
+  createReplayRecorder, stepReplayPlayback, isInsideBuilding, fireSolution } = require('./simCore.js');
 const { computeAiCommands } = require('./aiCommander.js');
 const { checkConvoy, unloadSeconds } = require('./convoy.js');
 const { openingOrders } = require('./openingOrders.js');
-const { getTerrainTypeAt } = require('./mapData.js');
+const { getTerrainTypeAt, getElevationAt } = require('./mapData.js');
 const { westRoute, eastRoute } = require('./axleData.js');
 
-const battle = missileVersion => createGameState({seed:2026,autoStartBattle:true,missileVersion});
+const battle = (missileVersion,mortarVersion) => createGameState({seed:2026,autoStartBattle:true,missileVersion,mortarVersion});
 // Keep the original commands, deadlines and mission seeds playable on old
 // recordings. Re-run each scenario with the current guidance and reactions.
 function missionTest(title,run) {
-  test(title+' (legacy missiles)',()=>run(1));
-  test(title+' (current missiles)',()=>run(2));
+  test(title+' (legacy missiles)',()=>run(1,1));
+  test(title+' (legacy impacts)',()=>run(2,1));
+  test(title+' (current combat)',()=>run(2,2));
 }
 const convoy = state => state.units.filter(t=>t.isConvoy);
 const dispatch = (truck, action) => ({cmd:'CONVOY',faction:'orelia',unitId:truck.id,action});
@@ -42,6 +43,27 @@ test('drivers ignore normal combat, hostile, invalid and setup commands',()=>{
   assert.equal(truck.seats,0);
   assert.equal(truck.waypoints.length,0);
   assert.equal(state.units.find(u=>u.variant==='scout').z<state.vls[0].z+40,true);
+});
+
+test('manual fire with spent rockets can still shoot fuel trucks but not armored vehicles',()=>{
+  const state=battle();
+  const rifle=state.units.find(u=>u.typeId==='sga_rifle');
+  const ifv=state.units.find(u=>u.typeId==='otf_ifv');
+  const [truck]=convoy(state);
+  state.units=state.units.filter(u=>u===rifle || u.faction==='orelia');
+  for (const u of state.units) u.holdFire=true;
+  assert.ok(rifle.maxRockets>0);
+  Object.assign(rifle,{rockets:0,x:truck.x,z:truck.z-25,y:getElevationAt(truck.x,truck.z-25)});
+  stepGameState(state);
+  assert.equal(fireSolution(state,rifle,ifv).reason,'NO_ROCKETS');
+  assert.equal(fireSolution(state,rifle,truck).reason,null);
+  const hp=truck.hp, ammo=rifle.ammo;
+  stepGameState(state,[{cmd:'ORDER_UNITS',orderType:'FIRE',faction:rifle.faction,
+    unitIds:[rifle.id],targetUnitId:truck.id,x:truck.x,z:truck.z}]);
+  assert.equal(rifle.fireOrder.targetUnitId,truck.id);
+  advance(state,2);
+  assert.ok(rifle.ammo<ammo);
+  assert.ok(truck.hp<hp);
 });
 
 test('hold brakes the truck, allows repair, and redirect only works before the fork',()=>{
@@ -117,8 +139,8 @@ test('no deliveries means no victory even when all defenders are gone and all fl
   assert.equal(state.winner,'severia');
 });
 
-missionTest('the opening preset alone leaves a live ambush beyond the bend',missileVersion=>{
-  const state=battle(missileVersion);
+missionTest('the opening preset alone leaves a live ambush beyond the bend',(missileVersion,mortarVersion)=>{
+  const state=battle(missileVersion,mortarVersion);
   const orders=[...openingOrders(state,'orelia','west',[],new Set()),...convoy(state).map(t=>dispatch(t,'west'))];
   let losses=0;
   // A missed missile can leave the gunner finishing the job with the cannon.
@@ -214,15 +236,18 @@ test('unobserved plans and pressure on both bends keep the mobile defenders at h
 });
 
 for (const road of ['west','east']) {
-  missionTest('an escorted '+road+' push draws reinforcements across the map, wins and replays deterministically',missileVersion=>{
+  missionTest('an escorted '+road+' push draws reinforcements across the map, wins and replays deterministically',(missileVersion,mortarVersion)=>{
     const seed=road==='west'?2027:2026;
-    const opts={seed,autoStartBattle:true,missileVersion};
+    const opts={seed,autoStartBattle:true,missileVersion,mortarVersion};
     const state=createGameState(opts), history=createReplayRecorder(opts);
     const trucks=convoy(state),west=road==='west';
     const escorts=state.units.filter(u=>u.faction==='orelia'&&!u.isConvoy&&!u.isOfficer);
     const push=(units,goal)=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:units.map(u=>u.id),
       x:goal.x,z:goal.z,objectiveId:goal.id,faction:'orelia'});
     const clearStation=west && missileVersion===2;
+    // On the east road push the lookout up before the reserve passes out
+    // of view. Older tapes keep their original orders on both roads.
+    const pushTime=clearStation ? 150 : !west && mortarVersion===2 ? 90 : 105;
     const station=state.buildings.find(b=>b.id==='bldg_station');
     const relief=state.units.find(u=>u.typeId==='sga_recon');
     assert.ok(west ? relief.x>0 : relief.x<0);
@@ -233,7 +258,7 @@ for (const road of ['west','east']) {
       if (state.tick===60*SIM_TICK_RATE) commands.push(push(escorts.filter(u=>!u.isVehicle),state.vls[west?3:4]));
       // Give the western infantry time to reach the bend before committing
       // the IFV. A lone vehicle at the depot is exposed to the reserve.
-      if (state.tick===(clearStation?150:105)*SIM_TICK_RATE) commands.push(push(escorts,state.vls[west?1:2]));
+      if (state.tick===pushTime*SIM_TICK_RATE) commands.push(push(escorts,state.vls[west?1:2]));
       if (!west && state.tick===129*SIM_TICK_RATE) commands.push(push(escorts.filter(u=>u.isVehicle),{x:264,z:-249}));
       if (state.tick===206*SIM_TICK_RATE) commands.push(...trucks.map(t=>dispatch(t,road)));
       // The freight office overlooks the pump. Prepare that known building
@@ -258,27 +283,32 @@ for (const road of ['west','east']) {
     // A tape recorded before guided rounds changed had no version field.
     const tape=history.finalize(state);
     if (missileVersion===1) delete tape.initialOpts.missileVersion;
+    if (mortarVersion===1) delete tape.initialOpts.mortarVersion;
     const replay=stepReplayPlayback(tape,state.tick);
+    assert.equal(replay.mortarVersion,mortarVersion);
     assert.equal(replay.missileVersion,missileVersion);
     assert.deepEqual(replay.convoy,state.convoy);
     assert.equal(computeStateHash(replay),computeStateHash(state));
   });
 }
 
-missionTest('a west push draws both reserves and two survivors can break through east',missileVersion=>{
-  const state=battle(missileVersion), [lead,...survivors]=convoy(state);
+missionTest('a west push draws both reserves and two survivors can break through east',(missileVersion,mortarVersion)=>{
+  const state=battle(missileVersion,mortarVersion), [lead,...survivors]=convoy(state);
   const escorts=state.units.filter(u=>u.faction==='orelia' && !u.isConvoy).map(u=>u.id);
   const push=v=>({cmd:'ORDER_UNITS',orderType:'ATTACK_MOVE',unitIds:escorts,
     x:v.x,z:v.z,objectiveId:v.id,faction:'orelia'});
   const reserve=state.units.find(u=>u.typeId==='sga_ifv');
   const rifle=state.units.find(u=>u.typeId==='otf_rifle');
   // Send the follow-up trucks while the reserve is west of the exit.
+  // Break contact ten seconds earlier under current fire rules to keep
+  // the eastern escort ahead of the returning IFV.
+  const switchTime=mortarVersion===2 ? 85 : 95;
   const departure=missileVersion===1 ? 285 : 240;
   let barrage=false, lastCorrection=0;
   while (!state.done && state.timeSec<450) {
     const commands=computeAiCommands(state,'severia');
     if (!state.tick) commands.push(...openingOrders(state,'orelia','west',[],new Set()),dispatch(lead,'west'));
-    if (state.tick===95*SIM_TICK_RATE) commands.push(push(state.vls[4]));
+    if (state.tick===switchTime*SIM_TICK_RATE) commands.push(push(state.vls[4]));
     if (state.tick===183*SIM_TICK_RATE) commands.push(push(state.vls[2]));
     if (state.tick===departure*SIM_TICK_RATE) commands.push(...survivors.map(t=>dispatch(t,'east')));
     // The IFV can swing back from the west. Screen the eastern exit and
