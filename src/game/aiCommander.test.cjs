@@ -552,8 +552,18 @@ if (map === 'axle') {
   });
 }
 
-test(map + ' independent runs and JSON playback agree on the full event stream, hash and tactics', () => {
-  const opts = {seed:2026,autoStartBattle:true};
+// Broken Axle's 2026 reserve now heads directly east. Keep the original
+// replay fixture and exercise both legs of a live feint on the next seed.
+const replayScenarios = map === 'axle'
+  ? [{seed:2026,mortarVersion:1},{seed:2027}]
+  : [{seed:2026}];
+for (const scenario of replayScenarios) {
+  test(map + ' seed ' + scenario.seed + ' independent runs and JSON playback agree on the full event stream, hash and tactics',
+    () => checkBattlePlayback(scenario));
+}
+
+function checkBattlePlayback(scenario) {
+  const opts = {...scenario,autoStartBattle:true};
   const ticks = (map === 'axle' ? 235 : 105)*rate;
   function run() {
     const s = createGameState(opts), history = createReplayRecorder(opts), log = [];
@@ -597,7 +607,7 @@ test(map + ' independent runs and JSON playback agree on the full event stream, 
   for (const side of ['orelia','severia'])
     assert.deepEqual(playback.factions[side].tactics,a.s.factions[side].tactics);
   assert.deepEqual(playback.units.map(u => u.soldiers),a.s.units.map(u => u.soldiers));
-});
+}
 
 if (map === 'siversk') {
   test('full Siversk replay for seed 2096 stays below 24,000 bytes and plays back exactly', () => {
