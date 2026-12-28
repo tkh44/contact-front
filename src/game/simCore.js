@@ -1,3 +1,4 @@
+import { blastDistanceToBuilding, friendlyBlastRisk, unitInBlast } from './blastRisk.js';
 import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screenPoint } from './armorEscort.js';
 import { stepMissile } from './missileGuidance.js';
 import { componentInfo, componentSteps, damageComponent, serviceComponent } from './vehicleDamage.js';
@@ -4972,14 +4973,6 @@ function damageBuilding(state,b,amount) {
   });
 }
 
-// Blast distance is measured to the nearest point of the rotated footprint.
-// A shell through the end of a long block may never reach its centre.
-function blastDistanceToBuilding(b,x,z) {
-  const dx=x-b.x, dz=z-b.z, c=Math.cos(b.rotY||0), s=Math.sin(b.rotY||0);
-  return Math.hypot(Math.max(0,Math.abs(dx*c+dz*s)-b.width/2),
-    Math.max(0,Math.abs(dz*c-dx*s)-b.depth/2));
-}
-
 function evacuateBuilding(state,u,hit) {
   const {b}=hit;
   const c=Math.cos(b.rotY||0), s=Math.sin(b.rotY||0);
@@ -5040,12 +5033,19 @@ function hitGunPosition(state,u,x,z,d,mm,damage,pressure,attacker) {
 // Resolve fragments at occupied positions, not at the formation marker.
 // A roof transmits shock across its footprint. Open-topped posts, trenches
 // and field teams instead take the blast at the nearest exposed stations.
-function hitMortarTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit) {
+function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
+  const mortar=kind==='mortar_he';
+  const frag=kind==='grenade';
+  const breach=kind==='thermobaric';
   const stations=[];
   for (const s of u.soldiers) {
     if (!s.alive) continue;
     const d=dist2D(x,z,s.worldX,s.worldZ);
-    if (hit || d<=radius) stations.push({s,d});
+    if (!hit && d>radius) continue;
+    // A wall can screen one end of a section while leaving the other exposed.
+    if (!hit && state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+      !isInsideBuilding(b,x,z) && segmentIntersectsBox2D(x,z,s.worldX,s.worldZ,b))) continue;
+    stations.push({s,d});
   }
   if (!stations.length) return;
   stations.sort((a,b)=>a.d-b.d);
@@ -5054,7 +5054,7 @@ function hitMortarTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit) {
     const direct=hit.distance===0;
     const falloff=direct ? 1 : .55*(1-.72*hit.distance/radius);
     const concrete=hit.b.kind==='bunker';
-    const cover=direct ? u.cover*(mm>=100 ? .62 : .84) : u.cover;
+    const cover=breach ? u.cover*.45 : direct ? u.cover*(mm>=100 ? .62 : .84) : u.cover;
     const shock=direct ? (mm>=100 ? 1.65 : 1.23) : 1;
     // Spall can reach a second station on a roof strike. Concrete contains
     // it until badly fractured. A near miss still has to get through a wall.
@@ -5067,16 +5067,17 @@ function hitMortarTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit) {
     return;
   }
 
-  const core=mm>=120 ? 6.5 : mm>=82 ? 5 : 3.5;
+  // Direct-fire HE has a smaller fragment core than a heavy mortar.
+  const core=frag ? 3 : !mortar ? 4.5 : mm>=120 ? 6.5 : mm>=82 ? 5 : 3.5;
   const work=earthworkAt(u.x,u.z,state);
   const outside=work && earthworkAt(x,z,state)!==work;
   // One fragment pattern and one pressure spike per team, independent of
   // how many positions are occupied. Distant splinters thin out quickly.
   const pattern=.93+.14*nextRand(state);
-  const limit=mm>=120 ? 4 : mm>=82 ? 3 : 2;
+  const limit=frag ? 2 : !mortar ? 3 : mm>=120 ? 4 : mm>=82 ? 3 : 2;
   // Pin a fresh team on a close 82 mm hit. Panic still follows repeated
   // impacts, compound casualty shock or an already shaken formation.
-  const maxShock=mm>=120 ? 80 : mm>=82 ? 68 : 54;
+  const maxShock=frag ? 78 : mm>=120 ? 80 : mm>=82 ? 68 : 54;
   for (let i=0;i<stations.length && i<limit;i++) {
     const {s,d}=stations[i];
     const close=Math.max(0,1-d/core);
@@ -5084,8 +5085,8 @@ function hitMortarTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit) {
     const falloff=1-d/radius;
     // A round outside the parapet hits the bank first. Inside the pit a
     // near burst defeats part of the cover, without stripping distant bays.
-    const cover=u.cover*(1-close*(outside ? .18 : work ? .65 : .85));
-    const force=damage*pattern*falloff*(1+1.45*close)*(.72**i);
+    const cover=u.cover*(breach ? .45 : frag ? .55 : 1)*(1-close*(outside ? .18 : work ? .65 : .85));
+    const force=damage*pattern*falloff*(1+(frag ? .9 : 1.45)*close)*(.72**i);
     const shock=i ? 0 : Math.min(maxShock,pressure*(1-.72*d/radius)*(1+.7*close));
     applyInfantryDamage(state,u,force,shock,attacker,cover,s);
   }
@@ -5136,8 +5137,9 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
       u.cover=buildingProtection(hit.b);
       u.coverQuality=coverGrade(u.cover);
     }
-    if (state.mortarVersion>=2 && kind==='mortar_he' && !u.isVehicle && u.crewWeapon!=='gun') {
-      hitMortarTeam(state,u,x,z,radius,caliberMm,rawDamage,suppressionPower,attacker,hit);
+    if (state.mortarVersion>=2 && kind!=='gun_ap' && !u.isVehicle &&
+        (u.crewWeapon!=='gun' || u.abandoned)) {
+      hitBlastTeam(state,u,x,z,radius,caliberMm,rawDamage,suppressionPower,attacker,hit,kind);
       continue;
     }
     const d=hit ? hit.distance : dist2D(x,z,u.x,u.z);
@@ -5375,8 +5377,10 @@ function updatePiece(state, u, def) {
   u.hullYaw = u.targetFacingYaw = u.weaponYaw;
   if (u.reloadTicks > 0) return 'Reloading';
   if (Math.abs(angleDiff(aimYaw, u.weaponYaw)) > .06 || state.tick < u.aimReadyTick) return 'Aiming';
-  if (!fire && state.units.some(ally => ally.alive && ally.faction === u.faction &&
-    dist2D(ally.x, ally.z, point.x, point.z) <= solution.radius + solution.scatter)) return 'Friendlies close';
+  if (!fire && (state.mortarVersion>=2
+      ? friendlyBlastRisk(state,u.faction,point.x,point.z,solution.radius+solution.scatter)
+      : state.units.some(ally => ally.alive && ally.faction === u.faction &&
+        dist2D(ally.x, ally.z, point.x, point.z) <= solution.radius + solution.scatter))) return 'Friendlies close';
 
   const bearing = nextRand(state) * Math.PI * 2;
   const drift = Math.sqrt(nextRand(state)) * solution.scatter;
@@ -5529,7 +5533,7 @@ function throwGrenade(state, unit, target, dist) {
   if (state.units.some(a => {
     if (!a.alive || a.carrierId || a.faction !== unit.faction) return false;
     if (house) return a.garrisonBuildingId === house.id;
-    if (dist2D(a.x,a.z,x,z) <= radius+2) return true;
+    if (state.mortarVersion>=2 ? unitInBlast(state,a,x,z,radius+2) : dist2D(a.x,a.z,x,z)<=radius+2) return true;
     return a !== unit && a.speed > .25 && segmentCircleDistSq(a.x,a.z,
       a.x+a.vx*flight,a.z+a.vz*flight,x,z) <= (radius+1)**2;
   })) return false;
@@ -5562,6 +5566,9 @@ function impactGrenade(state, p) {
     if (p.buildingId) {
       if (u.garrisonBuildingId === p.buildingId)
         applyInfantryDamage(state,u,78,74,attacker,u.cover*.25);
+    } else if (state.mortarVersion>=2) {
+      if (!u.garrisonBuildingId || isPostId(u.garrisonBuildingId))
+        hitBlastTeam(state,u,p.x,p.z,p.radius,40,85,76,attacker,null,'grenade');
     } else {
       const d = dist2D(u.x,u.z,p.x,p.z);
       if (d > p.radius || (u.garrisonBuildingId && !isPostId(u.garrisonBuildingId)) || state.buildings.some(b => !b.passable &&
@@ -5790,8 +5797,9 @@ function updateUnitCombat(state, unit) {
     unit.breachCharges > 0 &&
     (!target.area || target.bunker) && !target.isVehicle &&
     dist <= (def.breachRange || 95) &&
-    (unit.fireOrder || !state.units.some(a => a.alive && !a.carrierId && a.faction === unit.faction &&
-      dist2D(a.x,a.z,target.x,target.z) <= 16)) &&
+    (unit.fireOrder || !(state.mortarVersion>=2 ? friendlyBlastRisk(state,unit.faction,target.x,target.z,16)
+      : state.units.some(a => a.alive && !a.carrierId && a.faction === unit.faction &&
+        dist2D(a.x,a.z,target.x,target.z) <= 16))) &&
     (target.garrisonBuildingId || target.cover >= 0.45 || dist < 60)
   ) {
     unit.breachCharges -= 1;
@@ -5838,8 +5846,10 @@ function updateUnitCombat(state, unit) {
   // Automatic HE needs clearance for the full blast plus maximum scatter.
   const patrol=unit.variant==='cavalry';
   if (coaxTarget || (patrol && (!target.isVehicle || target.isConvoy))) {
-    const unsafe = coaxTarget && !betweenShells && !unit.fireOrder && state.units.some(other => other.alive &&
-      !other.carrierId && other.faction === unit.faction && dist2D(other.x,other.z,target.x,target.z) <= 22.5);
+    const unsafe = coaxTarget && !betweenShells && !unit.fireOrder && (state.mortarVersion>=2
+      ? friendlyBlastRisk(state,unit.faction,target.x,target.z,22.5)
+      : state.units.some(other => other.alive && !other.carrierId && other.faction === unit.faction &&
+          dist2D(other.x,other.z,target.x,target.z) <= 22.5));
     if (patrol || betweenShells || unsafe || !unit.ammo || (!unit.fireOrder && !target.garrisonBuildingId &&
         unit.ammo <= unit.maxAmmo*.65 && unit.coaxAmmo)) {
       if (patrol) {

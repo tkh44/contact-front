@@ -1,3 +1,5 @@
+import { friendlyBlastRisk } from './blastRisk.js';
+import { strikeProfile } from './strikeProfile.js';
 import { PONTOON_BOUNDS, FORD_BOUNDS, clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { garrisonSite } from './garrison.js';
@@ -9,6 +11,11 @@ import { ambushOrders } from './convoy.js';
 
 import { canAssaultVehicle } from './armor.js';
 import { SIM_TICK_RATE, sectorOf, isInsideBuilding, rallyInfo, boardingProblem, fireSolution, screenedVehicle, hasClearShot, canEngage, contactAssaultPlan } from './simCore.js';
+
+function unsafeHe(state,faction,point,profile=strikeProfile(faction,'he')) {
+  return state.mortarVersion>=2 &&
+    friendlyBlastRisk(state,faction,point.x,point.z,profile.radius+profile.scatter);
+}
 
 function dist2D(x1, z1, x2, z2) {
   return Math.hypot(x2 - x1, z2 - z1);
@@ -77,7 +84,8 @@ function planCrewMission(state, faction, allies, targets, screen = null) {
         z = pinned.z + 20 * (z - pinned.z) / d;
       } else if (foe.isVehicle || foe.speed > .5 || hasPendingHeNear(state, x, z) ||
           allies.some(u => dist2D(u.x, u.z, x, z) < 30)) continue;
-      if (!fireSolution(state, tube, {x,z}, orderType).reason) {
+      const solution=fireSolution(state,tube,{x,z},orderType);
+      if (!solution.reason && (smoke || !unsafeHe(state,faction,{x,z},solution))) {
         return {cmd:'ORDER_UNITS', faction, unitIds:[tube.id], orderType, x, z};
       }
     }
@@ -497,10 +505,11 @@ function lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, stateFlag
   }
   if (!best || bestVal < 75) return;
 
-  if (mortar && !fireSolution(state, mortar, { x: best.x, z: best.z }, 'FIRE').reason) {
+  const solution=mortar && fireSolution(state,mortar,{x:best.x,z:best.z},'FIRE');
+  if (solution && !solution.reason && !unsafeHe(state,faction,best,solution)) {
     cmds.push({ cmd: 'ORDER_UNITS', faction, unitIds: [mortar.id], orderType: 'FIRE', x: best.x, z: best.z });
     stateFlags.mortarUsed = true;
-  } else if (canOffmap && bestVal >= 90) {
+  } else if (canOffmap && bestVal >= 90 && !unsafeHe(state,faction,best)) {
     cmds.push({ cmd: 'CALL_OFFMAP', faction, strikeKind: 'he', x: best.x, z: best.z });
     stateFlags.offmapHeUsed = true;
   }
@@ -809,7 +818,7 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
   lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, flags, knownFortTargets);
   if (!flags.offmapHeUsed && offmap.he > 0 && offmap.heCooldown <= 0 && state.timeSec >= 16 && knownFortTargets.length) {
     const pt = knownFortTargets.find((p) =>
-      !hasPendingHeNear(state, p.x, p.z, 30) && !allies.some((a) => dist2D(a.x, a.z, p.x, p.z) < 28)
+      !hasPendingHeNear(state, p.x, p.z, 30) && !unsafeHe(state,faction,p) && !allies.some((a) => dist2D(a.x, a.z, p.x, p.z) < 28)
     );
     if (pt) {
       cmds.push({ cmd: 'CALL_OFFMAP', faction, strikeKind: 'he', x: pt.x, z: pt.z });
@@ -1438,7 +1447,7 @@ function planCommands(state, faction, opts = null) {
 
       // Avoid friendly fire within 26m
       const friendlyClose = myUnits.some((ally) => dist2D(ally.x, ally.z, foe.x, foe.z) < 26);
-      if (friendlyClose) continue;
+      if (friendlyClose || unsafeHe(state,faction,foe)) continue;
 
       let val = foe.garrisonBuildingId ? 95 : foe.modelKey === 'atgm' ? 85 : foe.isVehicle ? 40 : 62;
       // Bonus for clustered enemy troops
