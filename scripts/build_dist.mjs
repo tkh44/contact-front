@@ -167,17 +167,12 @@ async function main() {
     '',
     '/assets/models/shared/*.ktx2',
     '  Content-Type: image/ktx2',
-    '  Cache-Control: public, max-age=31536000, immutable',
     '',
     '/assets/models/shared/*',
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
-    '/assets/decoders/basis/*.wasm',
-    '  Content-Type: application/wasm',
-    '  Cache-Control: public, max-age=31536000, immutable',
-    '',
     '/assets/decoders/basis/*',
-    '  Cache-Control: public, max-age=31536000, immutable',
+    '  Cache-Control: public, max-age=0, must-revalidate',
     ''
   ].join('\n');
   fs.writeFileSync(path.join(DIST_DIR, '_headers'), headersContent, 'utf8');

@@ -4,12 +4,12 @@
 // dist-solo/assets/models/ with SHA-256 content-hash caching so repeat builds stay < 0.5s.
 //
 // Pipeline layers (all verified against Three.js r187 GLTFLoader + WebGL2):
-//   1. KHR_texture_basisu (.ktx2) when Khronos `toktx` is available (and CONTACT_FRONT_KTX2 !== '0'):
+//   1. KHR_texture_basisu (.ktx2) when Khronos `toktx` is available (and CONTACT_FRONT_KTX2=1):
 //      - Albedo / Emissive (sRGB): ETC1S + BasisLZ + full mipmaps
 //      - Normal / ORM (linear): UASTC + Zstd + full mipmaps (--normalize on normals, 3-ch RGB)
 //      Deduplicates identical encoded textures (>= 32 KiB shared by >= 2 GLBs) into shared/<sha256>.ktx2.
 //      Transparently falls back to EXT_texture_webp (albedo q=88, emissive q=90, ORM q=92, normal q=94)
-//      when `toktx` is absent or CONTACT_FRONT_KTX2=0, or for any non-multiple-of-4 image.
+//      when `toktx` is absent or compression is not requested, or for any non-multiple-of-4 image.
 //   2. KHR_mesh_quantization + core glTF 2.0 quantization: compacts NORMAL (BYTE snorm
 //      VEC3, stride 4), TANGENT (BYTE snorm VEC4), COLOR_0 (UBYTE unorm VEC4), and
 //      [0,1] TEXCOORD_0 (USHORT unorm VEC2) while keeping POSITION FLOAT32, JOINTS_0,
@@ -69,7 +69,7 @@ function isExecutableFile(filePath) {
 
 /**
  * Auto-discover Khronos `toktx` binary in explicit options, env override, $PATH,
- * and standard user-space install locations (`/home/tkh/Tools/ktx/bin/toktx`, `~/Tools/ktx/bin/toktx`).
+ * and the current user's ~/Tools/ktx/bin directory.
  */
 export function findToktxBinary(options = {}) {
   const explicit = options.toktxBin || process.env.CONTACT_FRONT_TOKTX_BIN;
@@ -85,7 +85,6 @@ export function findToktxBinary(options = {}) {
   for (const dir of pathEnv.split(path.delimiter)) {
     if (dir) candidates.push(path.join(dir, 'toktx'));
   }
-  candidates.push('/home/tkh/Tools/ktx/bin/toktx');
   const home = os.homedir();
   if (home) candidates.push(path.join(home, 'Tools', 'ktx', 'bin', 'toktx'));
 
@@ -102,7 +101,7 @@ export function findToktxBinary(options = {}) {
 
 export function isKtx2EnabledByEnv() {
   const raw = String(process.env.CONTACT_FRONT_KTX2 ?? '').trim().toLowerCase();
-  return raw !== '0' && raw !== 'false' && raw !== 'off' && raw !== 'no';
+  return ['1', 'true', 'on', 'yes'].includes(raw);
 }
 
 export function getImageDimensions(buf, mimeType) {
@@ -133,7 +132,6 @@ export function getImageDimensions(buf, mimeType) {
   return null;
 }
 
-let _ktxTmpSeq = 0;
 
 export async function encodeImageToKtx2(rawBuf, mimeType, role, toktxBin, opts = {}) {
   if (!toktxBin) return null;
@@ -145,9 +143,9 @@ export async function encodeImageToKtx2(rawBuf, mimeType, role, toktxBin, opts =
   const cfg = { ...DEFAULT_KTX2_CONFIG, ...(opts.ktx2Config || {}) };
   const threads = Math.max(1, Number(opts.toktxThreads) || 2);
   const inExt = mimeType === 'image/png' ? 'png' : 'jpg';
-  const stem = `ic-toktx-${process.pid}-${++_ktxTmpSeq}`;
-  const inFile = path.join(os.tmpdir(), `${stem}.${inExt}`);
-  const outFile = path.join(os.tmpdir(), `${stem}.ktx2`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-toktx-'));
+  const inFile = path.join(tmp, 'input.' + inExt);
+  const outFile = path.join(tmp, 'output.ktx2');
 
   let args;
   if (role === 'normal') {
@@ -210,8 +208,7 @@ export async function encodeImageToKtx2(rawBuf, mimeType, role, toktxBin, opts =
     }
     return null;
   } finally {
-    try { fs.rmSync(inFile, { force: true }); } catch {}
-    try { fs.rmSync(outFile, { force: true }); } catch {}
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -1055,7 +1052,7 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
   const shareMinBytes = options.shareMinBytes ?? DEFAULT_SHARE_MIN_BYTES;
   const qualities = { ...DEFAULT_WEBP_QUALITIES, ...(options.qualities || {}) };
   const ktx2Config = { ...DEFAULT_KTX2_CONFIG, ...(options.ktx2Config || {}) };
-  const ktx2Requested = options.ktx2 !== false && isKtx2EnabledByEnv();
+  const ktx2Requested = options.ktx2 ?? isKtx2EnabledByEnv();
   const toktxBin = ktx2Requested ? findToktxBinary(options) : null;
   const enableKtx2 = Boolean(ktx2Requested && toktxBin);
   const enableWebp = options.webp !== false;

@@ -340,9 +340,9 @@ test('attachModelDecoders gates GLTFLoader.parseAsync until KTX2Loader is ready 
   }
 });
 
-test('compressModelDirectory KTX2/Basis Universal mode encodes KHR_texture_basisu with sRGB ETC1S albedo, linear UASTC normals/ORM, full mipmaps, and warm cache', async () => {
+test('compressModelDirectory KTX2/Basis Universal mode encodes KHR_texture_basisu with sRGB ETC1S albedo, linear UASTC normals/ORM, full mipmaps, and warm cache', async (t) => {
   const toktxBin = compressAssets.findToktxBinary();
-  assert.ok(toktxBin, 'Khronos toktx must be discoverable on this host ($PATH or /home/tkh/Tools/ktx/bin/toktx)');
+  if (!toktxBin) return t.skip('Optional Khronos toktx encoder unavailable');
 
   const modelsRoot = path.resolve(__dirname, '../../assets/models');
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-ktx2-test-'));
@@ -428,5 +428,22 @@ test('compressModelDirectory KTX2/Basis Universal mode encodes KHR_texture_basis
     assert.ok(warm.elapsedMs < 1000, `Warm KTX2 cache hit should be < 1s, took ${warm.elapsedMs}ms`);
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+
+test('closing the viewer settles all pending loads before decoder startup', {timeout: 2000}, async () => {
+  const loader = new GLTFLoader();
+  const handle = modelDecoders.attachModelDecoders(loader, null);
+  const json = JSON.stringify({asset:{version:'2.0'}});
+  const pending = [
+    loader.loadAsync('data:application/json,' + encodeURIComponent(json)),
+    loader.parseAsync(json, ''),
+    new Promise((resolve, reject) => loader.parse(json, '', resolve, reject))
+  ];
+  handle.dispose();
+  for (const result of await Promise.allSettled(pending)) {
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.reason.name, 'AbortError');
   }
 });

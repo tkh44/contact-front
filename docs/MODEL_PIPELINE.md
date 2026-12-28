@@ -135,3 +135,9 @@ Before shipping any new or updated model:
    npm run deploy:solo  # Publishes contact-front-solo to Cloudflare Workers
    ```
    Verify the live URL returns `200`, `X-Robots-Tag: noindex, nofollow` is present, and `/ws` returns `404`.
+
+## Distribution texture formats
+
+The standard solo build uses WebP for model textures. To test a GPU-compressed build on a staging machine with Khronos `toktx`, run `CONTACT_FRONT_KTX2=1 npm run build:solo`. Use `CONTACT_FRONT_TOKTX_BIN` to specify the executable if it is outside PATH or `~/Tools/ktx/bin`. Check the build summary. A missing encoder falls back to WebP at build time. The KTX2 files still require a working Basis transcoder in the browser.
+
+In a Siversk test on an RX 9070 XT, KTX2 reduced estimated scene texture memory from 633 to 169 MB. The distributed model directory grew from 69 to 123 MiB, and the two runs did not establish a frame rate improvement. Keep the smaller WebP transfer as the default while evaluating other devices. The opt-in build checks that the transcoder files are present. GLB source files stay unchanged.

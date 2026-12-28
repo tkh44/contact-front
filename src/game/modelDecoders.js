@@ -183,28 +183,33 @@ export function attachModelDecoders(gltfLoader, renderer = null, options = {}) {
     const origParseAsync = typeof gltfLoader.parseAsync === 'function' ? gltfLoader.parseAsync : null;
     const origLoad = typeof gltfLoader.load === 'function' ? gltfLoader.load : null;
 
+    // A viewer may be closed while the decoder module is importing.
+    // Always settle the caller, including the promise created by loadAsync.
+    function whenReady(start) {
+      return ktx2Ready.then(() => {
+        if (disposed) throw new DOMException('Model loader disposed', 'AbortError');
+        return start();
+      });
+    }
+
     if (origParse) {
       gltfLoader.parse = function gatedParse(data, path, onLoad, onError) {
         if (ktx2Settled) return origParse.call(this, data, path, onLoad, onError);
-        ktx2Ready.then(() => {
-          if (!disposed) origParse.call(this, data, path, onLoad, onError);
-        }, onError);
+        whenReady(() => origParse.call(this, data, path, onLoad, onError)).catch(err => onError?.(err));
       };
     }
 
     if (origParseAsync) {
       gltfLoader.parseAsync = function gatedParseAsync(data, path) {
         if (ktx2Settled) return origParseAsync.call(this, data, path);
-        return ktx2Ready.then(() => origParseAsync.call(this, data, path));
+        return whenReady(() => origParseAsync.call(this, data, path));
       };
     }
 
     if (origLoad) {
       gltfLoader.load = function gatedLoad(url, onLoad, onProgress, onError) {
         if (ktx2Settled) return origLoad.call(this, url, onLoad, onProgress, onError);
-        ktx2Ready.then(() => {
-          if (!disposed) origLoad.call(this, url, onLoad, onProgress, onError);
-        }, onError);
+        whenReady(() => origLoad.call(this, url, onLoad, onProgress, onError)).catch(err => onError?.(err));
       };
     }
 
