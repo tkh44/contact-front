@@ -40,6 +40,7 @@ export function mountReplayLibrary(root, {lastFinishedReplay, clock, watch, resu
     const {source, tick, hash} = attempt;
     const session = job = replaySession(source);
     const fail = () => {
+      cancel();
       message.textContent = 'Original replay or bookmark has changed. Load the original file to start a new attempt.';
     };
     const progress = t => {
@@ -60,17 +61,23 @@ export function mountReplayLibrary(root, {lastFinishedReplay, clock, watch, resu
     const session = job = replaySession(source);
     const tick = checkpoint?.tick ?? source.finalTick;
     const fail = () => {
+      cancel();
       message.textContent = checkpoint ? 'Unable to restore this attempt. The original is still available.' :
         'This replay does not reproduce the recorded result. Open it in the build that recorded it.';
     };
     message.textContent = 'Checking replay…';
     session.seek(tick, null, state => {
-      if (!message.isConnected || session !== job) return;
+      if (session !== job) return;
+      if (!message.isConnected) return cancel();
       if (checkpoint) {
         if (state.done || state.phase !== 'battle' || computeStateHash(state) !== checkpoint.hash) return fail();
+        cancel();
         resume(attempt, checkpoint, state, parent);
       } else {
         if (!state.done || state.winner !== source.winner || computeStateHash(state) !== source.finalHash) return fail();
+        // Ownership passes to the viewer. Closing the library must not tear
+        // down the worker and anchors that just verified this recording.
+        job = null;
         watch(source, attempt, reviewAt, session, state.controlHistory || [], parent);
       }
     }, fail, progress => {

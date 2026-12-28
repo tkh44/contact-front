@@ -1,3 +1,4 @@
+import { withReplayWorker } from './replayWorkerClient.js';
 import { mapId, RULESET_VERSION, isAxle } from './scenario.js';
 import { SIM_TICK_RATE, MAX_BATTLE_TICKS, stepReplayPlayback, computeStateHash } from './simCore.js';
 
@@ -27,6 +28,13 @@ export function validRecording(source) {
 // One private index per viewer. A seek only publishes once, even when a
 // newer drag arrives between batches. Never step the displayed state.
 export function replaySession(source) {
+  const recording = {initialOpts:source.initialOpts, frames:source.frames, finalTick:source.finalTick};
+  return withReplayWorker(recording, reconstruction(recording));
+}
+
+// Same command interpreter, anchor spacing and tick boundaries on both threads.
+// The worker can run longer slices, yielding only for progress and new seeks.
+export function reconstruction(source, sliceMs = 5) {
   const index = {initialOpts: source.initialOpts, frames: source.frames};
   // Keep up to sixteen evenly spaced anchors after verification so that
   // dragging to the middle of a long recording doesn't start at zero.
@@ -42,17 +50,21 @@ export function replaySession(source) {
     }
   }
   function cancel() { generation++; }
-  function seek(tick, displayed, publish, fail, progress = () => {}) {
-    const job = ++generation;
+  function closest(tick, displayed) {
     let base = displayed?.tick <= tick ? displayed : null;
     for (const snapshot of cache.values()) {
       if (snapshot.tick <= tick && (!base || base.tick < snapshot.tick)) base = snapshot;
     }
-    let working = base && structuredClone(base);
+    return base;
+  }
+  function seek(tick, displayed, publish, fail, progress = () => {}) {
+    const job = ++generation;
+    let working = structuredClone(closest(tick, displayed));
+
     function batch() {
       if (generation !== job) return;
       try {
-        const deadline = performance.now() + 5;
+        const deadline = performance.now() + sliceMs;
         working ??= stepReplayPlayback(index, 0);
         while (working.tick < tick && !working.done) {
           const next = Math.min(tick, working.tick + 8, working.tick + SKIP - working.tick % SKIP);
@@ -73,7 +85,7 @@ export function replaySession(source) {
     }
     batch();
   }
-  return {cancel, remember, seek};
+  return {cancel, remember, seek, closest};
 }
 
 export function forkCheckpoint(source, state, selected) {
