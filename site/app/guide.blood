@@ -1,0 +1,287 @@
+namespace front_app
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Orchard
+    Axle
+    Siversk
+    Laurel
+}
+
+@derive(Copy)
+pub struct State {
+    pub mission: Msg
+    pub interactive: bool
+}
+
+priv struct Mission {
+    priv slug: str
+    priv title: str
+    priv area: str
+    priv landmark: str
+    priv summary: str
+    priv objective: str
+    priv tip: str
+}
+
+priv fn briefing(mission: Msg) -> Mission {
+    match mission {
+        .Orchard => Mission {
+            slug: "orchard", title: "First Light", area: "Orchard Vale · 8 min",
+            landmark: "Windmill",
+            summary: "Lead six teams into Orchard Vale. Secure the farm and the Junction before the enemy can dig in.",
+            objective: "Hold two of the three flags. New to command? Choose Orelia and start Guided battle.",
+            tip: "Scout the orchard before crossing the road. Leave one team on the first flag and cover the advance to the Junction with mortar smoke.",
+        }
+        .Axle => Mission {
+            slug: "axle", title: "Broken Axle", area: "Saint Anne · 8 min",
+            landmark: "Saint Anne",
+            summary: "Escort three fuel trucks through an ambush at Saint Anne. Get two of them to safety in eight minutes.",
+            objective: "Deliver two of your three fuel trucks. Each yard takes 18 seconds to unload one truck.",
+            tip: "Take the Fork with infantry. Clear Mill Bend for the west route or Cottage for the east. You can reroute a truck until it leaves the Fork.",
+        }
+        .Siversk => Mission {
+            slug: "siversk", title: "The Last Span", area: "Siversk · 15 min",
+            landmark: "Steel bridge",
+            summary: "Command a platoon in real time. Pause to give orders, then watch your squads move together.",
+            objective: "Take the river crossings. Holding more objective points drains enemy tickets and wins at timeout.",
+            tip: "The bridge is the shortest way to the center. If the deck is covered, send infantry through the western ford or take armor east across the pontoon.",
+        }
+        .Laurel => Mission {
+            slug: "laurelgate", title: "Laurel Gate", area: "Smokies · 15 min",
+            landmark: "Gate arch",
+            summary: "Take a mountain pass or hold it against a mechanized assault. Every bend in the road hides a firing lane.",
+            objective: "As Orelia, hold the Gate and Citadel together for 45 seconds or any four objectives for 90 seconds.",
+            tip: "Use Highline Overlook to spot the gun covering the arch. Screen its view with smoke, then move infantry through the gap.",
+        }
+    }
+}
+
+pub fn initial(_raw: str) -> State {
+    State { mission: .Siversk, interactive: false }
+}
+
+priv fn init(mut s: State, mut cmds: web.Cmds<Msg>) {
+    s.interactive = true
+    cmds.subscribe(1, "popstate")
+}
+
+priv fn on(mut s: State, move msg: Msg, ev: web.Event, mut cmds: web.Cmds<Msg>) -> bool {
+    if !web.ClickEvent.parse(ev.value).is_plain_left() { return false }
+    cmds.prevent_default()
+    if s.mission == msg { return false }
+    s.mission = msg
+    cmds.push_state("#${briefing(msg).slug}")
+    true
+}
+
+priv fn restore(mut s: State, url: str) -> bool {
+    let next: Msg = if url.ends_with("#orchard") { .Orchard }
+        else if url.ends_with("#axle") { .Axle }
+        else if url.ends_with("#laurelgate") { .Laurel }
+        else { .Siversk }
+    if next == s.mission { return false }
+    s.mission = next
+    true
+}
+
+priv fn icon(mut v: web.View<Msg>, box: str, stroke: str, d: str) {
+    v.svg(box) { v =>
+        v.aria_hidden()
+        v.attr("fill", "none")
+        v.attr("stroke", "currentColor")
+        v.attr("stroke-width", stroke)
+        v.svg_path(d)
+    }
+}
+
+// Only one opener per click. The runtime calls showModal itself after hydration.
+priv fn dialog_trigger(mut v: web.View<Msg>, s: State) {
+    if s.interactive {
+        v.attr("data-bw-dialog-open", "orders")
+    } else {
+        v.attr("commandfor", "orders")
+        v.attr("command", "show-modal")
+    }
+}
+
+priv fn heading(mut v: web.View<Msg>, m: Mission, s: State) {
+    v.header { v =>
+        v.span { v =>
+            v.class("category")
+            icon(mut v, "0 0 30 30", "2", "M3 12V3h9m6 0h9v9m0 6v9h-9m-6 0H3v-9M8 15l7-5 7 5M8 21l7-5 7 5")
+            v.span { v => v.text("Real-time tactics") }
+        }
+        v.a("/guide/terrain/?map=${m.slug}") { v =>
+            v.id("terrain")
+            v.class("utility")
+            icon(mut v, "0 0 24 24", "1.7", "M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15")
+            v.text("Terrain sight")
+        }
+        v.button { v =>
+            v.id("manual")
+            v.class("utility")
+            v.attr("aria-haspopup", "dialog")
+            dialog_trigger(mut v, s)
+            icon(mut v, "0 0 24 24", "1.7", "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14")
+            v.text("Field manual")
+        }
+    }
+}
+
+priv fn pin(mut v: web.View<Msg>, m: Mission, s: State) {
+    v.button { v =>
+        v.id("pin")
+        dialog_trigger(mut v, s)
+        v.attr("aria-haspopup", "dialog")
+        v.aria_label("Read briefing for ${m.landmark}")
+        v.svg("0 0 50 50") { v =>
+            v.aria_hidden()
+            v.attr("stroke", "currentColor")
+            v.attr("fill", "none")
+            v.svg_circle { v =>
+                v.attr("cx", "25")
+                v.attr("cy", "25")
+                v.attr("r", "19")
+                v.attr("stroke-dasharray", "3 3")
+            }
+            v.svg_circle { v =>
+                v.attr("cx", "25")
+                v.attr("cy", "25")
+                v.attr("r", "12")
+                v.attr("fill", "currentColor")
+                v.attr("fill-opacity", ".2")
+                v.attr("stroke-width", "2")
+            }
+            v.svg_path_with("M18 25h14m-7-7v14") { v => v.attr("stroke-width", "2") }
+        }
+        v.span { v => v.text(m.landmark) }
+    }
+}
+
+priv fn card(mut v: web.View<Msg>, s: State, choice: Msg) {
+    let m = briefing(choice)
+    // Keep real launch links until the island can handle clicks.
+    let path = if s.interactive { "#${m.slug}" } else { "/play/?map=${m.slug}" }
+    v.a(path) { v =>
+        v.attr("data-map", m.slug)
+        if choice == s.mission { v.attr("aria-current", "true") }
+        v.on_click(choice)
+        v.img("/guide/${m.slug}-thumb.webp", "") { v =>
+            v.attr("width", "400")
+            v.attr("height", "225")
+        }
+        v.strong { v => v.text(m.title) }
+        v.span { v => v.text(m.area) }
+    }
+}
+
+priv fn order(mut v: web.View<Msg>, key: str, action: str) {
+    v.div { v =>
+        v.dt { v => v.text(key) }
+        v.dd { v => v.text(action) }
+    }
+}
+
+priv fn manual(mut v: web.View<Msg>, m: Mission) {
+    v.dialog { v =>
+        v.id("orders")
+        v.attr("aria-labelledby", "mission-name")
+        v.form { v =>
+            v.attr("method", "dialog")
+            v.span { v => v.text("Field manual") }
+            v.button { v =>
+                v.aria_label("Close manual")
+                v.attr("autofocus", "")
+                icon(mut v, "0 0 24 24", "2", "m5 5 14 14m0-14L5 19")
+            }
+        }
+        v.h2 { v =>
+            v.id("mission-name")
+            v.text(m.title)
+        }
+        v.p { v =>
+            v.id("objective")
+            v.text(m.objective)
+        }
+        v.h3 { v =>
+            v.id("landmark")
+            v.text(m.landmark)
+        }
+        v.p { v =>
+            v.id("tip")
+            v.text(m.tip)
+        }
+        v.h3 { v => v.text("First orders") }
+        v.dl { v =>
+            order(mut v, "Space", "Pause or resume solo play")
+            order(mut v, "Click", "Select a squad")
+            order(mut v, "Right-click", "Move or enter a building")
+            order(mut v, "Q + click", "Advance and engage")
+            order(mut v, "O", "Toggle the command map")
+        }
+        v.a("/play/?map=${m.slug}") { v =>
+            v.id("launch")
+            v.text("Play ${m.title}")
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    let m = briefing(s.mission)
+    v.main_el { v =>
+        v.attr("data-scene", m.slug)
+        v.div { v =>
+            v.class("scene")
+            v.aria_hidden()
+            v.img("/guide/${m.slug}.webp", "") { v => v.attr("fetchpriority", "high") }
+        }
+        heading(mut v, m, s)
+        v.section { v =>
+            v.class("intro")
+            v.attr("aria-labelledby", "title")
+            v.h1 { v =>
+                v.id("title")
+                v.img("/src/game/wordmark.svg", "Contact Front") { v =>
+                    v.attr("width", "356")
+                    v.attr("height", "143")
+                }
+            }
+            v.p { v =>
+                v.id("summary")
+                v.text(m.summary)
+            }
+            v.div { v =>
+                v.attr("aria-live", "polite")
+                v.attr("aria-atomic", "true")
+                v.a("/play/?map=${m.slug}") { v =>
+                    v.id("play")
+                    v.span { v => v.text("Play ${m.title}") }
+                    icon(mut v, "0 0 24 24", "2.3", "M3 12h17m-7-7 7 7-7 7")
+                }
+                v.a("/play/?map=orchard&campaign=hq") { v =>
+                    v.id("campaign")
+                    v.text("Campaign HQ")
+                }
+            }
+            v.small { v => v.text("Desktop browser · Mouse & keyboard") }
+        }
+        pin(mut v, m, s)
+        v.section { v =>
+            v.class("selection")
+            v.attr("aria-labelledby", "choose")
+            v.h2 { v =>
+                v.id("choose")
+                v.text("Choose your mission")
+            }
+            v.div { v =>
+                v.id("missions")
+                card(mut v, s, .Orchard)
+                card(mut v, s, .Axle)
+                card(mut v, s, .Siversk)
+                card(mut v, s, .Laurel)
+            }
+        }
+    }
+    manual(mut v, m)
+}
