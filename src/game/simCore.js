@@ -64,6 +64,7 @@ import {
 import { terrainObstruction } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
   crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
+import { recordShellCrater } from './shellCraters.js';
 import { strikeProfile } from './strikeProfile.js';
 import { riverMargin, riverZoneHint, getTraversabilityMask, traversabilityHint } from './laurelGateData.js';
 
@@ -768,7 +769,8 @@ function baseUnitCover(state, unit) {
     return cov;
   }
   let meta = stateCoverMeta.get(state);
-  if (!meta || meta.tick !== state.tick || meta.cLen !== state.craters.length) {
+  if (!meta || meta.tick !== state.tick || meta.cLen !== state.craters.length ||
+      (meta.cLen && meta.lastCrater !== state.craters[meta.cLen - 1])) {
     meta = computeCoverMeta(state);
   }
   if (cached && !cached.isVehicle &&
@@ -1344,6 +1346,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    mortarVersion: opts.mortarVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     gunBlastVersion: opts.gunBlastVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     escortVersion: opts.escortVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     trafficVersion: opts.trafficVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -5050,16 +5053,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     caliberMm
   });
 
-  // Gouge persistent shell crater on dry land (outside steel bridge deck)
-  if (!isOnBridge(x, z) && !isWaterAt(x, z) && state.craters.length < 96) {
-    state.craters.push({
-      id: `crater_${state.nextEntityId++}`,
-      x,
-      z,
-      radius: caliberMm >= 120 ? 4.4 : 2.9,
-      cover: 0.42
-    });
-  }
+  recordShellCrater(state,x,z,caliberMm,kind);
 
   const garrisons=new Map();
   for (const b of state.buildings) {

@@ -564,10 +564,11 @@ function stationarySpots(state, unit, alive, threat, dir) {
   const cache = unit.microCoverCache;
   const settled = cache && Math.hypot(x-cache.x, z-cache.z) <= .05;
   const craters = state.craters?.length || 0;
+  const lastCraterId = craters ? state.craters[craters-1].id : null;
   const bearingChange = cache ? Math.abs(angleDiff(dir.yaw, cache.bearingYaw)) : 0;
   const reorient = cache && state.tick - cache.tick >= 45 &&
     (!!threat !== cache.hasThreat || (threat && bearingChange >= .38));
-  if (settled && cache.n === n && craters === cache.craters &&
+  if (settled && cache.n === n && craters === cache.craters && cache.lastCraterId === lastCraterId &&
       Math.abs(angleDiff(hullYaw, cache.hullYaw)) < .35 && !reorient) {
     // Track a moving contact without resetting the bearing used for hysteresis.
     if (threat) for (const p of cache.spots) {
@@ -588,7 +589,7 @@ function stationarySpots(state, unit, alive, threat, dir) {
     spots = matchStationarySpots(state, unit, alive, spots, dir.yaw, flip);
     if (spots.some((p,i) => p.x !== alive[i].worldX || p.z !== alive[i].worldZ)) lastMove = state.tick;
   }
-  unit.microCoverCache = { x, z, hullYaw, bearingYaw: dir.yaw, hasThreat: !!threat, n, craters, tick: state.tick, lastMove, spots };
+  unit.microCoverCache = { x, z, hullYaw, bearingYaw: dir.yaw, hasThreat: !!threat, n, craters, lastCraterId, tick: state.tick, lastMove, spots };
   return spots;
 }
 
