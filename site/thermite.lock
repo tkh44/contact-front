@@ -1,0 +1,13 @@
+{
+  "id": "prj_d24522f6",
+  "name": "site",
+  "thermite": "0.0.6",
+  "backend": "local",
+  "plugins": {
+    "thermite:command": {
+      "name": "command",
+      "version": "0.0.6",
+      "hash": "sha256:48115e2afe4bf0b62c92062169e9b30b80b0bb36bca1389a9d22cca8cfcb1b86"
+    }
+  }
+}

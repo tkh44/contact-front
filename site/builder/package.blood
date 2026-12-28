@@ -1,0 +1,12 @@
+Package {
+    name: "front_site"
+    src: "."
+    entry: "front_site.main"
+    deps: [
+        Dep { name: "web", caps: [] }
+        Dep { name: "web_build", caps: [.Fs, .Stdio] }
+        Dep { name: "front_app", caps: [] }
+    ]
+    caps: [.Fs, .Stdio]
+    test_caps: []
+}

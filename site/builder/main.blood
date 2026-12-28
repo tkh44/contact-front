@@ -1,0 +1,100 @@
+namespace front_site
+
+priv fn head(title: str, description: str) -> web.Head {
+    let h = web.Head.new(title)
+    h.description = description.clone()
+    h.color_scheme = "dark"
+    h.view_transitions = false
+    h.theme_color = "#161a19"
+    h.robots = "noindex, nofollow"
+    h.favicon_svg("/src/game/wordmark.svg")
+    h
+}
+
+priv fn guide(page: str, css: str, location: str) -> web.Document {
+    let h = head("Contact Front · Real-time tactics", "Scout four battlefields, start a campaign or play a single mission.")
+    h.stylesheet("/src/game/type.css")
+    h.stylesheet(css)
+    h.module_script(location)
+    let v = web.View.new<web.NoMsg>()
+    let spec = web.IslandSpec {
+        name: "guide", entry: "guide", src: page.clone(), trigger: .Load, resume: true
+    }
+    v.island_of<web.NoMsg, front_app.State, front_app.Msg>(spec, front_app.initial, front_app.draw)
+    web.Document.from_view(move h, v)
+}
+
+priv fn terrain(atlas: str, css: str, location: str) -> web.Document {
+    let h = head("Terrain sight · Contact Front", "Compare clear sight lines, ridges and woods from twenty objectives.")
+    h.stylesheet(css)
+    h.module_script(location)
+    let v = web.View.new<web.NoMsg>()
+    v.main_el { v =>
+        v.header { v =>
+            v.el("b") { v => v.text("Contact Front") }
+            v.a("/guide/") { v => v.text("Back to guide") }
+        }
+        v.h1 { v => v.text("Terrain sight") }
+        v.p { v => v.text("Pick an objective. Gold shows clear lines from its center. Gray marks a blocking ridge and teal marks woods.") }
+        let spec = web.IslandSpec {
+            name: "atlas", src: atlas.clone(), trigger: .Load, resume: false, state: "0"
+        }
+        v.island_client_only<web.NoMsg>(spec) { v =>
+            v.p { v => v.text("Interactive terrain maps require JavaScript and WebAssembly.") }
+        }
+        v.footer { v =>
+            v.span { v => v.text("960 × 640 m · 80 m grid") }
+            v.span { v => v.text("Blood + blood-web") }
+        }
+        v.small { v =>
+            v.text("Each percentage counts a share of 38,400 terrain samples, spaced 4 m apart. Both sight points sit 2.1 m above ground. Buildings, smoke, spotting range and moving units can change what you see in battle.")
+        }
+    }
+    web.Document.from_view(move h, v)
+}
+
+priv fn missing() -> web.Document {
+    let h = head("Page missing · Contact Front", "")
+    h.style("body{background:#161a19;color:#f4f1e6;font:18px system-ui;margin:10vw}a{color:#e8c26d}")
+    let v = web.View.new<web.NoMsg>()
+    v.main_el { v =>
+        v.h1 { v => v.text("Page not found") }
+        v.a("/") { v => v.text("Return to Contact Front") }
+    }
+    web.Document.from_view(move h, v)
+}
+
+priv fn build_site() -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let site = web_build.Site.new("dist/assets")
+    site.runtime_file = ".blood-web/js/blood-dom.min.js"
+    site.emit_cf_headers = false
+    site.emit_robots = false
+    site.emit_sitemap = false
+    site.manifest_path = "target/build-manifest.json"
+    let page = site.add_asset("page.wasm", "target/page.wasm")?
+    let css = site.add_asset("guide.css", "target/guide.css")?
+    let location = site.add_asset("location.js", "app/location.js")?
+    site.add_page("/", guide(page, css, location))
+    site.add_page("/guide/", guide(page, css, location))
+    let atlas = site.add_asset("atlas.wasm", "target/atlas.wasm")?
+    let atlas_css = site.add_asset("terrain.css", "target/terrain.css")?
+    let atlas_location = site.add_asset("terrain.js", "target/terrain.js")?
+    site.add_page("/guide/terrain/", terrain(atlas, atlas_css, atlas_location))
+    site.add_page("/404.html", missing())
+    site.add_raw("robots.txt", "User-agent: *\nDisallow: /\n")
+    let report = site.build()?
+    std.sys.Stdio.write_out(report.format_table())?
+    true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let ok = try { build_site()? } catch {
+            e => {
+                std.sys.Stdio.eprintln("Contact Front build failed. $e")
+                false
+            }
+        }
+        if ok { 0u8 } else { 1u8 }
+    }
+}

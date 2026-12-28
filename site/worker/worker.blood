@@ -7,7 +7,7 @@ pub fn route(request: web.WorkerReq) -> web.WorkerAction {
         return web.WorkerAction.redirect(307, "/play/?${request.query}")
     }
 
-    // Keep the game's per-file cache policy from _headers. Only fingerprinted
+    // Static resources bypass the Worker. Only fingerprinted
     // models and bundles are immutable, not everything under /assets/.
     web.WorkerAction.Asset {
         headers: [

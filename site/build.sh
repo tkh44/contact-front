@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+site=$PWD
+game=$(dirname "$site")
+web=${BLOOD_WEB_DIR:-$HOME/github/blood-web}
+revision=c5a040364734a80a847bca44cd63f6c66fcfdd15
+export BLOOD_CALLS=off
+[[ $(blood --version) == 'blood 0.0.25'* ]] || { echo 'Expected Blood 0.0.25' >&2; exit 1; }
+mkdir -p target
+if [[ ! -d "$web" ]]; then
+  web="$site/target/blood-web"
+  git init -q "$web"
+  git -C "$web" fetch --depth 1 https://github.com/anomalyco/blood-web.git "$revision"
+fi
+# Isolate the compiler checkout and store. Archive the exact framework revision.
+work=$(mktemp -d "$site/target/build.XXXXXXXX")
+cleanup_site_build() {
+  cd "$site"
+  if [[ "$work" == "$site"/target/build.???????? ]]; then
+    rm -rf -- "$work"
+  fi
+}
+trap cleanup_site_build EXIT
+mkdir -p "$work"/{.blood-web,target,dist/worker,dist/assets/play}
+git init -q "$work"
+git -C "$web" archive "$revision" pkg/web pkg/web_build js/blood-dom.min.js js/blood-worker.min.js LICENSE | tar -x -C "$work/.blood-web"
+cp -r app builder worker workspace.blood "$work/"
+export BLOOD_DB="$site/target/blood-store"
+cd "$work"
+cat "$game/guide/guide.css" builder/extra.css >target/guide.css
+cp "$game/guide/terrain/atlas.wasm" target/
+# Reuse the atlas styles and query adapter from its standalone fallback.
+sed -n '/^<style>$/,/^<\/style>$/ { /^</!p; }' "$game/guide/terrain/index.html" >target/terrain.css
+sed -n '/^<script>$/,/^<\/script>$/ { /^</!p; }' "$game/guide/terrain/index.html" >target/terrain.js
+blood test --engine native app/guide_tests.blood
+blood test --engine native worker/worker_tests.blood
+blood check
+blood lint
+blood build front_app.root -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z
+blood build front_worker.root -o dist/worker/server.wasm --emit cdylib --target wasm32-unknown-unknown --opt z
+blood build front_site.main -o target/site-build
+cp .blood-web/js/blood-worker.min.js dist/worker/blood-worker.js
+cp "$site/worker-entry.js" dist/worker/index.js
+# Only the game uses esbuild. Keep game assets rooted at the existing origin.
+npm --prefix "$game" run build:solo
+for path in assets runtime src THREE-LICENSE.txt map-room _headers; do
+  if [[ -e "$game/dist-solo/$path" ]]; then cp -r "$game/dist-solo/$path" dist/assets/; fi
+done
+sed 's|<head>|<head><base href="/">|' "$game/dist-solo/index.html" >dist/assets/play/index.html
+mkdir -p dist/assets/guide/terrain
+cp "$game"/guide/*.webp dist/assets/guide/
+cp "$game"/guide/terrain/*.png dist/assets/guide/terrain/
+cp .blood-web/LICENSE dist/assets/blood-web-LICENSE.txt
+./target/site-build
+if [[ -d "$site/dist" ]]; then mv "$site/dist" "$work/previous"; fi
+mv dist "$site/dist"
+cp target/build-manifest.json "$site/target/"

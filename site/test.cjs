@@ -1,0 +1,44 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const read = file => readFileSync(path.join(__dirname, file));
+const asset = file => read('dist/assets/' + file);
+const manifest = JSON.parse(read('target/build-manifest.json'));
+const home = asset('index.html').toString();
+
+test('both landing routes serve the Blood-rendered guide before hydration', () => {
+  assert.equal(asset('guide/index.html').toString(), home);
+  assert.match(home, /data-bw-island="guide"/);
+  assert.match(home, /data-bw-mode="resume"|data-b="\d+"/);
+  assert.match(home, /\/play\/\?map=orchard&amp;campaign=hq/);
+  for (const map of ['orchard', 'axle', 'siversk', 'laurelgate']) {
+    assert.ok(home.includes('href="/play/?map=' + map + '"'));
+    assert.ok(asset('guide/' + map + '.webp').length > 0);
+  }
+  assert.ok(home.includes(manifest.assets['page.wasm']));
+  assert.doesNotMatch(home, /guide\.js|\/runtime\/|atlas\.|\.glb/);
+  assert.ok(asset('guide/terrain/index.html').toString().includes(manifest.assets['atlas.wasm']));
+  assert.doesNotMatch(asset('404.html').toString(), /<script/);
+});
+
+test('all fingerprinted resources exist and all three Blood modules load', () => {
+  for (const file of Object.values(manifest.assets)) assert.ok(asset(file).length > 0, file);
+  for (const file of ['page.wasm','atlas.wasm']) {
+    const module = new WebAssembly.Module(asset(manifest.assets[file]));
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    assert.equal(typeof new WebAssembly.Instance(module).exports.bw_open, 'function');
+  }
+  const server = new WebAssembly.Module(read('dist/worker/server.wasm'));
+  assert.equal(typeof new WebAssembly.Instance(server).exports.bw_http_handle, 'function');
+});
+
+test('game and campaign continue on the same origin with root-relative assets', () => {
+  const play = asset('play/index.html').toString();
+  assert.ok(play.includes('<base href="/">'));
+  const runtime = play.match(/src="\.\/(runtime\/app-[\w-]+\.js)"/)[1];
+  assert.ok(asset(runtime).length > 0);
+  assert.match(asset('_headers').toString(), /noindex, nofollow/);
+  const routes = JSON.parse(read('wrangler.jsonc')).assets.run_worker_first;
+  assert.deepEqual(routes, ['/', '/play/', '/guide/', '/guide/terrain/']);
+});

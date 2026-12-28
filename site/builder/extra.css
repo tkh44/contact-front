@@ -1,0 +1,11 @@
+.intro [aria-live] { display:flex; gap: .75rem; flex-wrap:wrap; align-items:stretch }
+#campaign {
+  display:flex; align-items:center; justify-content:center;
+  padding: .8rem 1.35rem; border:1px solid var(--gold); color:var(--gold);
+  font:700 1.35rem/1.1 var(--display); text-transform:uppercase;
+  letter-spacing:.025em; border-radius:.125rem; background:var(--ink);
+}
+#campaign:hover { background:var(--gold); color:var(--coal) }
+@media(max-width: 30rem) {
+  #campaign, #play { font-size:1.12rem; padding-inline:.75rem; min-block-size:3rem; gap:.5rem }
+}

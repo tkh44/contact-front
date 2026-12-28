@@ -73,7 +73,8 @@ The local server includes a WebSocket lobby. Two players can connect to the same
 | --- | --- | --- |
 | Play offline | `npm run build:offline` | Open `playtest/index.html` directly and keep the folder together. |
 | Build static assets | `npm run build:dist` | Writes the standard distribution to `dist/`. |
-| Build single-player | `npm run build:solo` | Writes the public site to `dist-solo/`. |
+| Build single-player | `npm run build:solo` | Writes the standalone game and fallback guide to `dist-solo/`. |
+| Build the Blood website | `npm run build:site` | Renders the homepage, mission guide, terrain viewer and Worker with the game at `/play/`. |
 | Build multiplayer | `npm run cf:build` | Builds the Cloudflare Worker and static assets without publishing. |
 | Preview single-player | `npm run preview:solo` | Runs the local Workers preview. Stop it before rebuilding. |
 
@@ -102,9 +103,9 @@ NODE_PATH="$test_dir/node_modules" npm run test:controller
 
 ### Publish the solo release
 
-The [single-player Worker](solo/wrangler.jsonc) runs its own build. Sign in with `npx wrangler login` if needed, then run `npm run check:solo` for a dry run. To publish the reviewed build, run `npm run deploy:solo`. The separate `npm run cf:deploy` command targets multiplayer.
+Follow the [Blood website setup](site/README.md) for Blood, Thermite and Cloudflare authentication. Run `npm run check:solo` for a dry run. To publish the reviewed site, run `npm run deploy:solo`. The separate `npm run cf:deploy` command targets multiplayer.
 
-Check the URL printed by Wrangler. Start a guided battle, issue a smoke order and test replay playback. Verify that `/ws` returns 404 and the homepage returns the `X-Robots-Tag` header. The site is public. Its noindex directive asks search engines to skip it, and anyone with the link can play.
+Check the [public site](https://contact-front-solo.tkh.workers.dev/). Start a guided battle, issue a smoke order and test replay playback. Verify that `/ws` returns 404 and the homepage returns the `X-Robots-Tag` header. The site is public. Its noindex directive asks search engines to skip it, and anyone with the link can play.
 
 ## Architecture
 
