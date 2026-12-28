@@ -461,3 +461,49 @@ test('Recon-fire white-flash regression: all CombatVfxBank shaders include tone-
     'PBR battle loop must keep composer unified and toggle bloomPass.enabled instead of switching pipelines mid-burst'
   );
 });
+
+test('armor deflection uses world height and normal yaw and never emits a ground strike', t => {
+  const { BattleRenderer } = require('./battleRenderer.js');
+  const bank = new CombatVfxBank(new THREE.Group(),new THREE.Group(),new THREE.Scene(),{
+    getSurfaceY:()=>22, getTerrainKind:()=> 'field', isWaterSafe:()=>false
+  });
+  t.after(()=>bank.dispose());
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    _consumedEvents:new WeakSet(), _combatVfx:bank, _simCraterRecords:new Map(),
+    _triggerBlastLight(){}, _atmosphere:{recordImpact(x,z,scale,opts){
+      assert.equal(opts.shell,true,'secondary AP flash must skip scorch and ground debris');
+    }}
+  });
+  const hit={type:'RICOCHET',x:12,z:17,y:23.5,normalYaw:0,yaw:Math.PI,source:'autocannon'};
+  renderer.consumeEvents([hit,hit]);
+  assert.equal(bank._flashes.count,1);
+  assert.equal(bank._flashes.aPosSize[1],23.5);
+  assert.equal(bank._tracers.sy[0],23.5);
+  assert.equal(bank._tracers.caliber[0],30);
+  assert.ok(bank._tracers.ez[0]>hit.z,'deflection must leave the struck face');
+  for(let i=0; i<bank._sparks.count; i++) {
+    assert.equal(bank._sparks.aPos[i*3+1],23.5);
+    if (i<26) assert.ok(bank._sparks.aVel[i*3+2]>0);
+  }
+  bank._stepTracers(1,()=>assert.fail('deflection reported a ground strike'));
+  assert.equal(bank._tracers.count,0);
+  assert.equal(bank._flashes.count,1);
+  renderer.consumeEvents([{type:'EXPLOSION',kind:'tank_ap',x:12,z:17,y:23.5,radius:3}]);
+  assert.equal(renderer._simCraterRecords.size,0);
+});
+
+test('fallback ricochet spray follows the plate normal at the event height', t => {
+  const { BattleRenderer } = require('./battleRenderer.js');
+  const spark=new THREE.BoxGeometry();
+  const renderer = Object.assign(Object.create(BattleRenderer.prototype), {
+    _consumedEvents:new WeakSet(), _tmpA:new THREE.Vector3(), _vfxGeos:{spark},
+    vfxGroup:new THREE.Group(), vfxItems:[], _enforceVfxBudget(){}, _spawnContrailPuff(){}
+  });
+  t.after(()=>{spark.dispose(); for (const item of renderer.vfxItems) item.mat.dispose();});
+  renderer.consumeEvents([{type:'RICOCHET',x:4,z:11,y:0,normalYaw:Math.PI/2}]);
+  assert.equal(renderer.vfxItems.length,26);
+  for (const item of renderer.vfxItems) {
+    assert.equal(item.mesh.position.y,0);
+    assert.ok(item.vel.x>0);
+  }
+});

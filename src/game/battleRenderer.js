@@ -6628,7 +6628,7 @@ export class BattleRenderer {
     }
     this._enforceVfxBudget(860);
     const baseY = getSurfaceY(x, z);
-    const pos = new THREE.Vector3(x, baseY + yOffset, z);
+    const pos = new THREE.Vector3(x, Number.isFinite(opts.y) ? opts.y : baseY + yOffset, z);
 
     // Metallic flash + 26 upward-deflecting HDR sparks + spinning ricochet tracer bolt
     for (let i = 0; i < 26; i++) {
@@ -6641,9 +6641,9 @@ export class BattleRenderer {
       });
       const sp = new THREE.Mesh(this._vfxGeos.spark, mat);
       sp.position.copy(pos);
-      const ang = Math.random() * Math.PI * 2;
+      const ang = Number.isFinite(opts.yaw) ? opts.yaw + (Math.random() - .5) * 1.45 : Math.random() * Math.PI * 2;
       const spd = 7 + Math.random() * 16;
-      const vel = new THREE.Vector3(Math.cos(ang) * spd, 6 + Math.random() * 14, Math.sin(ang) * spd);
+      const vel = new THREE.Vector3(Math.sin(ang) * spd, 6 + Math.random() * 14, Math.cos(ang) * spd);
       sp.lookAt(this._tmpA.copy(pos).add(vel));
       this.vfxGroup.add(sp);
       this.vfxItems.push({ kind: 'spark', mesh: sp, mat, sharedGeo: true, baseY, vel, age: 0, maxAge: 0.55 + Math.random() * 0.45 });
@@ -6676,7 +6676,7 @@ export class BattleRenderer {
           const rad = ev.radius || ev.scale || 9;
           // Only simulated ground strikes leave a crater. An event may be
           // delivered before the state, or be a hit on a roof or bridge.
-          const shell = ['mortar_he','tank_he','gun_he','gun_ap','thermobaric'].includes(ev.kind);
+          const shell = ['mortar_he','tank_he','tank_ap','gun_he','gun_ap','thermobaric'].includes(ev.kind);
           this.spawnExplosion(x, z, clamp(rad / 9.5, 0.65, 1.85), { y: ev.y, shell });
           break;
         }
@@ -6696,7 +6696,8 @@ export class BattleRenderer {
             ...(this._buildingRecords?.get(ev.buildingId)?.concrete ? {concrete:true} : {}) });
           break;
         case 'RICOCHET':
-          this.spawnRicochet(x, z, 1.4, { y: ev.y, yaw: ev.yaw, faction: ev.faction, caliberMm: ev.caliberMm });
+          this.spawnRicochet(x, z, 1.4, { y:ev.y, yaw:ev.normalYaw ?? ev.yaw, faction:ev.faction,
+            caliberMm:ev.caliberMm ?? (ev.source==='autocannon' ? 30 : undefined) });
           break;
         case 'GRENADE_THROW': {
           const shooter = this._unitRecords.get(ev.unitId);
