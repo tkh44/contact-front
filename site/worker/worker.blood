@@ -1,0 +1,28 @@
+namespace front_worker
+
+pub fn route(request: web.WorkerReq) -> web.WorkerAction {
+    // Preserve existing game bookmarks, including repeated and encoded options.
+    // The new homepage and every other path use the static asset binding.
+    if request.path == "/" && !request.query.is_empty() {
+        return web.WorkerAction.redirect(307, "/play/?${request.query}")
+    }
+
+    // Keep the game's per-file cache policy from _headers. Only fingerprinted
+    // models and bundles are immutable, not everything under /assets/.
+    web.WorkerAction.Asset {
+        headers: [
+            web.Header.new("X-Content-Type-Options", "nosniff"),
+            web.Header.new("Referrer-Policy", "strict-origin-when-cross-origin"),
+        ]
+        cache_immutable_if_v: false
+        noindex: true
+    }
+}
+
+/// Single-step blood-web request. The host retries with a larger output slice
+/// when a long query makes the redirect exceed the original buffer.
+@export("bw_http_handle")
+pub fn root(input: [u8], mut out: [u8]) -> u32 {
+    let request = web.WorkerReq.parse(std.text.from_utf8_lossy(input))
+    route(request).write_into(mut out)
+}
