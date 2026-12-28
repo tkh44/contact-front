@@ -5092,7 +5092,14 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
   }
 }
 
-function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind, attacker = null) {
+// Snapshot before a carrier can eject its passengers. The next shell can
+// hit dismounts, but their position after ejection did not exist at impact.
+function exposedAtImpact(state) {
+  return state.mortarVersion>=2 ? state.units.filter(u=>!u.carrierId) : state.units;
+}
+
+function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind,
+    attacker = null, exposed = exposedAtImpact(state)) {
   const y = getElevationAt(x, z,state);
   state.factions[faction].stats.explosionsCaused += 1;
 
@@ -5125,7 +5132,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
   }
 
   // Resolve each squad once, even when evacuation moves it into the blast.
-  for (const u of state.units) {
+  for (const u of exposed) {
     if (!u.alive || u.carrierId) continue;
     const hit=u.garrisonBuildingId && garrisons.get(u.garrisonBuildingId);
     if (hit?.b.state==='rubbled') {
@@ -5201,6 +5208,14 @@ function friendlyInLaunchLane(state,unit,target) {
     segmentCircleDistSq(unit.x,unit.z,target.x,target.z,u.x,u.z)<2.1**2);
 }
 
+// A team planting a charge is below the victim's guns, not invisible to
+// other vehicles. Older commands granted the same blind spot to every hull.
+function underOwnGuns(state,unit,target,distance) {
+  return unit.isVehicle && target?.assaultTicks &&
+    (!(state.mortarVersion>=2) || target.waypoints[0]?.vehicleId===unit.id) &&
+    (distance ?? dist2D(unit.x,unit.z,target.x,target.z))<=6;
+}
+
 function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
   const enemyFaction = unit.faction === 'orelia' ? 'severia' : 'orelia';
   const isSpotted = (foe) => (unit.faction === 'orelia' ? foe.spottedByOrelia : foe.spottedBySeveria);
@@ -5227,7 +5242,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
 
     // Save the last disposable rocket for a deliberate Fire order or
     // close defence. Ordinary area fire never spends one.
-    if (unit.isVehicle && foe.assaultTicks && d<=6) continue;
+    if (underOwnGuns(state,unit,foe,d)) continue;
     if (foe.isVehicle && !foe.isConvoy && unit.rockets===1 && d>55 && impactedArc(foe,unit.x,unit.z)==='front') continue;
 
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
@@ -5420,7 +5435,10 @@ function impactPiece(state, p) {
     spawnSmokeCloud(state, p.faction, p.aimX, p.aimZ, p.radius, 24);
     return;
   }
-  if (p.kind === 'gun') {
+  const exposed=exposedAtImpact(state);
+  // HE is already evaluated against the hull by blastEffect. Applying the
+  // gun's penetration damage as well can make a ground shot deadlier than AP.
+  if (p.kind === 'gun' && (p.armorPiercing || !(state.mortarVersion>=2))) {
     // A fired shell cannot follow a dodging vehicle or identify its side.
     // Resolve the closest hull in the impact footprint including allies.
     let struck;
@@ -5438,7 +5456,7 @@ function impactPiece(state, p) {
   }
   triggerAreaExplosion(state, p.faction, p.aimX, p.aimZ, p.radius,
     def.mainDamage * (p.armorPiercing ? .25 : 1), def.suppressionPower, def.caliberMm,
-    p.kind === 'mortar' ? 'mortar_he' : p.armorPiercing ? 'gun_ap' : 'gun_he', attacker);
+    p.kind === 'mortar' ? 'mortar_he' : p.armorPiercing ? 'gun_ap' : 'gun_he', attacker, exposed);
 }
 
 // Only an uncommitted rifleman can defend the crew. He never changes
@@ -5636,7 +5654,7 @@ function updateUnitCombat(state, unit) {
   const previous = unit.autoTargetId;
   unit.autoTargetId = target?.id || null;
 
-  if (unit.isVehicle && target?.assaultTicks && dist2D(unit.x,unit.z,target.x,target.z)<=6) return;
+  if (underOwnGuns(state,unit,target)) return;
   if (!target) {
     // Return turret gently toward hull forward when out of combat
     if (unit.isVehicle) {
