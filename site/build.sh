@@ -44,7 +44,7 @@ cp .blood-web/js/blood-worker.min.js dist/worker/blood-worker.js
 cp "$site/worker-entry.js" dist/worker/index.js
 # Only the game uses esbuild. Keep game assets rooted at the existing origin.
 npm --prefix "$game" run build:solo
-for path in assets runtime src THREE-LICENSE.txt map-room _headers; do
+for path in assets runtime src THREE-LICENSE.txt map-room campaign-endings _headers; do
   if [[ -e "$game/dist-solo/$path" ]]; then cp -r "$game/dist-solo/$path" dist/assets/; fi
 done
 sed 's|<head>|<head><base href="/">|' "$game/dist-solo/index.html" >dist/assets/play/index.html
@@ -58,6 +58,7 @@ for section in overview studio3d gallery textures maps engine; do
 done
 mkdir -p dist/assets/studio/{clips,images}
 cp "$game"/docs/images/{field-teams,map-room,regional-atlas}.jpg dist/assets/studio/images/
+cp "$game"/docs/images/campaign-endings.webp dist/assets/studio/images/
 cp "$game"/docs/images/battles/{axle-church,axle-escort,siversk-column,siversk-deployment,siversk-crossing,laurel-gristmill,orchard-patrol}.webp dist/assets/studio/images/
 cp "$game"/docs/media/clips/{01_map_siversk_flyover,02_cc_deploy_los,03_boarding_mechanized,04_sculpted_squad_cover,05_living_battle_combat,06_studio_showcase}.mp4 dist/assets/studio/clips/
 cp .blood-web/LICENSE dist/assets/blood-web-LICENSE.txt

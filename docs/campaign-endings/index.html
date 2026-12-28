@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#161a19">
+  <title>Where the battle ends · Contact Front</title>
+  <meta name="description" content="The three verified Contact Front recordings judged by the shipped campaign objectives. Scrub each battle to see when the campaign goal was met, or why it never was.">
+  <link rel="icon" href="/src/game/wordmark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/game/type.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: oklch(19% .012 175);
+      --panel: oklch(23% .015 175);
+      --line: oklch(39% .015 167);
+      --paper: oklch(96% .019 88);
+      --muted: oklch(79% .018 138);
+      --gold: oklch(85% .147 86);
+      --red: oklch(76% .14 30);
+      --teal: oklch(88% .085 173);
+      --gap: clamp(.8rem, 1.6vw, 1.5rem);
+      --edge: clamp(1rem, 4.6vw, 4.5rem);
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--ink); }
+    body {
+      margin: auto;
+      max-inline-size: 72rem;
+      padding-inline: var(--edge);
+      padding-block: 0 3rem;
+      background: var(--ink);
+      color: var(--paper);
+      font: 400 1rem/1.5 var(--ui);
+    }
+    header, .row, .legend, .axis { display: flex; align-items: center; }
+    header { gap: 1rem; flex-wrap: wrap; padding-block: 1rem; border-block-end: 1px solid var(--line); }
+    header img { inline-size: 5.75rem; display: block; }
+    .studio-return { display: inline-flex; align-items: center; gap: .55rem; min-block-size: 2.75rem; font: 600 1rem/1 var(--ui); }
+    .studio-return img { inline-size: auto; block-size: 1.15rem; }
+    header .studio-return { gap: .55rem; }
+    .studio-return::after { content: ''; position: relative; padding-inline-start: .55rem; border-inline-start: 1px solid var(--line); }
+    a { color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px; touch-action: manipulation; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+    h1, h2, p { margin: 0; }
+    .kicker { font: 500 .76rem/1.35 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--gold); }
+    .intro { padding-block: clamp(1.6rem, 4vw, 3rem) clamp(1.2rem, 2.4vw, 1.9rem); max-inline-size: 62rem; }
+    h1 { font: 700 clamp(2.6rem, 7.2vw, 5.4rem)/.98 var(--display); text-transform: uppercase; margin-block: .35rem .8rem; text-wrap: balance; }
+    .lede { font-size: clamp(1.05rem, 1.8vw, 1.24rem); color: var(--muted); max-inline-size: 58ch; text-wrap: pretty; }
+    .study { display: grid; gap: var(--gap); }
+    .cases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+    button {
+      cursor: pointer;
+      color: inherit;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      font: 600 .95rem/1.25 var(--ui);
+      min-block-size: 2.75rem;
+      padding: .6rem .8rem;
+      border-radius: 0;
+    }
+    button:active { filter: brightness(.86); }
+    button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: color-mix(in oklch, var(--gold) 9%, var(--panel)); }
+    .case { display: grid; gap: .2rem; text-align: start; align-content: center; }
+    .case b { font: 600 1.06rem/1.15 var(--display); letter-spacing: .02em; text-transform: uppercase; }
+    .case small { font: 500 .7rem/1.35 var(--mono); letter-spacing: .01em; color: var(--muted); }
+    .case[aria-pressed="true"] small { color: var(--paper); }
+    .panel { border: 1px solid var(--line); background: var(--panel); padding: clamp(.9rem, 2.4vw, 1.7rem); display: grid; gap: clamp(.8rem, 2vw, 1.15rem); }
+    .head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; flex-wrap: wrap; }
+    .head h2 { font: 700 clamp(1.7rem, 3.6vw, 2.6rem)/1 var(--display); text-transform: uppercase; margin-block: .2rem .3rem; }
+    .hm, #rule { color: var(--muted); max-inline-size: 52ch; }
+    .verdict { display: grid; gap: .15rem; text-align: end; padding-inline-start: 1rem; border-inline-start: 1px solid var(--line); }
+    .verdict b { font: 700 clamp(1.2rem, 2.3vw, 1.6rem)/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+    .verdict b.met { color: var(--gold); }
+    .verdict b.never { color: var(--paper); }
+    .verdict small { font: 500 .72rem/1.35 var(--mono); color: var(--muted); }
+    figure { margin: 0; display: grid; gap: .45rem; }
+    #chart { display: block; inline-size: 100%; block-size: clamp(3.4rem, 7vw, 4.6rem); overflow: visible; }
+    #chart .grid { stroke: color-mix(in oklch, var(--paper) 14%, transparent); stroke-width: 1; stroke-dasharray: 2 4; }
+    #chart .track { fill: oklch(30% .012 175); stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    #chart .held { fill: var(--gold); }
+    #chart .goal { stroke: var(--paper); stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+    #chart .goal-mark { fill: var(--paper); }
+    #chart .playhead { stroke: var(--teal); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+    .axis { justify-content: space-between; font: 500 .72rem/1.3 var(--mono); color: var(--muted); }
+    .legend { gap: .4rem 1rem; flex-wrap: wrap; font: 500 .72rem/1.4 var(--mono); color: var(--muted); }
+    .legend span { display: inline-flex; align-items: center; gap: .38rem; }
+    .sw { display: inline-block; inline-size: .85rem; block-size: .6rem; flex: none; }
+    .sw.held { background: var(--gold); }
+    .sw.goal { background: var(--paper); inline-size: .55rem; block-size: .55rem; rotate: 45deg; }
+    .sw.play { background: var(--teal); inline-size: .2rem; block-size: .85rem; }
+    .scrub { display: grid; gap: .55rem; }
+    input[type="range"] { inline-size: 100%; accent-color: var(--gold); min-block-size: 2.75rem; margin: 0; cursor: pointer; }
+    .row { justify-content: space-between; gap: var(--gap); flex-wrap: wrap; }
+    .jumps { display: flex; gap: .45rem; flex-wrap: wrap; }
+    .jumps button { font: 600 .8rem/1 var(--ui); min-block-size: 2.75rem; padding: .55rem .85rem; }
+    .jumps button[disabled] { opacity: .42; cursor: not-allowed; }
+    output { font: 500 .82rem/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .live { border-block-start: 1px solid var(--line); padding-block-start: .85rem; display: grid; gap: .4rem; }
+    .live .row { justify-content: space-between; gap: .75rem; }
+    #timer-text { font: 500 .8rem/1.3 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .meter { block-size: .55rem; background: oklch(30% .012 175); border: 1px solid var(--line); }
+    #meter-fill { block-size: 100%; inline-size: 0; background: var(--gold); transition: inline-size .08s linear; }
+    #status { font-size: 1.02rem; color: var(--paper); text-wrap: pretty; min-block-size: 3.1em; }
+    .recorded, .endflags, .holds { font: 500 .78rem/1.5 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .method { margin-block-start: clamp(2rem, 4vw, 3.2rem); border-block-start: 1px solid var(--line); padding-block-start: 1.3rem; display: grid; gap: .9rem; max-inline-size: 64rem; }
+    .method h2 { font: 700 clamp(1.5rem, 3vw, 2.1rem)/1.05 var(--display); text-transform: uppercase; }
+    .method p { color: var(--muted); max-inline-size: 72ch; text-wrap: pretty; }
+    .method strong { color: var(--paper); font-weight: 600; }
+    footer { margin-block-start: 2.4rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); font: 500 .76rem/1.5 var(--mono); color: var(--muted); display: flex; gap: .5rem 1.2rem; flex-wrap: wrap; }
+    footer a { color: var(--gold); }
+    noscript { display: block; border: 1px solid var(--line); background: var(--panel); padding: 1rem; }
+    noscript table { border-collapse: collapse; inline-size: 100%; margin-block-start: .6rem; font-size: .88rem; }
+    noscript th, noscript td { text-align: start; padding: .35rem .5rem; border-block-end: 1px solid var(--line); }
+    @media (hover: hover) and (pointer: fine) {
+      a:hover { color: var(--gold); }
+      button:hover:not([disabled]) { border-color: var(--gold); }
+    }
+    @media (width < 60rem) {
+      .cases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (width < 38rem) {
+      .verdict { text-align: start; border-inline-start: 0; padding-inline-start: 0; }
+      .head { display: grid; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <a class="studio-return" href="/studio/"><img src="/src/game/wordmark.svg" alt="Contact Front"><span>Studio</span></a>
+  <span class="kicker">Campaign study</span>
+</header>
+<main>
+  <section class="intro">
+    <p class="kicker">Contact Front · Campaign endings</p>
+    <h1>Where the battle ends</h1>
+    <p class="lede">All three verified recordings stopped the same way: Severia’s tickets reached zero. The shipped campaign ends a battle differently — on a goal you can see on the map. Replay each recording tick by tick to see which campaign goal it had already met, and which one it never would.</p>
+  </section>
+
+  <section class="study" aria-label="Recorded battles against the shipped campaign objectives">
+    <div class="cases" role="group" aria-label="Choose a recorded battle">
+      <button type="button" class="case" data-case="orchard" aria-pressed="true"><b>Orchard Vale</b><small>Junction · 20 s</small></button>
+      <button type="button" class="case" data-case="siversk-two" aria-pressed="false"><b>Siversk · two trucks</b><small>Span + Bridgehead · 25 s</small></button>
+      <button type="button" class="case" data-case="siversk-one" aria-pressed="false"><b>Siversk · one truck</b><small>Trestle + Silo · 25 s</small></button>
+      <button type="button" class="case" data-case="laurelgate" aria-pressed="false"><b>Laurel Gate</b><small>Gate + Citadel · 45 s</small></button>
+    </div>
+
+    <article class="panel">
+      <div class="head">
+        <div>
+          <span class="kicker" id="mission"></span>
+          <h2 id="title"></h2>
+          <p id="rule"></p>
+        </div>
+        <div class="verdict">
+          <b id="verdict"></b>
+          <small id="verdict-detail"></small>
+        </div>
+      </div>
+
+      <figure>
+        <svg id="chart" viewBox="0 0 1000 76" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="axis" aria-hidden="true"><span>0:00</span><span id="axis-end"></span></div>
+        <div class="legend" aria-hidden="true">
+          <span><i class="sw held"></i>Goal held</span>
+          <span><i class="sw goal"></i>Campaign goal reached</span>
+          <span><i class="sw play"></i>Playhead</span>
+        </div>
+      </figure>
+
+      <div class="scrub">
+        <input id="time" type="range" min="0" max="9464" step="1" value="9464" aria-label="Battle time">
+        <div class="row">
+          <div class="jumps">
+            <button type="button" data-jump="start">Start</button>
+            <button type="button" data-jump="goal">At goal</button>
+            <button type="button" data-jump="end">Recorded end</button>
+          </div>
+          <output id="clock" for="time"></output>
+        </div>
+      </div>
+
+      <div class="live">
+        <div class="row">
+          <span class="kicker">Campaign hold timer</span>
+          <span id="timer-text"></span>
+        </div>
+        <div class="meter" aria-hidden="true"><div id="meter-fill"></div></div>
+        <p id="status" role="status"></p>
+      </div>
+
+      <p class="holds" id="holds" hidden></p>
+      <p class="recorded" id="recorded"></p>
+      <p class="endflags" id="endflags"></p>
+    </article>
+
+    <noscript>
+      <p><strong>Script needed for the timeline.</strong> The measured results:</p>
+      <table>
+        <thead><tr><th>Recording</th><th>Campaign goal</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>Orchard Vale 0xA86B56CE</td><td>Hold the Junction 20 s</td><td>Met at 3:14.37</td></tr>
+          <tr><td>Siversk 0xED0B9D9C · two trucks</td><td>Hold Steel Span + North Bridgehead 25 s</td><td>Never met · best hold 17.0 s</td></tr>
+          <tr><td>Siversk 0xED0B9D9C · one truck</td><td>Hold Rail Trestle + Grain Silo 25 s</td><td>Met at 2:03.23</td></tr>
+          <tr><td>Laurel Gate 0x10C9325C</td><td>Hold Gate Arch + Citadel 45 s</td><td>Never met · the Arch stayed Severian</td></tr>
+        </tbody>
+      </table>
+    </noscript>
+  </section>
+
+  <section class="method">
+    <h2>How this was measured</h2>
+    <p>Each recording was replayed from tick 0 on the shipped build (main at <strong>6aba674</strong>) with the game’s playback routine. All three reproduce their recorded final hashes under ruleset 3: <strong>0xA86B56CE</strong> (Orchard Vale, 5:15.47), <strong>0xED0B9D9C</strong> (Siversk, 7:23.17) and <strong>0x10C9325C</strong> (Laurel Gate, 10:48.03).</p>
+    <p>At every tick each required flag was tested the way the campaign tests it: Orelia owns it, at least one Orelian team counts as controlling it on the ground (the same control test used for the capture rings), and no Severian team does. The hold timer runs only while every required flag passes that test, and the battle ends on the tick the timer reaches its total.</p>
+    <p>The other two campaign missions do not follow a ticket clock either. Broken Axle ends when two trucks unload — or when the last one unloads after two are lost — and the return to Laurel Gate asks the player to defend the Gate for 90 seconds after the counterattack makes contact. Neither recording covers those missions.</p>
+    <p>The recordings are single-mission battles launched with their own forces of 11 to 13 teams. A campaign fields a carried roster capped at 6, 9, 12, 14 and 14 teams, and campaign battles never end on ticket exhaustion — which is why these recordings ended there. This study is what the shipped campaign rule makes of the recorded minutes, not a forecast of campaign difficulty. Each map has one recording.</p>
+  </section>
+
+  <footer>
+    <span>Recordings and hashes from Studio 274</span>
+    <a href="/studio/">← Back to Studio</a>
+  </footer>
+</main>
+
+<script>
+(() => {
+  const HZ = 30;
+  const cases = [
+    {
+      id: 'orchard',
+      mission: 'Mission 01 · First light',
+      title: 'Orchard Vale',
+      rule: 'Hold the Junction for 20 s.',
+      sites: ['Junction'],
+      seconds: 20,
+      finalTick: 9464,
+      runs: [[5232, 9464]],
+      completionTick: 5831,
+      maxSeconds: 141.1,
+      recorded: 'Recorded end 5:15.47 · 0xA86B56CE · Severia tickets 0 (21.8 – 0) · flags 35 – 0',
+      endFlags: 'At the recorded end: Junction and Depot were Orelian and occupied; Orchard was neutral.',
+      note: ''
+    },
+    {
+      id: 'siversk-two',
+      mission: 'Mission 03 · Across the river, two fuel trucks delivered',
+      title: 'Siversk · Steel Span',
+      rule: 'Hold Central Steel Span and North Bridgehead for 25 s.',
+      sites: ['Central Steel Span', 'North Bridgehead'],
+      seconds: 25,
+      finalTick: 13295,
+      runs: [[12290, 12800], [13023, 13295]],
+      completionTick: null,
+      maxSeconds: 17.03,
+      recorded: 'Recorded end 7:23.17 · 0xED0B9D9C · Severia tickets 0 (491.5 – 0) · flags 110 – 20',
+      endFlags: 'At the recorded end: both flags were Orelian and occupied; Town Square Flats stayed Severian.',
+      note: ''
+    },
+    {
+      id: 'siversk-one',
+      mission: 'Mission 03 · Across the river, one fuel truck delivered',
+      title: 'Siversk · Trestle and Silo',
+      rule: 'Hold Ruined Rail Trestle and Riverside Grain Silo for 25 s.',
+      sites: ['Ruined Rail Trestle', 'Riverside Grain Silo'],
+      seconds: 25,
+      finalTick: 13295,
+      runs: [[2948, 4876], [5266, 8992]],
+      completionTick: 3697,
+      maxSeconds: 124.23,
+      recorded: 'Recorded end 7:23.17 · 0xED0B9D9C · Severia tickets 0 (491.5 – 0) · flags 110 – 20',
+      endFlags: 'At the recorded end: both flags were still Orelian-owned, but no team remained in their rings.',
+      note: ''
+    },
+    {
+      id: 'laurelgate',
+      mission: 'Mission 04 · Break the line',
+      title: 'Laurel Gate',
+      rule: 'Hold Laurel Gate Arch and Sugarlands Citadel for 45 s.',
+      sites: ['Laurel Gate Arch', 'Sugarlands Citadel'],
+      seconds: 45,
+      finalTick: 19441,
+      runs: [],
+      completionTick: null,
+      maxSeconds: 0,
+      recorded: 'Recorded end 10:48.03 · 0x10C9325C · Severia tickets 0 (93.7 – 0) · flags 70 – 50',
+      endFlags: 'At the recorded end: Bridgehead, Overlook and Citadel were Orelian; the Gate Arch and East Shoulder stayed Severian. The Arch belonged to Severia on every tick of the recording; the Citadel only fell to Orelia at 7:27.',
+      note: ''
+    }
+  ];
+
+  const $ = id => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const chart = $('chart'), slider = $('time');
+  let current = cases[0], tick = cases[0].finalTick;
+
+  function fmt(t) {
+    const centis = Math.round(t / HZ * 100);
+    const whole = Math.floor(centis / 100), cs = centis % 100;
+    const mins = Math.floor(whole / 60), secs = whole % 60;
+    return mins + ':' + String(secs).padStart(2, '0') + '.' + String(cs).padStart(2, '0');
+  }
+  function span(ticks) {
+    const total = Math.round(ticks / HZ * 10) / 10;
+    if (total >= 60) {
+      const m = Math.floor(total / 60), s = Math.round((total - m * 60) * 10) / 10;
+      return m + ' min ' + s.toFixed(1) + ' s';
+    }
+    return total.toFixed(1) + ' s';
+  }
+  function svg(tag, attrs) {
+    const el = document.createElementNS(NS, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    chart.append(el);
+    return el;
+  }
+
+  function heldRunAt(t) {
+    for (const run of current.runs) if (t >= run[0] && t <= run[1]) return run;
+    return null;
+  }
+
+  function drawChart() {
+    chart.replaceChildren();
+    const W = 1000, total = current.finalTick;
+    for (let s = 60; s * HZ < total; s += 60) {
+      const x = (s * HZ) / total * W;
+      svg('line', { x1: x, y1: 18, x2: x, y2: 62, class: 'grid', 'vector-effect': 'non-scaling-stroke' });
+    }
+    svg('rect', { x: 0, y: 24, width: W, height: 28, class: 'track' });
+    for (const [a, b] of current.runs) {
+      const xa = a / total * W, xb = (b + 1) / total * W;
+      svg('rect', { x: xa, y: 24, width: Math.max(2, xb - xa), height: 28, class: 'held' });
+    }
+    if (current.completionTick != null) {
+      const x = current.completionTick / total * W;
+      svg('line', { x1: x, y1: 4, x2: x, y2: 70, class: 'goal', 'vector-effect': 'non-scaling-stroke' });
+      svg('path', { d: `M${x - 6} 9 L${x} 3 L${x + 6} 9 L${x} 15 Z`, class: 'goal-mark' });
+    }
+    const px = Math.min(W, Math.max(0, tick / total * W));
+    svg('line', { x1: px, y1: 2, x2: px, y2: 74, class: 'playhead', 'vector-effect': 'non-scaling-stroke' });
+  }
+
+  function render() {
+    const run = heldRunAt(tick);
+    const elapsed = run ? (tick - run[0] + 1) / HZ : 0;
+    const timer = Math.min(elapsed, current.seconds);
+    const metNow = current.completionTick != null && tick >= current.completionTick;
+    const goalMet = current.completionTick != null;
+
+    $('mission').textContent = current.mission;
+    $('title').textContent = current.title;
+    $('rule').textContent = current.rule;
+    $('axis-end').textContent = fmt(current.finalTick);
+
+    const verdict = $('verdict'), detail = $('verdict-detail');
+    verdict.classList.toggle('met', goalMet);
+    verdict.classList.toggle('never', !goalMet);
+    if (goalMet) {
+      verdict.textContent = 'Goal met · ' + fmt(current.completionTick);
+      detail.textContent = span(current.finalTick - current.completionTick) + ' before the recording stopped';
+    } else {
+      verdict.textContent = 'Never met';
+      detail.textContent = current.maxSeconds > 0
+        ? 'longest hold ' + current.maxSeconds.toFixed(1) + ' s of ' + current.seconds + ' s'
+        : 'the goal was never held';
+    }
+
+    slider.max = current.finalTick;
+    slider.value = tick;
+    $('clock').textContent = fmt(tick) + ' / ' + fmt(current.finalTick);
+
+    $('timer-text').textContent = run
+      ? timer.toFixed(1) + ' / ' + current.seconds + ' s held'
+      : '0 / ' + current.seconds + ' s held';
+    $('meter-fill').style.inlineSize = Math.min(100, timer / current.seconds * 100) + '%';
+
+    let status;
+    if (metNow) {
+      status = tick === current.completionTick
+        ? 'The campaign battle would end on this tick: ' + current.sites.join(' + ') + ' have been held for ' + current.seconds + ' s. The recording runs on to ' + fmt(current.finalTick) + ', ' + span(current.finalTick - tick) + ' later.'
+        : 'The campaign battle would already be over — the goal was reached at ' + fmt(current.completionTick) + '. The recording runs on to ' + fmt(current.finalTick) + ', ' + span(current.finalTick - current.completionTick) + ' later, and ends on tickets.';
+    } else if (run) {
+      status = 'Holding ' + current.sites.join(' + ') + ' at ' + fmt(tick) + ' — hold timer ' + timer.toFixed(1) + ' s of ' + current.seconds + ' s.';
+    } else if (!current.runs.length) {
+      status = 'Not held at ' + fmt(tick) + '. ' + current.sites.join(' + ') + ' are never all Orelian-owned, occupied and uncontested in this recording.';
+    } else if (tick === current.finalTick) {
+      status = 'The recording stops at ' + fmt(tick) + ' and the goal was never met. Longest continuous hold: '
+        + current.maxSeconds.toFixed(1) + ' s of ' + current.seconds + ' s.';
+    } else {
+      status = 'Not held at ' + fmt(tick) + ' — hold timer 0 of ' + current.seconds + ' s.';
+    }
+    $('status').textContent = status;
+
+    const holds = $('holds');
+    if (current.runs.length) {
+      holds.hidden = false;
+      holds.textContent = 'Goal held during: ' + current.runs.map(([a, b]) => fmt(a) + '–' + fmt(b)).join(' · ');
+    } else {
+      holds.hidden = true;
+      holds.textContent = '';
+    }
+    $('recorded').textContent = current.recorded;
+    $('endflags').textContent = current.endFlags;
+
+    const goalBtn = document.querySelector('[data-jump="goal"]');
+    goalBtn.disabled = current.completionTick == null;
+    if (current.completionTick != null) goalBtn.textContent = 'At goal ' + fmt(current.completionTick);
+
+    slider.setAttribute('aria-valuetext',
+      fmt(tick) + ', ' + (metNow ? 'campaign goal already met'
+        : run ? 'holding, ' + timer.toFixed(1) + ' of ' + current.seconds + ' seconds' : 'not held'));
+
+    drawChart();
+  }
+
+  function setTick(t) {
+    tick = Math.max(0, Math.min(current.finalTick, Math.round(t)));
+    render();
+  }
+
+  document.querySelectorAll('.case').forEach(button => {
+    button.addEventListener('click', () => {
+      current = cases.find(c => c.id === button.dataset.case);
+      document.querySelectorAll('.case').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+      tick = current.finalTick;
+      render();
+    });
+  });
+
+  slider.addEventListener('input', () => setTick(+slider.value));
+
+  document.querySelectorAll('[data-jump]').forEach(button => {
+    button.addEventListener('click', () => {
+      const to = button.dataset.jump;
+      if (to === 'start') setTick(0);
+      else if (to === 'goal' && current.completionTick != null) setTick(current.completionTick);
+      else if (to === 'end') setTick(current.finalTick);
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

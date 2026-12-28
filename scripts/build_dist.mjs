@@ -158,6 +158,7 @@ async function main() {
   copyDirRecursive(path.join(ROOT_DIR, 'guide'), path.join(DIST_DIR, 'guide'));
   copyDirRecursive(path.join(ROOT_DIR, 'assets', 'type'), path.join(DIST_DIR, 'assets', 'type'));
   copyDirRecursive(path.join(ROOT_DIR, 'docs', 'map-room'), path.join(DIST_DIR, 'map-room'));
+  copyDirRecursive(path.join(ROOT_DIR, 'docs', 'campaign-endings'), path.join(DIST_DIR, 'campaign-endings'));
   const previewCount = copyDirRecursive(
     path.join(ROOT_DIR, 'assets', 'previews'),
     path.join(DIST_DIR, 'assets', 'previews')
