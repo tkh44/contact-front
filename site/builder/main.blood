@@ -31,7 +31,7 @@ priv fn terrain(atlas: str, css: str, location: str) -> web.Document {
     let v = web.View.new<web.NoMsg>()
     v.main_el { v =>
         v.header { v =>
-            v.el("b") { v => v.text("Contact Front") }
+            v.a("/studio/") { v => v.el("b") { v => v.text("← Studio") } }
             v.a("/guide/") { v => v.text("Back to guide") }
         }
         v.h1 { v => v.text("Terrain sight") }
@@ -60,6 +60,7 @@ priv fn missing() -> web.Document {
     v.main_el { v =>
         v.h1 { v => v.text("Page not found") }
         v.a("/") { v => v.text("Return to Contact Front") }
+        v.p { v => v.a("/studio/") { v => v.text("Browse the Studio") } }
     }
     web.Document.from_view(move h, v)
 }
@@ -80,6 +81,8 @@ priv fn build_site() -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys
     let atlas_css = site.add_asset("terrain.css", "target/terrain.css")?
     let atlas_location = site.add_asset("terrain.js", "target/terrain.js")?
     site.add_page("/guide/terrain/", terrain(atlas, atlas_css, atlas_location))
+    let studio_css = site.add_asset("studio.css", "builder/studio.css")?
+    site.add_page("/studio/", studio(studio_css))
     site.add_page("/404.html", missing())
     site.add_raw("robots.txt", "User-agent: *\nDisallow: /\n")
     let report = site.build()?

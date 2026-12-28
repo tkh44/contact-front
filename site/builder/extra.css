@@ -5,7 +5,33 @@
   font:700 1.35rem/1.1 var(--display); text-transform:uppercase;
   letter-spacing:.025em; border-radius:.125rem; background:var(--ink);
 }
-#campaign:hover { background:var(--gold); color:var(--coal) }
+@media (hover:hover) and (pointer:fine) { #campaign:hover { background:var(--gold); color:var(--coal) } }
 @media(max-width: 30rem) {
   #campaign, #play { font-size:1.12rem; padding-inline:.75rem; min-block-size:3rem; gap:.5rem }
+}
+
+#studio { margin-inline-start:auto; color:var(--gold) }
+#terrain { margin-inline-start:var(--gap); color:var(--text) }
+.full-manual { display:inline-flex; align-items:center; min-block-size:2.75rem; color:var(--gold); font-weight:600 }
+dialog { max-block-size:calc(100dvh - 2rem); overflow:auto }
+dialog form { position:sticky; inset-block-start:0; background:var(--coal); z-index:1 }
+@media (width < 49rem) {
+  header { gap:.5rem; justify-content:space-between; flex-wrap:wrap; background:var(--ink); padding-inline:.55rem }
+  header :is(#studio,#terrain) { margin-inline:0 }
+  .utility { font-size:clamp(.67rem,2.9vw,.8rem); letter-spacing:.02em }
+  .utility svg { inline-size:1.3em }
+  main { padding-block: .75rem 1.2rem }
+  .intro { padding-block-start: clamp(8.5rem, 21svh,15rem); gap:.65rem }
+  h1 img { inline-size:clamp(11rem, 55vw, 16rem) }
+  .intro p { margin-block:.2rem }
+  #pin { inset-block-start:calc(3.5rem + clamp(4.25rem,10.5svh,7.5rem)) }
+  .scene img { inset-block-start:calc(3.5rem + clamp(4.25rem,10.5svh,7.5rem)) }
+  .selection h2 { margin-block-end:.6rem }
+  #missions a { min-block-size:5.4rem }
+  .intro [aria-live] { gap:.5rem }
+  .intro [aria-live] > a { flex:1 1 auto; justify-content:center }
+}
+@media (width < 25rem) {
+  .utility svg { display:none }
+  #campaign, #play { padding-inline:.6rem; font-size:clamp(.95rem, 4.6vw,1.1rem); letter-spacing:0 }
 }

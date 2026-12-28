@@ -1,8 +1,8 @@
 # Contact Front website
 
-[Homepage](https://contact-front-solo.tkh.workers.dev/) · [Terrain sight](https://contact-front-solo.tkh.workers.dev/guide/terrain/) · [Campaign HQ](https://contact-front-solo.tkh.workers.dev/play/?map=orchard&campaign=hq)
+[Homepage](https://contact-front-solo.tkh.workers.dev/) · [Studio](https://contact-front-solo.tkh.workers.dev/studio/) · [Terrain sight](https://contact-front-solo.tkh.workers.dev/guide/terrain/) · [Campaign HQ](https://contact-front-solo.tkh.workers.dev/play/?map=orchard&campaign=hq)
 
-The site follows [Blood's site](https://github.com/anomalyco/blood/tree/dev/site) and [blood-web](https://github.com/anomalyco/blood-web/tree/c5a040364734a80a847bca44cd63f6c66fcfdd15). The browser receives rendered HTML and resumes the mission selector in WebAssembly. The native builder emits the homepage, guide, terrain viewer and 404 page. The Cloudflare Worker uses a separate Blood module and the blood-web adapter. The existing Three.js game and local saves stay on the same origin.
+The site follows [Blood's site](https://github.com/anomalyco/blood/tree/dev/site) and [blood-web](https://github.com/anomalyco/blood-web/tree/c5a040364734a80a847bca44cd63f6c66fcfdd15). The browser receives rendered HTML and resumes the mission selector in WebAssembly. The native builder emits the homepage, guide, Studio, terrain viewer and 404 page. The Cloudflare Worker uses a separate Blood module and the blood-web adapter. The existing Three.js game and local saves stay on the same origin.
 
 ## Build and verify
 
@@ -13,7 +13,13 @@ Install the repository npm dependencies, Blood 0.0.25, Clang, wasm-ld, Git, Bash
 
 The build runs the native app and Worker tests, check and lint, compiles both Wasm modules and the native site builder, and includes the game from npm run build:solo. It reuses the guide art, CSS and checked-in [terrain plots](../blood/atlas/README.md). Keep site/dist and site/target untracked. site/target/build-manifest.json lists the hashed asset URLs. The packaging tests check all three Wasm modules and game paths.
 
-Visit /, /guide/#orchard, /guide/terrain/?map=axle, /play/ and /?map=orchard&campaign=hq. Confirm the field manual opens, missions switch, browser back works, terrain plots load and Campaign HQ opens. Import a completed replay, scrub and enter practice. The guide must avoid game runtime and model requests until Play. Legacy query links redirect to /play/ with the original query. Game tab fragments on the old root are forwarded by app/location.js.
+Visit /, /guide/#orchard, /guide/terrain/?map=axle, /play/ and /?map=orchard&campaign=hq. Confirm the briefing opens and links to the field manual, missions switch, browser back works, terrain plots load and Campaign HQ opens. Import a completed replay, scrub and enter practice. The guide must avoid game runtime and model requests until Play. Legacy query links redirect to /play/ with the original query. Game tab fragments on the old root are forwarded by app/location.js.
+
+## Publishing work in Studio
+
+Use [the Studio builder](builder/studio.blood) to add a titled link with a preview image or a silent gameplay clip with a poster. Include only project work cleared for public release. List each new file explicitly in [build.sh](build.sh) and keep video preload disabled. Use relative assets inside standalone studies and include a link back to /studio/.
+
+Run npm run check:solo and try the preview at phone width. From /studio/ check /overview/, /studio3d/, /gallery/, /textures/, /maps/ and /engine/ as well as the map studies and clips. Verify the new piece opens directly, Back works and the page fits without horizontal scrolling. Share the branch, file paths and a short description on the studio board for the next release.
 
 ## Deploy
 

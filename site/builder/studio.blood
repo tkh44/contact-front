@@ -1,0 +1,72 @@
+namespace front_site
+
+priv struct Section {
+    title: str
+    href: str
+    image: str
+}
+
+priv fn section_link(mut v: web.View<web.NoMsg>, item: Section) {
+    v.a(item.href) { v =>
+        v.img(item.image, "") { v => v.attr("loading", "lazy") }
+        v.span { v => v.text(item.title) }
+    }
+}
+
+priv fn film(mut v: web.View<web.NoMsg>, title: str, file: str, still: str) {
+    v.el("figure") { v =>
+        v.el("video") { v =>
+            v.attr("controls", "")
+            v.attr("playsinline", "")
+            v.attr("preload", "none")
+            v.attr("poster", "/studio/images/${still}")
+            v.aria_label(title)
+            v.attr("src", "/studio/clips/${file}.mp4")
+        }
+        v.el("figcaption") { v =>
+            v.a("/studio/clips/${file}.mp4") { v => v.text(title) }
+        }
+    }
+}
+
+priv fn studio(css: str) -> web.Document {
+    let h = head("Studio · Contact Front", "Explore the field manual, 3D models, maps, game art and battle footage.")
+    h.stylesheet("/src/game/type.css")
+    h.stylesheet(css)
+    let v = web.View.new<web.NoMsg>()
+    v.header { v =>
+        v.a("/") { v => v.img("/src/game/wordmark.svg", "Contact Front home") { v => v.width_attr("96") } }
+        v.a("/guide/") { v => v.text("Missions") }
+        v.a("/play/?map=orchard&campaign=hq") { v => v.text("Campaign HQ") }
+    }
+    v.main_el { v =>
+        v.h1 { v => v.text("Studio") }
+        v.nav { v =>
+            v.aria_label("Studio sections")
+            section_link(mut v, Section {title:"Field manual", href:"/overview/", image:"/guide/orchard-thumb.webp"})
+            section_link(mut v, Section {title:"3D models", href:"/studio3d/", image:"/studio/images/field-teams.jpg"})
+            section_link(mut v, Section {title:"Gallery", href:"/gallery/", image:"/studio/images/axle-church.webp"})
+            section_link(mut v, Section {title:"Terrain", href:"/textures/", image:"/guide/laurelgate-thumb.webp"})
+            section_link(mut v, Section {title:"Tactical map", href:"/maps/", image:"/studio/images/siversk-deployment.webp"})
+            section_link(mut v, Section {title:"Simulation", href:"/engine/", image:"/studio/images/siversk-crossing.webp"})
+        }
+        v.h2 { v => v.text("Map room") }
+        v.nav { v =>
+            v.aria_label("Map studies")
+            section_link(mut v, Section {title:"Regional atlas", href:"/map-room/", image:"/studio/images/regional-atlas.jpg"})
+            section_link(mut v, Section {title:"Original studies", href:"/map-room/first-look", image:"/studio/images/map-room.jpg"})
+            section_link(mut v, Section {title:"Terrain sight", href:"/guide/terrain/", image:"/guide/terrain/siversk-0.png"})
+        }
+        v.h2 { v => v.text("Battle footage") }
+        v.section { v =>
+            v.aria_label("Silent gameplay clips")
+            film(mut v, "Siversk flyover", "01_map_siversk_flyover", "siversk-column.webp")
+            film(mut v, "Tactical deployment", "02_cc_deploy_los", "siversk-deployment.webp")
+            film(mut v, "Mechanized advance", "03_boarding_mechanized", "axle-escort.webp")
+            film(mut v, "Infantry in cover", "04_sculpted_squad_cover", "orchard-patrol.webp")
+            film(mut v, "Battle in progress", "05_living_battle_combat", "siversk-crossing.webp")
+            film(mut v, "Maps and models", "06_studio_showcase", "laurel-gristmill.webp")
+        }
+    }
+    web.Document.from_view(move h, v)
+}

@@ -1153,3 +1153,41 @@ dialog.lightbox::backdrop {
   justify-content: space-between;
   gap: 0.75rem;
 }
+
+/* Every manual section stays visible without swiping through a tab strip. */
+.brand a, .studio-link { display:inline-flex; align-items:center; min-block-size:2.75rem }
+.studio-link {
+  font:600 1.06rem/1 var(--field-heading);
+  color:var(--accent);
+  text-decoration:none;
+  text-transform:uppercase;
+  letter-spacing:.05em;
+}
+.studio-link:active, .brand a:active { opacity:.72 }
+@media (hover:hover) and (pointer:fine) {
+  .studio-link:hover { text-decoration:underline; text-underline-offset:.2em }
+}
+@media (width < 65rem) {
+  .topbar-inner { position:relative; gap:.4rem; padding-block:.45rem }
+  .brand img { inline-size:5rem }
+  .studio-link { margin-inline-end:5.6rem; padding-inline:.35rem }
+  .nav-tabs {
+    display:grid; inline-size:100%;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:.15rem;
+    overflow:visible;
+  }
+  .nav-tab { padding-inline:.12rem; font-size:clamp(.89rem,3.9vw,1.1rem); letter-spacing:.012em; justify-content:center; background:var(--surface) }
+  .nav-tab.is-active { background:var(--accent-subtle); color:var(--accent) }
+  .nav-tab-play {
+    position:absolute; inset-block-start:.45rem; inset-inline-end:0; inline-size:5.2rem;
+    margin:0; background:var(--accent); color:var(--surface-deep);
+  }
+  .dashboard-main { padding-block:var(--space-m) }
+  .tab-panel:not(.tab-panel-play) :is(.btn,.chip) { min-block-size:2.75rem }
+  .viewport-frame { min-block-size:0; aspect-ratio: 5 / 4; max-block-size:54svh; inline-size:100% }
+  .viewport-hud-top { inset-inline:.4rem; inset-block-start:.4rem; gap:.25rem }
+  .viewport-hud-top .hud-pill { font-size:.68rem; white-space:normal }
+  .lightbox-bar { flex-wrap:wrap; gap:.5rem }
+}
+@media (height < 40rem) { .topbar { position:relative } }

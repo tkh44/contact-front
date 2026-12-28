@@ -124,6 +124,8 @@ export function boardMarkup(side, saveLabel, locations = null) {
     <section class="brief-board" data-map="${mapId}" data-faction="${side}" aria-label="Mission briefing">
       <header class="brief-head">
         <img src="./src/game/wordmark.svg" width="112" height="45" alt="Contact Front">
+        ${!reviewing && typeof document !== 'undefined' && document.querySelector('base[href="/"]')
+          ? '<a class="brief-studio" href="/studio/">Studio ↗</a>' : ''}
         ${reviewing ? '<div class="brief-operation">Mission brief</div>' : `<nav class="missions" aria-label="Choose mission">
           <a href="?map=orchard" ${isOrchard ? 'aria-current="page"' : ''}>First Light <small>Intro</small></a>
           <a href="?map=axle" ${isAxle ? 'aria-current="page"' : ''}>Broken Axle <small>Escort</small></a>

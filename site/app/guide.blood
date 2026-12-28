@@ -112,6 +112,12 @@ priv fn heading(mut v: web.View<Msg>, m: Mission, s: State) {
             icon(mut v, "0 0 30 30", "2", "M3 12V3h9m6 0h9v9m0 6v9h-9m-6 0H3v-9M8 15l7-5 7 5M8 21l7-5 7 5")
             v.span { v => v.text("Real-time tactics") }
         }
+        v.a("/studio/") { v =>
+            v.id("studio")
+            v.class("utility")
+            icon(mut v, "0 0 24 24", "1.7", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")
+            v.text("Studio")
+        }
         v.a("/guide/terrain/?map=${m.slug}") { v =>
             v.id("terrain")
             v.class("utility")
@@ -124,7 +130,7 @@ priv fn heading(mut v: web.View<Msg>, m: Mission, s: State) {
             v.attr("aria-haspopup", "dialog")
             dialog_trigger(mut v, s)
             icon(mut v, "0 0 24 24", "1.7", "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14")
-            v.text("Field manual")
+            v.text("Briefing")
         }
     }
 }
@@ -189,7 +195,7 @@ priv fn manual(mut v: web.View<Msg>, m: Mission) {
         v.attr("aria-labelledby", "mission-name")
         v.form { v =>
             v.attr("method", "dialog")
-            v.span { v => v.text("Field manual") }
+            v.span { v => v.text("Briefing") }
             v.button { v =>
                 v.aria_label("Close manual")
                 v.attr("autofocus", "")
@@ -219,6 +225,10 @@ priv fn manual(mut v: web.View<Msg>, m: Mission) {
             order(mut v, "Right-click", "Move or enter a building")
             order(mut v, "Q + click", "Advance and engage")
             order(mut v, "O", "Toggle the command map")
+        }
+        v.a("/overview/?map=${m.slug}") { v =>
+            v.class("full-manual")
+            v.text("Open full field manual →")
         }
         v.a("/play/?map=${m.slug}") { v =>
             v.id("launch")
@@ -264,7 +274,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                     v.text("Campaign HQ")
                 }
             }
-            v.small { v => v.text("Desktop browser · Mouse & keyboard") }
+            v.small { v => v.text("Battles use a mouse & keyboard") }
         }
         pin(mut v, m, s)
         v.section { v =>

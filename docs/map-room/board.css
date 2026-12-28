@@ -150,3 +150,15 @@ h3 { margin-block:1.2rem .4rem }
 header .atlas-return { display:inline-block; text-underline-offset:.25rem }
 .atlas-return:focus-visible { outline:2px solid var(--gold); outline-offset:.25rem }
 .atlas-return:active { color:var(--gold) }
+
+header .studio-return {
+  display:flex; align-items:center; gap:.75rem; min-block-size:2.75rem; margin-inline-start:0;
+  color:var(--gold); font:600 .95rem/1 var(--ui); text-decoration:none
+}
+header .studio-return:active { opacity:.7 }
+@media (width < 36rem) {
+  header { flex-wrap:wrap; padding-block:.6rem; gap:.6rem }
+  header .kicker { display:none }
+  header a { min-block-size:2.75rem; display:flex; align-items:center }
+  header img { inline-size:4rem }
+}

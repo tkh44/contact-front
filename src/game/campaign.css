@@ -218,3 +218,15 @@
   .hq-actions button { flex:1; }
   .hq-actions .hq-primary { min-inline-size:0; }
 }
+
+@container headquarters (width < 51rem) {
+  .hq-scroll { overflow:visible; flex:auto }
+  .hq-header { gap:.5rem }
+  .hq-header .hq-label { flex-basis:100% }
+  .hq-actions { padding-block:.6rem max(.6rem, env(safe-area-inset-bottom, 0px)) }
+  .hq-desk { grid-template-columns:minmax(0,1fr) }
+  .hq-manifest li, .hq-scroll button { gap:.5em; overflow-wrap:anywhere }
+  .hq-route button { min-block-size:3rem }
+  .hq-tabs { flex-wrap:wrap }
+}
+@media (height < 30rem) { .hq-actions { position:static } }

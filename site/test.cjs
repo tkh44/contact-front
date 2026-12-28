@@ -42,3 +42,38 @@ test('game and campaign continue on the same origin with root-relative assets', 
   const routes = JSON.parse(read('wrangler.jsonc')).assets.run_worker_first;
   assert.deepEqual(routes, ['/', '/play/', '/guide/', '/guide/terrain/']);
 });
+
+test('Studio links every original section to a working game entry point', () => {
+  const studio = asset('studio/index.html').toString();
+  for (const page of [home, asset('guide/terrain/index.html'), asset('map-room/index.html'), asset('map-room/first-look.html')]) {
+    assert.ok(page.includes('href="/studio/"'));
+  }
+  assert.doesNotMatch(studio, /<script/);
+  const play = asset('play/index.html').toString();
+  for (const id of ['overview', 'studio3d', 'gallery', 'textures', 'maps', 'engine']) {
+    assert.ok(studio.includes('href="/' + id + '/"'), id);
+    const shell = asset(id + '/index.html').toString();
+    assert.ok(shell.includes('data-initial-tab="' + id + '"'), id);
+    assert.ok(shell.includes('data-panel="' + id + '"'), id);
+    assert.equal(shell.replace(' data-initial-tab="' + id + '"', ''), play);
+  }
+});
+
+test('Studio ships its map studies, previews and on-demand footage', () => {
+  const studio = asset('studio/index.html').toString();
+  for (const href of ['/map-room/', '/map-room/first-look', '/guide/terrain/']) {
+    assert.ok(studio.includes('href="' + href + '"'));
+  }
+  const videos = studio.match(/<video\b[^>]*>/g) || [];
+  assert.ok(videos.length >= 6);
+  for (const video of videos) {
+    for (const attr of ['controls', 'playsinline', 'preload="none"', 'poster=', 'src=']) {
+      assert.ok(video.includes(attr), attr);
+    }
+  }
+  for (const [,url] of studio.matchAll(/(?:href|src|poster)="(\/[^"]*)"/g)) {
+    const file = url.split(/[?#]/)[0];
+    const suffix = file.endsWith('/') ? 'index.html' : path.extname(file) ? '' : '.html';
+    assert.ok(asset(file + suffix).length > 0, url);
+  }
+});

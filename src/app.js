@@ -130,6 +130,21 @@ lightboxEl.addEventListener('click', (e) => {
 const tabButtons = Array.from(document.querySelectorAll('.nav-tab[data-tab]'));
 const tabPanels = Array.from(document.querySelectorAll('.tab-panel[data-panel]'));
 const topbarEl = document.querySelector('.topbar');
+// The offline game has no Studio directory or website homepage.
+const hostedSite = !!document.querySelector('base[href="/"]');
+if (hostedSite) {
+  const studio = document.createElement('a');
+  studio.className = 'studio-link';
+  studio.href = '/studio/';
+  studio.textContent = 'Studio ↗';
+  const home = document.createElement('a');
+  home.href = '/';
+  home.setAttribute('aria-label', 'Contact Front home');
+  const brand = topbarEl.querySelector('.brand');
+  home.append(brand.querySelector('img'));
+  brand.append(home);
+  brand.after(studio);
+}
 
 function syncTopbarHeightVar() {
   if (!topbarEl) return;
@@ -198,7 +213,10 @@ function switchTab(tabId, { updateHash = true } = {}) {
   syncTopbarHeightVar();
 
   if (updateHash && window.location.protocol !== 'file:' && window.location.hash !== `#${tabId}`) {
-    history.replaceState(null, '', `#${tabId}`);
+    // Fragment-only URLs resolve against <base href="/"> on the hosted site.
+    const destination = new URL(window.location.href);
+    destination.hash = tabId;
+    history.pushState(null, '', destination.href);
   }
 
   if (gameController && tabId !== 'play') {
@@ -758,7 +776,7 @@ function initStudioTabMarkup() {
         <p class="eyebrow">Field manual &nbsp; / &nbsp; 02</p>
         <h2>3D models</h2>
       </div>
-      <span class="muted">Drag to rotate · Scroll to zoom · Double-click the ground to fire artillery</span>
+      <span class="muted">Drag to rotate · Pinch or scroll to zoom · Use Fire artillery to test effects</span>
     </div>
 
     <div class="studio-layout">
@@ -1457,7 +1475,7 @@ const tabInitializers = new Map([
 ]);
 
 function openLocation() {
-  const tab = window.location.hash.slice(1);
+  const tab = window.location.hash.slice(1) || document.body.dataset.initialTab;
   switchTab(tabPanels.some(p => p.dataset.panel === tab) ? tab : 'play', { updateHash: false });
 }
 openLocation();
