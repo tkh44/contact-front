@@ -88,10 +88,10 @@ function specialistTeams(faction) {
   };
   return [
     Object.freeze({
-      ...infantry, id: prefix + 'scout', variant: 'scout', name: south ? 'Pathfinder Patrol' : 'Ranger Patrol',
-      shortName: 'Scouts', role: 'Fast, concealed spotters · 305 m sight', weapons: 'Carbines, binoculars, 1× light AT, 2× smoke',
+      ...infantry, id: prefix + 'scout', variant: 'scout', name: south ? 'Pathfinder Scout Snipers' : 'Ranger Scout Snipers',
+      shortName: 'Scouts', role: '300 m precision fire · 305 m sight', weapons: 'Suppressed sniper rifle, carbines, 1× light AT, 2× smoke',
       lightAtRange: 95, lightAtPen: 270, rockets: 1,
-      cost: 75, squadSize: 3, roles: Object.freeze(['leader', 'spotter', 'rifle']),
+      cost: 75, squadSize: 3, sniperRange: 300, roles: Object.freeze(['sniper', 'spotter', 'rifle']),
       moveSpeed: 3.65, sprintSpeed: 6.1, sightRange: 305, maxAmmo: 112, smokeCharges: 2,
       rifleRange: 140, rifleDps: 2.1, suppressionPower: 3.2, stealth: 0.48
     }),
@@ -1099,6 +1099,9 @@ function openDeploySlot(state, faction, def, slot) {
 }
 
 function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) {
+  const sniper = def.variant === 'scout' && state.scoutVersion >= 2;
+  if (def.variant === 'scout' && !sniper) def = {...def, roles:['leader','spotter','rifle'],
+    name:faction === 'orelia' ? 'Pathfinder Patrol' : 'Ranger Patrol', role:'Fast, concealed spotters · 305 m sight'};
   const duplicate = state.units.some(u => u.faction === faction && u.typeId === def.id);
   const slot = isLaurelGate ? laurelGateSlot(faction, def.id, slotIdx, state.seed)
     : isAxle ? escortSlot(def.id, slotIdx, state.seed)
@@ -1174,6 +1177,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     targetUnitId: null,
     autoTargetId: null,
     aimReadyTick: 0,
+    ...(sniper ? {sniperAimTicks:0, sniperCooldownTicks:0, sniperTargetId:null, sniperCorrection:false} : {}),
     fireOrder: null,
     holdFire: isLaurelGate ? Boolean(slot.holdFire) : (isAxle && def.id==='sga_ifv'),
     garrisonBuildingId: null,
@@ -1347,6 +1351,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    scoutVersion: opts.scoutVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
     ordnanceVersion: opts.ordnanceVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
     mortarVersion: opts.mortarVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     gunBlastVersion: opts.gunBlastVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -3404,6 +3409,7 @@ export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, 
   if (unit.variant==='cavalry' && target.isVehicle) return 0;
   if (unit.isVehicle) return unit.ammo > 0 ? (target.isVehicle ? def.mainRange : Math.min(def.mainRange, 170)) : 0;
   if (target.isVehicle) return unit.rockets ? def.lightAtRange || 0 : 0;
+  if (unit.ammo && target.id && hasSniper(unit)) return def.sniperRange;
   if (unit.ammo > 0) return Math.min(def.rifleRange, unit.variant === 'support' ? 180 : 155);
   return unit.breachCharges > 0 ? Math.min(59, def.breachRange) : 0;
 }
@@ -3508,10 +3514,13 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
   else if (distance > range) reason = 'OUT_OF_RANGE';
   else reason = shotObstruction(state, unit, target);
   if (direct && reason==='BLOCKED' && orderType==='FIRE') {
-    const link=relaySolution(state,unit,target,range);
+    // The observer can direct carbine suppression, never a scoped shot through smoke.
+    const link=hasSniper(unit) && distance>def.rifleRange ? null :
+      relaySolution(state,unit,target,hasSniper(unit) ? def.rifleRange : range);
     if (link) return link;
   }
-  return {range, reason, radius, target, breachShot};
+  return {range, reason, radius, target, breachShot,
+    ...(direct && !reason && !target.isVehicle && distance>=45 && hasSniper(unit) ? {sniperShot:true} : {})};
 }
 
 function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
@@ -3615,6 +3624,11 @@ function hasLineOfSight(state, viewer, target, targetCache = null) {
     const low = creeping && !firing ? (terrain === 'asphalt' || terrain === 'mud_road' || terrain === 'bridge' ? .06 : .17) : 0;
     baseConceal = concealment + signature + low;
   }
+  // A settled spotter resolves exposed soldiers out to the team's optical range.
+  // This never bypasses the terrain, wall or smoke ray below.
+  if (viewer.sniperAimTicks!=null && viewer.soldiers[1].alive && viewer.speed<.25 &&
+      !target.isVehicle && !creeping && !target.garrisonBuildingId && target.cover<=.22 && baseConceal<=.26)
+    baseConceal *= .05;
   const conceal = Math.min(.76, baseConceal * (viewer.hasReconDrone ? .78 : 1));
   const effectiveSight = maxSight * (1 - conceal);
   if (dist > effectiveSight) return false;
@@ -4385,7 +4399,7 @@ function updateUnitMovement(state, unit) {
   ) {
     const foe = state.units.find((u) => u.id === unit.autoTargetId && u.alive);
     const d = foe ? dist2D(unit.x, unit.z, foe.x, foe.z) : Infinity;
-    if (foe && canEngage(state, unit, foe, d) && d <= engagementRange(unit, foe, d) * 0.86) {
+    if (foe && canEngage(state, unit, foe, d) && d <= (hasSniper(unit) && !foe.isVehicle ? def.rifleRange : engagementRange(unit, foe, d)) * 0.86) {
       if (!unit.isVehicle && unit.speed < 0.5) unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
       brakeUnit(state, unit);
       return;
@@ -5252,6 +5266,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
     if (!foe.alive || foe.faction !== enemyFaction || !isSpotted(foe) || !canWatch(state,unit,foe)) continue;
     const d = dist2D(unit.x, unit.z, foe.x, foe.z);
     if (!canEngage(state, unit, foe, d)) continue;
+    if (hasSniper(unit) && unit.speed>=.25 && d>def.rifleRange && !foe.isVehicle) continue;
 
     // Save the last disposable rocket for a deliberate Fire order or
     // close defence. Ordinary area fire never spends one.
@@ -5260,6 +5275,7 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
 
     // Score target priority: ATGM/MBTs prioritize enemy armor; rifles/breach prioritize infantry
     let score = -d * 0.6;
+    if (hasSniper(unit) && d>=45 && (foe.crewWeapon || foe.modelKey==='atgm' || foe.hasReconDrone)) score+=35;
     if (foe.id===unit.recentAttackerId) score+=100;
     // Score only visible, shootable threats. A close assault on the
     // escorted vehicle outranks an ordinary rifle exchange.
@@ -5621,6 +5637,69 @@ function impactGrenade(state, p) {
       applyInfantryDamage(state,u,85*effect,76*effect,attacker,u.cover*.45);
     }
   }
+}
+
+function hasSniper(unit) {
+  return unit.sniperAimTicks!=null && unit.soldiers[0].alive;
+}
+
+export function sniperAimRequiredTicks(unit) {
+  return Math.ceil((unit.soldiers[1].alive ? 1.6 : 2.5) * SIM_TICK_RATE);
+}
+
+// First-round probabilities against a stationary, exposed soldier every 50 metres.
+const precisionCurve = [.95,.90,.85,.75,.65,.50];
+function precisionShot(state, unit, target, dist, port) {
+  unit.sniperAimTick=state.tick;
+  if (unit.sniperTargetId!==target.id) {
+    unit.sniperTargetId=target.id;
+    unit.sniperAimTicks=0;
+    unit.sniperCorrection=false;
+  }
+  if (unit.sniperCooldownTicks>0 || ++unit.sniperAimTicks<sniperAimRequiredTicks(unit)) return;
+
+  const sniper=unit.soldiers[0];
+  const x=port?.x ?? sniper.worldX, z=port?.z ?? sniper.worldZ;
+  const origin={x,z,y:port ? unit.y : getElevationAt(x,z,state),garrisonBuildingId:unit.garrisonBuildingId};
+  // Check each actual firing lane. A visible squad centre doesn't expose every crewman.
+  let victim=null, best=-Infinity;
+  for (const soldier of target.soldiers) {
+    if (!soldier.alive) continue;
+    const rank=(target.crewWeapon && soldier.index===target.operatorIndex ? 8 :
+      ['officer','gunner','mg','sniper'].includes(soldier.role) ? 4 : 0) +
+      (soldier.injured ? 1 : 0) - (soldier.inMicroCover ? 2 : 0);
+    if (rank<=best) continue;
+    const end={x:soldier.worldX,z:soldier.worldZ,garrisonBuildingId:target.garrisonBuildingId,
+      y:target.garrisonBuildingId ? target.y : undefined};
+    if (rayObstruction(state,origin,end,null,null)) continue;
+    victim=soldier;
+    best=rank;
+  }
+  unit.sniperAimTicks=0;
+  if (!victim) return;
+  const step=Math.max(0,Math.min(5,dist/50-1));
+  const i=Math.floor(step);
+  const base=precisionCurve[i]+(precisionCurve[Math.min(i+1,5)]-precisionCurve[i])*(step-i);
+  const spotter=unit.soldiers[1].alive;
+  const hitChance=Math.min(.97,base+(spotter && unit.sniperCorrection ? .05 : 0)) *
+    (spotter ? 1 : .78) * (sniper.injured ? .72 : 1) *
+    (1-Math.min(.45,target.speed*.085)) * (1-Math.min(.6,unit.suppression*.009)) *
+    (1-.75*Math.max(0,target.cover-.20));
+  const hit=nextRand(state)<hitChance;
+  const tx=victim.worldX+(hit ? 0 : (nextRand(state)-.5)*5);
+  const tz=victim.worldZ+(hit ? 0 : (nextRand(state)-.5)*5);
+  const shot={unitId:unit.id,faction:unit.faction,weaponKind:'rifle',sniper:true,suppressed:true};
+  state.events.push({type:'MUZZLE_FLASH',...shot,soldierIndex:0,x,y:origin.y+1.2,z,
+    yaw:Math.atan2(tx-x,tz-z),intensity:.16});
+  state.events.push({type:'TRACER',...shot,fromX:x,fromY:origin.y+1.2,fromZ:z,
+    toX:tx,toY:(target.garrisonBuildingId ? target.y : getElevationAt(tx,tz,state))+1,toZ:tz,
+    targetSoldierIndex:victim.index,hit,hitChance,caliberMm:7.62});
+  unit.sniperCorrection=spotter;
+  unit.sniperCooldownTicks=4*SIM_TICK_RATE;
+  unit.ammo--;
+  unit.firingRevealTicks=Math.max(unit.firingRevealTicks,SIM_TICK_RATE);
+  recordShots(state,unit,target,1);
+  applyInfantryDamage(state,target,hit ? 126+nextRand(state)*36 : 0,hit ? 9 : 3,unit,target.cover,victim);
 }
 
 function updateUnitCombat(state, unit) {
@@ -6097,6 +6176,12 @@ function updateUnitCombat(state, unit) {
     return;
   }
 
+  if (hasSniper(unit) && !target.isVehicle && !target.area && dist>=45) {
+    if (unit.speed<.25 && unit.moraleState!=='Pinned' && unit.moraleState!=='Cowering')
+      return precisionShot(state,unit,target,dist,port);
+    if (dist>def.rifleRange) return;
+  }
+
   // Rifle + LMG firefight burst
   // Infantry stores count bursts, like the ammunition shown on the card.
   unit.ammo--;
@@ -6115,7 +6200,8 @@ function updateUnitCombat(state, unit) {
   }
   unit.weaponCooldown = ((braced ? 0.48 : 0.72) + nextRand(state) * 0.25) *
     (conserve ? 1.6 : 1) * (burst?.interval ?? 1);
-  unit.firingRevealTicks = SIM_TICK_RATE * 2;
+  unit.firingRevealTicks = unit.sniperAimTicks!=null ?
+    Math.max(unit.firingRevealTicks,.8*SIM_TICK_RATE) : SIM_TICK_RATE * 2;
   recordShots(state,unit,target,2);
 
   const manpowerScale = burst?.damage ?? unit.aliveCount / Math.max(1, unit.maxCount);
@@ -6140,6 +6226,7 @@ function updateUnitCombat(state, unit) {
     faction: unit.faction,
     soldierIndex: shooter.index,
     weaponKind: shooter.role === 'mg' ? 'mg' : 'rifle',
+    ...(unit.sniperAimTicks!=null ? {suppressed:true} : {}),
     x: sx,
     y: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz,state)) + 1.2,
     z: sz,
@@ -6151,6 +6238,7 @@ function updateUnitCombat(state, unit) {
     faction: unit.faction,
     unitId: unit.id,
     weaponKind: shooter.role === 'mg' ? 'mg' : 'rifle',
+    ...(unit.sniperAimTicks!=null ? {suppressed:true} : {}),
     fromX: sx,
     fromY: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz,state)) + 1.2,
     fromZ: sz,
@@ -6693,9 +6781,15 @@ export function stepGameState(state, commands = []) {
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
-    if (!u.alive || u.isConvoy || u.carrierId) continue;
-    updateUnitCombat(state, u);
-    updateContact(state, u);
+    if (u.sniperCooldownTicks>0) u.sniperCooldownTicks--;
+    const active=u.alive && !u.isConvoy && !u.carrierId;
+    if (active) updateUnitCombat(state, u);
+    if (u.sniperTargetId && u.sniperAimTick!==state.tick) {
+      u.sniperTargetId=null;
+      u.sniperAimTicks=0;
+      u.sniperCorrection=false;
+    }
+    if (active) updateContact(state, u);
   }
 
   stepProjectiles(state);
@@ -6844,6 +6938,12 @@ export function computeStateHash(state) {
       mixInt(Math.round(u.fireOrder.x * 100));
       mixInt(Math.round(u.fireOrder.z * 100));
       mixInt(Number(u.fireOrder.targetUnitId?.split('_').at(-1)) || 0);
+    }
+    if (u.sniperTargetId || u.sniperCooldownTicks) {
+      mixInt(u.sniperAimTicks);
+      mixInt(u.sniperCooldownTicks);
+      mixInt(u.sniperCorrection ? 1 : 0);
+      mixInt(Number(u.sniperTargetId?.split('_').at(-1)) || 0);
     }
     if (u.crewWeapon === 'mg' && u.operatorIndex !== 1) {
       mixInt(u.operatorIndex);
