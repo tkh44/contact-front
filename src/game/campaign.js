@@ -1,0 +1,247 @@
+// One operation, one accepted history. A retry reads the original launch
+// snapshot. Only committing its proposed result replaces the later chapters.
+import { getUnitDefinition } from './simCore.js';
+import { buildings as laurelBuildings } from './laurelGateData.js';
+
+export const campaignKey = 'contact-front.operation.relief';
+export const missionDefs = [
+  { mapId:'orchard', title:'First light', seed:2026,
+    brief:'The garrison at Sugarlands has one night of fuel left. Three tanker crews are waiting behind the orchard. They need a clear road through the village.' },
+  { mapId:'axle', title:'The fuel run', seed:2027,
+    brief:'The tankers made it out of the orchard. Two loads will get the carriers rolling at Siversk. With only one, the relief column will have to cross on foot.' },
+  { mapId:'siversk', title:'Across the river', seed:2028,
+    brief:'Both pumps came through. The carriers are fueled, but the far bank is still under fire. Get a foothold so the column can cross behind you.' },
+  { mapId:'laurelgate', title:'Break the line', seed:2030,
+    brief:'The garrison has fallen back to the lodge. Break through and reopen the pass. Save what shelter you can. Your people will need it on the way home.' },
+  { mapId:'laurelgate', title:'The road home', seed:2031,
+    brief:'The wounded are on the road. A Severian column is closing from the west. Fight from the same ground you just took until the last vehicle clears the pass.' }
+];
+
+export function missionBrief(chapter, fuel) {
+  return chapter === 2 && fuel === 1
+    ? 'One tanker survived. The spare carrier stays behind. Clear a way through the grain yards so the relief teams can use the old rail crossing on foot.'
+    : missionDefs[chapter]?.brief;
+}
+
+const caps = [6, 9, 12, 14, 14];
+const support = ['otf_mortar_smoke','otf_mortar_he'];
+const classNames = ['command','rifle','scout','support','tank','mortar_light','engineer','ifv','btr','breach','atgm','mortar_medium'];
+const names = ['Kestrel','Lark','Finch','Rook','Bison','Ember','Flint','Marten','Osprey','Pike','Iris','Cedar','Ash','Wren','Otter','Frost','Grove','Copper','Raven','Stone','Maple','Merlin'];
+
+function team(typeId, name) {
+  const def = getUnitDefinition(typeId);
+  const isVehicle = !!def.isVehicle;
+  const maxHp = isVehicle ? def.maxHp : def.squadSize * 100;
+  const maxRockets = def.rockets || (def.lightAtRange ? 2 : 0);
+  return {typeId, name, role:def.shortName, isVehicle, veteran:0, hp:maxHp, maxHp,
+    soldiers:def.squadSize, maxSoldiers:def.squadSize, ammo:def.maxAmmo, maxAmmo:def.maxAmmo,
+    rockets:maxRockets, maxRockets, atgmAmmo:def.atgmAmmo || 0, maxAtgmAmmo:def.atgmAmmo || 0};
+}
+
+export function newCampaign() {
+  return {version:1,revision:null,chapter:0,fuel:0,points:0,buildings:[],history:[],
+    roster:classNames.slice(0,6).map((role,i)=>team('otf_'+role,names[i]))};
+}
+
+function snapshot(c, chapter) {
+  if (chapter === c.chapter) {
+    const {fuel,points,roster,buildings} = c;
+    return {chapter, fuel, points, roster, buildings};
+  }
+  return c.history[chapter]?.start;
+}
+
+export function campaignOptions(c, chapter=c.chapter) {
+  const start = snapshot(c,chapter);
+  if (!start || !missionDefs[chapter]) throw new Error('Mission unavailable');
+  const {mapId,seed} = missionDefs[chapter];
+  return {mapId,seed,movementVersion:2,budget:5000,playerFaction:'orelia',autoStartBattle:chapter === 1 || chapter === 4,
+    oreliaLoadout:[...start.roster.map(u=>u.typeId),...support,...(chapter===0?[]:support)],
+    campaign:structuredClone(start)};
+}
+
+// Replacements go to the most depleted teams first. Infantry recover
+// between actions, but hull repairs cost requisition points.
+function reinforce(roster, n) {
+  while (n-- > 0) {
+    const unit = roster.filter(u=>u.soldiers<u.maxSoldiers)
+      .sort((a,b)=>a.soldiers/a.maxSoldiers-b.soldiers/b.maxSoldiers)[0];
+    if (!unit) break;
+    unit.soldiers++;
+    unit.hp = unit.soldiers * 100;
+  }
+}
+function addTeam(c, role) {
+  if (c.roster.length >= caps[c.chapter]) return;
+  const taken = new Set(c.roster.map(u=>u.name.split('-')[0]));
+  const call = names.find(name=>!taken.has(name));
+  c.roster.push(team('otf_'+role, call+'-'+(c.chapter+1)));
+}
+
+export function offers(c) {
+  if (c.chapter === 0 || c.chapter >= missionDefs.length) return [];
+  const open = c.roster.length < caps[c.chapter];
+  const roster = c.roster;
+  const result = [];
+  const add = (id,title,detail,cost)=>result.push({id,title,detail,cost,disabled:c.points<cost});
+  if (roster.some(u=>u.soldiers<u.maxSoldiers)) add('people','Replacements','Fill up to four empty infantry slots.',2);
+  if (roster.some(u=>u.isVehicle && u.hp<u.maxHp)) add('repair','Workshop','Restore all surviving vehicles to full hull strength.',2);
+  if (roster.some(u=>u.ammo<u.maxAmmo || u.rockets<u.maxRockets || u.atgmAmmo<u.maxAtgmAmmo))
+    add('supply','Supply drop','Restock all teams, including rockets and missiles.',1);
+  if (open) {
+    add('rifle','Rifle reserve','Attach a fresh twelve-person squad.',4);
+    add('ifv','Armored reserve','Bring a tracked Marten with eight passenger seats.',5);
+  }
+  return result;
+}
+
+export function requisition(c,id) {
+  const item = offers(c).find(o=>o.id===id);
+  if (!item || item.disabled) throw new Error('Requisition unavailable');
+  const next = structuredClone(c);
+  next.points -= item.cost;
+  if (id==='people') reinforce(next.roster,4);
+  else if (id==='repair') next.roster.forEach(u=>{ if (u.isVehicle) u.hp = u.maxHp; });
+  else if (id==='supply') next.roster.forEach(u=>{
+    u.ammo=u.maxAmmo; u.rockets=u.maxRockets; u.atgmAmmo=u.maxAtgmAmmo;
+  });
+  else addTeam(next,id);
+  return next;
+}
+
+// Scheduled attachments arrive at each rendezvous. If the column was nearly
+// wiped out, the relief detail supplies infantry instead of reviving dead teams.
+function rendezvous(c) {
+  const {roster,chapter} = c;
+  for (const u of roster) {
+    u.ammo = Math.max(u.ammo, Math.ceil(u.maxAmmo * .4));
+    if (u.maxAtgmAmmo) u.atgmAmmo = Math.max(u.atgmAmmo,1);
+  }
+  if (chapter===1) {
+    addTeam(c,'engineer');
+    addTeam(c,'ifv');
+  } else if (chapter===2) {
+    addTeam(c,'breach');
+    if (c.fuel===2) addTeam(c,'btr');
+  } else if (chapter===3) {
+    addTeam(c,'atgm');
+    addTeam(c,'mortar_medium');
+  }
+  const line = () => roster.filter(u=>!u.isVehicle && u.soldiers>=3).length;
+  if (line()<3) reinforce(roster,6);
+  while (line()<3 && roster.length<caps[chapter]) addTeam(c,'rifle');
+  const min = [6,6,8,10,8][chapter];
+  const relief = ['rifle','support','engineer','rifle','atgm','scout','mortar_light','breach'];
+  for (const role of relief) {
+    if (roster.length>=min) break;
+    addTeam(c,role);
+  }
+}
+
+function survivingMember(old,u) {
+  return {...old,veteran:old.veteran+1,soldiers:u.aliveCount,
+    hp:old.isVehicle ? Math.min(old.maxHp,u.hp) : u.aliveCount*100,
+    ammo:Math.max(0,u.ammo),rockets:Math.max(0,u.rockets),atgmAmmo:Math.max(0,u.atgmAmmo)};
+}
+
+export function finishCampaign(c,state) {
+  const chapter = state.campaign?.chapter;
+  const start = snapshot(c,chapter);
+  if (!state.done || !start || !missionDefs[chapter]) throw new Error('Incomplete mission');
+  if (state.winner!=='orelia') return c;
+  const teams = state.units.filter(u=>u.faction==='orelia' && !u.isConvoy);
+  const roster = [];
+  let losses=0, vehiclesLost=0;
+  for (const old of start.roster) {
+    const u=teams.find(team=>team.campaignName===old.name);
+    if (!u || u.typeId!==old.typeId) throw new Error('Unexpected force at debrief');
+    if (u.alive) roster.push(survivingMember(old,u));
+    if (old.isVehicle) vehiclesLost+=Number(!u.alive);
+    else losses+=old.soldiers-(u.alive ? u.aliveCount : 0);
+  }
+  const delivered = chapter===1 ? state.convoy?.delivered : 0;
+  // Both yards can finish pumping in the same tick. Keep the actual receipt,
+  // but a third tanker cannot earn the two-load reward twice.
+  if (chapter===1 && !count(delivered,1,3)) throw new Error('Missing delivery receipt');
+  const bonus = delivered>=2 ? 2 : Number(roster.length===start.roster.length);
+  const earned = Math.min(8-start.points,4+bonus);
+  const buildings = chapter>=3
+    ? state.buildings.map(b=>({id:b.id,hp:Math.max(0,b.hp)})) : [];
+  const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
+    points:start.points+earned,roster,buildings,
+    history:structuredClone([...c.history.slice(0,chapter),{start,losses,vehiclesLost,delivered,earned}])};
+  if (next.chapter<missionDefs.length) rendezvous(next);
+  return next;
+}
+
+function count(value, min, max) {
+  return Number.isInteger(value) && value>=min && value<=max;
+}
+
+function validTeam(u,chapter) {
+  if (!u || typeof u.typeId!=='string' || !u.typeId.startsWith('otf_') ||
+    !classNames.includes(u.typeId.slice(4)) || typeof u.name!=='string' ||
+    !/^[A-Za-z]{1,16}(-[2-5])?$/.test(u.name)) return false;
+  const base = team(u.typeId,u.name);
+  return ['role','isVehicle','maxHp','maxSoldiers','maxAmmo','maxRockets','maxAtgmAmmo']
+    .every(k=>u[k]===base[k]) && count(u.veteran,0,chapter) &&
+    count(u.soldiers,1,u.maxSoldiers) && Number.isFinite(u.hp) && u.hp>0 && u.hp<=u.maxHp &&
+    (u.isVehicle || u.hp===u.soldiers*100) && count(u.ammo,0,u.maxAmmo) &&
+    count(u.rockets,0,u.maxRockets) && count(u.atgmAmmo,0,u.maxAtgmAmmo);
+}
+
+function validStart(s) {
+  if (!s || !count(s.chapter,0,missionDefs.length) || !count(s.points,0,8) ||
+      !(s.chapter<2 ? s.fuel===0 : count(s.fuel,1,2))) return false;
+  const {chapter,roster,buildings}=s;
+  const complete = chapter===missionDefs.length;
+  return Array.isArray(roster) && count(roster.length,complete?0:6,caps[chapter]??14) &&
+    roster.every(u=>validTeam(u,chapter)) && new Set(roster.map(u=>u.name)).size===roster.length &&
+    Array.isArray(buildings) && buildings.length===(chapter>=4?laurelBuildings.length:0) &&
+    buildings.every(b=>{
+      const def=laurelBuildings.find(d=>d.id===b?.id);
+      return def && Number.isFinite(b.hp) && b.hp>=0 && b.hp<=def.maxHp;
+    }) && new Set(buildings.map(b=>b.id)).size===buildings.length;
+}
+
+export function validCampaignSetup(opts) {
+  const s = opts?.campaign;
+  if (!validStart(s) || s.chapter>=missionDefs.length) return false;
+  const expected = campaignOptions(s);
+  return ['mapId','seed','playerFaction','autoStartBattle','budget','movementVersion'].every(k=>opts[k]===expected[k]) &&
+    Array.isArray(opts.oreliaLoadout) && opts.oreliaLoadout.length===expected.oreliaLoadout.length &&
+    opts.oreliaLoadout.every((id,i)=>id===expected.oreliaLoadout[i]) &&
+    (opts.severiaLoadout===undefined || Array.isArray(opts.severiaLoadout) &&
+      opts.severiaLoadout.length<=20 && opts.severiaLoadout.every(id=>typeof id==='string' &&
+        getUnitDefinition(id)?.faction==='severia'));
+}
+
+function validCampaign(c) {
+  return c?.version===1 && typeof c.revision==='string' && c.revision.length>0 &&
+    validStart(c) && Array.isArray(c.history) && c.history.length===c.chapter &&
+    c.history.every((entry,i)=>entry?.start?.chapter===i && validStart(entry.start) &&
+      (i<2 || entry.start.fuel===c.fuel) &&
+      count(entry.losses,0,168) && count(entry.vehiclesLost,0,14) && count(entry.earned,0,6) &&
+      (i===1 ? count(entry.delivered,1,3) && Math.min(2,entry.delivered)===c.fuel : entry.delivered===0));
+}
+
+export function readCampaign(storage) {
+  const raw=storage.getItem(campaignKey);
+  if (raw==null) return null;
+  let c;
+  try { c=JSON.parse(raw); } catch { /* Preserve unreadable data for recovery. */ }
+  if (!validCampaign(c)) throw new Error('Campaign save damaged or incompatible.');
+  return c;
+}
+
+// Reject stale tabs and failed writes without marking a proposal as accepted.
+export function writeCampaign(storage,c,expectedRevision=c.revision) {
+  if ((readCampaign(storage)?.revision??null)!==expectedRevision) {
+    throw new Error('Campaign changed. Reopen headquarters to load the latest orders.');
+  }
+  const updated={...c,revision:crypto.randomUUID()};
+  if (!validCampaign(updated)) throw new Error('Cannot save an invalid campaign.');
+  storage.setItem(campaignKey,JSON.stringify(updated));
+  c.revision=updated.revision;
+  return c;
+}
