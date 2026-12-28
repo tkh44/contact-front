@@ -5,6 +5,7 @@ import { STUDIO_ASSETS, INFANTRY_POSES, CAMERA_PRESETS, Studio3D } from './studi
 import { TERRAIN_MATERIALS, renderMaterialCanvas } from './textures.js';
 import { initMapPlanner } from './mapPlanner.js';
 import { runHeadlessBatch } from './headlessSim.js';
+import { initAudioShowcase } from './audioShowcase.js';
 
 if (isLaurelGate) {
   document.title = 'CONTACT FRONT: LAUREL GATE';
@@ -97,6 +98,7 @@ function defaultForceIndices(faction) {
 
 let activeTab = 'overview';
 let studioInstance = null;
+let audioShowcaseHandle = null;
 let gameController = null;
 let gameLoadingPromise = null;
 
@@ -191,6 +193,9 @@ function switchTab(tabId, { updateHash = true } = {}) {
     releaseStudio3D();
   } else {
     studioInstance?.setActive(true);
+  }
+  if (tabId !== 'audio') {
+    audioShowcaseHandle?.stop?.();
   }
   const init = tabInitializers.get(tabId);
   if (init) {
@@ -1465,13 +1470,22 @@ function initEngineTab() {
 }
 
 // ============================================================================
+// TAB 7: RADIO & AUDIO SHOWCASE
+// ============================================================================
+function initAudioTab() {
+  const root = document.getElementById('panel-audio');
+  if (!root) return;
+  audioShowcaseHandle = initAudioShowcase(root);
+}
+
+// ============================================================================
 // BOOTSTRAP
 // ============================================================================
 // Studio labs build textures and run benchmarks. Only initialize a lab on demand.
 const tabInitializers = new Map([
   ['overview', initOverviewTab], ['studio3d', initStudioTabMarkup],
   ['gallery', initGalleryTab], ['textures', initTexturesTab], ['maps', initMapsTab],
-  ['engine', initEngineTab]
+  ['engine', initEngineTab], ['audio', initAudioTab]
 ]);
 
 function openLocation() {

@@ -9,7 +9,7 @@ import path from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'playtest');
 await mkdir(out, { recursive: true });
-for (const name of ['src/styles.css','src/game/field.css','src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/campaign.css', 'src/game/campaignField.css', 'src/game/wordmark.svg','assets/previews','assets/type']) {
+for (const name of ['src/styles.css','src/game/field.css','src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/campaign.css', 'src/game/campaignField.css', 'src/game/wordmark.svg','assets/previews','assets/type','assets/audio']) {
   await cp(path.join(root, name), path.join(out, name), { recursive: true });
 }
 
@@ -40,9 +40,13 @@ for (const file of await readdir(path.join(root, 'assets/models'))) {
 }
 console.log('Lossless offline model savings:', ((originalBytes - packedBytes) / 1048576).toFixed(2), 'MiB');
 await cp(path.join(root, 'node_modules/three/LICENSE'), path.join(out, 'THREE-LICENSE.txt'));
+const audioManifest = JSON.parse(await read('assets/audio/radio/manifest.json'));
 await build({
   absWorkingDir: root,
   entryPoints: ['src/app.js'],
+  define: {
+    __AUDIO_MANIFEST__: JSON.stringify(audioManifest)
+  },
   bundle: true,
   format: 'iife',
   minify: true,

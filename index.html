@@ -597,6 +597,17 @@
           >
             Simulation
           </button>
+          <button
+            type="button"
+            class="nav-tab"
+            role="tab"
+            id="tab-audio"
+            data-tab="audio"
+            aria-controls="panel-audio"
+            aria-selected="false"
+          >
+            Audio
+          </button>
         </nav>
       </div>
     </header>
@@ -661,6 +672,15 @@
         role="tabpanel"
         aria-labelledby="tab-engine"
         data-panel="engine"
+        hidden
+      ></section>
+
+      <section
+        id="panel-audio"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-audio"
+        data-panel="audio"
         hidden
       ></section>
     </main>
