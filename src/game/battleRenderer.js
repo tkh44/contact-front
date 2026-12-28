@@ -219,7 +219,7 @@ function firingSoldierIndex(rec, event, x, z) {
     const soldier = soldiers?.[i];
     const rig = rec.soldierRigs[i];
     if (soldier?.alive === false || !rig.root.visible) continue;
-    if (i === event.soldierIndex && !atPort) return i;
+    if (i === event.soldierIndex && (!atPort || event.sniper)) return i;
     if (rig.launcher?.visible || rig.visualRole === 'crew') continue;
     const mg = !atPort && event.weaponKind === 'mg' && rig.role === 'mg';
     if (foundMG && !mg) continue;
@@ -5075,8 +5075,10 @@ export class BattleRenderer {
       const operator = soldiers.findIndex(s => s.alive !== false);
       roles = soldiers.map((s,i) => i === operator ? 'gunner' : s.role === 'gunner' ? 'rifle' : s.role);
     }
-    const crewRoleKey = roles?.join('/') ?? '';
-    const crewKey = roles ? (serving?'work':'travel') + crewRoleKey : '';
+    // A replay can reuse this unit ID across old leader and new sniper patrols.
+    const patrolLead = rec.variant === 'scout' ? soldiers?.[0]?.role : null;
+    const crewRoleKey = roles?.join('/') ?? patrolLead ?? '';
+    const crewKey = roles ? (serving?'work':'travel') + crewRoleKey : crewRoleKey;
     const rebuild = rec.needsRebuild || rec.soldierSlots.length !== desiredCount ||
       (rigTemplate ? !wasSkeletal || rec.crewRoleKey !== crewRoleKey
         : wasSkeletal || rec.activePose !== desiredPose || rec.crewKey !== crewKey);
@@ -6759,11 +6761,11 @@ export class BattleRenderer {
           }
           // The event identifies the firing member by his simulated position.
           // Anchor the burst to that gun after local pose, terrain and zoom scaling.
-          if (shooter?.root.visible && !shooter.isVehicle && !shooter.useSkeletalRig && ev.weaponKind === 'mg') {
+          if (shooter?.root.visible && !shooter.isVehicle && !shooter.useSkeletalRig && (ev.weaponKind === 'mg' || ev.sniper)) {
             let nearest = Infinity;
             for (const [index, slot] of shooter.soldierSlots.entries()) {
               const s = shooter.unitData.soldiers[index];
-              if (s?.role !== 'mg' || !slot.visible) continue;
+              if (s?.role !== (ev.sniper ? 'sniper' : 'mg') || !slot.visible) continue;
               const d = Math.hypot(s.worldX - ev.x, s.worldZ - ev.z);
               if (d >= nearest) continue;
               const kit = slot.children.find(obj => obj.userData.muzzleTip);
@@ -6790,7 +6792,7 @@ export class BattleRenderer {
             mx,
             my,
             mz,
-            isCannon ? 3.8 : isAuto ? 2.1 : 1.15,
+            isCannon ? 3.8 : isAuto ? 2.1 : ev.sniper ? .52 : 1.15,
             isCannon ? 95 : isAuto ? 48 : 26,
             { yaw: ev.yaw, caliberMm: ev.caliberMm, weaponKind: ev.weaponKind || ev.weapon, faction: ev.faction, coax: ev.coax }
           );

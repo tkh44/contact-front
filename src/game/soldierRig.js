@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { finishEquipment, disposeEquipmentFinish } from './equipmentFinish.js';
 import { assistantPack, foldingStand, missileTripod, mortarRound } from './specialistModels.js';
+import { patrolKit, precisionRifle } from './scoutModels.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 export const SKELETAL_CLIP_NAMES = Object.freeze([
@@ -19,7 +20,7 @@ export const SKELETAL_CLIP_NAMES = Object.freeze([
 
 export const ROLE_KIT_NAMES = Object.freeze([
   'rifle',
-  'scout',
+  'scout', 'sniper', 'spotter', 'security',
   'mg',
   'support',
   'at',
@@ -117,6 +118,10 @@ function randomStream(seed) {
 export function resolveVisualRole(role, variant = null) {
   const r = String(role || '').toLowerCase();
   const v = String(variant || '').toLowerCase();
+  if (v === 'scout') {
+    if (r === 'sniper' || r === 'spotter') return r;
+    if (r === 'rifle') return 'security';
+  }
   if (r === 'gunner' && v === 'atgm') return 'launcher';
   if (r === 'loader' && v === 'atgm') return 'at';
   if (r === 'loader' && v === 'support') return 'ammo';
@@ -149,6 +154,7 @@ function buildKitGeometryMesh(parts, name) {
     if (shape === 'tube') geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
     else if (shape === 'taper') geo = new THREE.CylinderGeometry(0.24, 0.5, 1, 10);
     else if (shape === 'cone') geo = new THREE.CylinderGeometry(0.08, 0.5, 1, 10);
+    else if (shape === 'leaf') geo = new THREE.OctahedronGeometry(0.5);
     else if (shape === 'sphere') geo = new THREE.IcosahedronGeometry(0.5, 1);
     else if (shape === 'scrim') geo = new THREE.IcosahedronGeometry(0.5, 0);
     else geo = new THREE.BoxGeometry(1, 1, 1);
@@ -255,6 +261,7 @@ function getWeaponKitSpec(visualRole, faction, role, variant) {
     return { parts, muzzleTip: [0, 0.02, 0.39] };
   }
 
+  if (visualRole === 'sniper') return precisionRifle(pal);
   if (visualRole === 'mg') {
     // Heavy LMG: extended fluted barrel, heavy receiver + feed tray, underslung ammo box,
     // draped brass belt links, and folded forward bipod.
@@ -317,7 +324,7 @@ function getWeaponKitSpec(visualRole, faction, role, variant) {
       ['box', pal.gunMetal, 0, -0.042, 0.24, 0.034, 0.095, 0.042, 0.10], // forward support grip
     );
     muzzleTip = [0, 0.055, 0.69];
-  } else if (visualRole === 'scout') {
+  } else if (visualRole === 'scout' || visualRole === 'spotter') {
     // Suppressed recon carbine with LPVO magnified optic
     parts.push(
       ['box', pal.furniture, 0, 0.012, -0.17, 0.040, 0.082, 0.20], // lightweight stock
@@ -327,6 +334,9 @@ function getWeaponKitSpec(visualRole, faction, role, variant) {
       ['box', pal.furniture, 0, 0.026, 0.24, 0.044, 0.050, 0.22], // slim free-float handguard
       ['tube', pal.gunSteel, 0, 0.032, 0.40, 0.020, 0.14, 0.020, Math.PI / 2], // barrel
       ['tube', pal.packTrim, 0, 0.032, 0.54, 0.040, 0.21, 0.040, Math.PI / 2], // integral suppressor
+      ['box', pal.gunSteel, 0, .065, .067, .038, .027, .162],
+      ['tube', pal.packTrim, 0, .092, .013, .041, .021, .041, Math.PI/2],
+      ['tube', pal.packTrim, 0, .092, .121, .041, .021, .041, Math.PI/2],
       ['tube', pal.gunMetal, 0, 0.092, 0.08, 0.034, 0.22, 0.034, Math.PI / 2], // LPVO scope tube
       ['tube', pal.lens, 0, 0.092, 0.195, 0.028, 0.012, 0.028, Math.PI / 2], // objective lens
     );
@@ -364,6 +374,9 @@ function getRoleSocketSpecs(visualRole, faction, role) {
   const chest = [];
   const back = [];
 
+  if (['sniper','spotter','security'].includes(visualRole)) {
+    return patrolKit(pal, visualRole, randomStream(pal.east ? 1237 : 581));
+  }
   if (['ammo','radio','drone'].includes(visualRole)) {
     back.push(...assistantPack(pal,visualRole));
   } else if (visualRole === 'launcher') {

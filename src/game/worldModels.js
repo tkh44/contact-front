@@ -1,6 +1,7 @@
 // Battlefield-only 3D assets. Seeded placement keeps the two sides' scenery identical.
 import * as THREE from 'three';
 import { finishEquipment } from './equipmentFinish.js';
+import { scopedBarrel } from './scoutModels.js';
 import { sensorParts, chassisParts, bustleParts } from './vehicleKits.js';
 import { buildPaddocks } from './fenceModels.js';
 import { orchardRows } from './farmland.js';
@@ -1032,6 +1033,17 @@ export function fitSpecialistKit(cache, target, variant, role, faction) {
       } else {
         pack('tube',0x8d7c58,0,-.205,.017,.141,.385,.141,0,0,Math.PI/2);
         for (const side of [-1,1]) pack('tube',0x35392c,side*.125,-.205,.017,.147,.033,.147,0,0,Math.PI/2);
+      }
+    } else if (variant === 'scout' && role === 'sniper') {
+      const anchor = prone ? [-.05,.27,1.14] : low ? [-.01,.966,.703] : [-.03,1.51,.94];
+      const barrel = scopedBarrel(faction === 'severia',...anchor);
+      parts.push(...barrel.parts);
+      muzzleTip = barrel.muzzleTip;
+      const rand = randomStream(631);
+      for (let i=0;i<38;i++) {
+        const a = (rand()-.5)*.53;
+        parts.push(['scrim',i%2 ? webbing : 0x49502d, a, prone ? .421 : top-.323+rand()*.108,
+          prone ? rand()*.308 : z-.132-rand()*.159, .121,.145,.091,rand(),rand()]);
       }
     } else if (variant === 'scout' && !prone) {
       const rand = randomStream(686);

@@ -844,7 +844,7 @@ test('specialist squads on both sides match their roster and keep one deployable
   const roster = {
     atgm: ['launcher','at','scout'],
     support: ['leader','mg','mg','ammo','rifle'],
-    scout: ['leader','scout','rifle'],
+    scout: ['sniper','spotter','security'],
     engineer: ['leader','engineer','engineer','rifle','rifle'],
     command: ['leader','drone','radio','rifle']
   };
@@ -1181,4 +1181,67 @@ test('roof inspection keeps the open railway trestle visible on hover and global
     assert.equal(rec.activeVariant,'intact');
     assert.equal(rec.variants.intact.visible,true);
   }
+});
+
+test('patrol roles keep unique shared kits and fire from the suppressor on both sides', async () => {
+  const r = await rendererWithTroops();
+  const { fitSpecialistKit } = require('./worldModels.js');
+  const cache = new Map();
+  const state = createGameState({oreliaLoadout:['otf_scout'],severiaLoadout:['sga_scout']});
+  state.phase = 'ended';
+  for (const unit of state.units) assert.deepEqual(unit.soldiers.map(s=>s.role),['sniper','spotter','rifle']);
+  r._consumedEvents = new WeakSet();
+  r._syncUnits(state);
+  for (const rec of r._unitRecords.values()) {
+    const [sniper, observer, guard] = rec.soldierRigs;
+    assert.deepEqual(rec.soldierRigs.map(rig=>rig.visualRole),['sniper','spotter','security']);
+    const template = r._soldierRigTemplates.get(rec.faction);
+    const legacy = createSoldierRig(template,rec.faction,'leader','scout');
+    assert.equal(legacy.visualRole,'leader');
+    disposeSoldierRig(legacy);
+    assert.ok(sniper.muzzleAnchor.position.z > observer.muzzleAnchor.position.z + .30);
+    assert.ok(observer.muzzleAnchor.position.z > guard.muzzleAnchor.position.z);
+    for (const rig of rec.soldierRigs) {
+      assert.equal(rig.kitMeshes.length,4);
+      const clone = createSoldierRig(template,rec.faction,rig.role,'scout');
+      for (const [i,mesh] of rig.kitMeshes.entries()) {
+        assert.equal(mesh.geometry,clone.kitMeshes[i].geometry);
+        assert.equal(mesh.castShadow,false);
+        assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+      }
+      disposeSoldierRig(clone);
+    }
+    for (const stance of ['idle','crouch_aim','prone','sprint']) {
+      for (let i=0;i<8;i++) updateSoldierRig(sniper,{stance,speed:stance==='sprint'?4:0,dt:.05});
+      sniper.root.updateWorldMatrix(true,true);
+      const geometry = sniper.weaponMesh.geometry;
+      geometry.computeBoundingBox();
+      const tip = getMuzzleWorldPosition(sniper);
+      assert.ok(Math.abs(sniper.muzzleAnchor.position.z-geometry.boundingBox.max.z)<1e-5);
+      assert.ok(tip.toArray().every(Number.isFinite));
+      let flash;
+      r._spawnMuzzleStarburst = (...coords)=>{flash=coords;};
+      r.consumeEvents([{type:'MUZZLE_FLASH',unitId:rec.unitData.id,weaponKind:'rifle',sniper:true,
+        soldierIndex:0,x:rec.unitData.soldiers[2].worldX,z:rec.unitData.soldiers[2].worldZ}]);
+      assert.deepEqual(flash.slice(0,3),tip.toArray());
+      assert.ok(flash[3]<1);
+      assert.equal(rec.motion[0].firePulse,.25);
+      assert.ok(!rec.motion[1].firePulse && !rec.motion[2].firePulse);
+    }
+    const u = rec.unitData;
+    u.soldiers[0].role = 'leader';
+    r._updateInfantrySoldiers(rec,u);
+    assert.equal(rec.soldierRigs[0].visualRole,'leader');
+    u.soldiers[0].role = 'sniper';
+    r._updateInfantrySoldiers(rec,u);
+    assert.equal(rec.soldierRigs[0].visualRole,'sniper');
+    for (const pose of ['standing','crouched','prone']) {
+      const mesh = r._soldierTemplates.get(rec.faction+'_'+pose).clone();
+      fitSpecialistKit(cache,mesh,'scout','sniper',rec.faction);
+      const kit = mesh.getObjectByName('kit_scout');
+      kit.geometry.computeBoundingBox();
+      assert.ok(Math.abs(kit.userData.muzzleTip[2]-kit.geometry.boundingBox.max.z)<1e-5);
+    }
+  }
+  r._syncUnits({units:[]});
 });
