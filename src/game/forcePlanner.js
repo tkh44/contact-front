@@ -28,7 +28,7 @@ const fieldNotes = {
 
 const labels={
   rifle:['Rifle squad','Capture and hold ground'],
-  scout:['Scout patrol','Scout ahead · 305 m sight range'],
+  scout:['Scout patrol','Sniper + spotter · 300 m fire · 305 m sight'],
   command:['Command team','Drone guides fire through smoke · Y to rally'],
   support:['Machine gun team','Suppress infantry from a fixed position'],
   atgm:['Anti-tank missiles','Ambush armor from cover'],

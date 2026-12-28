@@ -4,6 +4,7 @@ import { projectedDriver, pumpLabel } from './convoyPanel.js';
 import { assaultSeconds } from './armor.js';
 import { getElevationAt } from './mapData.js';
 import { passengerTeams, SIM_TICK_RATE } from './simCore.js';
+import { scoutSniper, scoutAiming } from './scoutView.js';
 import { boardingQueue } from './transportView.js';
 const ink = '#101718';
 const paper = '#fff9e7';
@@ -409,9 +410,10 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const action = u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
       : u.immobilized ? 'Tracks out' + (u.stunnedTicks ? ' · Stun '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '') : u.stunnedTicks ? 'Stunned '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '';
     const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.assaultSupport?.hold || (u.assaultSupport && u.order==='IDLE') ? 'Covering' : u.abandoned ? (u.crewWeapon==='gun' ? '' : 'Crew') : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.boardTargetId ? 'Boarding' : u.holdFire ? 'Ambush' : '');
+    const aiming = !alert && !compact && scoutSniper(state,u,view.playerFaction) && scoutAiming(u);
     const role = unitLabel(u);
     const name = compact && !tracked && !u.abandoned ? (codes[u.variant || u.modelKey] || role) : role;
-    let label = name + (alert && (!compact || pressure || action || alert === 'Boarding') ? ' · ' + alert : '');
+    let label = name + (alert && (!compact || pressure || action || alert === 'Boarding') ? ' · ' + alert : aiming ? ' · Aim' : '');
     if (own && u.isConvoy) {
       const {status,route,planned} = projectedDriver(u,view.plannedOrders || []);
       const driver = u.immobilized ? 'Disabled' : status==='held' ? 'Held' :

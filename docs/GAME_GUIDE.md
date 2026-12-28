@@ -35,6 +35,14 @@ Click a roster entry to find a unit. The inspector shows its ammunition, orders 
 
 For a short bound, select two foot squads, press **X** and click exposed infantry. One eligible squad closes to about 16 m while the others cover from their current positions when they have a shot. The closing squad can throw a grenade if allies are clear. If the covering squad cannot see the approach, move it first. When the lead team reaches cover, let it cover the next bound.
 
+### Scout snipers
+
+A **75-point scout patrol** brings a sniper, a spotter and a rifleman. They can spot up to **305 m**. Move them into cover, halt and look for a clear view of an infantry team or gun crew **45–300 m** away. Use **F** on the visible unit and check for **SNIPER** on the firing line. Clicking empty ground orders carbine fire, limited to 140 m.
+
+**Aim** counts down the time to steady the rifle. **Reload** counts down the four seconds before the sniper can aim again. With the spotter alive, aiming takes 1.6 seconds. Losing the spotter slows it to 2.5 seconds and reduces accuracy. If the sniper falls, the survivors keep their carbines. The inspector shows the health of each soldier beside their role.
+
+Against a stationary, exposed target, a fresh sniper with a spotter has a 95% chance to hit at 50 m, 85% at 150 m and 50% at 300 m. Cover still matters. At less than 45 m the patrol uses its carbines. Suppressors soften the report, but firing can still give away the position. Use **Shift+F** to watch without firing.
+
 ### What the command team buys
 
 Keep Command dismounted within **55 m** of the teams under pressure. Nearby allies recover morale and shed suppression **35% faster**. Overlapping command teams do not multiply the bonus. **Y** removes up to 45 suppression and restores up to 18 morale to eligible infantry. The 60-second cooldown is shared.

@@ -749,6 +749,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     const siteId=solution.target?.garrisonBuildingId;
     const bunker=siteId && state.buildings.find(b=>b.id===siteId && b.kind==='bunker');
     if (solution.breachShot) label='THERMOBARIC ×1';
+    if (solution.sniperShot && units.length === 1) label = 'SNIPER';
     if (point.isVehicle && u.maxRockets) label = 'AT ×' + u.rockets + ' · ' + armorArc(point,u.x,u.z).toUpperCase();
     if (point.isVehicle && salvo && point.speed>.7) label += ' · MOVING';
     if (support) {

@@ -44,7 +44,7 @@ import {
   isInSetupZone, isOnFord, isWaterAt, isOnFootbridge
 } from './mapData.js';
 import {
-  DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
+  DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, sniperAimRequiredTicks, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
   UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag, contactAssaultPlan, contactAssaultBlocked,
   FORCE_BUDGET as BUDGET_CAP,
@@ -62,6 +62,7 @@ import { BattleRenderer } from './battleRenderer.js';
 import { CombatAudio } from './combatAudio.js';
 import { missileThreat, missileSmokeHint } from './missileAlerts.js';
 import { componentInfo } from './vehicleDamage.js';
+import { scoutSniper, scoutAction, scoutDetail } from './scoutView.js';
 import { unitLabel } from './unitPlates.js';
 import { equipCommands, unitInsignia } from './insignia.js';
 
@@ -810,6 +811,7 @@ export function initPlayableGame(rootEl) {
       btn.dataset.carrying = String(!!riders?.occupied && u.alive);
       btn.dataset.boarding = String(!!target && u.alive);
       const threat = missileThreat(state.projectiles,u,playerFaction);
+      const sniperStatus = scoutSniper(state, u, playerFaction) && scoutAction(u, sniperAimRequiredTicks(u));
       const status = !u.alive ? 'Lost' : threat && !threat.lost ? 'Missile '+threat.bearing+' '+threat.time
         : carrier ? 'Aboard ' + formatCallsign(carrier)
         : riders?.reserved ? `${riders.occupied}/${u.seats} · +${riders.reserved}`
@@ -820,7 +822,8 @@ export function initPlayableGame(rootEl) {
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
         : u.escortId ? 'Escort '+u.escortId.split('_').pop().padStart(2,'0')
         : u.fireOrder?.relay ? assistedStatus(u,true)
-        : future.hold ? 'Ambush' : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
+        : future.hold ? 'Ambush' : sniperStatus ? sniperStatus
+        : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
           ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
           : 'Area fire ' + Math.ceil((u.fireOrder.untilTick - state.tick) / SIM_TICK_RATE) + 's'
         : weaponStatus(u) || (u.firingRevealTicks > 0 ? 'Engaging'
@@ -1111,7 +1114,8 @@ export function initPlayableGame(rootEl) {
     const spot = previewDeploySpot(state, unit, x, z, yaw, { buildingId });
     const def = getUnitDefinition(unit.typeId);
     yaw = spot.facingYaw ?? yaw ?? unit.windowYaw ?? unit.hullYaw;
-    const range = def?.mainRange || def?.atgmRange || def?.rifleRange || spot.losRange || 200;
+    const precision = scoutSniper(state, unit, playerFaction) && def?.sniperRange;
+    const range = precision || def?.mainRange || def?.atgmRange || def?.rifleRange || spot.losRange || 200;
     const allSides = spot.buildingId && state.garrisonVersion >= 2;
     const halfAngleRad = allSides ? Math.PI : Math.PI * .35;
     const losArc = sampleDeployLosArc(state, spot.x, spot.z, yaw, range, halfAngleRad, allSides ? 80 : 36,
@@ -1133,7 +1137,7 @@ export function initPlayableGame(rootEl) {
         const rays = p.losArc.rays;
         const clear = rays[Math.floor(rays.length / 2)]?.clearDist ?? p.range;
         const cover = String(p.coverQuality || p.coverKind || 'open').toUpperCase();
-        text = `${cover} COVER · LOS ${Math.round(clear)}/${Math.round(p.range)} m`;
+        text = `${cover} COVER · ${u && scoutSniper(state, u, playerFaction) ? 'SNIPER ' : ''}LOS ${Math.round(clear)}/${Math.round(p.range)} m`;
       }
       text = [text, ...tags].join(' · ');
       tone = p.valid ? 'good' : 'danger';
@@ -2676,6 +2680,8 @@ export function initPlayableGame(rootEl) {
       return;
     }
 
+    const scout = scoutSniper(state, primary, playerFaction);
+    const sniperStatus = scout && scoutAction(primary, sniperAimRequiredTicks(primary));
     const structure = inHouse && building.kind!=='fob' && !primary.breach ? buildingDamageStage(building) : null;
     let bodyDetail = '';
     if (isVehicle) {
@@ -2715,7 +2721,9 @@ export function initPlayableGame(rootEl) {
             .map((s) => {
               const cls = !s.alive ? 'is-kia' : s.embarking ? 'is-boarding' : s.injured ? 'is-injured' : '';
               const ch = !s.alive ? '×' : s.embarking ? '✓' : s.injured ? '!' : s.role==='mg' ? 'M' : s.role==='at' ? 'A' : s.role==='leader' ? 'L' : '●';
-              return `<span class="soldier-pip ${cls}" title="${s.role || 'Rifleman'}: ${!s.alive ? 'KIA' : s.embarking ? 'Boarding' : s.injured ? 'Injured' : 'Healthy'}">${ch}</span>`;
+              const role = scout && ({sniper:'Sniper', spotter:'Spotter', rifle:'Rifle'}[s.role]);
+              const condition = !s.alive ? 'KIA' : s.embarking ? 'Boarding' : s.injured ? 'Injured' : 'Healthy';
+              return `<span class="soldier-pip ${cls}" title="${role || s.role || 'Rifleman'}: ${condition}">${ch}</span>${role ? `<small>${role}</small>` : ''}`;
             })
             .join('')}
         </div>
@@ -2728,7 +2736,7 @@ export function initPlayableGame(rootEl) {
         <div>
           <strong style="font-size: var(--text-sm);">${primary.isOfficer ? 'Command team' : primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
-            ${boarding ? 'BOARDING ' + formatCallsign(boarding) : primary.fireOrder?.relay && primary.faction===playerFaction ? assistedStatus(primary).toUpperCase() : weaponStatus(primary).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
+            ${boarding ? 'BOARDING ' + formatCallsign(boarding) : primary.fireOrder?.relay && primary.faction===playerFaction ? assistedStatus(primary).toUpperCase() : (sniperStatus || weaponStatus(primary)).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
               : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveNames[flagIndex].toUpperCase() : primary.faction===playerFaction && !primary.isOfficer && primary.inOfficerAura ? ' · +'+RECOVERY_BONUS+'% RECOVERY' : ''}
           </div>
         </div>
@@ -2742,7 +2750,7 @@ export function initPlayableGame(rootEl) {
       ${inHouse ? `<div class="specialty">${building.name} · ${building.kind==='fob' ? 'FOB' : building.stories===1 ? '1 floor' : building.stories+' floors'} · ${buildingIntel(state,building,playerFaction).inside}/${GARRISON_CAPACITY} teams</div>
       ${structure===null ? '' : `<div class="cover-state" data-stage="${structure}"><strong>${DAMAGE_LABELS[structure]} · ${Math.max(1,Math.round(buildingCondition(building)*100))}%</strong><span>Cover ${Math.round(100*buildingProtection(building))}%</span></div>`}
       <div class="crew-hint">${structure===3 ? 'At risk of collapse · Move outside to leave' : state.phase === 'deploy' ? 'Right-drag to set priority · Place outside to leave' : primary.breach ? 'Clearing entrance · H to stop' : state.garrisonVersion >= 2 ? 'Watch all sides · Right-drag to set priority' : 'Right-drag to face · F to shift fire'}</div>`
-        : primary.variant && !primary.isOfficer ? `<div class="specialty">${primary.variant === 'engineer'
+        : primary.variant && !primary.isOfficer ? `<div class="specialty">${scout ? scoutDetail(state, primary) : primary.variant === 'engineer'
         ? engineerStatus(primary)
         : primary.variant === 'recon' ? `${primary.sightRange} m sight · Guides fire through smoke within ${RELAY_LINK_RANGE} m`
         : primary.variant === 'support' ? (primary.speed < .25 ? 'Braced · sustained fire' : 'Stop to brace the machine guns') : primary.role}</div>` : ''}

@@ -91,7 +91,7 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
 });
 
 test('generated samples are finite and varied, distance attenuates high frequencies', () => {
-  for (const name of ['tube', 'fieldgun', 'rifle', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
+  for (const name of ['tube', 'fieldgun', 'rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
     'steel', 'ricochet', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
     'diesel','coast','crack','lark','orchard','river',
     'whistle', 'firecrackle', 'armor_pen', 'infantry_hit', 'valley_echo', 'radio_squelch',
@@ -946,4 +946,30 @@ test('20-unit heavy firefight and offline mixes stay <= -1.5 dBFS with zero NaN/
   assert.ok(maxActive <= 36, `maxActive ${maxActive} exceeds cap`);
   assert.ok(peak < 1 && peakDbfs <= -1.5, `20-unit firefight peak ${peakDbfs.toFixed(2)} dBFS exceeds -1.5 dBFS`);
   a.dispose();
+});
+
+test('scout precision fire produces one short report and suppressed carbines fire a quieter pair', () => {
+  const audio = createMixer();
+  audio.updateMovement([], 'orelia', cam, true);
+  const sounds = [];
+  audio._play = (kind, gain) => sounds.push({kind, gain});
+  function volley(flags) {
+    audio.ctx.advance(audio.ctx.currentTime + .8);
+    sounds.length = 0;
+    const tags = {unitId:'patrol', weaponKind:'rifle', ...flags};
+    audio.consumeEvents([
+      {type:'MUZZLE_FLASH', x:-12, z:210, ...tags},
+      {type:'TRACER', fromX:-12, fromZ:210, toX:18, toZ:210, caliberMm:7.62, ...tags}
+    ]);
+    return sounds.slice();
+  }
+  const rifle = volley({});
+  const sniper = volley({sniper:true, suppressed:true});
+  const patrol = volley({suppressed:true});
+  assert.deepEqual(sniper.map(s=>s.kind), ['suppressed',laneImpact]);
+  assert.deepEqual(patrol.map(s=>s.kind), ['suppressed','suppressed',laneImpact]);
+  assert.ok(rifle[0].gain > sniper[0].gain && sniper[0].gain > patrol[0].gain);
+  assert.ok(synthesizeSound('suppressed').length < synthesizeSound('rifle').length / 2);
+  assert.deepEqual(volley({sniper:true, faction:'severia'}), []);
+  audio.dispose();
 });

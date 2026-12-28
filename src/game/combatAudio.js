@@ -11,7 +11,7 @@ export const MAX_STEREO_PAN = .78;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const TAU = Math.PI * 2;
 const valleyReports = new Set(['heavy', 'collapse', 'cannon', 'fieldgun']);
-const highVelocityFire = new Set(['rifle', 'mg', 'autocannon', 'cannon', 'fieldgun']);
+const highVelocityFire = new Set(['rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'fieldgun']);
 const burstReports = new Set(['rifle', 'mg', 'autocannon']);
 const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'ricochet', 'armor_pen', 'infantry_hit']);
 
@@ -41,7 +41,7 @@ const impactPoint = ev => ({
   z: ev.toZ ?? ev.targetZ ?? ev.z ?? ev.fromZ ?? 0
 });
 const durations = {
-  tube: .93, fieldgun: 1.35, rifle: .65, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
+  tube: .93, fieldgun: 1.35, rifle: .65, suppressed: .24, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
   heavy: 2.14, medium: 1.65, collapse: 2.31, steel: .38, ricochet: .52, grit: .19, smoke: .72,
   chip: .27, splash: .39, shell_pass: .31, incoming: .19, cookoff: 1.88, battle_tail: 2.32,
   motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
@@ -185,6 +185,16 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
     layer(.005, .83, 125, 1160, .044, .003);
     layer(.022, .53, 390, 3150, .055, .014);
     sweep(.014, .28, 1480 + 90 * variation, 344, .156, .006, 31);
+  } else if (kind === 'suppressed') {
+    // Short gas pulse and action noise. The pass and impact still come from
+    // the tracer, so the listener hears the bullet separately from the rifle.
+    layer(0, .81, 590, 3650, .004, .0002);
+    sweep(.0006, .94, 432 + 23 * variation, 128, .056);
+    layer(.002, .66, 113, 675, .018, .001);
+    layer(.013, .25, 1530, 7300, .0025);
+    ring(.014, .12, 1390, .003);
+    layer(.048, .31, 920, 4850, .004);
+    ring(.049, .11, 925, .005);
   } else if (kind === 'crack') {
     // A nearly instantaneous supersonic N-wave reversal followed by the passing wake.
     layer(0, 1.06, 1650, 13400, .0018, .00006);
@@ -733,6 +743,8 @@ export class CombatAudio {
     if (weapon === 'cannon' || weapon === 'cannon_125mm') this._report('cannon', pos, .89, 620);
     else if (weapon === 'fieldgun' || weapon === 'at_100mm') this._report('fieldgun', pos, .83, 610);
     else if (weapon === 'autocannon' || weapon === 'autocannon_30mm') this._report('autocannon', pos, .53, 480, 3, .095);
+    else if (weapon === 'sniper') this._report('suppressed', pos, .30, 224);
+    else if (weapon === 'carbine') this._report('suppressed', pos, .22, 158, 2, .12);
     else if (weapon === 'mg') this._report('mg', pos, .38, 388, 3 + Math.floor(Math.random()*2), .072);
     else this._report('rifle', pos, .42, 345, 2, .13 + Math.random()*.086);
   }
@@ -976,6 +988,7 @@ export class CombatAudio {
             else if (/autocannon|30mm|ifv|btr/.test(weapon)) this.playGunfire(pos, 'autocannon');
             else if (/at_100mm|100mm|fieldgun/.test(weapon)) this.playGunfire(pos, 'fieldgun');
             else if (/cannon|125|tank|shell/.test(weapon)) this.playGunfire(pos, 'cannon');
+            else if (ev.sniper || ev.suppressed) this.playGunfire(pos, ev.sniper ? 'sniper' : 'carbine');
             else this.playGunfire(pos, weapon === 'mg' ? 'mg' : 'rifle');
           }
           break;
