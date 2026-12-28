@@ -1,0 +1,212 @@
+import {
+  missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition
+} from './campaign.js';
+import { campaignObjective } from './campaignBattle.js';
+import { unitInsignia } from './insignia.js';
+import { getUnitDefinition, SIM_TICK_RATE } from './simCore.js';
+
+// Positions in the reconnaissance artwork, not the simulation's metre grid.
+const route = [
+  {place:'Orchard Vale', action:'Advance', marks:[['Junction',50,50]], line:'M800 860V540'},
+  {place:'Broken Axle', action:'Escort', marks:[['West depot',16,14],['The Fork',50,51],['East silos',84,14]],
+    line:'M800 840V545 M730 415 Q375 270 315 180 M870 415 Q1250 268 1290 180'},
+  {place:'Siversk', action:'Cross', marks:[['North bridgehead',50,31],['Steel span',50,52]], line:'M800 855V565'},
+  {place:'Laurel Gate', action:'Assault'},
+  {place:'Laurel Gate', action:'Defend'}
+];
+const ford = {marks:[['Trestle',11,50],['Grain silo',67,70]],
+  line:'M405 850Q205 741 190 545 M935 860L1015 706'};
+const number = i => String(i + 1).padStart(2,'0');
+const esc = value => String(value).replace(/[&<>"']/g, s => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[s]);
+function clock(tick) {
+  const s = Math.floor(tick / SIM_TICK_RATE);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function survey(i, fuel) {
+  const {marks, line} = i === 2 && fuel < 2 ? ford : route[i];
+  return `<div class="hq-frame"><div class="hq-survey" data-map="${missionDefs[i].mapId}" data-ford="${marks === ford.marks}" aria-hidden="true">
+    ${marks ? `<svg viewBox="0 0 1600 900" fill="none">
+      <defs><marker id="hq-arrow" orient="auto" markerWidth="8" markerHeight="8" refX="5" refY="4"><path d="M0 0L8 4L0 8L2 4Z" fill="currentColor"/></marker></defs>
+      <path d="${line}" stroke="currentColor" stroke-width="7" stroke-dasharray="20 14" marker-end="url(#hq-arrow)" />
+    </svg>${marks.map(([name,x,y])=>`<span class="hq-pin" data-align="${x>74?'end':'start'}" style="inset-inline-start:${x}%;inset-block-start:${y}%"><span>${name}</span></span>`).join('')}` : ''}
+    </div><span class="hq-negative">OTF &nbsp; / &nbsp; ${number(i)} &nbsp; · &nbsp; ${marks ? 'Air survey' : 'Gate camera'}</span>
+  </div>`;
+}
+function manifest(roster) {
+  return `<ul class="hq-manifest">${roster.map(u=>{
+    const strength = u.isVehicle ? Math.ceil(u.hp / u.maxHp * 100) + '% hull' : u.soldiers + '/' + u.maxSoldiers + ' ready';
+    const stores = [u.maxAmmo && u.ammo + '/' + u.maxAmmo + ' ammo',u.maxAtgmAmmo && u.atgmAmmo + '/' + u.maxAtgmAmmo + ' missiles', u.maxRockets && u.rockets + '/' + u.maxRockets + ' AT'].filter(Boolean);
+    return `<li>${unitInsignia(getUnitDefinition(u.typeId))}
+      <div><b>${esc(u.name)}</b><small>${esc(u.role)}${u.veteran ? ' · '+u.veteran+(u.veteran === 1 ? ' mission' : ' missions') : ''}</small></div>
+      <div><b class="${u.hp < u.maxHp || u.soldiers < u.maxSoldiers ? 'hq-worn' : ''}">${esc(strength)}</b><small>${esc(stores.join(' · '))}</small></div></li>`;
+  }).join('')}</ul>`;
+}
+function orders(items) {
+  if (!items.length) return '<p class="hq-note">No requests pending. Clear a mission to earn 4 requisition points (RP). Four replacements or a workshop repair cost 2 points each. A supply drop costs 1 point. Save up to 8 points for the next mission.</p>';
+  return `<p class="hq-note">Spend now or keep up to 8 requisition points (RP) for later. All purchases save immediately.</p>
+    ${items.map(({title,detail,cost,disabled},i)=>`<button type="button" data-buy="${i}" ${disabled?'disabled':''}>
+      <span><b>${esc(title)}</b><small>${esc(detail)}</small></span><strong>${cost} RP</strong></button>`).join('')}`;
+}
+
+// Called each time the headquarters opens. A mission retry uses its original
+// starting roster. The result is replaced only after the post-battle decision.
+export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
+  const doc = el.ownerDocument;
+  const find = selector => el.querySelector(selector);
+  let campaign, storage, selected, shopping = false, pending = null;
+  const unmount = () => {
+    el.removeEventListener('keydown', keys);
+    el.removeEventListener('click', click);
+    el.replaceChildren();
+  };
+  function keys(e) {
+    if (find('dialog[open]')) {
+      if (e.key === 'Escape') e.stopPropagation();
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onClose();
+    }
+  }
+  el.addEventListener('keydown', keys);
+  el.addEventListener('click', click);
+  try {
+    storage = doc.defaultView.localStorage;
+    campaign = readCampaign(storage) || newCampaign();
+  } catch {
+    el.innerHTML = `<div class="campaign-hq"><section class="hq-error"><h2>Campaign unavailable</h2>
+      <p>Check storage permissions or open the game in the browser that made this save. Your data is untouched.</p>
+      <button type="button" data-back>Back to menu</button></section></div>`;
+    find('[data-back]').focus();
+    return unmount;
+  }
+  const complete = campaign.chapter === route.length;
+  selected = complete ? route.length - 1 : campaign.chapter;
+  if (checkpoint?.revision !== campaign.revision || checkpoint?.chapter > campaign.chapter || !route[checkpoint?.chapter]) checkpoint = null;
+  if (checkpoint) selected = checkpoint.chapter;
+  let showSurvivors = complete && !checkpoint;
+  el.innerHTML = `<div class="campaign-hq">
+    <header class="hq-header"><button data-back type="button">← &nbsp; Menu</button>
+      <h1>The Relief Column</h1><span class="hq-label">${complete ? 'Campaign complete' : 'Campaign &nbsp; / &nbsp; '+campaign.chapter+' of 5 cleared'}</span></header>
+    <nav aria-label="Campaign route" class="hq-route">${route.map(({place,action},i)=>{
+      const state = i < campaign.chapter ? 'Cleared' : i === campaign.chapter ? 'Current' : 'Preview';
+      return `<button type="button" data-stage="${i}" data-state="${state}" ${state==='Current'?'aria-current="step"':''} aria-label="${number(i)} · ${place} · ${action} · ${state}">
+        <span>${number(i)}</span><div><strong>${place}</strong><small>${action}${state === 'Preview' ? ' · Locked' : ''}</small></div></button>`;
+    }).join('')}</nav>
+    <div class="hq-desk">
+      <section class="hq-brief" aria-live="polite"></section>
+      <section class="hq-company" aria-label="Company"></section>
+    </div>
+    <footer class="hq-actions"><span role="status"></span><div></div></footer>
+    <dialog aria-labelledby="hq-confirm-title"><h2 id="hq-confirm-title"></h2><p></p><div>
+      <button type="button" data-cancel autofocus>Cancel</button><button type="button" data-confirm class="hq-primary"></button>
+    </div></dialog>
+  </div>`;
+  const feedback = find('[role=status]');
+  const modal = find('dialog');
+  const button = (key, title, primary=false) => `<button type="button" data-${key} ${primary?'class="hq-primary"':''}>${title}</button>`;
+  const confirm = (title,body,label,callback) => {
+    modal.querySelector('h2').textContent = title;
+    modal.querySelector('p').textContent = body;
+    modal.querySelector('[data-confirm]').textContent = label;
+    pending = callback;
+    modal.showModal();
+  };
+  function render() {
+    const past = campaign.history[selected];
+    const locked = selected > campaign.chapter;
+    const resumable = checkpoint?.chapter === selected;
+    const start = past?.start || campaign;
+    const fuel = selected === 2 && campaign.chapter < 2 ? 2 : start.fuel;
+    const {title} = missionDefs[selected];
+    const last = complete && selected === route.length - 1 && !resumable;
+    const home = last && showSurvivors;
+    el.querySelectorAll('[data-stage]').forEach(b => b.setAttribute('aria-pressed',+b.dataset.stage === selected));
+    let note = '';
+    if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} personnel lost · ${past.vehiclesLost} vehicles lost · +${past.earned} points`;
+    else if (selected === 2 && locked) note = 'With one delivery, hold the trestle and grain silo instead.';
+    else if (selected === 2) note = fuel === 2 ? 'Two deliveries · Extra carrier attached' : 'One delivery · No extra carrier';
+    else if (selected === 4) note = 'Building damage from the assault carries over.';
+    find('.hq-brief').innerHTML = `${survey(selected,fuel)}<div class="hq-copy">
+      <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
+      ${home ? `<h2>The column is home</h2>
+      <p>The wounded cleared the pass. ${campaign.fuel} of 3 fuel trucks made their deliveries and ${campaign.roster.length} teams returned. To start over with your original force, retry First light and accept the new result.</p>
+      <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>`
+      : `<h2>${esc(title)}</h2>
+      <p>${esc(missionBrief(selected,fuel))}</p>
+      <strong>${esc(campaignObjective(selected,fuel))}</strong>
+      ${note ? `<small>${esc(note)}</small>` : ''}`}</div>`;
+    const allowPurchase = !past && !locked && !checkpoint;
+    if (!allowPurchase) shopping = false;
+    find('.hq-company').innerHTML = `<div class="hq-tabs">${last ?
+      `<button data-home type="button" aria-pressed="${home}">Survivors</button>
+       <button data-original type="button" aria-pressed="${!home}">Starting force</button>` : allowPurchase ?
+      `<button data-roster type="button" aria-pressed="${!shopping}">Roster · ${start.roster.length}</button>
+       <button data-supply type="button" aria-pressed="${shopping}">Requisition</button>` :
+      `<b>${locked ? 'Current force' : 'Starting force'} · ${start.roster.length}</b>`}
+      <span class="hq-points">${home ? campaign.points : start.points} RP</span></div>
+      <div class="hq-scroll" tabindex="0">${shopping ? orders(offers(campaign)) : manifest(home ? campaign.roster : start.roster)}</div>`;
+    feedback.textContent = home ? 'Operation complete · Select a chapter to review or retry.' : resumable ? 'Saved at ' + clock(checkpoint.tick) + ' · Resume with the force already in the field.' :
+      locked ? 'Clear ' + missionDefs[selected-1].title + ' to unlock.' :
+      past ? 'Retry with the original force. Decide after victory whether to replace this result.' :
+      campaign.revision ? 'Saved in this browser' : 'Your campaign saves in this browser.';
+    find('.hq-actions div').innerHTML =
+      (resumable ? button('restart','Restart mission') : '') +
+      (locked || (past && !complete) ? button('current','Current mission') : '') +
+      (home ? button('review','Review final mission',true) : !locked ? button('launch', resumable ? 'Resume battle' : past ? 'Retry mission' : selected === 1 || selected === 4 ? 'Start battle →' : 'Deploy →',true) : '');
+  }
+  function launch(resume) {
+    if (!campaign.revision) writeCampaign(storage,campaign);
+    else if (readCampaign(storage)?.revision !== campaign.revision) throw new Error('Save changed');
+    onLaunch(campaign,selected,resume);
+  }
+  function click(e) {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    const d = b.dataset;
+    if ('back' in d) return onClose();
+    try {
+      if ('confirm' in d || 'cancel' in d) {
+        modal.close();
+        if ('confirm' in d) pending();
+        pending = null;
+      } else if ('home' in d || 'original' in d || 'review' in d) {
+        showSurvivors = 'home' in d;
+        render();
+        find(showSurvivors?'[data-home]':'[data-original]').focus({preventScroll:true});
+      } else if ('stage' in d || 'current' in d) {
+        showSurvivors = false;
+        selected = 'current' in d ? campaign.chapter : +d.stage;
+        render();
+        find('[data-stage="'+selected+'"]').focus({preventScroll:true});
+      } else if ('supply' in d || 'roster' in d) {
+        shopping = 'supply' in d;
+        render();
+        find(shopping?'[data-supply]':'[data-roster]').focus({preventScroll:true});
+      } else if ('buy' in d) {
+        const item = offers(campaign)[+d.buy];
+        confirm(item.title,item.detail + ' This leaves ' + (campaign.points - item.cost) + ' RP.', 'Spend '+item.cost+' RP', () => {
+          const next = requisition(campaign,item.id);
+          writeCampaign(storage,next);
+          campaign = next;
+          shopping = false;
+          render();
+          find('[data-supply]').focus({preventScroll:true});
+          feedback.textContent = item.title + ' · Saved in this browser';
+        });
+      } else if ('restart' in d || 'launch' in d) {
+        if (checkpoint && ('restart' in d || checkpoint.chapter !== selected))
+          confirm('Replace checkpoint?', 'Starting this mission discards the saved battle at ' + clock(checkpoint.tick) + '. Completed results stay in your campaign.', 'Replace checkpoint', () => launch(false));
+        else launch(Boolean(checkpoint));
+      }
+    } catch {
+      feedback.textContent = 'Could not save or start. Check browser storage and reopen the campaign.';
+    }
+  }
+  render();
+  find('[data-stage="'+selected+'"]').focus({preventScroll:true});
+  return unmount;
+}
