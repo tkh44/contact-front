@@ -12,6 +12,12 @@ function mission(chapter, fuel) {
   return [junction, convoy, fuel >= 2 ? crossing : ford, pass, defense][chapter];
 }
 
+export function campaignSites(chapter, fuel) {
+  // The Fork and either pair of bend + depot remain viable until dispatch.
+  if (chapter === 1) return ['vl1','vl2','vl3','vl4','vl5'];
+  return mission(chapter, fuel)?.sites.slice() || [];
+}
+
 export function campaignObjective(chapter, fuel) {
   const goal = mission(chapter, fuel);
   if (goal === convoy) return 'Unload 2 trucks. If 2 are lost, deliver the last one.';
