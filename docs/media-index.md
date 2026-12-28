@@ -8,6 +8,17 @@
 - [Trailer credits, individual clips and stereo listening tests](media/CREDITS.md)
 - [First Light sound mix (MP3)](field-review/first-light-mix.mp3)
 
+[Ordinary battle](media/battle-normal.wav) · [Heavy fire](media/battle-stress.wav) · Two current 16-second stereo tests
+
+### Silent gameplay clips
+
+- [Siversk flyover · 8 s](media/clips/01_map_siversk_flyover.mp4)
+- [Tactical Deployment · 9 s](media/clips/02_cc_deploy_los.mp4)
+- [Mechanized advance · 10 s](media/clips/03_boarding_mechanized.mp4)
+- [Infantry in cover · 10 s](media/clips/04_sculpted_squad_cover.mp4)
+- [Battle in progress · 17 s](media/clips/05_living_battle_combat.mp4)
+- [Maps and models · 6 s](media/clips/06_studio_showcase.mp4)
+
 ## Battle captures
 
 These 1920 × 1080 frames were captured in Chrome running the single-player WebGL2 build. The camera views hide the interface and lower the viewing angle. The command views show the game as played.
@@ -73,6 +84,22 @@ The preview folder mixes captured gameplay, briefing illustrations and model stu
 - [vision_board_a.png](park-gate-research/vision_board_a.png)
 - [vision_board_b.png](park-gate-research/vision_board_b.png)
 - [vision_board_c.png](park-gate-research/vision_board_c.png)
+
+### Laurel Gate source material
+
+See the [image catalog](park-gate-research/RESEARCH.md#6-verified-reference-image-catalog-refs) for attribution and reuse terms.
+
+- [US-441 entrance sign](park-gate-research/refs/01_park_us441_entrance_sign.jpg)
+- [West Prong stone bridge](park-gate-research/refs/02_park_west_prong_stone_bridge.jpg)
+- [Sugarlands Visitor Center](park-gate-research/refs/03_park_sugarlands_visitor_center.jpg)
+- [Bypass overlook ridge](park-gate-research/refs/04_park_bypass_overlook_ridge.jpg)
+- [Gatlinburg and surrounding hills](park-gate-research/refs/05_town_valley_bowl_mountains.jpg)
+- [Parkway lodges from above](park-gate-research/refs/06_town_parkway_lodges_aerial.jpg)
+- [West Prong footbridge](park-gate-research/refs/07_town_west_prong_footbridge.jpg)
+- [LeConte Creek retaining walls](park-gate-research/refs/08_town_leconte_creek_retaining_walls.jpg)
+- [USGS National Map](park-gate-research/refs/09_topo_usgs_national_map.png)
+- [OpenTopoMap corridor](park-gate-research/refs/10_topo_opentopomap_corridor.png)
+- [Elevation contours](park-gate-research/refs/11_topo_elevation_contour_analysis.png)
 
 ## Models
 
