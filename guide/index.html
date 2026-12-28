@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Lead a platoon in Contact Front, a real-time tactics game for desktop browsers. Scout four battlefields, pick a mission and play.">
+  <title>Contact Front · Mission guide</title>
+  <link rel="icon" href="/src/game/wordmark.svg">
+  <link rel="stylesheet" href="/src/game/type.css">
+  <link rel="stylesheet" href="./guide.css">
+  <script type="module" src="./guide.js"></script>
+</head>
+<body>
+  <main>
+    <div class="scene" aria-hidden="true">
+      <noscript><img src="./siversk.webp" width="1344" height="756" alt=""></noscript>
+    </div>
+
+    <header>
+      <span class="category">
+        <svg viewBox="0 0 30 30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12V3h9m6 0h9v9m0 6v9h-9m-6 0H3v-9"/>
+          <path d="m8 15 7-5 7 5M8 21l7-5 7 5"/>
+        </svg>
+        Real-time tactics
+      </span>
+      <button id="manual" class="utility" aria-haspopup="dialog" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none">
+          <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+        </svg>
+        Field manual
+      </button>
+    </header>
+
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title"><img src="/src/game/wordmark.svg" width="356" height="143" alt="Contact Front"></h1>
+      <p id="summary">Command a platoon in real time. Pause to give orders, then watch your squads move together.</p>
+      <div aria-live="polite" aria-atomic="true">
+        <a id="play" href="/?map=siversk">
+          <span>Play The Last Span</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+            <path d="M3 12h17m-7-7 7 7-7 7"/>
+          </svg>
+        </a>
+      </div>
+      <small>Desktop browser · Mouse &amp; keyboard</small>
+    </section>
+
+    <button id="pin" aria-haspopup="dialog" hidden>
+      <svg viewBox="0 0 50 50" fill="none" stroke="currentColor" aria-hidden="true">
+        <circle cx="25" cy="25" r="19" stroke-dasharray="3 3"/>
+        <circle cx="25" cy="25" r="12" fill="currentColor" fill-opacity=".2" stroke-width="2"/>
+        <path d="M18 25h14m-7-7v14" stroke-width="2"/>
+      </svg>
+      <span>Steel bridge</span>
+    </button>
+
+    <section class="selection" aria-labelledby="choose">
+      <h2 id="choose">Choose your mission</h2>
+      <div id="missions">
+        <a href="/?map=orchard" data-map="orchard">
+          <img src="./orchard-thumb.webp" alt="" width="400" height="225">
+          <strong>First Light</strong>
+          <span>Orchard Vale&thinsp;·&thinsp;8 min</span>
+        </a>
+        <a href="/?map=axle" data-map="axle">
+          <img src="./axle-thumb.webp" alt="" width="400" height="225">
+          <strong>Broken Axle</strong>
+          <span>Saint Anne&thinsp;·&thinsp;8 min</span>
+        </a>
+        <a href="/?map=siversk" data-map="siversk">
+          <img src="./siversk-thumb.webp" alt="" width="400" height="225">
+          <strong>The Last Span</strong>
+          <span>Siversk&thinsp;·&thinsp;15 min</span>
+        </a>
+        <a href="/?map=laurelgate" data-map="laurelgate">
+          <img src="./laurelgate-thumb.webp" alt="" width="400" height="225">
+          <strong>Laurel Gate</strong>
+          <span>Smokies&thinsp;·&thinsp;15 min</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <dialog aria-labelledby="mission-name">
+    <form method="dialog">
+      <span>Field manual</span>
+      <button aria-label="Close manual" autofocus>
+        <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg>
+      </button>
+    </form>
+    <h2 id="mission-name"></h2>
+    <p id="objective"></p>
+    <h3 id="landmark"></h3>
+    <p id="tip"></p>
+    <h3>First orders</h3>
+    <dl>
+      <div><dt>Space</dt><dd>Pause or resume solo play</dd></div>
+      <div><dt>Click</dt><dd>Select a squad</dd></div>
+      <div><dt>Right-click</dt><dd>Move or enter a building</dd></div>
+      <div><dt>Q + click</dt><dd>Advance and engage</dd></div>
+      <div><dt>O</dt><dd>Toggle the command map</dd></div>
+    </dl>
+    <a id="launch" href="/?map=siversk">Play The Last Span</a>
+  </dialog>
+</body>
+</html>
