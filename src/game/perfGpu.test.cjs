@@ -20,11 +20,10 @@ function makeMockView() {
   view._trackRutCount = 0;
   view._craterClodPool = null;
   view._craterClodHandles = [];
-  view._craterItems = [];
   view._simCraterRecords = new Map();
   view._poolDummy = new THREE.Object3D();
   view._vfxGeos = { debris: new THREE.DodecahedronGeometry(0.28, 0) };
-  view._rubbleCraterMat = new THREE.MeshStandardMaterial({ color: 0x33302b });
+  view._impactBowlMat = new THREE.MeshStandardMaterial({vertexColors:true});
   view._trackRutMat = new THREE.MeshStandardMaterial({ color: 0x3b3127 });
   view.inMenu = false;
   view.camHeight = 110;
@@ -305,4 +304,60 @@ test('impact particles cannot reveal a hidden vehicle to either faction', () => 
     u.spottedByOrelia = u.spottedBySeveria = true;
     assert.equal(surface(), 'armor');
   }
+});
+
+test('mortar craters face upward, conform to drawn terrain and scale with the shell', () => {
+  const view = makeMockView();
+  view._impactGround = (x,z) => 4+.14*x+.03*z;
+  let width=0;
+  for (const radius of [1.35,1.85,2.65]) {
+    const group=view._create3DCraterMesh(0,100,radius);
+    const mesh=group.children[0];
+    const geo=mesh.geometry;
+    const {position,color,normal}=geo.attributes;
+    assert.equal(mesh.material.side,THREE.FrontSide);
+    assert.equal(color.itemSize,4);
+    assert.equal(color.getW(0),1);
+    assert.equal(color.getW(color.count-1),0);
+    assert.ok(color.getX(0)<.1);
+    for (let i=0;i<position.count;i++) {
+      assert.ok(normal.getY(i)>0);
+      const height=view._impactGround(position.getX(i),position.getZ(i));
+      assert.ok(position.getY(i)>height);
+    }
+    // Use the same face-culling rule as a top-down WebGL camera.
+    const ray=new THREE.Raycaster(new THREE.Vector3(.05,100,100),new THREE.Vector3(0,-1,0));
+    assert.ok(ray.intersectObject(mesh).length);
+    geo.computeBoundingBox();
+    const span=geo.boundingBox.max.x-geo.boundingBox.min.x;
+    assert.ok(span>width);
+    width=span;
+    geo.dispose();
+  }
+});
+
+test('crater replay updates replace reused IDs and cycle holes without growing the clod pool', () => {
+  const view=makeMockView();
+  const make=(id,x,radius=1.85)=>({id,x,z:150,radius});
+  view._syncCraters({craters:[make('one',10),make('two',30)]});
+  const first=view._simCraterRecords.get('one');
+  const original=first.userData.bowlGeo.attributes.position.array.slice();
+  view._syncCraters({craters:[make('one',10),make('two',30)]});
+  assert.equal(view._simCraterRecords.get('one'),first);
+  view._syncCraters({craters:[make('one',20),make('two',30,2.65)]});
+  assert.equal(first.parent,null);
+  assert.equal(first.userData.clodHandle.blockIdx,-1);
+  assert.equal(view._simCraterRecords.get('one').userData.cx,20);
+  assert.equal(view._simCraterRecords.get('two').userData.radius,2.65);
+  view._syncCraters({craters:[make('one',10),make('three',40)]});
+  assert.deepEqual(view._simCraterRecords.get('one').userData.bowlGeo.attributes.position.array,original);
+  assert.equal(view._simCraterRecords.has('two'),false);
+  assert.equal(view._craterClodPool.count,12);
+  for (const batch of [0,1]) {
+    view._syncCraters({craters:Array.from({length:96},(_,i)=>make(batch*100+i+1,i))});
+    assert.equal(view._craterClodPool.count,96*6);
+  }
+  view._syncCraters({craters:[]});
+  assert.equal(view._craterClodPool.count,0);
+  assert.equal(view._simCraterRecords.size,0);
 });

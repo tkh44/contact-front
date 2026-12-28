@@ -466,8 +466,12 @@ export class BattlefieldAtmosphere {
     if (opts.isBuildingCollapse) return this.recordBuildingCollapse(x, z, opts.width ?? scale * 6, opts.depth ?? scale * 6, opts);
     const s = Math.min(2.2, Math.max(.55, scale));
     const y = opts.y ?? this.getSurfaceY(x, z);
-    this._scorch(x, z, 5.2 * s);
-    this._scatter(x, z, 4.8 * s, 4.8 * s, 6, 2);
+    // Shell holes supply their own persistent soot and ejecta. A generic
+    // scorch would dwarf a mortar crater or leave one floating over water.
+    if (!opts.shell) {
+      this._scorch(x, z, 5.2 * s);
+      this._scatter(x, z, 4.8 * s, 4.8 * s, 6, 2);
+    }
     for (let i = 0; i < 6; i++) {
       this._puff(x, y + .45, z, 2.2 * s, 9 + Math.random() * 8, i < 4 ? dust : ash,
         .48, .12, i < 4 ? .48 : 1.32, 2.4 * s);
