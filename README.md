@@ -8,7 +8,13 @@ Contact Front is a real-time tactics game for desktop browsers. Command a platoo
 
 *The Last Span, 29 seconds into battle. The carrier has reached the smoke. The tank is still exposed on the bridge.*
 
-## Your first five minutes
+## The Relief Column
+
+[Start the five-chapter campaign](https://contact-front-solo.tkh.workers.dev/?map=orchard&campaign=hq) · [Orders, roster and saves](docs/campaign.md)
+
+Lead the same platoon from Orchard Vale to Laurel Gate. Deliveries at Broken Axle decide which crossing you need at Siversk. Take the pass, then defend it from the other direction using the buildings you left standing. Spend requisition points on survivors or fresh teams and retry a mission before deciding whether to replace your result. Progress saves in this browser.
+
+## Your first five minutes in skirmish
 
 Open [First Light](https://contact-front-solo.tkh.workers.dev/?map=orchard) with a mouse and keyboard. Choose **Orelia** and **Guided battle**. You have six teams, three flags and eight minutes.
 

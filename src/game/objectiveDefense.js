@@ -40,9 +40,9 @@ export function buildingControlsObjective(state,vl,b) {
 
 // Face across the point toward the enemy approach. The watch sector
 // includes the flag even for houses on the opposite side of the road.
-function watchApproach(vl,x,z,faction) {
+function watchApproach(state,vl,x,z,faction) {
   if (isLaurelGate) {
-    const dirX = faction === 'orelia' ? 1 : -1;
+    const dirX = (faction === 'orelia' ? 1 : -1) * (state.campaign?.chapter === 4 ? -1 : 1);
     return Math.atan2(vl.x - x + dirX * vl.radius * .42, vl.z - z);
   }
   const direction=faction==='orelia' ? -1 : 1;
@@ -52,7 +52,7 @@ function watchApproach(vl,x,z,faction) {
 export function defaultWindowYaw(state,b,u) {
   if (b?.kind === 'bunker' && Number.isFinite(b.watchYaw)) return b.watchYaw;
   const vl=state.vls.find(v=>buildingControlsObjective(state,v,b));
-  return vl ? watchApproach(vl,b.x,b.z,u.faction) : Math.atan2(b.x-u.x,b.z-u.z);
+  return vl ? watchApproach(state,vl,b.x,b.z,u.faction) : Math.atan2(b.x-u.x,b.z-u.z);
 }
 
 // The ford's circle ends in the water. Its two authored trench lines and
@@ -196,7 +196,7 @@ export function planObjectiveDefense(state,vl,units,planned=[],crossFord=false) 
     banks.set(side,line);
   }
   const commands=[];
-  const direction=faction==='orelia' ? -1 : 1;
+  const direction=(faction==='orelia' ? -1 : 1) * (state.campaign?.chapter === 4 ? -1 : 1);
   for (const u of own) {
     if (!ids.has(u.id)) continue;
     let best=null, bestScore=-Infinity;
@@ -234,7 +234,7 @@ export function planObjectiveDefense(state,vl,units,planned=[],crossFord=false) 
       if (score>bestScore) { bestScore=score; best=site; }
     }
     const {x,z,buildingId}=best || vl;
-    const facingYaw=watchApproach(vl,x,z,faction);
+    const facingYaw=watchApproach(state,vl,x,z,faction);
     const cmd={cmd:'ORDER_UNITS',faction,unitIds:[u.id],x,z,facingYaw,
       orderType:buildingId?'GARRISON':'ATTACK_MOVE'};
     if (buildingId) {

@@ -24,7 +24,14 @@ export const openings = isLaurelGate ? [
   { id: 'bank', name: 'Hold the bank', detail: 'Secure nearby objectives and cover the crossing from your own bank.' }
 ];
 
+export const gateDefensePlans = [
+  {id:'dig_in', name:'Dig in', detail:'Use intact bunkers, trenches and nearby cover at the Gate. Armor watches from the east. Mortars stay put.'},
+  {id:'screen', name:'Foot screen', detail:'Move infantry into cover around the Gate. Keep vehicles back for your orders.'},
+  {id:'reserve', name:'Keep reserve', detail:'Cover the Gate with rifle and support teams. Hold armor and specialists in reserve.'}
+];
+
 export function openingOrders(state, faction, kind, pending, committed) {
+  const defending = state.campaign?.chapter === 4;
   const south = faction === 'orelia';
   const sign = south ? 1 : -1;
   const [span, north, flats, silo, ridge, ford, farm] = state.vls;
@@ -50,7 +57,11 @@ export function openingOrders(state, faction, kind, pending, committed) {
         u.garrisonBuildingId || u.repairingId || u.holdFire || u.firingRevealTicks > 0 ||
         u.suppression > 25 || u.moraleState !== 'Stable' || u.order !== 'IDLE') continue;
     let goal;
-    if (isLaurelGate) {
+    if (defending) {
+      if (kind === 'screen' && u.isVehicle) continue;
+      if (kind === 'reserve' && !['otf_rifle','otf_support','otf_breach'].includes(u.typeId)) continue;
+      goal = state.vls.find(v=>v.id==='vl3');
+    } else if (isLaurelGate) {
       const [vl1, vl2, vl3, vl4] = state.vls;
       if (kind === 'highline_hook') {
         goal = (u.modelKey === 'atgm' || u.variant === 'scout') ? vl1 : vl2;
@@ -92,6 +103,9 @@ export function openingOrders(state, faction, kind, pending, committed) {
       x: goal.x, z: goal.z, ...(goal.id ? {objectiveId:goal.id} : {}),
       facingYaw: isLaurelGate ? (south ? Math.PI * 0.5 : -Math.PI * 0.5) : (sign > 0 ? Math.PI : 0)
     };
+    // Let the objective planner place teams among surviving cover. Never
+    // march a returning column through the original assault waypoints.
+    if (defending) return [{...move,orderType:'MOVE',facingYaw:-Math.PI/2}];
     if (isLaurelGate) {
       if (!south) return [move];
       // Formation offsets can put the outer file on the cliff. Follow the

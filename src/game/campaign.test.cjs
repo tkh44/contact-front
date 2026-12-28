@@ -194,3 +194,17 @@ test('reject malformed setup, corrupted or unsupported saves, stale tabs and fai
   assert.equal(reset.revision,rev);
   assert.deepEqual(readCampaign(good),reset);
 });
+
+test('a depleted rear guard can buy one relief IFV on the last grant',()=>{
+  const c=win(win(win(newCampaign())));
+  c.points=0;
+  const depleted=battle(c);
+  for (const unit of depleted.units) if (unit.isVehicle) unit.alive=false;
+  const relief=finishCampaign(c,depleted);
+  assert.equal(relief.points,4);
+  assert.equal(offers(relief).find(o=>o.id==='ifv').cost,4);
+  const funded=requisition(relief,'ifv');
+  assert.equal(funded.points,0);
+  assert.equal(funded.roster.at(-1).typeId,'otf_ifv');
+  assert.equal(offers(funded).find(o=>o.id==='ifv')?.cost,5);
+});

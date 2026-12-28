@@ -126,14 +126,14 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     const home = last && showSurvivors;
     el.querySelectorAll('[data-stage]').forEach(b => b.setAttribute('aria-pressed',+b.dataset.stage === selected));
     let note = '';
-    if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} personnel lost · ${past.vehiclesLost} vehicles lost · +${past.earned} points`;
+    if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} personnel lost · ${past.vehiclesLost} vehicle${past.vehiclesLost===1?'':'s'} lost · +${past.earned} RP`;
     else if (selected === 2 && locked) note = 'With one delivery, hold the trestle and grain silo instead.';
     else if (selected === 2) note = fuel === 2 ? 'Two deliveries · Extra carrier attached' : 'One delivery · No extra carrier';
     else if (selected === 4) note = 'Building damage from the assault carries over.';
     find('.hq-brief').innerHTML = `${survey(selected,fuel)}<div class="hq-copy">
       <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
       ${home ? `<h2>The column is home</h2>
-      <p>The wounded cleared the pass. ${campaign.fuel} of 3 fuel trucks made their deliveries and ${campaign.roster.length} teams returned. To start over with your original force, retry First light and accept the new result.</p>
+      <p>The wounded cleared the pass. ${campaign.history[1].delivered} of 3 fuel trucks made their deliveries and ${campaign.roster.length} teams returned. To start over with your original force, retry First light and accept the new result.</p>
       <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>`
       : `<h2>${esc(title)}</h2>
       <p>${esc(missionBrief(selected,fuel))}</p>

@@ -1,6 +1,7 @@
-import { validCommand } from './replaySession.js';
+import { validCampaignSetup } from './campaign.js';
+import { recordingLimit, validCommand } from './replaySession.js';
 import { mapId, RULESET_VERSION } from './scenario.js';
-import { MAX_BATTLE_TICKS, computeStateHash, stepReplayPlayback } from './simCore.js';
+import { computeStateHash, stepReplayPlayback } from './simCore.js';
 
 // Persist the command history, not a snapshot of transient renderer objects.
 // Re-simulate on load and verify the checkpoint before replacing the menu.
@@ -12,7 +13,8 @@ export function readSave(storage) {
 
 export function validateCheckpoint(record) {
   if (record?.history?.initialOpts?.ruleset !== RULESET_VERSION || (record.history?.initialOpts?.mapId ?? 'siversk') !== mapId || !['orelia', 'severia'].includes(record.history?.initialOpts?.playerFaction) ||
-      !Number.isInteger(record.tick) || record.tick < 0 || record.tick >= MAX_BATTLE_TICKS ||
+      (record.history.initialOpts.campaign && !validCampaignSetup(record.history.initialOpts)) ||
+      !Number.isInteger(record.tick) || record.tick < 0 || record.tick >= recordingLimit(record.history.initialOpts) ||
       !Array.isArray(record.history.frames) || !Array.isArray(record.plan?.commands) ||
       !Array.isArray(record.plan?.starts) || !Array.isArray(record.selected) ||
       !Array.isArray(record.groups) || !Array.isArray(record.committed) ||

@@ -132,6 +132,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
         </nav>`}
         <nav aria-label="Game modes">
           ${reviewing ? '<button data-return>Back to menu</button>' : `
+            <button id="open-campaign">Campaign</button>
             ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
             ${multiplayerEnabled && !isAxle && !isOrchard && !isLaurelGate ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
             <button data-choice="replay">${icon('replay')}Replays</button>

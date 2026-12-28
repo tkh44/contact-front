@@ -9,7 +9,7 @@ import path from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'playtest');
 await mkdir(out, { recursive: true });
-for (const name of ['src/styles.css','src/game/field.css','src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/wordmark.svg','assets/previews','assets/type']) {
+for (const name of ['src/styles.css','src/game/field.css','src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/campaign.css', 'src/game/campaignField.css', 'src/game/wordmark.svg','assets/previews','assets/type']) {
   await cp(path.join(root, name), path.join(out, name), { recursive: true });
 }
 

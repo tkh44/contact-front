@@ -1,3 +1,7 @@
+import { missionDefs, missionBrief } from './campaign.js';
+import { campaignObjective, campaignProgress, campaignSites } from './campaignBattle.js';
+import { mountCampaignHQ } from './campaignHQ.js';
+import { fieldSave, openMission, transferMission, takeTransfer } from './campaignSession.js';
 import { escortChoice } from './armorEscort.js';
 import { commandBenefits, commandStatus, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { earthworkAt, EARTHWORKS } from './earthworks.js';
@@ -27,7 +31,7 @@ import { replaySession, forkCheckpoint, SKIP, saveAttempt } from './replaySessio
 import { mountReplayLibrary, downloadReplay } from './replayLibrary.js';
 import { mountReplayTimeline } from './replayTimeline.js';
 import { makeCheckpoint, readSave, restoreSave, writeSave } from './soloSave.js';
-import { openingOrders, openings } from './openingOrders.js';
+import { openingOrders, openings, gateDefensePlans } from './openingOrders.js';
 import { drawOrderTerrain, relaySeconds } from './fieldMap.js';
 import { drawOperations, mapFireTarget } from './operationsMap.js';
 import { CommandPlan, idleUnits, objectiveNames, orderProblems, situation } from './commandPlan.js';
@@ -468,6 +472,125 @@ export function initPlayableGame(rootEl) {
   function savedBattle() {
     try { return readSave(window.localStorage); } catch { return null; }
   }
+  let operation = null;
+  let campaignError = '';
+  let closeHQ = null;
+  let loadingMission = false;
+
+  function addressHQ(open) {
+    if (window.location.protocol === 'file:' || (!open && !window.location.search.includes('campaign'))) return;
+    const url = new URL(window.location.href);
+    if (open) url.searchParams.set('campaign','hq');
+    else url.searchParams.delete('campaign');
+    window.history.replaceState(window.history.state, '', url);
+  }
+
+  function showHQ(error = '') {
+    closeHQ?.();
+    addressHQ(true);
+    briefingModalEl.replaceChildren();
+    briefingModalEl.classList.add('field-menu');
+    briefingModalEl.scrollTop = 0;
+    const host = document.createElement('div');
+    host.id = 'campaign-host';
+    briefingModalEl.append(host);
+    let field;
+    try { field = fieldSave(window.localStorage); } catch { /* handled by headquarters */ }
+    const onClose = () => {
+      if (loadingMission) return;
+      closeHQ?.();
+      closeHQ = null;
+      addressHQ(false);
+      showTitle();
+      briefingModalEl.querySelector('#open-campaign').focus();
+    };
+    closeHQ = mountCampaignHQ(host, {
+      onClose,
+      checkpoint:field?.checkpoint ? field : null,
+      onLaunch:(run,chapter,resume = false) => {
+        if (loadingMission) return;
+        audio.unlock();
+        const request = {chapter,resume,revision:run.revision,map:missionDefs[chapter].mapId};
+        if (request.map === mapId) return launchMission(request);
+        try {
+          window.location.assign(transferMission(window.sessionStorage, request.map, run.revision, chapter, resume));
+        } catch { showHQ('Allow storage in this browser to travel between maps.'); }
+      }
+    });
+    if (error) {
+      const alert = document.createElement('button');
+      alert.className = 'campaign-notice';
+      alert.setAttribute('role','alert');
+      alert.textContent = error + '  ×';
+      alert.onclick = () => alert.remove();
+      host.prepend(alert);
+    }
+  }
+
+  async function launchMission(request) {
+    if (loadingMission || destroyed) return;
+    loadingMission = true;
+    let session, recovered;
+    try {
+      session = openMission(window.localStorage, request);
+      const checkpoint = session.checkpoint;
+      if (checkpoint) {
+        const status = document.createElement('div');
+        status.className = 'campaign-notice';
+        status.role = 'status';
+        status.textContent = 'Reconstructing the field…';
+        briefingModalEl.append(status);
+        const record = checkpoint.history;
+        const worker = replaySession({...record,finalTick:checkpoint.tick});
+        verification = worker;
+        try {
+          recovered = await new Promise((resolve,reject) =>
+            worker.seek(checkpoint.tick, null, resolve, reject, tick => {
+              status.textContent = 'Restoring field · ' + formatClock(tick/SIM_TICK_RATE);
+            }));
+          if (recovered.tick !== checkpoint.tick || recovered.phase !== 'battle' ||
+              recovered.done || computeStateHash(recovered) !== checkpoint.hash) throw new Error();
+        } finally {
+          worker.cancel();
+          verification = null;
+          status.remove();
+        }
+      }
+      if (destroyed) return;
+      session.activate();
+    } catch {
+      if (!destroyed) showHQ('Could not open this mission. Check your local save and any other open game tabs.');
+      return;
+    } finally { loadingMission = false; }
+    closeHQ?.();
+    closeHQ = null;
+    briefingModalEl.replaceChildren();
+    mode = 'ai';
+    playerFaction = 'orelia';
+    startNewMatch({operationSession:session,autoStartBattle:session.options.autoStartBattle,
+      checkpoint:session.checkpoint || null,recovered});
+  }
+
+  function saveField() {
+    if (!operation || mode !== 'ai' || state.phase !== 'battle' || state.done) return;
+    operation.save(makeCheckpoint(state,replayRecorder,plan,selectedUnitIds,controlGroups,committed));
+  }
+
+  function autoSave() {
+    try { saveField(); }
+    catch {
+      if (!campaignError) pushRadio('Campaign save failed · Check browser storage or another tab.', 'danger');
+      campaignError = 'Checkpoint failed. Use Save & exit to retry.';
+    }
+  }
+
+  function leaveCampaign(discard = false) {
+    if (discard) operation?.discard();
+    operation = null;
+    returnToBoard();
+    showHQ();
+  }
+
   function showTitle() {
     const checkpoint = savedBattle();
     briefingOpen = true;
@@ -488,6 +611,7 @@ export function initPlayableGame(rootEl) {
       showTitle();
       briefingModalEl.querySelector('[data-side="' + playerFaction + '"]').focus({preventScroll:true});
     });
+    briefingModalEl.querySelector('#open-campaign').onclick = () => showHQ();
     briefingModalEl.querySelector('#quick-battle').onclick = () => {
       audio.unlock();
       mode = 'ai';
@@ -753,7 +877,8 @@ export function initPlayableGame(rootEl) {
       button.className = 'squad';
       button.dataset.unit = u.id;
       button.innerHTML = `<b>${String(i+1).padStart(2, '0')}</b>${unitInsignia(u)}<span data-callsign>${unitLabel(u)}</span><small></small><i></i>`;
-      button.title = `${u.name} · Click to select and locate · Shift adds to selection`;
+      if (u.campaignName) button.querySelector('[data-callsign]').textContent = u.campaignName;
+      button.title = `${u.campaignName ? u.campaignName + ' · ' : ''}${u.name} · Click to select and locate · Shift adds to selection`;
       button.onpointerenter = () => { if (renderer) renderer.rosterHoverId = u.id; };
       button.onpointerleave = () => { if (renderer) renderer.rosterHoverId = null; };
       button.onclick = e => {
@@ -805,7 +930,7 @@ export function initPlayableGame(rootEl) {
       if (!u) continue;
       btn.disabled = !u.alive;
       if (u.maxRockets) btn.querySelector('[data-callsign]').textContent =
-        unitLabel(u) + (u.alive ? ' · AT ' + u.rockets : '');
+        (u.campaignName || unitLabel(u)) + (u.alive ? ' · AT ' + u.rockets : '');
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
       btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
@@ -834,7 +959,7 @@ export function initPlayableGame(rootEl) {
         : weaponStatus(u) || (u.firingRevealTicks > 0 ? 'Engaging'
         : u.garrisonBuildingId ? 'In cover' : orderName(u.order));
       btn.dataset.firing = String(u.alive && u.firingRevealTicks > 0 && !future.hold);
-      btn.querySelector('small').textContent = u.seats > 0 && status === 'Ready' ? `0/${u.seats} seats` : status;
+      btn.querySelector('small').textContent = u.campaignName && status === 'Ready' ? unitLabel(u) : u.seats > 0 && status === 'Ready' ? `0/${u.seats} seats` : status;
       btn.querySelector('i').style.inlineSize = (100 * (u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount)) + '%';
     }
   }
@@ -1638,9 +1763,12 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Start / Reset Match ---
-  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null } = {}) {
+  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null, operationSession = null } = {}) {
     setMapOpen(false);
     returnReport = highlight ? {state, mode, activeReplay, practice} : null;
+    operation = operationSession;
+    campaignError = '';
+    btnOpenReq.hidden = isAxle || !!operation;
     viewer?.cancel();
     verification?.cancel();
     verification = null;
@@ -1671,6 +1799,7 @@ export function initPlayableGame(rootEl) {
     aarModalEl.hidden = true;
     paused = reviewAt !== null || guided || Boolean(checkpoint) || (isAxle && autoStartBattle && !replayData);
     drivers?.expand();
+    if (operation && autoStartBattle) paused = true;
     if (guided) simSpeed = .5;
     targetingMode = null;
     selectedUnitIds = new Set();
@@ -1708,7 +1837,7 @@ export function initPlayableGame(rootEl) {
         return loadouts[faction];
       }
 
-      const initOpts = checkpoint?.history.initialOpts || {
+      const initOpts = checkpoint?.history.initialOpts || operation?.options || {
         seed,
         playerFaction,
         budget: BUDGET_CAP,
@@ -1727,6 +1856,8 @@ export function initPlayableGame(rootEl) {
         plan.commands.push(...checkpoint.plan.commands);
         for (const id of checkpoint.committed) committed.add(id);
         pushRadio(practice ? 'Practice · Original preserved. Give orders and press Space.' : 'Saved battle restored. Press Space to resume.', 'good');
+      } else if (operation) {
+        pushRadio(campaignObjective(operation.chapter,state.campaign.fuel) + (paused ? ' · Space to begin' : ''),'good');
       } else pushRadio(
         autoStartBattle
           ? isAxle ? 'Take the Fork, clear one bend, then secure its pump. Right-click a flag to hold it.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
@@ -1735,6 +1866,13 @@ export function initPlayableGame(rootEl) {
       );
     }
 
+    if (isLaurelGate) {
+      const plans = state.campaign?.chapter === 4 ? gateDefensePlans : openings;
+      desk.querySelectorAll('[data-opening]').forEach((button,index) => {
+        button.dataset.opening = plans[index].id;
+        button.textContent = plans[index].name;
+      });
+    }
     briefingOpen = false;
     briefingModalEl.hidden = true;
     deployBarEl.hidden = mode === 'replay' || state.phase !== 'deploy';
@@ -1774,6 +1912,10 @@ export function initPlayableGame(rootEl) {
         renderer?.framePosition(-42 * sign, 151 * sign, clamp(420 / aspect, 264, 365), (south ? 0 : Math.PI) - .16);
       }
       else renderer?.framePosition(cx, cz, height, (south ? 0 : Math.PI) + Math.PI / 9);
+    }
+    if (state.campaign?.chapter === 4 && !checkpoint) {
+      renderer?.framePosition(12, 6, 215, 0);
+      if (operation) pushRadio('P · Preview defenses around the Gate before you resume.', 'good');
     }
     if (highlight) {
       selectedUnitIds.clear();
@@ -1915,6 +2057,9 @@ export function initPlayableGame(rootEl) {
       resetFieldPreviews();
     }
 
+    if (operation && !state.done && state.phase === 'battle' &&
+        (wasDeploying || state.tick % (30 * SIM_TICK_RATE) === 0)) autoSave();
+
     // Check match end
     if ((state.phase === 'ended' || state.done || state.winner) && !aarShown) {
       if (returnReport && computeStateHash(state) === computeStateHash(returnReport.state)) {
@@ -1938,6 +2083,11 @@ export function initPlayableGame(rootEl) {
           try { saveAttempt(window.localStorage, practice); }
           catch { practice.unsaved = true; }
         } else lastFinishedReplay = finished;
+      }
+      if (operation) {
+        campaignError = '';
+        try { operation.settle(state); }
+        catch { campaignError = 'Could not save this result. Check browser storage and other open game tabs.'; }
       }
       renderAarModal();
     }
@@ -2322,7 +2472,8 @@ export function initPlayableGame(rootEl) {
 
     const elapsedSec = (state.tick || 0) / SIM_TICK_RATE;
     const remainingSec = state.timeRemainingSec ?? Math.max(0, MATCH_DURATION_SEC - elapsedSec);
-    clockEl.textContent = formatClock(remainingSec);
+    clockEl.textContent = formatClock(state.campaign ? elapsedSec : remainingSec);
+    hud.classList.toggle('campaign-field',!!state.campaign);
 
     const vls = getVls(state);
     // Keep flag buttons mounted during a capture so a pointer release is never lost.
@@ -2361,10 +2512,15 @@ export function initPlayableGame(rootEl) {
         }, uiSignal);
       });
     }
+    const focusSites = state.campaign && !isAxle && campaignSites(state.campaign.chapter,state.campaign.fuel);
     for (const btn of vlBarEl.children) {
       const vl = vls[Number(btn.dataset.focusVl)];
       const status = flagStatus(vl,playerFaction);
+      const required = !!focusSites && focusSites.includes(vl.id);
+      btn.classList.toggle('mission-site', required);
       const label = isAxle ? (vl.reserveWarning || vl.flankWarning ? convoyLocation(vl) : status || convoyLocation(vl))
+        : focusSites ? (vl.contested ? 'Fight' : required ?
+          vl.guarded && vl.owner === 'orelia' ? 'Held' : vl.owner === 'orelia' ? 'Guard' : 'Take' : '—')
         : status || String(vl.points);
       const detail = btn.querySelector('b');
       if (detail.textContent !== label) detail.textContent = label;
@@ -2372,7 +2528,7 @@ export function initPlayableGame(rootEl) {
       btn.classList.toggle('owner-severia',vl.owner === 'severia');
       btn.classList.toggle('under-attack',Boolean(vl.attacked && vl.owner === playerFaction));
       btn.classList.toggle('contested',Boolean(vl.contested));
-      btn.title = vl.name + ' · ' + (isAxle ? '' : vl.points + ' pts · ') + (vl.owner || 'Neutral') +
+      btn.title = vl.name + ' · ' + (required ? 'Mission objective · ' : state.campaign || isAxle ? '' : vl.points + ' pts · ') + (vl.owner || 'Neutral') +
         (status ? ' · ' + status : '') + ' · Click to view · Right-click to secure from nearby cover';
       const pct = Math.min(100, Math.round(Math.abs(vl.capture)/.65));
       btn.style.setProperty('--control',pct+'%');
@@ -2414,6 +2570,18 @@ export function initPlayableGame(rootEl) {
       scoreOreliaEl.title = `Orelia · ${oTickets} tickets · ${state.factions.orelia.score} objective points`;
       scoreSeveriaEl.title = `Severia · ${sTickets} tickets · ${state.factions.severia.score} objective points`;
     }
+    if (state.campaign) {
+      const {chapter,fuel} = state.campaign;
+      scoreOreliaEl.textContent = 'CH ' + String(chapter+1).padStart(2,'0');
+      scoreSeveriaEl.textContent = 'OTF';
+      scoreOreliaEl.title = missionDefs[chapter].title;
+      scoreSeveriaEl.title = isAxle ? 'Two deliveries restore the carrier. One allows a fallback.' : 'Orelia';
+      territory.textContent = campaignProgress(state);
+      territory.title = campaignObjective(chapter,fuel);
+      delete territory.dataset.trend;
+    }
+    territory.setAttribute('aria-label',state.campaign ? territory.title : 'Battle progress');
+    clockEl.parentElement.setAttribute('aria-label',state.campaign ? 'Campaign chapter and elapsed time' : 'Battle score and clock');
     const hints = rootEl.querySelector('#field-hint');
     const waiting = state.convoy && state.units.find(t=>t.convoyStatus==='staged');
     hints.textContent = state.done ? 'Battle ended · Open report to review or play again'
@@ -3055,6 +3223,7 @@ export function initPlayableGame(rootEl) {
   const mapHelp = mapPanel.querySelector('.map-help');
   function availableReserves(kind) {
     if (mode !== 'ai' || state.phase !== 'battle' || state.tick > 90 * SIM_TICK_RATE) return [];
+    if (state.campaign?.chapter === 4 && !gateDefensePlans.some(p => p.id === kind)) kind = gateDefensePlans[0].id;
     return openingOrders(state, playerFaction, kind, pendingLocalCmds, committed);
   }
   function closeProposal() {
@@ -3082,7 +3251,7 @@ export function initPlayableGame(rootEl) {
     for (const btn of desk.querySelectorAll('[data-opening]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.opening === kind));
     }
-    desk.querySelector('#order-summary').textContent = openings.find(o=>o.id === kind).detail;
+    desk.querySelector('#order-summary').textContent = (state.campaign?.chapter === 4 ? gateDefensePlans : openings).find(o=>o.id === kind).detail;
     const count = new Set(orders.flatMap(c => c.unitIds)).size;
     applyOrders.textContent = 'Order ' + count + (count === 1 ? ' unit' : ' units');
     updateTopHud();
@@ -3092,7 +3261,8 @@ export function initPlayableGame(rootEl) {
     if (proposal) setMapOpen(false);
     else if (mode === 'ai' && state.phase === 'battle') {
       const match = isLaurelGate && playerFaction === 'orelia' && gatePlans[activeDeployPreset];
-      previewOpening(match || openings[0].id);
+      previewOpening(state.campaign?.chapter === 4 ? gateDefensePlans[0].id :
+        state.campaign?.chapter === 2 && state.campaign.fuel === 1 ? 'ford' : match || openings[0].id);
     }
   }
   openingToggle.onclick = toggleOpening;
@@ -3717,6 +3887,11 @@ export function initPlayableGame(rootEl) {
           returnToOriginal();
           return;
         }
+        if (operation) {
+          saveField();
+          leaveCampaign();
+          return;
+        }
         writeSave(window.localStorage, state, replayRecorder, plan, selectedUnitIds, controlGroups, committed);
       } catch {
         e.currentTarget.textContent = 'Save failed · check browser storage';
@@ -3724,10 +3899,16 @@ export function initPlayableGame(rootEl) {
       }
       briefingModalEl.querySelector('#btn-main-menu').click();
     });
-    briefingModalEl.querySelector('#btn-main-menu')?.addEventListener('click', returnToBoard);
+    briefingModalEl.querySelector('#btn-main-menu')?.addEventListener('click', () => {
+      if (operation) {
+        if (state.phase === 'deploy' || window.confirm('Abandon this attempt and return to the chapter start?')) leaveCampaign(true);
+      } else returnToBoard();
+    });
   }
 
   function returnToBoard() {
+    operation = null;
+    addressHQ(false);
     viewer?.cancel();
     verification?.cancel();
     verification = viewer = activeReplay = returnReport = practice = bookmark = null;
@@ -3778,9 +3959,29 @@ export function initPlayableGame(rootEl) {
           ${mode === 'ai' ? '<dt>P</dt><dd>Opening plans</dd><dt>Backspace</dt><dd>Undo while paused</dd>' : ''}
         </dl>
       </section>`;
+    if (state.campaign) {
+      const {chapter} = state.campaign;
+      const find = selector => briefingModalEl.querySelector(selector);
+      find('#pause-heading').textContent = missionDefs[chapter].title;
+      find('.muted').textContent = campaignProgress(state);
+      find('#review-mission').textContent = 'Campaign orders';
+      if (operation) {
+        find('#btn-change-battle').hidden = true;
+        find('#btn-main-menu').textContent = state.phase === 'deploy' ? 'Headquarters' : 'Abandon attempt';
+        find('#save-battle').hidden = state.phase !== 'battle';
+        find('#save-battle').textContent = 'Save & exit to HQ';
+        if (campaignError) find('.muted').textContent = campaignError;
+      }
+    }
     bindSessionActions();
     briefingModalEl.querySelector('#discard-attempt')?.addEventListener('click', returnToOriginal);
     briefingModalEl.querySelector('#review-mission').onclick = () => {
+      if (state.campaign) {
+        const {chapter,fuel} = state.campaign;
+        const brief = briefingModalEl.querySelector('.muted');
+        brief.textContent = missionBrief(chapter,fuel) + ' ' + campaignObjective(chapter,fuel);
+        return;
+      }
       briefingModalEl.classList.add('field-menu');
       briefingModalEl.innerHTML = boardMarkup(playerFaction, '', getVls(state));
       connectBoard(briefingModalEl, playerFaction);
@@ -4049,6 +4250,32 @@ export function initPlayableGame(rootEl) {
     renderAarModal();
   }
 
+  function campaignResult() {
+    if (!operation) return '';
+    const {result,accepted,chapter,later,original} = operation;
+    const record = result?.history[chapter];
+    const retry = original && record && !accepted;
+    const next = result?.chapter;
+    const summary = r => (r.delivered ? r.delivered+' delivered · ' : '') + r.losses+' personnel lost · '+r.vehiclesLost+(r.vehiclesLost === 1 ? ' vehicle lost' : ' vehicles lost') + (r.earned ? ' · +'+r.earned+' RP' : '');
+    const onward = !record ? 'Your starting force is available for another attempt.'
+      : next === 5 ? 'The relief column is home. All five chapters cleared.'
+      : next === 2 ? result.fuel === 2 ? 'Route secured. A carrier joins you at the crossing.'
+        : 'One load delivered. Evacuate on foot by the trestle.'
+      : next === 4 ? 'Return to the pass. Buildings you damaged stay damaged.'
+      : 'Next orders · ' + missionDefs[next].title;
+    return `<section class="campaign-outcome" aria-label="Campaign progress">
+      <strong>${onward}</strong>
+      ${record ? `<p>${retry ? 'New · ' : ''}${summary(record)}</p>` : ''}
+      ${retry ? `<p>Previous · ${summary(original)}</p>
+        <p>Replacing this result removes ${later ? later+' later chapter'+(later === 1 ? '' : 's')+' and ' : ''}subsequent purchases.</p>` : ''}
+      ${campaignError ? `<p role="alert">${campaignError}</p>` : ''}
+      <div>
+        <button type="button" class="btn btn-primary" id="campaign-onward">${retry ? 'Keep original' : next === 5 ? 'View campaign' : 'Headquarters'}</button>
+        ${record && !accepted ? `<button type="button" class="btn" id="campaign-accept">${retry ? 'Replace result' : 'Retry saving'}</button>` : ''}
+      </div>
+    </section>`;
+  }
+
   function renderAarModal() {
     if (!state) return;
     const winner = state.winner || 'draw';
@@ -4077,7 +4304,8 @@ export function initPlayableGame(rootEl) {
     const duration = formatClock((state.tick || 0) / SIM_TICK_RATE);
     const oStats = state.factions?.orelia?.stats || {};
     const sStats = state.factions?.severia?.stats || {};
-    const canReplay = reportReplay && !mismatch;
+    const pendingResult = operation?.result && !operation.accepted;
+    const canReplay = reportReplay && !mismatch && !pendingResult;
     const history = isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
       ${state.units.filter(u=>u.isConvoy).map(u=>`<div><b>${u.shortName}</b><span>${u.route==='west'?'West Depot':u.route==='east'?'East Silos':'At farm'}</span><strong data-status="${u.convoyStatus}">${u.convoyStatus}</strong></div>`).join('')}
     </section>`} : reviewPanel(state, SIM_TICK_RATE, formatClock, canReplay);
@@ -4095,8 +4323,9 @@ export function initPlayableGame(rootEl) {
           <span class="badge">${duration}</span>
         </div>
         <h2>${winnerTitle}</h2>
-        <p class="dispatch">${dispatchFor(winner)}</p>
-        <p class="muted">${reason}</p>
+        <p class="dispatch">${state.campaign ? missionDefs[state.campaign.chapter].title : dispatchFor(winner)}</p>
+        <p class="muted" id="end-reason"></p>
+        ${campaignResult()}
         ${practice?.unsaved ? '<p role="alert">Storage full. Download this attempt before leaving.</p>' : ''}
         ${mismatch ? '<p role="alert">This playback differs from the recording. Use the original game build to reproduce the result.</p>' : ''}
 
@@ -4105,7 +4334,7 @@ export function initPlayableGame(rootEl) {
           <thead><tr><th scope="col">After action</th><th scope="col">Orelia</th><th scope="col">Severia</th></tr></thead>
           <tbody>
             ${[
-              ...(isAxle ? [] : [['Objective points', state.factions.orelia.score, state.factions.severia.score],
+              ...(isAxle || state.campaign ? [] : [['Objective points', state.factions.orelia.score, state.factions.severia.score],
               ['Positions held', oVls, sVls],
               ['Tickets left', Math.ceil(state.factions.orelia.tickets), Math.ceil(state.factions.severia.tickets)]]),
               ['Infantry casualties', oStats.soldiersLost, sStats.soldiersLost],
@@ -4115,17 +4344,33 @@ export function initPlayableGame(rootEl) {
         </table>
         <div class="report-actions">
           <button type="button" class="btn" id="btn-aar-inspect">Inspect field</button>
-          <button type="button" class="btn" id="btn-aar-watch" ${reportReplay ? '' : 'disabled'}>Watch replay</button>
-          ${reportReplay && !mismatch ? '<button type="button" class="btn" id="btn-aar-rewind">Back 5 s</button>' : ''}
+          <button type="button" class="btn" id="btn-aar-watch" ${canReplay ? '' : 'disabled'}>Watch replay</button>
+          ${canReplay ? '<button type="button" class="btn" id="btn-aar-rewind">Back 5 s</button>' : ''}
           ${practice ? '<button type="button" class="btn" id="btn-aar-original">Return to original</button>' : ''}
           <button type="button" class="btn" id="btn-aar-download" ${reportReplay ? '' : 'disabled'}>Download replay</button>
-          <button type="button" class="btn" id="btn-aar-again">Mission board</button>
-          ${mode === 'ai' && reportReplay ? '<button type="button" class="btn btn-primary" id="btn-aar-rematch">Rematch</button>' : ''}
+          <button type="button" class="btn" id="btn-aar-again" ${operation ? 'hidden' : ''}>Mission board</button>
+          ${mode === 'ai' && reportReplay && !state.campaign ? '<button type="button" class="btn btn-primary" id="btn-aar-rematch">Rematch</button>' : ''}
         </div>
       </div>
     `;
     aarModalEl.hidden = false;
-    aarModalEl.querySelector('#btn-aar-inspect').focus({ preventScroll: true });
+    aarModalEl.querySelector('#end-reason').textContent = state.campaign ? state.winReason : reason;
+    aarModalEl.querySelector('#campaign-onward')?.addEventListener('click', () => {
+      if (pendingResult && !operation.replaying &&
+          !window.confirm('Leave without saving this victory?')) return;
+      leaveCampaign(true);
+    });
+    aarModalEl.querySelector('#campaign-accept')?.addEventListener('click', () => {
+      if (operation.replaying && !window.confirm('Replace this result and discard later progress?')) return;
+      try { operation.accept(); }
+      catch {
+        campaignError = 'Could not save this result. Check browser storage and other open game tabs.';
+        renderAarModal();
+        return;
+      }
+      leaveCampaign();
+    });
+    aarModalEl.querySelector(operation ? '#campaign-onward' : '#btn-aar-inspect').focus({ preventScroll: true });
 
     for (const button of aarModalEl.querySelectorAll('[data-inspect]')) {
       button.onclick = () => {
@@ -4187,7 +4432,7 @@ export function initPlayableGame(rootEl) {
     cancelSeek();
     if (returnReport) restoreReport();
     else if (state.done) renderAarModal();
-    else openPlanner(mode, Boolean(viewer) || state.phase === 'battle');
+    else openPlanner(mode, Boolean(operation || viewer) || state.phase === 'battle');
   }, uiSignal);
   function setActiveDeployPreset(presetId) {
     activeDeployPreset = presetId;
@@ -4221,6 +4466,7 @@ export function initPlayableGame(rootEl) {
   function onKeyDown(e) {
     if (!isActive || e.repeat || !aarModalEl.hidden) return;
     if (briefingOpen) {
+      if (loadingMission || closeHQ || briefingModalEl.querySelector('#campaign-host')) return;
       if (e.key === 'Escape' && briefingModalEl.querySelector('[data-return]')) {
         briefingModalEl.querySelector('[data-return]').click();
       } else if (e.key === 'Escape' && loadoutOpen) closePlanner();
@@ -4337,6 +4583,7 @@ export function initPlayableGame(rootEl) {
 
   function onVisibilityChange() {
     if (document.hidden) {
+      autoSave();
       audio.updateMovement([], playerFaction, null, false);
       if (mode !== 'mp' && state?.phase === 'battle' && !briefingOpen && !paused) {
         paused = true;
@@ -4346,6 +4593,7 @@ export function initPlayableGame(rootEl) {
     }
     lastFrameMs = 0;
   }
+  window.addEventListener('pagehide', autoSave, uiSignal);
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('keydown', onKeyDown);
 
@@ -4404,6 +4652,12 @@ export function initPlayableGame(rootEl) {
     showTitle();
   }
   stagePreview();
+  if (new URLSearchParams(window.location.search).has('campaign')) {
+    showHQ();
+    let request;
+    try { request = takeTransfer(window.sessionStorage,mapId); } catch { /* Stay at HQ. */ }
+    if (request) queueMicrotask(() => { if (!destroyed) launchMission(request); });
+  }
 
   let destroyed = false;
   let resizeRafId = null;
@@ -4472,6 +4726,7 @@ export function initPlayableGame(rootEl) {
       return renderer;
     },
     planForce(faction, ids) {
+      if (operation || closeHQ) return;
       if (isAxle) return;
       if (mode === 'mp' && mp.ws && hasMatch && !briefingOpen && !state.done) return;
       if (mp.ws) disconnectMp();
@@ -4481,12 +4736,14 @@ export function initPlayableGame(rootEl) {
       openPlanner('ai');
     },
     startQuickBattle() {
+      if (operation || closeHQ) return;
       mode = 'ai';
       startNewMatch({ autoStartBattle: true });
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      closeHQ?.();
       viewer?.cancel();
       viewer = null;
       verification?.cancel();
@@ -4506,6 +4763,7 @@ export function initPlayableGame(rootEl) {
       }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pagehide', autoSave);
       window.removeEventListener('pointermove', dragMap);
       window.removeEventListener('pointerup', releaseMap);
       window.removeEventListener('pointercancel', releaseMap);

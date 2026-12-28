@@ -160,6 +160,18 @@ if (process.argv[2] !== '--mission') {
     assert.equal(ret.buildings.find(b=>b.id==='bunker_north_gate').state,'rubbled');
     assert.equal(ret.buildings.find(b=>b.id==='visitor_lodge_hq').state,'cutaway2');
     assert.equal(ret.vls[2].owner,'orelia');
+    const {openingOrders}=require('./openingOrders.js');
+    const {resolveObjectiveOrder}=require('./objectiveOrders.js');
+    const orders=kind=>openingOrders(ret,'orelia',kind,[],new Set());
+    const dig=orders('dig_in');
+    assert.equal(dig.length,1);
+    assert.equal(dig[0].objectiveId,'vl3');
+    assert.equal(dig[0].unitIds.length,3);
+    assert.ok(!orders('screen')[0].unitIds.includes(ret.units[2].id));
+    const positions=resolveObjectiveOrder(ret,dig[0]);
+    assert.equal(positions.length,3);
+    assert.ok(positions.every(c=>c.buildingId!=='bunker_north_gate'));
+    assert.ok(positions.find(c=>c.unitIds[0]===ret.units[2].id).facingYaw<0);
     assert.ok(ret.units.filter(u=>u.faction==='severia').every(u=>u.x<0 && !u.garrisonBuildingId));
     for(const u of ret.units.filter(u=>u.faction==='orelia')) {
       place(u,{x:380,z:70});

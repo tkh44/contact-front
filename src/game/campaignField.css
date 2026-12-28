@@ -1,0 +1,37 @@
+#campaign-host { position:absolute; inset:0; overflow:auto; overscroll-behavior:contain; background:#101817 }
+.brief-head #open-campaign {
+  padding-inline:1rem;
+  color:var(--amber);
+  border:1px solid currentColor;
+  background:oklch(17% .01 176 / .76);
+}
+.brief-head #open-campaign:is(:hover,:focus-visible) { color:var(--night); background:var(--amber); text-shadow:none }
+@container (inline-size < 86rem) {
+  .brief-head nav:not(.missions) { gap:.8rem }
+  .brief-head nav:not(.missions) .brief-icon, .brief-head #continue-battle small { display:none }
+}
+@container (inline-size < 68rem) {
+  .brief-head nav:not(.missions) { gap:.55rem; flex-wrap:wrap }
+  .brief-head #open-campaign, .brief-head #continue-battle { padding-inline:.5rem }
+}
+.campaign-notice {
+  position:absolute; z-index:10; inset-block-start:1rem; inset-inline-start:50%; translate:-50% 0;
+  background:#181f1c; color:#ffd467; border:1px solid currentColor; padding:.8rem 1rem;
+}
+.campaign-field .hud-tug-track { display:none }
+.campaign-field #hud-score-severia { color:var(--paper) !important }
+.campaign-field #territory { grid-column:1/-1; text-align:start; color:var(--brass); white-space:normal; line-height:1.15 }
+.campaign-field #hud-phase-badge { grid-area:1/2; justify-self:end; margin-inline-end:3.1rem; font-size:.64rem }
+.campaign-field #hud-phase-badge::before { display:none }
+.campaign-field .hud-score-bar { grid-template-columns:auto 1fr auto; gap:.6rem }
+.campaign-field #hud-clock { justify-self:start }
+.campaign-outcome {
+  background:oklch(28% .027 175);
+  padding:.8rem 1rem;
+  border-inline-start:3px solid var(--brass,#ffca53);
+}
+.campaign-outcome p { margin:.35rem 0 }
+.campaign-outcome > div { display:flex; flex-wrap:wrap; gap:.5rem; margin-block-start:.55rem }
+.campaign-outcome [role=alert] { color:#ffad98 }
+.campaign-field #hud-vl-bar .mission-site { box-shadow:inset 0 2px var(--brass) }
+.campaign-field .mission-site b { color:var(--paper) }

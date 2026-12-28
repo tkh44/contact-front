@@ -1,3 +1,4 @@
+import { validCampaignSetup } from './campaign.js';
 import { withReplayWorker } from './replayWorkerClient.js';
 import { mapId, RULESET_VERSION, isAxle } from './scenario.js';
 import { SIM_TICK_RATE, MAX_BATTLE_TICKS, stepReplayPlayback, computeStateHash } from './simCore.js';
@@ -11,15 +12,21 @@ export function validCommand(c) {
     [c.x, c.z, c.facingYaw].every(n => n == null || Number.isFinite(n));
 }
 
+// Keep a bounded import budget even though campaign combat has no deadline.
+export function recordingLimit(opts) {
+  return opts?.campaign ? 6 * 3600 * SIM_TICK_RATE : MAX_BATTLE_TICKS;
+}
+
 export function validRecording(source) {
   const opts = source?.initialOpts;
   return source?.format === 'contact-front-replay-v1' && opts?.ruleset === RULESET_VERSION &&
     (opts.mapId ?? 'siversk') === mapId && ['orelia','severia'].includes(opts.playerFaction) &&
     (!isAxle || (opts.axleVersion === 2 && opts.playerFaction === 'orelia')) &&
-    Number.isSafeInteger(source.finalTick) && source.finalTick > 0 && source.finalTick <= MAX_BATTLE_TICKS &&
+    (!opts.campaign || validCampaignSetup(opts)) &&
+    Number.isSafeInteger(source.finalTick) && source.finalTick > 0 && source.finalTick <= recordingLimit(opts) &&
     [opts.oreliaLoadout, opts.severiaLoadout].every(list => list == null ||
       Array.isArray(list) && list.length <= 128 && list.every(id => typeof id === 'string')) &&
-    typeof source.finalHash === 'string' && Array.isArray(source.frames) && source.frames.length <= 2 * MAX_BATTLE_TICKS &&
+    typeof source.finalHash === 'string' && Array.isArray(source.frames) && source.frames.length <= 2 * recordingLimit(opts) &&
     source.frames.every(f => Array.isArray(f) && Number.isSafeInteger(f[0]) &&
       f[0] >= 0 && f[0] <= source.finalTick && Array.isArray(f[1]) &&
       f[1].length <= 1024 && f[1].every(validCommand));

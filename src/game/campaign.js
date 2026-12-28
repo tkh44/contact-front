@@ -10,11 +10,11 @@ export const missionDefs = [
   { mapId:'axle', title:'The fuel run', seed:2027,
     brief:'The tankers made it out of the orchard. Two loads will get the carriers rolling at Siversk. With only one, the relief column will have to cross on foot.' },
   { mapId:'siversk', title:'Across the river', seed:2028,
-    brief:'Both pumps came through. The carriers are fueled, but the far bank is still under fire. Get a foothold so the column can cross behind you.' },
+    brief:'Two loads made it through. The carriers are fueled, but the far bank is still under fire. Get a foothold so the column can cross behind you.' },
   { mapId:'laurelgate', title:'Break the line', seed:2030,
     brief:'The garrison has fallen back to the lodge. Break through and reopen the pass. Save what shelter you can. Your people will need it on the way home.' },
   { mapId:'laurelgate', title:'The road home', seed:2031,
-    brief:'The wounded are on the road. A Severian column is closing from the west. Fight from the same ground you just took until the last vehicle clears the pass.' }
+    brief:'The wounded are on the road. A Severian column is closing from the west. Press P to position the rear guard in surviving bunkers and trenches. Hold until the last vehicle clears the pass.' }
 ];
 
 export function missionBrief(chapter, fuel) {
@@ -90,7 +90,9 @@ export function offers(c) {
     add('supply','Supply drop','Restock all teams, including rockets and missiles.',1);
   if (open) {
     add('rifle','Rifle reserve','Attach a fresh twelve-person squad.',4);
-    add('ifv','Armored reserve','Bring a tracked Marten with eight passenger seats.',5);
+    const emergency = c.chapter === 4 && !roster.some(u=>u.isVehicle);
+    add('ifv','Armored reserve',emergency ? 'No armor survived. Attach a relief Marten at reduced cost.' :
+      'Bring a tracked Marten with eight passenger seats.', emergency ? 4 : 5);
   }
   return result;
 }
