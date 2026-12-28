@@ -1,0 +1,4 @@
+Workspace {
+    members: [".blood-web/pkg/web", "app"]
+    default: [".blood-web/pkg/web", "app"]
+}
