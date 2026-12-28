@@ -221,6 +221,7 @@ export function checkConvoy(state,tickRate) {
   watchRoads(state,tickRate);
   serviceYard(state,'west',state.vls[1],tickRate);
   serviceYard(state,'east',state.vls[2],tickRate);
+  if (state.campaign) return; // One surviving delivery can still unlock the ford.
   const {delivered,lost} = state.convoy;
   // Losing the escort need not cost the match if the remaining trucks
   // already have a clear route. End only when no two loads can get through.

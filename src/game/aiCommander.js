@@ -5,6 +5,7 @@ import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate, mapId } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
+import { gateCounterattack } from './campaignBattle.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Only stepGameState applies orders and updates faction memory.
@@ -1276,6 +1277,9 @@ function planCommands(state, faction, opts = null) {
       busyIds.add(team.id);
       cmds.push({cmd:'ESCORT',faction,unitIds:[team.id],vehicleId:car.id});
     }
+  }
+  if (state.campaign?.chapter === 4 && faction === 'severia') {
+    return cmds.concat(gateCounterattack(state,myUnits,busyIds));
   }
   if (isLaurelGate) {
     const strategic = faction === 'severia'

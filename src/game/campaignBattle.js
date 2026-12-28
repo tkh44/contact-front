@@ -1,0 +1,182 @@
+// Campaign objectives use the same control footprints as a regular capture.
+// Track only deterministic state here so a replay or resumed save needs no HQ.
+const junction = { map:'orchard', sites:['vl1'], title:'Junction', seconds:20 };
+const convoy = { map:'axle', sites:[], title:'Fuel convoy' };
+const crossing = { map:'siversk', sites:['vl1','vl2'], title:'Steel Span + North Bridgehead', seconds:25 };
+const ford = { map:'siversk', sites:['vl6','vl4'], title:'Rail Trestle + Grain Silo', seconds:25 };
+const pass = { map:'laurelgate', sites:['vl3','vl5'], title:'Laurel Gate + Citadel', seconds:45 };
+const defense = { map:'laurelgate', sites:['vl3'], title:'Laurel Gate', seconds:90 };
+const lossSeconds = 25;
+
+function mission(chapter, fuel) {
+  return [junction, convoy, fuel >= 2 ? crossing : ford, pass, defense][chapter];
+}
+
+export function campaignObjective(chapter, fuel) {
+  const goal = mission(chapter, fuel);
+  if (goal === convoy) return 'Unload 2 trucks. If 2 are lost, deliver the last one.';
+  if (goal === defense) return 'Defend Laurel Gate for 90s from contact. Enemy wins after 25s in control.';
+  return goal ? 'Hold ' + goal.title + ' uncontested for ' + goal.seconds + 's.' : '';
+}
+
+export function campaignProgress(state) {
+  if (!state.campaign) return '';
+  const { chapter, fuel, holdTicks, lostTicks, contact, tickRate } = state.campaign;
+  const goal = mission(chapter, fuel);
+  if (goal === convoy) {
+    const { delivered, lost } = state.convoy;
+    return delivered + '/' + (lost >= 2 ? 1 : 2) + ' delivered · ' + lost + ' lost';
+  }
+  if (lostTicks) return 'Retake Gate · ' + Math.ceil(lossSeconds - lostTicks/tickRate) + 's left';
+  if (goal === defense && !contact) return 'Gate · Attack from west';
+  const flags = goal.sites.map(id => state.vls.find(v => v.id === id));
+  const missing = flags.filter(v => !held(v));
+  if (missing.length === 1) {
+    const flag = missing[0];
+    return (flag.contested ? 'Clear ' : flag.owner === 'orelia' ? 'Guard ' : 'Take ') + flag.name;
+  }
+  const label = goal === crossing ? 'Span + Bridgehead' : goal === ford ? 'Trestle + Silo' :
+    goal === pass ? 'Gate + Citadel' : goal.title;
+  const seconds = opSeconds(state, goal);
+  return label + ' · ' + Math.floor(holdTicks/tickRate) + '/' + seconds + 's';
+}
+
+export function prepareCampaign(state, campaign, mapId, tickRate) {
+  const {chapter, fuel = 0} = campaign;
+  if (!Number.isInteger(chapter) || ![0,1,2].includes(fuel) || mission(chapter, fuel)?.map !== mapId ||
+      state.playerFaction !== 'orelia') throw new Error('Campaign mission does not match this battlefield.');
+  state.campaign = {chapter, fuel, tickRate, holdTicks:0, lostTicks:0, contact:false};
+  if (chapter !== 4) return;
+  // The west bank has fallen overnight. Our force is facing back towards
+  // town, with the damage from the previous assault still on the ground.
+  for (const b of state.buildings) {
+    const hp = campaign.buildings?.find(item => item.id === b.id)?.hp;
+    if (!Number.isFinite(hp) || hp >= b.hp) continue;
+    b.hp = Math.max(0,hp);
+    if (!b.hp) b.state = 'rubbled';
+    else if (b.hp <= .62*b.maxHp) b.state = 'cutaway2';
+  }
+  for (const v of state.vls) {
+    const side = v.id === 'vl1' ? -1 : v.id === 'vl3' || v.id === 'vl5' ? 1 : 0;
+    v.owner = side < 0 ? 'severia' : side > 0 ? 'orelia' : null;
+    v.capture = side * 100;
+    v.progress = Math.abs(v.capture);
+  }
+}
+
+export function applyVeteran(unit, record) {
+  if (record.typeId !== unit.typeId) throw new Error('Campaign roster order mismatch.');
+  unit.campaignName = record.name;
+  unit.veteran = record.veteran;
+  for (const key of ['ammo','rockets','atgmAmmo']) {
+    if (Number.isInteger(record[key])) unit[key] = Math.max(0, Math.min(unit[key], record[key]));
+  }
+  if (Number.isFinite(record.hp)) unit.hp = Math.max(.01, Math.min(unit.maxHp, record.hp));
+  if (unit.isVehicle) return;
+  // Survivors occupy the first available stations. Do not emit casualty
+  // events or subtract yesterday's casualties from today's starting strength.
+  if (Number.isInteger(record.soldiers)) unit.aliveCount = Math.max(1, Math.min(unit.maxCount, record.soldiers));
+  unit.hp = Math.min(unit.hp, unit.aliveCount * 100);
+  for (const soldier of unit.soldiers) {
+    soldier.alive = soldier.index < unit.aliveCount;
+    soldier.hp = soldier.alive ? unit.hp/unit.aliveCount : 0;
+    soldier.injured = soldier.alive && soldier.hp <= 55;
+  }
+}
+
+function opSeconds(state, goal) {
+  // No idle minute after the last attacker falls. The gate must still be
+  // physically secured before the road can reopen.
+  return goal === defense && !state.units.some(u => u.alive && u.faction === 'severia')
+    ? 10 : goal.seconds;
+}
+
+function held(v) {
+  return v.guarded && !v.contested && v.owner === 'orelia';
+}
+
+function finish(state, winner, reason) {
+  state.done = true;
+  state.phase = 'ended';
+  state.winner = winner;
+  state.winReason = reason;
+}
+
+export function stepCampaign(state) {
+  const op = state.campaign, goal = mission(op.chapter, op.fuel);
+  const force = state.units.filter(u => u.alive && u.faction === 'orelia' && !u.isConvoy);
+  if (goal === convoy) {
+    const { delivered, lost } = state.convoy;
+    if (delivered >= 2) return finish(state,'orelia','Two fuel trucks unloaded. The northern route is open.');
+    const repair = force.some(u => u.variant === 'engineer');
+    const stranded = !force.length || !state.units.some(u => u.isConvoy && u.alive &&
+      (u.arrivalTick || !u.immobilized || repair));
+    if (delivered && (lost === 2 || stranded)) return finish(state,'orelia','One truck unloaded. The evacuation moves to the ford.');
+    if (lost === 3) return finish(state,'severia','All three fuel trucks were destroyed.');
+    if (stranded) return finish(state,'severia',force.length
+      ? 'No truck can reach the pump and no engineers remain.' : 'The convoy lost its last escort.');
+    return;
+  }
+  if (force.length < goal.sites.length) {
+    return finish(state,'severia',force.length ? 'Too few teams remain to guard both objectives.' : 'The column was destroyed.');
+  }
+  if (force.every(u => u.moraleState === 'Routed')) return finish(state,'severia','The column broke and withdrew.');
+
+  if (goal === defense) {
+    const gate = state.vls.find(v => v.id === 'vl3');
+    op.lostTicks = gate.owner === 'severia' && gate.enemyPresent && !gate.contested ? op.lostTicks+1 : 0;
+    if (op.lostTicks >= lossSeconds*op.tickRate) return finish(state,'severia','The counterattack secured Laurel Gate.');
+    // A clock alone cannot beat the counterattack. It must actually arrive,
+    // engage the defenders, or be destroyed on the approaches.
+    if (!op.contact) {
+      const enemies = state.units.filter(u => u.alive && u.faction === 'severia');
+      op.contact = !enemies.length || enemies.some(u => u.inContact || u.recentAttackerId ||
+        Math.hypot(u.x-gate.x, u.z-gate.z) <= 125);
+      if (!op.contact) return;
+    }
+  }
+  const secured = goal.sites.every(id => held(state.vls.find(v => v.id === id)));
+  op.holdTicks = secured ? op.holdTicks+1 : 0;
+  if (op.holdTicks >= opSeconds(state, goal) * op.tickRate) {
+    finish(state,'orelia',goal === defense ? 'The counterattack failed. Laurel Gate is secure.'
+      : goal.title + ' held for ' + goal.seconds + ' seconds.');
+  }
+}
+
+// A mobile assault group replaces the static bunker garrison on the return.
+// Wave two advances after the first screen. All orders are ordinary replayable
+// commands. The attack uses known terrain, never hidden player positions.
+export const returnForce = [
+  'sga_scout','sga_recon','sga_rifle','sga_breach','sga_support',
+  'sga_ifv','sga_command','sga_rifle','sga_breach','sga_tank','sga_atgm','sga_mortar_smoke'
+];
+
+export function returnSlot(faction, index) {
+  const attacker = faction === 'severia';
+  // The rear guard starts east of the capture ring. The player has to
+  // occupy the position rather than winning a hands-off deployment.
+  const x = attacker ? -149 - 18*(index%5) - 50*Math.floor(index/5) : 72 + 16*Math.floor(index/3);
+  const z = attacker ? [0,-6,29,-29,16][index%5] : [5,-16,26][index%3];
+  return {x,z,facingYaw:(attacker ? 1 : -1)*Math.PI/2};
+}
+
+export function gateCounterattack(state, allies, busy) {
+  const orders = [];
+  const flank = (state.seed & 1) ? 1 : -1;
+  const gate = state.vls.find(v => v.id === 'vl3');
+  for (const u of allies) {
+    if (busy.has(u.id) || u.waypoints.length || u.garrisonBuildingId || u.moraleState !== 'Stable') continue;
+    const index = Number(u.id.split('_')[1])-1;
+    if (index >= 5 && state.timeSec < 32) continue;
+    if (Math.hypot(u.x-gate.x,u.z-gate.z) <= 28) continue;
+    const lane = (index%3-1)*flank;
+    orders.push({cmd:'ORDER_UNITS', faction:'severia', unitIds:[u.id],
+      orderType: u.isVehicle || u.variant === 'support' ? 'ATTACK_MOVE' : 'MOVE',
+      x:gate.x+(index%4)*4, z:gate.z+lane*18});
+  }
+  if (state.timeSec >= 22 && state.timeSec < 25 && state.factions.severia.offmap.smoke &&
+      !state.factions.severia.offmap.smokeCooldown) {
+    orders.push({cmd:'CALL_OFFMAP', faction:'severia', strikeKind:'smoke', x:-42, z:-9*flank});
+  }
+  return orders;
+}

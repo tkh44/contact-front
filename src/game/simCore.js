@@ -21,6 +21,7 @@ import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, ha
 import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
+import { applyVeteran, prepareCampaign, returnForce, returnSlot, stepCampaign } from './campaignBattle.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
 import {
   LAUREL_GATE_BUDGET,
@@ -1081,7 +1082,10 @@ function getDefaultDeploySlot(faction, def, slotIdx, duplicate) {
 // A custom force can buy 22 copies of the same squad. Search successive
 // rings around its preferred lane instead of reusing the last occupied slot.
 function openDeploySlot(state, faction, def, slot) {
-  const free = (x, z) => isInSetupZone(faction, x, z) && getSpeedMultiplierAt(x, z, def) > 0 &&
+  const returning = state.campaign?.chapter === 4;
+  const free = (x, z) => (returning || isInSetupZone(faction, x, z)) && getSpeedMultiplierAt(x, z, def) > 0 &&
+    (!state.campaign || !state.buildings.some(b => !b.passable && b.state !== 'rubbled' &&
+      isInsideBuilding(b,x,z,def.isVehicle ? 4.6 : 3))) &&
     !state.units.some(u => u.faction === faction && dist2D(u.x, u.z, x, z) < 8.5) &&
     !state.props.some(p => dist2D(p.x, p.z, x, z) < p.radius + (def.isVehicle ? 3 : 2));
   if (free(slot.x, slot.z)) return slot;
@@ -1103,7 +1107,11 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
   if (def.variant === 'scout' && !sniper) def = {...def, roles:['leader','spotter','rifle'],
     name:faction === 'orelia' ? 'Pathfinder Patrol' : 'Ranger Patrol', role:'Fast, concealed spotters · 305 m sight'};
   const duplicate = state.units.some(u => u.faction === faction && u.typeId === def.id);
-  const slot = isLaurelGate ? laurelGateSlot(faction, def.id, slotIdx, state.seed)
+  const returning = state.campaign?.chapter === 4;
+  const campaignEscort = state.campaign && isAxle && faction === 'orelia' && def !== fuelTruck;
+  const slot = returning ? returnSlot(faction,slotIdx)
+    : campaignEscort ? {x:[-15,17,0,-34,36][slotIdx%5], z:186+Math.floor(slotIdx/5)*18, facingYaw:Math.PI}
+    : isLaurelGate ? laurelGateSlot(faction, def.id, slotIdx, state.seed)
     : isAxle ? escortSlot(def.id, slotIdx, state.seed)
     : getDefaultDeploySlot(faction, def, slotIdx, duplicate);
   // Pair line squads and full-size transports in either purchase order.
@@ -1119,7 +1127,8 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     }
   }
   // Convoy patrols and Laurel Gate entrenched defenders occupy pre-authored positions.
-  const { x: ux, z: uz } = (isAxle || (isLaurelGate && faction === 'severia')) ? slot : openDeploySlot(state, faction, def, slot);
+  const fixed = (isAxle && !campaignEscort) || (isLaurelGate && faction === 'severia' && !returning);
+  const { x: ux, z: uz } = fixed ? slot : openDeploySlot(state, faction, def, slot);
 
   const soldiers = [];
   if (!def.isVehicle) {
@@ -1254,7 +1263,10 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
   if (state.phase !== 'deploy') return state;
   if (faction !== 'orelia' && faction !== 'severia') return state;
 
-  if (isAxle) {
+  if (state.campaign?.chapter === 4 && faction === 'severia') {
+    typeIds = returnForce;
+    budget = LAUREL_GATE_BUDGET;
+  } else if (isAxle && !(state.campaign && faction === 'orelia')) {
     typeIds = escortLoadouts[faction];
     budget = FORCE_BUDGET;
   } else if (isLaurelGate) {
@@ -1303,7 +1315,7 @@ export function applyLoadoutToFaction(state, faction, typeIds, budget = state.bu
       state.units.push(truck);
     }
   }
-  if (isLaurelGate && faction === 'severia') {
+  if (isLaurelGate && faction === 'severia' && state.campaign?.chapter !== 4) {
     initLaurelGateDefenders(state);
     for (const u of state.units) {
       if (u.faction === 'severia') evaluateUnitCover(state, u);
@@ -1475,7 +1487,17 @@ export function createGameState(opts = {}) {
     events: []
   };
 
+  if (opts.campaign) prepareCampaign(state, opts.campaign, mapId, SIM_TICK_RATE);
   applyLoadoutToFaction(state, 'orelia', oreliaLoadout, budget);
+  if (opts.campaign?.roster) {
+    const units = state.units.filter(u => !u.isConvoy);
+    if (units.length !== opts.campaign.roster.length) throw new Error('Incomplete campaign roster.');
+    units.forEach((u,index) => {
+      applyVeteran(u,opts.campaign.roster[index]);
+      updateOperator(state,u,SIM_TICK_RATE);
+    });
+    state.factions.orelia.stats.soldiersInitial = units.reduce((n,u) => n + (u.isVehicle ? 0 : u.aliveCount),0);
+  }
   applyLoadoutToFaction(state, 'severia', severiaLoadout, budget);
 
   if (autoStartBattle) {
@@ -6522,7 +6544,8 @@ function stepVictoryLocationsAndWinConditions(state) {
       }
     }
 
-    if (state.convoy) vl.guarded = oPresence > 0;
+    if (state.convoy || state.campaign) vl.guarded = oPresence > 0;
+    if (state.campaign) vl.enemyPresent = sPresence > 0;
     vl.contested = oPresence > 0 && sPresence > 0;
     const prevOwner = vl.owner;
     const before = vl.capture;
@@ -6579,6 +6602,14 @@ function stepVictoryLocationsAndWinConditions(state) {
   state.stats.severiaArmorLost = state.factions.severia.stats.vehiclesLost;
   state.stats.explosions =
     state.factions.orelia.stats.explosionsCaused + state.factions.severia.stats.explosionsCaused;
+
+  // Keep the convoy pumps and staged Laurel Gate ambushes, but only
+  // mission objectives can end a campaign battle.
+  if (state.campaign) {
+    if (state.convoy) checkConvoy(state,SIM_TICK_RATE);
+    if (state.campaign.chapter === 3) stepLaurelGateMission(state,SIM_TICK_RATE);
+    return stepCampaign(state);
+  }
 
   // The depots are destinations. Clearing the map alone cannot deliver fuel.
   if (state.convoy) return checkConvoy(state,SIM_TICK_RATE);
@@ -6899,6 +6930,14 @@ export function computeStateHash(state) {
   }
   mixInt(state.tick);
   mixInt(state.rngState);
+  if (state.campaign) {
+    const op = state.campaign;
+    mixInt(op.chapter);
+    mixInt(op.fuel);
+    mixInt(op.holdTicks);
+    mixInt(op.lostTicks);
+    mixInt(op.contact ? 1 : 0);
+  }
   if (state.factions.orelia.rallyReadyTick || state.factions.severia.rallyReadyTick) {
     mixInt(state.factions.orelia.rallyReadyTick || 0);
     mixInt(state.factions.severia.rallyReadyTick || 0);
@@ -7075,6 +7114,7 @@ export function computeStateHash(state) {
 export function createReplayRecorder(initialOpts = {}) {
   const cleanOpts = {
     mapId, ruleset: RULESET_VERSION,
+    ...(initialOpts.campaign ? {campaign:structuredClone(initialOpts.campaign)} : {}),
     ...fordRules(initialOpts),
     ...combatRules(initialOpts),
     ...(initialOpts.movementVersion >= 2 ? { movementVersion: initialOpts.movementVersion } : {}),

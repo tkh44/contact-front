@@ -233,6 +233,8 @@ export function stepLaurelGateMission(state, tickRate) {
     }
   }
 
+  if (state.campaign) return; // Campaign requires defenders physically present at both sites.
+
   // 3. Asymmetric Breakthrough Ticket Pressure & Combat Attrition
   const oScore = state.factions.orelia.score;
   const sScore = state.factions.severia.score;
