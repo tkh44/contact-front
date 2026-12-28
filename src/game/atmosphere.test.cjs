@@ -851,3 +851,14 @@ test('collapse clears the dense dust promptly and uses shared textured chip clus
   for (let i=0; i<70; i++) a.update(.1,origin);
   assert.equal(a.smoke.mesh.count,0);
 });
+
+test('shell dust does not stamp a second crater, timber or scorch on roofs and water', t => {
+  const {a}=field(t);
+  const renderer=Object.assign(Object.create(BattleRenderer.prototype), {
+    _consumedEvents:new WeakSet(), _atmosphere:a, _triggerBlastLight(){},
+    _combatVfx:{spawnExplosion(){}}
+  });
+  renderer.consumeEvents([{type:'EXPLOSION',kind:'mortar_he',x:10,z:0,radius:15}]);
+  assert.ok(a.smoke.count>0);
+  assert.equal(a.masonry.count+a.timber.count+a.scorches.count,0);
+});

@@ -61,7 +61,7 @@ function channel(poly, ford) {
 // Use the drawn triangles for gravel contact and water depth. Near the
 // bridges these differ from the simulation's elevated road and bank raster.
 // Refinement splits each original plane cell without crossing its edges.
-function bedSampler(geometry, bounds) {
+export function bedSampler(geometry, bounds) {
   const { widthSegments: nx, heightSegments: nz } = geometry.parameters;
   const pos = geometry.attributes.position.array, index = geometry.index.array;
   const head = new Int32Array(nx * nz).fill(-1);
@@ -236,8 +236,7 @@ function dressBanks(rows, map, group, wakes, bedAt) {
   batch(rocks, 1, 'west-prong-riffle-stones');
 }
 
-export function buildWestProng(map, bounds, group, uniforms, geometry) {
-  const bedAt = bedSampler(geometry, bounds);
+export function buildWestProng(map, bounds, group, uniforms, geometry, bedAt = bedSampler(geometry, bounds)) {
   const ford = map.CROSSINGS.find(c => c.id === 'c5_boulder_ford');
   const rows = channel(map.RIVER_POLYLINE, ford);
   const wakes = wakeField(rows);

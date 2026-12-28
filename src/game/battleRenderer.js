@@ -29,7 +29,8 @@ import { loadModel, textureSource } from '../assetSource.js';
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
-import { buildWestProng } from './westProng.js';
+import { buildWestProng, bedSampler } from './westProng.js';
+import { impactBowl } from './impactBowl.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
@@ -472,7 +473,6 @@ export class BattleRenderer {
 
     // VFX & pooled dynamic blast PointLights (4 lights so simultaneous bridge/town blasts light up facades & girders!)
     this.vfxItems = [];
-    this._craterItems = [];
     this.shakeIntensity = 0;
     this._consumedEvents = new WeakSet();
     this._blastLights = [];
@@ -1126,6 +1126,21 @@ export class BattleRenderer {
     });
 
     this._concreteSpillMat = concreteSpill(this._rubbleCraterMat);
+    this._impactBowlMat = this._rubbleCraterMat.clone();
+    this._impactBowlMat.name = 'Fractured soil';
+    this._impactBowlMat.vertexColors = true;
+    this._impactBowlMat.alphaMap = null;
+    this._impactBowlMat.metalness = 0;
+    this._impactBowlMat.normalScale.setScalar(.92);
+    // Keep the fine mineral relief, but strip the red brick hue from the
+    // shared atlas before applying the local soil or pavement tint.
+    this._impactBowlMat.onBeforeCompile = shader => {
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        float grit=dot(diffuseColor.rgb, vec3(.299,.587,.114));
+        diffuseColor.rgb=vec3(grit/(1.+grit*2.4));
+      `);
+    };
     this._trackRutMat = new THREE.MeshStandardMaterial({
       map: this._terrainPbr.mudroad.albedo,
       normalMap: this._terrainPbr.mudroad.normal,
@@ -1245,7 +1260,7 @@ export class BattleRenderer {
           this._waterUniforms.uRiverNormal.value = nextNrm;
         }
         if (id === 'rubble' && this._rubbleCraterMat) {
-          for (const mat of [this._rubbleCraterMat,this._concreteSpillMat]) {
+          for (const mat of [this._rubbleCraterMat,this._concreteSpillMat,this._impactBowlMat]) {
             mat.map = nextAlb;
             mat.normalMap = nextNrm;
             mat.roughnessMap = nextRgh;
@@ -2063,6 +2078,7 @@ export class BattleRenderer {
     };
 
     this.terrainMesh = new THREE.Mesh(geo, terrainMat);
+    this._impactGround = bedSampler(geo,bounds);
     this.terrainMesh.receiveShadow = true;
     this.terrainMesh.name = 'battlefield-terrain';
     this.worldGroup.add(this.terrainMesh);
@@ -2307,7 +2323,7 @@ export class BattleRenderer {
       uMapSize: { value: new THREE.Vector2(bounds.width, bounds.depth) }
     };
 
-    this.waterMesh = buildWestProng(MapData, bounds, this.worldGroup, this._waterUniforms, this.terrainMesh.geometry);
+    this.waterMesh = buildWestProng(MapData, bounds, this.worldGroup, this._waterUniforms, this.terrainMesh.geometry, this._impactGround);
   }
 
   // Mount Laurel Gate hero stone arch bridge GLB + remaining 4 mountain crossings (C2-C5)
@@ -3319,53 +3335,13 @@ export class BattleRenderer {
   // Builds a 3D sculpted normal-mapped artillery shell crater with depressed scorched bowl, raised earthen berm & shattered chunks
   _create3DCraterMesh(cx, cz, radius = 3.6) {
     const group = new THREE.Group();
-    const outerR = radius * 1.38;
-    const rings = 6;
-    const segs = 24;
-    const positions = [];
-    const uvs = [];
-    const indices = [];
-
-    for (let rIdx = 0; rIdx <= rings; rIdx++) {
-      const rf = rIdx / rings; // 0 (center) -> 1 (outer feather edge)
-      const rad = rf * outerR;
-      // Profile: center blast seat slightly raised (+0.03m) above base mesh to avoid Z-fighting,
-      // rising to a 3D churned earth berm (+0.42m) at rf=0.58, then feathering to +0.02m at rf=1.0
-      const berm = Math.exp(-(((rf - 0.56) * 4.4) ** 2)) * (0.34 + radius * 0.04);
-      const seat = (1 - smoothstepLocal(0.0, 0.45, rf)) * -0.14;
-      const hOff = Math.max(0.025, 0.06 + berm + seat);
-
-      for (let s = 0; s <= segs; s++) {
-        const ang = (s / segs) * Math.PI * 2;
-        const wob = 1 + 0.07 * Math.sin(ang * 5 + cx) + 0.05 * Math.cos(ang * 8 - cz);
-        const lx = Math.cos(ang) * rad * wob;
-        const lz = Math.sin(ang) * rad * wob;
-        const wx = cx + lx;
-        const wz = cz + lz;
-        const wy = getSurfaceY(wx, wz) + hOff * (1 - smoothstepLocal(0.82, 1.0, rf));
-        positions.push(wx, wy, wz);
-        uvs.push(0.5 + (lx / (outerR * 2.1)), 0.5 + (lz / (outerR * 2.1)));
-      }
-    }
-
-    const stride = segs + 1;
-    for (let rIdx = 0; rIdx < rings; rIdx++) {
-      for (let s = 0; s < segs; s++) {
-        const a = rIdx * stride + s;
-        const b = a + stride;
-        const c = a + 1;
-        const d = b + 1;
-        indices.push(a, b, c, c, b, d);
-      }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-
-    const bowlMesh = new THREE.Mesh(geo, this._rubbleCraterMat);
+    const terrain=getTerrainKind(cx,cz);
+    const hard=terrain==='asphalt' || terrain==='urban' || terrain==='cobblestone';
+    const {geo,clods}=impactBowl(cx,cz,radius,hard,(x,z)=>{
+      const y=this._impactGround?.(x,z);
+      return Number.isFinite(y) ? y : getGroundY(x,z);
+    });
+    const bowlMesh = new THREE.Mesh(geo, this._impactBowlMat);
     bowlMesh.receiveShadow = true;
     group.add(bowlMesh);
 
@@ -3378,11 +3354,9 @@ export class BattleRenderer {
       const base = blockIdx * clodCount;
       for (let i = 0; i < clodCount; i++) {
         const ang = (i / clodCount) * Math.PI * 2 + ((cx * 0.37 + cz * 0.19) % 3.14);
-        const dist = outerR * (0.52 + (i % 3) * 0.11);
-        const wx = cx + Math.cos(ang) * dist;
-        const wz = cz + Math.sin(ang) * dist;
-        const sc = (0.75 + (i % 3) * 0.38) * (radius / 3.5);
-        dummy.position.set(wx, getSurfaceY(wx, wz) + 0.18, wz);
+        const [wx,wy,wz]=clods[i];
+        const sc = (0.54 + (i % 3) * 0.31) * (radius / 3.5);
+        dummy.position.set(wx,wy-.03*sc,wz);
         dummy.scale.set(sc * 1.2, sc * 0.65, sc);
         dummy.rotation.set(i * 0.9, ang, i * 0.5);
         dummy.updateMatrix();
@@ -3397,6 +3371,7 @@ export class BattleRenderer {
       geo.addEventListener('dispose', () => this._releaseCraterClods(handle));
     }
 
+    group.userData.radius = radius;
     group.userData.bowlGeo = geo;
     group.userData.cx = cx;
     group.userData.cz = cz;
@@ -4102,12 +4077,6 @@ export class BattleRenderer {
     }
     this._trackRutCursor = 0;
     this._trackRutCount = 0;
-    for (const crater of this._craterItems) {
-      this.destructibleGroup.remove(crater.mesh);
-      crater.mesh.userData?.bowlGeo?.dispose();
-      crater.mat?.dispose();
-    }
-    this._craterItems.length = 0;
     if (this._craterClodHandles?.length) {
       for (const h of this._craterClodHandles) h.blockIdx = -1;
       this._craterClodHandles.length = 0;
@@ -4122,45 +4091,29 @@ export class BattleRenderer {
 
   _syncCraters(state) {
     const craters = state.craters || [];
-    const seen = new Set();
-
-    for (let i = 0; i < craters.length; i++) {
-      const cr = craters[i];
-      if (!cr) continue;
-      const id = cr.id || `sim_crater_${i}`;
-      seen.add(id);
-
-      if (!this._simCraterRecords.has(id)) {
-        // Remove any overlapping transient VFX-only crater within 2.5m so we don't stack duplicates
-        for (let k = this._craterItems.length - 1; k >= 0; k--) {
-          const item = this._craterItems[k];
-          if (Math.hypot((item.cx || 0) - cr.x, (item.cz || 0) - cr.z) < 2.8) {
-            this.destructibleGroup.remove(item.mesh);
-            item.mesh.userData?.bowlGeo?.dispose();
-            this._craterItems.splice(k, 1);
-          }
-        }
-        const meshGroup = this._create3DCraterMesh(cr.x, cr.z, cr.radius || 3.4);
-        this.destructibleGroup.add(meshGroup);
-        this._simCraterRecords.set(id, meshGroup);
-      }
+    const pending = new Map();
+    for (let i=0; i<craters.length; i++) {
+      const cr=craters[i];
+      if (cr) pending.set(cr.id || `sim_crater_${i}`, cr);
     }
 
-    // Clean up if match restarted / reset
-    if (craters.length === 0 && this._simCraterRecords.size > 0) {
-      for (const grp of this._simCraterRecords.values()) {
-        this.destructibleGroup.remove(grp);
-        grp.userData?.bowlGeo?.dispose();
+    // Retire old clod blocks before a long seek replaces the entire set.
+    // A branch can also reuse an entity number at a different position.
+    for (const [id,group] of this._simCraterRecords) {
+      const cr=pending.get(id);
+      const {cx,cz,radius,bowlGeo}=group.userData;
+      if (cr && cx===cr.x && cz===cr.z && radius===(cr.radius || 3.4)) {
+        pending.delete(id);
+        continue;
       }
-      this._simCraterRecords.clear();
-    } else if (this._simCraterRecords.size > seen.size) {
-      for (const [id, grp] of this._simCraterRecords.entries()) {
-        if (!seen.has(id)) {
-          this.destructibleGroup.remove(grp);
-          grp.userData?.bowlGeo?.dispose();
-          this._simCraterRecords.delete(id);
-        }
-      }
+      this.destructibleGroup.remove(group);
+      bowlGeo.dispose();
+      this._simCraterRecords.delete(id);
+    }
+    for (const [id,cr] of pending) {
+      const group=this._create3DCraterMesh(cr.x, cr.z, cr.radius || 3.4);
+      this.destructibleGroup.add(group);
+      this._simCraterRecords.set(id,group);
     }
   }
 
@@ -6168,13 +6121,13 @@ export class BattleRenderer {
   }
 
   // Spawns full AAA detonation: blinding HDR flash, pulsing wall-bounce PointLight, volumetric FBM fireball,
-  // ground shockwave & dust ring, tall ember-lit soot column, 64+ gravity-ricocheting HDR sparks & persistent crater
+  // ground shockwave & dust ring, tall ember-lit soot column, 64+ gravity-ricocheting HDR sparks. Craters come from the simulation.
   spawnExplosion(x, z, scale = 1.0, opts = {}) {
     const baseY = Number.isFinite(opts.y) ? opts.y : getSurfaceY(x, z);
     const sc = clamp(scale, 0.55, 2.2);
     this._atmosphere?.recordImpact(x, z, sc, {
       y: baseY, isEra: Boolean(opts.isEra), isBuildingCollapse: Boolean(opts.isBuildingCollapse),
-      width: opts.width, depth: opts.depth, concrete:opts.concrete
+      width: opts.width, depth: opts.depth, concrete:opts.concrete, shell:opts.shell
     });
     const pos = new THREE.Vector3(x, baseY + 0.5 * sc, z);
     const seed = Math.random() * 100.0;
@@ -6183,27 +6136,6 @@ export class BattleRenderer {
 
     if (this._combatVfx) {
       this._combatVfx.spawnExplosion(x, z, sc, { ...opts, y: baseY });
-      // 6. Persistent 3D Sculpted Normal-Mapped Scorched Blast Crater (deduplicated against state.craters)
-      if (!opts.isEra && !isWaterSafe(x, z)) {
-        let alreadyHasSimCrater = false;
-        for (const grp of this._simCraterRecords.values()) {
-          if (Math.hypot((grp.userData?.cx || 0) - x, (grp.userData?.cz || 0) - z) < 2.8) {
-            alreadyHasSimCrater = true;
-            break;
-          }
-        }
-        if (!alreadyHasSimCrater) {
-          const cr = (2.6 + Math.random() * 1.1) * sc;
-          const craterGrp = this._create3DCraterMesh(x, z, cr);
-          this.destructibleGroup.add(craterGrp);
-          this._craterItems.push({ mesh: craterGrp, cx: x, cz: z });
-          if (this._craterItems.length > 72) {
-            const oldest = this._craterItems.shift();
-            this.destructibleGroup.remove(oldest.mesh);
-            oldest.mesh.userData?.bowlGeo?.dispose();
-          }
-        }
-      }
       return;
     }
 
@@ -6401,28 +6333,6 @@ export class BattleRenderer {
         age: 0,
         maxAge: 0.9 + Math.random() * 1.0
       });
-    }
-
-    // 6. Persistent 3D Sculpted Normal-Mapped Scorched Blast Crater (deduplicated against state.craters)
-    if (!opts.isEra && !isWaterSafe(x, z)) {
-      let alreadyHasSimCrater = false;
-      for (const grp of this._simCraterRecords.values()) {
-        if (Math.hypot((grp.userData?.cx || 0) - x, (grp.userData?.cz || 0) - z) < 2.8) {
-          alreadyHasSimCrater = true;
-          break;
-        }
-      }
-      if (!alreadyHasSimCrater) {
-        const cr = (2.6 + Math.random() * 1.1) * sc;
-        const craterGrp = this._create3DCraterMesh(x, z, cr);
-        this.destructibleGroup.add(craterGrp);
-        this._craterItems.push({ mesh: craterGrp, cx: x, cz: z });
-        if (this._craterItems.length > 72) {
-          const oldest = this._craterItems.shift();
-          this.destructibleGroup.remove(oldest.mesh);
-          oldest.mesh.userData?.bowlGeo?.dispose();
-        }
-      }
     }
 
     // Extra structural masonry dust cloud when a building collapses into rubble!
@@ -6750,7 +6660,10 @@ export class BattleRenderer {
       switch (type) {
         case 'EXPLOSION': {
           const rad = ev.radius || ev.scale || 9;
-          this.spawnExplosion(x, z, clamp(rad / 9.5, 0.65, 1.85), { y: ev.y });
+          // Only simulated ground strikes leave a crater. An event may be
+          // delivered before the state, or be a hit on a roof or bridge.
+          const shell = ['mortar_he','tank_he','gun_he','gun_ap','thermobaric'].includes(ev.kind);
+          this.spawnExplosion(x, z, clamp(rad / 9.5, 0.65, 1.85), { y: ev.y, shell });
           break;
         }
         case 'ERA_BLAST':
@@ -9152,12 +9065,6 @@ export class BattleRenderer {
     while (this.vfxItems.length) {
       this._disposeVfxItem(this.vfxItems.pop());
     }
-    while (this._craterItems.length) {
-      const c = this._craterItems.pop();
-      this.destructibleGroup.remove(c.mesh);
-      c.mesh.userData?.bowlGeo?.dispose();
-      c.mat?.dispose?.();
-    }
     for (const grp of this._simCraterRecords.values()) {
       this.destructibleGroup.remove(grp);
       grp.userData?.bowlGeo?.dispose();
@@ -9206,6 +9113,7 @@ export class BattleRenderer {
         s.normRough?.dispose();
       }
     }
+    this._impactBowlMat?.dispose();
     this._concreteSpillMat?.dispose();
     this._rubbleCraterMat?.dispose();
     this._forestApronMat?.dispose();
