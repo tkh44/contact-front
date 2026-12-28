@@ -42,6 +42,7 @@ The gallery pairs a close view of each battlefield with a link to its full comma
 | Q · J · U | Advance and engage, rush or sneak |
 | F then click · X then click | Fire from your position or close in for an assault |
 | K then click · H | Find cover nearby or halt |
+| N · Shift + N | Board or dismount, or turn the camera north |
 | Shift + E · Shift + B | Aim mortar HE or mortar smoke from an available crew |
 | E · B | Call an off-map barrage or smoke screen |
 | O · Shift + L | Open the command map or reduce friendly labels |

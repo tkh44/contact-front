@@ -4294,6 +4294,7 @@ export function initPlayableGame(rootEl) {
     }
 
     if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (k === 'n' && e.shiftKey) return; // North-up belongs to the camera, never to passengers.
     const shifted = e.shiftKey && { b: 'MORTAR_SMOKE', e: 'MORTAR_HE', f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
     if (shifted || actions[k]) executeCommandAction(shifted || actions[k]);
   }

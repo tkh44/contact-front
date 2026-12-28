@@ -7834,7 +7834,7 @@ export class BattleRenderer {
       // Plain WASD (without Shift/Ctrl/Alt so tactical Shift+WASD hotkeys never pan!) + Arrow keys
       const k = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (k === '[' || k === ']' || k === 'n') {
+      if (k === '[' || k === ']' || (k === 'n' && e.shiftKey)) {
         if (!e.repeat && this.renderStyle !== 'cc2') {
           this._desiredYaw = k === 'n' ? 0 : this._desiredYaw + (k === ']' ? 1 : -1) * Math.PI / 8;
         }
