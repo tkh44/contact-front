@@ -5694,10 +5694,12 @@ function precisionShot(state, unit, target, dist, port) {
   state.events.push({type:'TRACER',...shot,fromX:x,fromY:origin.y+1.2,fromZ:z,
     toX:tx,toY:(target.garrisonBuildingId ? target.y : getElevationAt(tx,tz,state))+1,toZ:tz,
     targetSoldierIndex:victim.index,hit,hitChance,caliberMm:7.62});
-  unit.sniperCorrection=spotter;
+  // Repeated shots on the same lane give the defenders time to return fire.
+  const reveal=unit.sniperCorrection ? 2.5 : 1;
+  unit.sniperCorrection=true;
   unit.sniperCooldownTicks=4*SIM_TICK_RATE;
   unit.ammo--;
-  unit.firingRevealTicks=Math.max(unit.firingRevealTicks,SIM_TICK_RATE);
+  unit.firingRevealTicks=Math.max(unit.firingRevealTicks,reveal*SIM_TICK_RATE);
   recordShots(state,unit,target,1);
   applyInfantryDamage(state,target,hit ? 126+nextRand(state)*36 : 0,hit ? 9 : 3,unit,target.cover,victim);
 }
@@ -5812,7 +5814,12 @@ function updateUnitCombat(state, unit) {
     unit.hullYaw = rotateToward(unit.hullYaw, aimYaw, 4.5 * SIM_DT);
   }
 
-  if (!unit.fireOrder && unit.targetUnitId !== target.id && state.tick < unit.aimReadyTick) return;
+  // The spotter acquires the contact during the scoped aim. Stacking both
+  // timers would make a dismount wait twice before returning fire.
+  const scoped=hasSniper(unit) && !target.isVehicle && !target.area && dist>=45 &&
+    unit.speed<.25 && unit.moraleState!=='Pinned' && unit.moraleState!=='Cowering';
+  if (!unit.fireOrder && unit.targetUnitId !== target.id && state.tick < unit.aimReadyTick &&
+      (!scoped || state.tick + sniperAimRequiredTicks(unit) - 1 < unit.aimReadyTick)) return;
 
   // Morale & movement accuracy modifiers
   const rangeRatio = dist / Math.max(1, target.area ? (def.mainRange || def.rifleRange) : engagementRange(unit, target, dist));
@@ -6177,8 +6184,7 @@ function updateUnitCombat(state, unit) {
   }
 
   if (hasSniper(unit) && !target.isVehicle && !target.area && dist>=45) {
-    if (unit.speed<.25 && unit.moraleState!=='Pinned' && unit.moraleState!=='Cowering')
-      return precisionShot(state,unit,target,dist,port);
+    if (scoped) return precisionShot(state,unit,target,dist,port);
     if (dist>def.rifleRange) return;
   }
 

@@ -115,7 +115,7 @@ if (process.argv.includes('--laurel-worker')) {
     assert.deepEqual(groundOrder(st, fire), fire);
   }
 
-  const legacy = createGameState({ seed: 2026, playerFaction: 'severia', autoStartBattle: true });
+  const legacy = createGameState({ seed: 2026, scoutVersion: 1, playerFaction: 'severia', autoStartBattle: true });
   stepGameState(legacy, [{cmd:'ORDER_UNITS', faction:'severia', unitIds:['severia_11'],
     orderType:'MOVE', x:-172, z:154}]);
   assert.equal(computeStateHash(legacy), '0xEE2611F0', 'pre-upgrade amphibious replay must retain its bank approach');
