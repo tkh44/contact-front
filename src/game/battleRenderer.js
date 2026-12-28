@@ -736,13 +736,13 @@ export class BattleRenderer {
       this.composer.setPixelRatio(1);
       this.composer.setSize(w, h);
       this.renderPass = new RenderPass(this.scene, this.activeCamera);
-      // High threshold (1.85) + clamped high-pass ceiling prevents sunlit terrain/smoke strobing or full-field bloom whiteouts
+      // High threshold (1.85) + NaN/Inf sanitization & clamped high-pass ceiling prevents sunlit terrain/smoke strobing or full-field bloom whiteouts
       this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.20, 1.85);
       if (this.bloomPass.materialHighPassFilter?.fragmentShader) {
         this.bloomPass.materialHighPassFilter.fragmentShader =
           this.bloomPass.materialHighPassFilter.fragmentShader.replace(
-            'gl_FragColor = mix( outputColor, texel, alpha );',
-            'vec4 clampedTexel = vec4( min( texel.rgb, vec3( 3.2 ) ), texel.a );\n\t\t\tgl_FragColor = mix( outputColor, clampedTexel, alpha );'
+            'vec4 texel = texture2D( tDiffuse, vUv );',
+            'vec4 texel = texture2D( tDiffuse, vUv );\n\t\t\ttexel.rgb = vec3(\n\t\t\t\t( texel.r >= 0.0 && texel.r <= 65504.0 ) ? min( texel.r, 3.2 ) : 0.0,\n\t\t\t\t( texel.g >= 0.0 && texel.g <= 65504.0 ) ? min( texel.g, 3.2 ) : 0.0,\n\t\t\t\t( texel.b >= 0.0 && texel.b <= 65504.0 ) ? min( texel.b, 3.2 ) : 0.0\n\t\t\t);'
           );
         this.bloomPass.materialHighPassFilter.needsUpdate = true;
       }
@@ -5956,6 +5956,8 @@ export class BattleRenderer {
         float fadeIn = smoothstep(0.0, 0.05, uAge);
         float fadeOut = 1.0 - smoothstep(0.24, 1.0, uAge);
         gl_FragColor = vec4(col, clamp(density * fadeIn * fadeOut * 0.95, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
 
@@ -6000,6 +6002,8 @@ export class BattleRenderer {
         float fadeIn = smoothstep(0.0, 0.10, uAge);
         float fadeOut = 1.0 - smoothstep(0.52, 1.0, uAge);
         gl_FragColor = vec4(finalCol, clamp(edgeMask * fadeIn * fadeOut * uDensity, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
 
@@ -6026,8 +6030,10 @@ export class BattleRenderer {
         float z = sqrt(max(0.001, 1.0 - min(0.99, r * r)));
         vec3 N = normalize(vec3(p.x + (n1 - 0.5) * 0.7, p.y + (n2 - 0.5) * 0.7, z));
         float lit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 col = mix(vec3(0.38, 0.41, 0.44), vec3(0.84, 0.85, 0.83), lit * 0.78 + cloud * 0.22);
+        vec3 col = mix(vec3(0.08, 0.095, 0.11), vec3(0.50, 0.51, 0.48), lit * 0.78 + cloud * 0.22);
         gl_FragColor = vec4(col, clamp(mask * uOpacity, 0.0, 0.92));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
 
@@ -6050,6 +6056,8 @@ export class BattleRenderer {
         float fadeIn = smoothstep(0.0, 0.07, uAge);
         float fadeOut = 1.0 - smoothstep(0.24, 1.0, uAge);
         gl_FragColor = vec4(uColor * lit, clamp(mask * fadeIn * fadeOut * uOpacity, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
 
@@ -6070,6 +6078,8 @@ export class BattleRenderer {
         float intensity = (core * 1.2 + rays * 0.88) * (1.0 - uAge);
         vec3 col = mix(vec3(2.25, 1.05, 0.22), vec3(3.60, 2.95, 1.85), clamp(core, 0.0, 1.0));
         gl_FragColor = vec4(col, clamp(intensity, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
 
@@ -6099,6 +6109,8 @@ export class BattleRenderer {
         vec3 col = mix(vec3(1.35, 0.88, 0.44), vec3(0.76, 0.68, 0.58), uAge);
         col = mix(col, vec3(2.15, 1.65, 1.05), hotEdge * (1.0 - uAge));
         gl_FragColor = vec4(col, innerRing * lifeFade * 0.92);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
     this.dustRingFrag = `
@@ -6121,6 +6133,8 @@ export class BattleRenderer {
         vec3 col = mix(vec3(0.22, 0.19, 0.17), vec3(0.58, 0.50, 0.40), smoothstep(0.42, 0.88, d) * 0.72 + turb * 0.28);
         col += vec3(2.05, 0.80, 0.18) * (1.0 - smoothstep(0.0, 0.30, uAge)) * (1.0 - smoothstep(0.32, 0.70, d)) * 0.52;
         gl_FragColor = vec4(col, clamp(band * (0.48 + turb * 0.52) * fadeIn * fadeOut * 0.84, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
   }
@@ -8794,26 +8808,26 @@ export class BattleRenderer {
       this.shakeIntensity = 0;
     }
 
-    // 9. Render 3D WebGL HDR Bloom Pipeline (on-demand) + 2D Tactical HUD Overlay
+    // 9. Render 3D WebGL HDR Bloom Pipeline (unified PBR battle composer; bloomPass toggled on-demand so gunfire never switches color pipelines) + 2D Tactical HUD Overlay
+    const useComposer = this.isWebGL && this.renderStyle !== 'cc2' && !this.inMenu;
     const needsBloom =
-      this.isWebGL &&
-      this.renderStyle !== 'cc2' &&
-      !this.inMenu &&
+      useComposer &&
       (this._atmosphere?.hasActiveFire?.() ||
         this._combatVfx?.hasActiveBloom?.() ||
         this.vfxItems.some(item => item.kind === 'flash' || item.kind === 'fireball'));
-    if (needsBloom) {
+    if (useComposer) {
       this._ensurePostProcessing();
     }
-    if (needsBloom && this.composer) {
+    if (useComposer && this.composer) {
       this._bloomIdleSec = 0;
       this.renderPass.camera = this.activeCamera;
+      if (this.bloomPass) this.bloomPass.enabled = Boolean(needsBloom);
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.activeCamera);
       if (this.composer) {
         this._bloomIdleSec += Math.min(delta * 0.001, 0.1);
-        if (this.inMenu || this._bloomIdleSec >= 4.0) {
+        if (this.inMenu || this.renderStyle === 'cc2' || this._bloomIdleSec >= 4.0) {
           this._disposePostProcessing();
         }
       }
