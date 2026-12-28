@@ -2,10 +2,13 @@
 // Attaches Three.js MeshoptDecoder (inline WASM SIMD, zero external network fetches)
 // and configures KTX2Loader (self-hosted Basis Universal transcoder, lazy-loaded so
 // file:// IIFE offline builds never evaluate import.meta.url at startup).
+// Also gates GLTFLoader.parse/parseAsync/load until KTX2Loader + detectSupport(renderer)
+// finish initializing, and deduplicates external shared/*.ktx2 URLs across GLBs.
 
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 export const DEFAULT_BASIS_TRANSCODER_PATH = './assets/decoders/basis/';
+const DEFAULT_KTX2_WORKER_LIMIT = 4;
 
 export function getMeshoptDecoder() {
   return MeshoptDecoder;
@@ -27,6 +30,27 @@ function canDetectWebGLSupport(renderer) {
   );
 }
 
+function isCacheableKtx2Url(url) {
+  if (typeof url !== 'string' || url.length === 0) return false;
+  if (url.startsWith('blob:') || url.startsWith('data:')) return false;
+  return true;
+}
+
+function normalizeKtx2CacheKey(basePath, url) {
+  const combined = `${basePath || ''}${url}`;
+  try {
+    if (/^https?:\/\//i.test(combined)) {
+      return new URL(combined).href;
+    }
+    if (typeof location !== 'undefined' && typeof location.href === 'string' && !isFileProtocol()) {
+      return new URL(combined, location.href).href;
+    }
+  } catch {
+    // Fall back to normalized relative path
+  }
+  return combined.replace(/^\.\//, '');
+}
+
 /**
  * Attach EXT_meshopt_compression (MeshoptDecoder) and KHR_texture_basisu (KTX2Loader)
  * decoders to a Three.js GLTFLoader instance.
@@ -36,12 +60,15 @@ function canDetectWebGLSupport(renderer) {
  *
  * @param {import('three/addons/loaders/GLTFLoader.js').GLTFLoader} gltfLoader
  * @param {import('three').WebGLRenderer | null} [renderer]
- * @param {{ transcoderPath?: string, enableKtx2?: boolean }} [options]
+ * @param {{ transcoderPath?: string, enableKtx2?: boolean, workerLimit?: number }} [options]
  */
 export function attachModelDecoders(gltfLoader, renderer = null, options = {}) {
   let disposed = false;
   let ktx2Loader = null;
+  let ktx2Settled = false;
   let hasMeshopt = false;
+  const sharedKtx2Cache = new Map();
+  let restoreGltfMethods = null;
 
   if (gltfLoader && typeof gltfLoader.setMeshoptDecoder === 'function' && MeshoptDecoder?.supported) {
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -62,21 +89,131 @@ export function attachModelDecoders(gltfLoader, renderer = null, options = {}) {
       ? options.transcoderPath
       : DEFAULT_BASIS_TRANSCODER_PATH;
 
+  const workerLimit =
+    Number.isInteger(options.workerLimit) && options.workerLimit > 0
+      ? options.workerLimit
+      : DEFAULT_KTX2_WORKER_LIMIT;
+
+  const installSharedKtx2Cache = (loader) => {
+    const origLoad = loader.load.bind(loader);
+    loader.load = function cachedKtx2Load(url, onLoad, onProgress, onError) {
+      if (!isCacheableKtx2Url(url)) {
+        return origLoad(url, onLoad, onProgress, onError);
+      }
+      const cacheKey = normalizeKtx2CacheKey(loader.path, url);
+      let pending = sharedKtx2Cache.get(cacheKey);
+      if (!pending) {
+        let resolvePending;
+        let rejectPending;
+        pending = new Promise((resolve, reject) => {
+          resolvePending = resolve;
+          rejectPending = reject;
+        });
+        sharedKtx2Cache.set(cacheKey, pending);
+        const fail = (err) => {
+          if (sharedKtx2Cache.get(cacheKey) === pending) {
+            sharedKtx2Cache.delete(cacheKey);
+          }
+          rejectPending(err);
+        };
+        try {
+          origLoad(
+            url,
+            (tex) => {
+              if (tex && typeof tex.addEventListener === 'function') {
+                const onDispose = () => {
+                  if (typeof tex.removeEventListener === 'function') {
+                    tex.removeEventListener('dispose', onDispose);
+                  }
+                  if (sharedKtx2Cache.get(cacheKey) === pending) {
+                    sharedKtx2Cache.delete(cacheKey);
+                  }
+                };
+                tex.addEventListener('dispose', onDispose);
+              }
+              resolvePending(tex);
+            },
+            onProgress,
+            fail
+          );
+        } catch (err) {
+          fail(err);
+        }
+      }
+      pending.then(
+        (tex) => {
+          if (typeof onLoad === 'function') onLoad(tex);
+        },
+        (err) => {
+          if (typeof onError === 'function') onError(err);
+        }
+      );
+    };
+  };
+
   const ktx2Ready = shouldEnableKtx2
     ? import('three/addons/loaders/KTX2Loader.js')
         .then(({ KTX2Loader }) => {
           if (disposed) return null;
           const loader = new KTX2Loader();
           loader.setTranscoderPath(transcoderPath);
+          if (typeof loader.setWorkerLimit === 'function') {
+            loader.setWorkerLimit(workerLimit);
+          }
           if (canDetectWebGLSupport(renderer)) {
             loader.detectSupport(renderer);
           }
+          installSharedKtx2Cache(loader);
           gltfLoader.setKTX2Loader(loader);
           ktx2Loader = loader;
           return loader;
         })
         .catch(() => null)
+        .finally(() => {
+          ktx2Settled = true;
+        })
     : Promise.resolve(null);
+
+  if (!shouldEnableKtx2) {
+    ktx2Settled = true;
+  } else if (gltfLoader) {
+    // Guarantee KTX2Loader + detectSupport(renderer) are wired before the first GLB parses
+    // even when callers invoke gltfLoader.parseAsync / parse / load synchronously after attach.
+    const origParse = typeof gltfLoader.parse === 'function' ? gltfLoader.parse : null;
+    const origParseAsync = typeof gltfLoader.parseAsync === 'function' ? gltfLoader.parseAsync : null;
+    const origLoad = typeof gltfLoader.load === 'function' ? gltfLoader.load : null;
+
+    if (origParse) {
+      gltfLoader.parse = function gatedParse(data, path, onLoad, onError) {
+        if (ktx2Settled) return origParse.call(this, data, path, onLoad, onError);
+        ktx2Ready.then(() => {
+          if (!disposed) origParse.call(this, data, path, onLoad, onError);
+        }, onError);
+      };
+    }
+
+    if (origParseAsync) {
+      gltfLoader.parseAsync = function gatedParseAsync(data, path) {
+        if (ktx2Settled) return origParseAsync.call(this, data, path);
+        return ktx2Ready.then(() => origParseAsync.call(this, data, path));
+      };
+    }
+
+    if (origLoad) {
+      gltfLoader.load = function gatedLoad(url, onLoad, onProgress, onError) {
+        if (ktx2Settled) return origLoad.call(this, url, onLoad, onProgress, onError);
+        ktx2Ready.then(() => {
+          if (!disposed) origLoad.call(this, url, onLoad, onProgress, onError);
+        }, onError);
+      };
+    }
+
+    restoreGltfMethods = () => {
+      if (origParse) gltfLoader.parse = origParse;
+      if (origParseAsync) gltfLoader.parseAsync = origParseAsync;
+      if (origLoad) gltfLoader.load = origLoad;
+    };
+  }
 
   return {
     hasMeshopt,
@@ -85,12 +222,20 @@ export function attachModelDecoders(gltfLoader, renderer = null, options = {}) {
     getKtx2Loader() {
       return ktx2Loader;
     },
+    getSharedKtx2CacheSize() {
+      return sharedKtx2Cache.size;
+    },
     isDisposed() {
       return disposed;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      sharedKtx2Cache.clear();
+      if (restoreGltfMethods) {
+        restoreGltfMethods();
+        restoreGltfMethods = null;
+      }
       if (ktx2Loader && typeof ktx2Loader.dispose === 'function') {
         ktx2Loader.dispose();
         ktx2Loader = null;

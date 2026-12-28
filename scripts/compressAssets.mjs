@@ -1,12 +1,15 @@
 // Build-time non-destructive glTF 2.0 (.glb) asset compression pipeline.
 // Never modifies source assets in assets/models/; outputs compressed GLBs + shared
-// WebP textures into dist/assets/models/ or dist-solo/assets/models/ with SHA-256
-// content-hash caching so repeat builds stay < 1.5s.
+// KTX2/Basis Universal (or WebP fallback) textures into dist/assets/models/ or
+// dist-solo/assets/models/ with SHA-256 content-hash caching so repeat builds stay < 0.5s.
 //
 // Pipeline layers (all verified against Three.js r187 GLTFLoader + WebGL2):
-//   1. EXT_texture_webp: re-encodes embedded JPEG/PNG textures to high-quality WebP
-//      (albedo q=88, emissive q=90, ORM q=92, normal q=94) and deduplicates identical
-//      textures (>= 32 KiB shared by >= 2 GLBs) into shared/<sha256>.<ext>.
+//   1. KHR_texture_basisu (.ktx2) when Khronos `toktx` is available (and CONTACT_FRONT_KTX2 !== '0'):
+//      - Albedo / Emissive (sRGB): ETC1S + BasisLZ + full mipmaps
+//      - Normal / ORM (linear): UASTC + Zstd + full mipmaps (--normalize on normals, 3-ch RGB)
+//      Deduplicates identical encoded textures (>= 32 KiB shared by >= 2 GLBs) into shared/<sha256>.ktx2.
+//      Transparently falls back to EXT_texture_webp (albedo q=88, emissive q=90, ORM q=92, normal q=94)
+//      when `toktx` is absent or CONTACT_FRONT_KTX2=0, or for any non-multiple-of-4 image.
 //   2. KHR_mesh_quantization + core glTF 2.0 quantization: compacts NORMAL (BYTE snorm
 //      VEC3, stride 4), TANGENT (BYTE snorm VEC4), COLOR_0 (UBYTE unorm VEC4), and
 //      [0,1] TEXCOORD_0 (USHORT unorm VEC2) while keeping POSITION FLOAT32, JOINTS_0,
@@ -23,12 +26,13 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export const COMPRESS_PIPELINE_VERSION = 'w3b-webp-quant-meshopt-v1';
+export const COMPRESS_PIPELINE_VERSION = 'w4-ktx2-webp-quant-meshopt-v1';
 
 const GLB_MAGIC = 0x46546c67; // 'glTF'
 const GLB_VERSION = 2;
 const CHUNK_JSON = 0x4e4f534a; // 'JSON'
 const CHUNK_BIN = 0x004e4942; // 'BIN\0'
+const KTX2_MAGIC = Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const DEFAULT_MAX_ASSET_BYTES = 24 * 1024 * 1024;
 const DEFAULT_SHARE_MIN_BYTES = 32 * 1024; // 32 KiB threshold for cross-GLB sharing
@@ -38,6 +42,178 @@ const DEFAULT_WEBP_QUALITIES = Object.freeze({
   orm: 92,
   normal: 94
 });
+const DEFAULT_KTX2_CONFIG = Object.freeze({
+  albedoClevel: 2,
+  albedoQlevel: 192,
+  emissiveClevel: 2,
+  emissiveQlevel: 210,
+  uastcQuality: 2,
+  normalRdoL: 0.5,
+  ormRdoL: 0.75,
+  zstdLevel: 16
+});
+
+let _cachedToktxPath = undefined;
+
+function isExecutableFile(filePath) {
+  if (!filePath) return false;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) return false;
+    fs.accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Auto-discover Khronos `toktx` binary in explicit options, env override, $PATH,
+ * and standard user-space install locations (`/home/tkh/Tools/ktx/bin/toktx`, `~/Tools/ktx/bin/toktx`).
+ */
+export function findToktxBinary(options = {}) {
+  const explicit = options.toktxBin || process.env.CONTACT_FRONT_TOKTX_BIN;
+  if (explicit) {
+    return isExecutableFile(explicit) ? explicit : null;
+  }
+  if (_cachedToktxPath !== undefined && options.skipCache !== true) {
+    return _cachedToktxPath;
+  }
+
+  const candidates = [];
+  const pathEnv = process.env.PATH || '';
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (dir) candidates.push(path.join(dir, 'toktx'));
+  }
+  candidates.push('/home/tkh/Tools/ktx/bin/toktx');
+  const home = os.homedir();
+  if (home) candidates.push(path.join(home, 'Tools', 'ktx', 'bin', 'toktx'));
+
+  let found = null;
+  for (const cand of candidates) {
+    if (isExecutableFile(cand)) {
+      found = cand;
+      break;
+    }
+  }
+  if (options.skipCache !== true) _cachedToktxPath = found;
+  return found;
+}
+
+export function isKtx2EnabledByEnv() {
+  const raw = String(process.env.CONTACT_FRONT_KTX2 ?? '').trim().toLowerCase();
+  return raw !== '0' && raw !== 'false' && raw !== 'off' && raw !== 'no';
+}
+
+export function getImageDimensions(buf, mimeType) {
+  if (!buf || buf.length < 24) return null;
+  if (mimeType === 'image/png' || (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47)) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  if (mimeType === 'image/jpeg' || (buf[0] === 0xff && buf[1] === 0xd8)) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) {
+        i += 1;
+        continue;
+      }
+      const marker = buf[i + 1];
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+      }
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+        i += 2;
+        continue;
+      }
+      const segLen = buf.readUInt16BE(i + 2);
+      if (segLen < 2) break;
+      i += 2 + segLen;
+    }
+  }
+  return null;
+}
+
+let _ktxTmpSeq = 0;
+
+export async function encodeImageToKtx2(rawBuf, mimeType, role, toktxBin, opts = {}) {
+  if (!toktxBin) return null;
+  const dims = getImageDimensions(rawBuf, mimeType);
+  if (!dims || dims.width < 4 || dims.height < 4 || (dims.width & 3) !== 0 || (dims.height & 3) !== 0) {
+    return null;
+  }
+
+  const cfg = { ...DEFAULT_KTX2_CONFIG, ...(opts.ktx2Config || {}) };
+  const threads = Math.max(1, Number(opts.toktxThreads) || 2);
+  const inExt = mimeType === 'image/png' ? 'png' : 'jpg';
+  const stem = `ic-toktx-${process.pid}-${++_ktxTmpSeq}`;
+  const inFile = path.join(os.tmpdir(), `${stem}.${inExt}`);
+  const outFile = path.join(os.tmpdir(), `${stem}.ktx2`);
+
+  let args;
+  if (role === 'normal') {
+    // 3-channel tangent-space RGB linear UASTC + Zstd + unit-normalized mipmaps.
+    // Never use ETC1S or 2-channel --normal_mode swizzle (Three.js MeshStandardMaterial samples RGB).
+    args = [
+      '--t2',
+      '--encode', 'uastc',
+      '--uastc_quality', String(cfg.uastcQuality),
+      '--uastc_rdo_l', String(cfg.normalRdoL),
+      '--zcmp', String(cfg.zstdLevel),
+      '--genmipmap',
+      '--normalize',
+      '--assign_oetf', 'linear',
+      '--assign_primaries', 'bt709',
+      '--threads', String(threads),
+      outFile,
+      inFile
+    ];
+  } else if (role === 'orm') {
+    // Linear metallic-roughness / occlusion packed channels: UASTC + Zstd + mipmaps.
+    args = [
+      '--t2',
+      '--encode', 'uastc',
+      '--uastc_quality', String(cfg.uastcQuality),
+      '--uastc_rdo_l', String(cfg.ormRdoL),
+      '--zcmp', String(cfg.zstdLevel),
+      '--genmipmap',
+      '--assign_oetf', 'linear',
+      '--assign_primaries', 'bt709',
+      '--threads', String(threads),
+      outFile,
+      inFile
+    ];
+  } else {
+    // Albedo / Emissive (sRGB): ETC1S + BasisLZ + mipmaps.
+    const isEmissive = role === 'emissive';
+    const clevel = isEmissive ? cfg.emissiveClevel : cfg.albedoClevel;
+    const qlevel = isEmissive ? cfg.emissiveQlevel : cfg.albedoQlevel;
+    args = [
+      '--t2',
+      '--encode', 'etc1s',
+      '--clevel', String(clevel),
+      '--qlevel', String(qlevel),
+      '--genmipmap',
+      '--assign_oetf', 'srgb',
+      '--assign_primaries', 'bt709',
+      '--threads', String(threads),
+      outFile,
+      inFile
+    ];
+  }
+
+  try {
+    fs.writeFileSync(inFile, rawBuf);
+    await execFileAsync(toktxBin, args, { maxBuffer: 8 * 1024 * 1024 });
+    const ktx2Buf = fs.readFileSync(outFile);
+    if (ktx2Buf.length > 64 && ktx2Buf.subarray(0, 12).equals(KTX2_MAGIC)) {
+      return ktx2Buf;
+    }
+    return null;
+  } finally {
+    try { fs.rmSync(inFile, { force: true }); } catch {}
+    try { fs.rmSync(outFile, { force: true }); } catch {}
+  }
+}
 
 let _sharpLoader = null;
 async function getSharp() {
@@ -318,7 +494,10 @@ function classifyImageRoles(gltf) {
     if (!texInfo || typeof texInfo.index !== 'number') return;
     const tex = textures[texInfo.index];
     if (!tex) return;
-    const src = tex.extensions?.EXT_texture_webp?.source ?? tex.source;
+    const src =
+      tex.extensions?.KHR_texture_basisu?.source ??
+      tex.extensions?.EXT_texture_webp?.source ??
+      tex.source;
     if (typeof src !== 'number') return;
     const prev = roles.get(src);
     if (!prev || ROLE_PRIORITY[role] > ROLE_PRIORITY[prev]) {
@@ -346,6 +525,7 @@ function classifyImageRoles(gltf) {
 }
 
 function mimeToExt(mimeType) {
+  if (mimeType === 'image/ktx2') return 'ktx2';
   if (mimeType === 'image/webp') return 'webp';
   if (mimeType === 'image/jpeg') return 'jpg';
   if (mimeType === 'image/png') return 'png';
@@ -606,15 +786,17 @@ function buildCompressedGlb(
     }
   }
 
-  // 3. Apply shared external image URIs & update EXT_texture_webp references
+  // 3. Apply shared external image URIs & update KHR_texture_basisu / EXT_texture_webp references
   const removedBvs = new Set();
+  let usedKtx2 = false;
   let usedWebp = false;
 
   for (let imgIdx = 0; imgIdx < imgs.length; imgIdx++) {
     const img = imgs[imgIdx];
     const rep = imageReplacements.get(imgIdx);
     if (!rep) continue;
-    if (rep.mimeType === 'image/webp') usedWebp = true;
+    if (rep.mimeType === 'image/ktx2') usedKtx2 = true;
+    else if (rep.mimeType === 'image/webp') usedWebp = true;
 
     const sharedUri = sharedImageUris.get(rep.encodedHash);
     if (sharedUri) {
@@ -629,15 +811,30 @@ function buildCompressedGlb(
     }
   }
 
-  if (usedWebp) {
+  if (usedKtx2 || usedWebp) {
     for (const tex of textures) {
-      const srcIdx = tex.extensions?.EXT_texture_webp?.source ?? tex.source;
-      if (typeof srcIdx === 'number' && imgs[srcIdx]?.mimeType === 'image/webp') {
-        tex.extensions = { ...(tex.extensions || {}), EXT_texture_webp: { source: srcIdx } };
+      const srcIdx =
+        tex.extensions?.KHR_texture_basisu?.source ??
+        tex.extensions?.EXT_texture_webp?.source ??
+        tex.source;
+      if (typeof srcIdx !== 'number') continue;
+      const mime = imgs[srcIdx]?.mimeType;
+      if (mime === 'image/ktx2') {
+        const nextExt = { ...(tex.extensions || {}) };
+        delete nextExt.EXT_texture_webp;
+        nextExt.KHR_texture_basisu = { source: srcIdx };
+        tex.extensions = nextExt;
+        delete tex.source;
+      } else if (mime === 'image/webp') {
+        const nextExt = { ...(tex.extensions || {}) };
+        delete nextExt.KHR_texture_basisu;
+        nextExt.EXT_texture_webp = { source: srcIdx };
+        tex.extensions = nextExt;
         delete tex.source;
       }
     }
-    addExtension(gltf, 'EXT_texture_webp', true);
+    if (usedKtx2) addExtension(gltf, 'KHR_texture_basisu', true);
+    if (usedWebp) addExtension(gltf, 'EXT_texture_webp', true);
   }
 
   // Keep any image bufferView that is still referenced by at least one non-shared image
@@ -857,7 +1054,12 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
   const maxBytes = options.maxAssetBytes ?? DEFAULT_MAX_ASSET_BYTES;
   const shareMinBytes = options.shareMinBytes ?? DEFAULT_SHARE_MIN_BYTES;
   const qualities = { ...DEFAULT_WEBP_QUALITIES, ...(options.qualities || {}) };
+  const ktx2Config = { ...DEFAULT_KTX2_CONFIG, ...(options.ktx2Config || {}) };
+  const ktx2Requested = options.ktx2 !== false && isKtx2EnabledByEnv();
+  const toktxBin = ktx2Requested ? findToktxBinary(options) : null;
+  const enableKtx2 = Boolean(ktx2Requested && toktxBin);
   const enableWebp = options.webp !== false;
+  const textureMode = enableKtx2 ? 'ktx2' : enableWebp ? 'webp' : 'raw';
   const enableQuantize = options.quantize !== false;
   const enableMeshopt = options.meshopt !== false;
   const useCache = options.useCache !== false;
@@ -866,7 +1068,16 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
 
   ensureDir(modelsDestDir);
   if (!fs.existsSync(modelsSrcDir)) {
-    return { glbCount: 0, sharedCount: 0, rawBytes: 0, outBytes: 0, cacheHit: false, elapsedMs: 0 };
+    return {
+      glbCount: 0,
+      sharedCount: 0,
+      rawBytes: 0,
+      outBytes: 0,
+      cacheHit: false,
+      textureMode,
+      toktxBin,
+      elapsedMs: 0
+    };
   }
 
   const glbFiles = fs
@@ -876,7 +1087,16 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
     .sort();
 
   if (glbFiles.length === 0) {
-    return { glbCount: 0, sharedCount: 0, rawBytes: 0, outBytes: 0, cacheHit: false, elapsedMs: 0 };
+    return {
+      glbCount: 0,
+      sharedCount: 0,
+      rawBytes: 0,
+      outBytes: 0,
+      cacheHit: false,
+      textureMode,
+      toktxBin,
+      elapsedMs: 0
+    };
   }
 
   // Hash all source GLBs up front for deterministic manifest caching
@@ -889,8 +1109,11 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
   const rawTotalBytes = sourceEntries.reduce((sum, e) => sum + e.bytes.length, 0);
   const configSig = JSON.stringify({
     v: COMPRESS_PIPELINE_VERSION,
+    textureMode,
+    ktx2Config: enableKtx2 ? ktx2Config : null,
     qualities,
     shareMinBytes,
+    enableKtx2,
     enableWebp,
     enableQuantize,
     enableMeshopt
@@ -933,7 +1156,7 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
         if (!quiet) {
           const pct = rawTotalBytes > 0 ? ((1 - outBytes / rawTotalBytes) * 100).toFixed(1) : '0.0';
           console.log(
-            `[compressAssets] Cache HIT (${manifest.glbs.length} GLBs, ${manifest.shared.length} shared textures): ` +
+            `[compressAssets] Cache HIT [${textureMode}] (${manifest.glbs.length} GLBs, ${manifest.shared.length} shared textures): ` +
               `${formatMiB(rawTotalBytes)} -> ${formatMiB(outBytes)} (-${pct}%) in ${(elapsedMs / 1000).toFixed(2)}s`
           );
         }
@@ -943,6 +1166,8 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
           rawBytes: rawTotalBytes,
           outBytes,
           cacheHit: true,
+          textureMode,
+          toktxBin,
           elapsedMs
         };
       }
@@ -981,7 +1206,7 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
       const role = roles.get(imgIdx) || 'albedo';
       const rawHash = sha256Hex(rawImg);
       const mimeType = img.mimeType || 'image/jpeg';
-      const jobKey = `${rawHash}:${role}:${enableWebp ? qualities[role] : 'raw'}`;
+      const jobKey = `${rawHash}:${role}:${textureMode}:${enableKtx2 ? 'u' + ktx2Config.uastcQuality : (enableWebp ? qualities[role] : 'raw')}`;
       imgRefs.set(imgIdx, jobKey);
 
       if (!uniqueImageJobs.has(jobKey)) {
@@ -995,10 +1220,18 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
   // Encode all unique embedded images in parallel (with per-image disk cache)
   const encodedByJobKey = new Map();
   const jobs = [...uniqueImageJobs.values()];
+  const ktxCfgTag = enableKtx2
+    ? `ktx2-c${ktx2Config.albedoClevel}q${ktx2Config.albedoQlevel}-u${ktx2Config.uastcQuality}-nr${ktx2Config.normalRdoL}-or${ktx2Config.ormRdoL}-z${ktx2Config.zstdLevel}`
+    : '';
+  const cpuCount = os.cpus()?.length || 4;
+  const poolConcurrency = enableKtx2 ? Math.max(2, Math.min(8, Math.floor(cpuCount / 2))) : 6;
+  const toktxThreads = Math.max(1, Math.min(4, Math.floor(cpuCount / poolConcurrency)));
 
-  await mapPool(jobs, 6, async (job) => {
+  await mapPool(jobs, poolConcurrency, async (job) => {
     const q = qualities[job.role] ?? qualities.albedo;
-    const cacheStem = `${job.rawHash}-${job.role}-q${q}-${enableWebp ? 'webp' : 'raw'}`;
+    const cacheStem = enableKtx2
+      ? `${job.rawHash}-${job.role}-${ktxCfgTag}`
+      : `${job.rawHash}-${job.role}-q${q}-${enableWebp ? 'webp' : 'raw'}`;
     const cacheMetaFile = path.join(imgCacheDir, `${cacheStem}.json`);
     const cacheBinFile = path.join(imgCacheDir, `${cacheStem}.bin`);
 
@@ -1020,7 +1253,18 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
     let finalBytes = Buffer.from(job.rawImg);
     let finalMime = job.mimeType;
 
-    if (enableWebp && (job.mimeType === 'image/jpeg' || job.mimeType === 'image/png')) {
+    if (enableKtx2 && (job.mimeType === 'image/jpeg' || job.mimeType === 'image/png')) {
+      const ktx2 = await encodeImageToKtx2(job.rawImg, job.mimeType, job.role, toktxBin, {
+        ktx2Config,
+        toktxThreads
+      });
+      if (ktx2) {
+        finalBytes = ktx2;
+        finalMime = 'image/ktx2';
+      }
+    }
+
+    if (finalMime !== 'image/ktx2' && enableWebp && (job.mimeType === 'image/jpeg' || job.mimeType === 'image/png')) {
       const webp = await encodeImageToWebP(job.rawImg, q);
       if (webp && webp.length < job.rawImg.length) {
         finalBytes = webp;
@@ -1121,8 +1365,14 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
   const elapsedMs = Date.now() - t0;
   if (!quiet) {
     const pct = rawTotalBytes > 0 ? ((1 - outBytes / rawTotalBytes) * 100).toFixed(1) : '0.0';
+    const modeNote =
+      textureMode === 'ktx2'
+        ? `ktx2 via ${toktxBin}`
+        : ktx2Requested
+          ? `${textureMode} fallback (toktx not found)`
+          : `${textureMode} fallback (CONTACT_FRONT_KTX2=0)`;
     console.log(
-      `[compressAssets] Compressed ${glbManifest.length} GLBs (${jobs.length} unique images, ` +
+      `[compressAssets] Compressed ${glbManifest.length} GLBs [${modeNote}] (${jobs.length} unique images, ` +
         `${sharedManifest.length} shared): ${formatMiB(rawTotalBytes)} -> ${formatMiB(outBytes)} ` +
         `(-${pct}%) in ${(elapsedMs / 1000).toFixed(2)}s`
     );
@@ -1134,6 +1384,8 @@ export async function compressModelDirectory(modelsSrcDir, modelsDestDir, option
     rawBytes: rawTotalBytes,
     outBytes,
     cacheHit: false,
+    textureMode,
+    toktxBin,
     elapsedMs
   };
 }
