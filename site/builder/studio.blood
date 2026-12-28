@@ -2,6 +2,7 @@ namespace front_site
 
 priv struct Section {
     title: str
+    blurb: str
     href: str
     image: str
 }
@@ -10,6 +11,7 @@ priv fn section_link(mut v: web.View<web.NoMsg>, item: Section) {
     v.a(item.href) { v =>
         v.img(item.image, "") { v => v.attr("loading", "lazy") }
         v.span { v => v.text(item.title) }
+        v.small { v => v.text(item.blurb) }
     }
 }
 
@@ -43,19 +45,24 @@ priv fn studio(css: str) -> web.Document {
         v.h1 { v => v.text("Studio") }
         v.nav { v =>
             v.aria_label("Studio sections")
-            section_link(mut v, Section {title:"Field manual", href:"/overview/", image:"/guide/orchard-thumb.webp"})
-            section_link(mut v, Section {title:"3D models", href:"/studio3d/", image:"/studio/images/field-teams.jpg"})
-            section_link(mut v, Section {title:"Gallery", href:"/gallery/", image:"/studio/images/axle-church.webp"})
-            section_link(mut v, Section {title:"Terrain", href:"/textures/", image:"/guide/laurelgate-thumb.webp"})
-            section_link(mut v, Section {title:"Tactical map", href:"/maps/", image:"/studio/images/siversk-deployment.webp"})
-            section_link(mut v, Section {title:"Simulation", href:"/engine/", image:"/studio/images/siversk-crossing.webp"})
+            section_link(mut v, Section {title:"Field manual", blurb:"Guides, controls and the command reference for each map.", href:"/overview/", image:"/guide/orchard-thumb.webp"})
+            section_link(mut v, Section {title:"3D models", blurb:"Rotate the unit, vehicle and landmark models and test effects live.", href:"/studio3d/", image:"/studio/images/field-teams.jpg"})
+            section_link(mut v, Section {title:"Gallery", blurb:"Gameplay and concept art from the four battlefields.", href:"/gallery/", image:"/studio/images/axle-church.webp"})
+            section_link(mut v, Section {title:"Terrain", blurb:"Ground materials, tiling and how terrain shapes movement.", href:"/textures/", image:"/guide/laurelgate-thumb.webp"})
+            section_link(mut v, Section {title:"Tactical map", blurb:"Routes, sight lines and overlays for each battlefield.", href:"/maps/", image:"/studio/images/siversk-deployment.webp"})
+            section_link(mut v, Section {title:"Simulation", blurb:"A live headless model of smoke and armor at the crossing.", href:"/engine/", image:"/studio/images/siversk-crossing.webp"})
         }
         v.h2 { v => v.text("Map room") }
         v.nav { v =>
             v.aria_label("Map studies")
-            section_link(mut v, Section {title:"Regional atlas", href:"/map-room/", image:"/studio/images/regional-atlas.jpg"})
-            section_link(mut v, Section {title:"Original studies", href:"/map-room/first-look", image:"/studio/images/map-room.jpg"})
-            section_link(mut v, Section {title:"Terrain sight", href:"/guide/terrain/", image:"/guide/terrain/siversk-0.png"})
+            section_link(mut v, Section {title:"Regional atlas", blurb:"Four battlefield concepts, two plans through first contact.", href:"/map-room/", image:"/studio/images/regional-atlas.jpg"})
+            section_link(mut v, Section {title:"Original studies", blurb:"Four ways to change the battle: routes, opening moves and terrain.", href:"/map-room/first-look", image:"/studio/images/map-room.jpg"})
+            section_link(mut v, Section {title:"Terrain sight", blurb:"Clear sight lines, ridges and woods from twenty objectives.", href:"/guide/terrain/", image:"/guide/terrain/siversk-0.png"})
+        }
+        v.h2 { v => v.text("Campaign") }
+        v.nav { v =>
+            v.aria_label("Campaign studies")
+            section_link(mut v, Section {title:"Where the battle ends", blurb:"The three verified recordings judged by the shipped campaign objectives.", href:"/campaign-endings/", image:"/studio/images/campaign-endings.webp"})
         }
         v.h2 { v => v.text("Battle footage") }
         v.section { v =>
