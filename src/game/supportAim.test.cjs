@@ -114,7 +114,7 @@ test('focused HE warns out to the maximum miss, without flagging tank sabot or a
     const state=createGameState({autoStartBattle:true,oreliaLoadout:['otf_'+type,'otf_rifle'],severiaLoadout:['sga_rifle']});
     const [shooter,ally,enemy]=state.units;
     Object.assign(shooter,{x:0,z:38,y:4.5});
-    Object.assign(enemy,{x:0,z:-18,y:4.5,spottedByOrelia:true,bunker:type==='breach',cover:.8});
+    Object.assign(enemy,{x:0,z:-18,y:4.5,spottedByOrelia:true,cover:.8});
     Object.assign(ally,{x:type==='tank'?16:7,z:enemy.z});
     function aim(){
       const tags=[];

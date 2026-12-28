@@ -70,7 +70,9 @@ for(const kind of ['house','apartment']) test('tank HE strips cover from two ful
   assert.equal(hasClearShot(s,a,across),false);
   const stages=[];
   let cover=b.cover;
+  let beforeCollapse;
   for(let i=0;i<500 && b.hp;i++) {
+    beforeCollapse=defenders.map(u=>u.aliveCount);
     stepGameState(s,i%360 ? [] : [order(a,b,'FIRE')]);
     for(const e of s.events.filter(e=>e.buildingId===b.id && e.type.startsWith('BUILDING_'))) {
       stages.push(e.stage);
@@ -90,9 +92,11 @@ for(const kind of ['house','apartment']) test('tank HE strips cover from two ful
   assert.deepEqual(b.garrisonIds,[]);
   assert.equal(hasClearShot(s,a,across),true);
   assert.ok(Math.hypot(defenders[0].x-defenders[1].x,defenders[0].z-defenders[1].z)>6);
-  for(const u of defenders) {
+  for(const [index,u] of defenders.entries()) {
     assert.equal(u.maxCount,12);
-    assert.equal(u.aliveCount,11);
+    // Earlier shells can now kill an occupant before the wall gives way.
+    assert.equal(u.aliveCount,beforeCollapse[index]-1);
+    assert.ok(u.aliveCount>=9);
     assert.equal(u.garrisonBuildingId,null);
     assert.equal(u.garrisonedBuildingId,null);
     assert.equal(u.windowYaw,null);
@@ -153,7 +157,8 @@ test('the centre of a tank HE burst kills one exposed soldier while nearby splas
   s.buildings=[];
   s.props=[];
   place(center,b.x,b.z);
-  place(near,b.x+4,b.z);
+  // Keep every soldier in the second formation outside the lethal core.
+  place(near,b.x+10,b.z);
   const events=run(s,1,order(a,{x:b.x,z:b.z},'FIRE'));
   assert.ok(events.some(e=>e.kind==='tank_he'));
   assert.equal(center.aliveCount,center.maxCount-1);

@@ -3493,14 +3493,16 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
     else if (!solution.reason && unit.crewWeapon === 'gun') solution.reason = shotObstruction(state, unit, target);
     return solution;
   }
-  const breachShot = target.bunker && unit.breachCharges>0 && distance<=def.breachRange;
+  const breachShot = unit.breachCharges>0 && distance<=(def.breachRange || 95) &&
+    (direct ? !target.isVehicle && !!(target.garrisonBuildingId || target.cover>=.45 || distance<60) : !!target.bunker);
   const range = direct ? engagementRange(unit, target, distance)
     : breachShot && !unit.ammo ? def.breachRange : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : unit.coaxAmmo ? 170 : 0;
   const radius = direct ? 0 : breachShot ? 13 : def.mainWeapon === 'cannon_125mm' && unit.ammo ? 13.5 : 12;
   let reason = null;
   if (direct && (!target.alive || unit.faction === target.faction ||
       !(unit.faction === 'orelia' ? target.spottedByOrelia : target.spottedBySeveria))) reason = 'NO_CONTACT';
-  else if (direct && target.isVehicle && unit.maxRockets && !unit.rockets) reason = 'NO_ROCKETS';
+  else if (direct && target.isVehicle && unit.maxRockets && !unit.rockets &&
+      !(state.mortarVersion>=2 && target.isConvoy && unit.ammo)) reason = 'NO_ROCKETS';
   else if (!range) reason = target.isVehicle && unit.atgmAmmo > 0 && distance < 32 ? 'MIN_RANGE' : 'NO_WEAPON';
   else if (distance > range) reason = 'OUT_OF_RANGE';
   else reason = shotObstruction(state, unit, target);
@@ -4400,7 +4402,8 @@ function updateUnitMovement(state, unit) {
     if (p.attackerId === unit.id) return true;
     if (p.buildingId) return wp.buildingId === p.buildingId;
     const toward = (p.aimX-unit.x)*dx + (p.aimZ-unit.z)*dz;
-    return toward > 0 && dist2D(unit.x,unit.z,p.aimX,p.aimZ) <= p.radius+3 &&
+    return toward > 0 && (state.mortarVersion>=2 ? unitInBlast(state,unit,p.aimX,p.aimZ,p.radius+3)
+      : dist2D(unit.x,unit.z,p.aimX,p.aimZ) <= p.radius+3) &&
       segmentCircleDistSq(unit.x,unit.z,wp.x,wp.z,p.aimX,p.aimZ) <= (p.radius+1)**2;
   })) {
     unit.speed = unit.vx = unit.vz = 0;
@@ -5488,7 +5491,7 @@ function updateCrewGuard(state,u) {
     soldierIndex:guard.index,x,y,z,yaw:u.guardYaw,intensity:.35},
     {type:'TRACER',unitId:u.id,faction:u.faction,weaponKind:'rifle',fromX:x,fromY:y,fromZ:z,
       toX:target.x,toY:target.y+1,toZ:target.z,hit,caliberMm:5.45});
-  applyInfantryDamage(state,target,hit ? 8 : 1,3,u);
+  applyInfantryDamage(state,target,hit ? 8 : state.mortarVersion>=2 ? 0 : 1,3,u);
 }
 
 function updateContact(state, unit) {
@@ -5551,7 +5554,7 @@ function throwGrenade(state, unit, target, dist) {
   if (state.units.some(a => {
     if (!a.alive || a.carrierId || a.faction !== unit.faction) return false;
     if (house) return a.garrisonBuildingId === house.id;
-    if (state.mortarVersion>=2 ? unitInBlast(state,a,x,z,radius+2) : dist2D(a.x,a.z,x,z)<=radius+2) return true;
+    if (dist2D(a.x,a.z,x,z)<=radius+2 || (state.mortarVersion>=2 && unitInBlast(state,a,x,z,radius))) return true;
     return a !== unit && a.speed > .25 && segmentCircleDistSq(a.x,a.z,
       a.x+a.vx*flight,a.z+a.vz*flight,x,z) <= (radius+1)**2;
   })) return false;
@@ -5889,7 +5892,7 @@ function updateUnitCombat(state, unit) {
       state.events.push({type:'TRACER',unitId:unit.id,faction:unit.faction,weaponKind:'mg',
         coax:!patrol,fromX:x,fromY:muzzleY,fromZ:z,toX:target.x+(nextRand(state)-.5)*spread,
         toY:targetY,toZ:target.z+(nextRand(state)-.5)*spread,caliberMm:7.62,hit});
-      const damage = (hit ? (patrol?22:31) : 6)*accMod;
+      const damage = (hit ? (patrol?22:31) : state.mortarVersion>=2 ? 0 : 6)*accMod;
       const pressure = (patrol?11:14)*burstPressure;
       if (target.area) suppressArea(state,unit,target,damage,pressure);
       else if (target.isConvoy) {
@@ -6018,7 +6021,7 @@ function updateUnitCombat(state, unit) {
           damageBuilding(state,b,Math.min(b.hp-b.maxHp*.4,2*burstRounds));
         }
       }
-      const burstDamage = (hit ? 38 : 12) * accMod;
+      const burstDamage = (hit ? 38 : state.mortarVersion>=2 ? 0 : 12) * accMod;
       if (target.area) suppressArea(state,unit,target,burstDamage,def.suppressionPower * burstPressure);
       else applyInfantryDamage(state, target, burstDamage, def.suppressionPower * burstPressure, unit);
     }
@@ -6135,7 +6138,7 @@ function updateUnitCombat(state, unit) {
     caliberMm: 5.45
   });
 
-  const rawDmg = (def.rifleDps || 4.2) * 7.8 * manpowerScale * rangeFalloff * accMod * cqb * (hit ? 1.25 : 0.35);
+  const rawDmg = (def.rifleDps || 4.2) * 7.8 * manpowerScale * rangeFalloff * accMod * cqb * (hit ? 1.25 : state.mortarVersion>=2 ? 0 : 0.35);
   const supp = (def.suppressionPower || 6.8) * (burst?.pressure ?? manpowerScale) * burstPressure * (0.65 + rangeFalloff * 0.5);
   if (target.area) suppressArea(state,unit,target,rawDmg,supp,port);
   else if (target.isConvoy) {
