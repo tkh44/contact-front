@@ -1344,6 +1344,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    mortarVersion: opts.mortarVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     gunBlastVersion: opts.gunBlastVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     escortVersion: opts.escortVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
     trafficVersion: opts.trafficVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -5034,6 +5035,60 @@ function hitGunPosition(state,u,x,z,d,mm,damage,pressure,attacker) {
   return true;
 }
 
+// Resolve fragments at occupied positions, not at the formation marker.
+// A roof transmits shock across its footprint. Open-topped posts, trenches
+// and field teams instead take the blast at the nearest exposed stations.
+function hitMortarTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit) {
+  const stations=[];
+  for (const s of u.soldiers) {
+    if (!s.alive) continue;
+    const d=dist2D(x,z,s.worldX,s.worldZ);
+    if (hit || d<=radius) stations.push({s,d});
+  }
+  if (!stations.length) return;
+  stations.sort((a,b)=>a.d-b.d);
+
+  if (hit) {
+    const direct=hit.distance===0;
+    const falloff=direct ? 1 : .55*(1-.72*hit.distance/radius);
+    const concrete=hit.b.kind==='bunker';
+    const cover=direct ? u.cover*(mm>=100 ? .62 : .84) : u.cover;
+    const shock=direct ? (mm>=100 ? 1.65 : 1.23) : 1;
+    // Spall can reach a second station on a roof strike. Concrete contains
+    // it until badly fractured. A near miss still has to get through a wall.
+    const spall=direct && (!concrete || buildingDamageStage(hit.b)>=3);
+    const first=nextRand(state)<.5 || stations.length===1 ? 0 : 1;
+    applyInfantryDamage(state,u,damage*falloff,pressure*falloff*shock,attacker,cover,stations[first].s);
+    if (spall && stations.length>1) applyInfantryDamage(state,u,damage*.45,0,attacker,cover,stations[1-first].s);
+    if (u.alive && u.suppression>=86 && !concrete && buildingDamageStage(hit.b)===3)
+      evacuateBuilding(state,u,hit);
+    return;
+  }
+
+  const core=mm>=120 ? 6.5 : mm>=82 ? 5 : 3.5;
+  const work=earthworkAt(u.x,u.z,state);
+  const outside=work && earthworkAt(x,z,state)!==work;
+  // One fragment pattern and one pressure spike per team, independent of
+  // how many positions are occupied. Distant splinters thin out quickly.
+  const pattern=.93+.14*nextRand(state);
+  const limit=mm>=120 ? 4 : mm>=82 ? 3 : 2;
+  // Pin a fresh team on a close 82 mm hit. Panic still follows repeated
+  // impacts, compound casualty shock or an already shaken formation.
+  const maxShock=mm>=120 ? 80 : mm>=82 ? 68 : 54;
+  for (let i=0;i<stations.length && i<limit;i++) {
+    const {s,d}=stations[i];
+    const close=Math.max(0,1-d/core);
+    if (i && d>=core*1.4) break;
+    const falloff=1-d/radius;
+    // A round outside the parapet hits the bank first. Inside the pit a
+    // near burst defeats part of the cover, without stripping distant bays.
+    const cover=u.cover*(1-close*(outside ? .18 : work ? .65 : .85));
+    const force=damage*pattern*falloff*(1+1.45*close)*(.72**i);
+    const shock=i ? 0 : Math.min(maxShock,pressure*(1-.72*d/radius)*(1+.7*close));
+    applyInfantryDamage(state,u,force,shock,attacker,cover,s);
+  }
+}
+
 function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind, attacker = null) {
   const y = getElevationAt(x, z,state);
   state.factions[faction].stats.explosionsCaused += 1;
@@ -5084,15 +5139,19 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
       applyInfantryDamage(state,u,145,55,attacker,0);
       continue;
     }
+    if (hit && !u.isVehicle) {
+      u.cover=buildingProtection(hit.b);
+      u.coverQuality=coverGrade(u.cover);
+    }
+    if (state.mortarVersion>=2 && kind==='mortar_he' && !u.isVehicle && u.crewWeapon!=='gun') {
+      hitMortarTeam(state,u,x,z,radius,caliberMm,rawDamage,suppressionPower,attacker,hit);
+      continue;
+    }
     const d=hit ? hit.distance : dist2D(x,z,u.x,u.z);
     if (d>radius) continue;
     const direct=hit && d===0;
     const falloff=(1-d/radius*.72)*(hit && !direct ? .55 : 1);
     if (!u.isVehicle) {
-      if (hit) {
-        u.cover=buildingProtection(hit.b);
-        u.coverQuality=coverGrade(u.cover);
-      }
       if (state.gunBlastVersion>=2 && u.crewWeapon==='gun' && !u.abandoned && !u.garrisonBuildingId &&
           (kind==='mortar_he' || kind==='tank_he' || kind==='gun_he') &&
           hitGunPosition(state,u,x,z,d,caliberMm,rawDamage*falloff,suppressionPower*falloff,attacker)) continue;
