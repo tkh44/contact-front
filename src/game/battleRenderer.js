@@ -1,3 +1,4 @@
+import { friendlyBlastRisk } from './blastRisk.js';
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { mapSurround } from './mapSurround.js';
 import { buildSiverskCrossings, buildTrestleFallback } from './siverskCrossings.js';
@@ -7014,8 +7015,7 @@ export class BattleRenderer {
     const reach = profile.radius + profile.scatter;
     const color = smoke ? '#d9f2ff' : '#ff9677';
     const state = this._latestState;
-    const risk = !smoke && state.units.some(u => u.alive && u.faction === this.playerFaction &&
-      (u.x-x)**2 + (u.z-z)**2 <= reach*reach);
+    const risk = !smoke && friendlyBlastRisk(state,this.playerFaction,x,z,reach);
     // The dashed perimeter includes scatter. A solid line shows a single
     // shell's effect if it lands on the aim point. Follow bank/deck heights.
     let top = center.y;

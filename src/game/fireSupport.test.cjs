@@ -166,3 +166,15 @@ test('support cannot target in deployment or after the battle, and previews cons
     assert.equal(computeStateHash(state),hash);
   }
 });
+
+test('the support picker protects an outlying rifleman when the team marker is beyond both envelopes',()=>{
+  const {light,medium,rifle,ask}=setup();
+  light.ammo=1;
+  const aim={x:0,z:100};
+  Object.assign(rifle,{x:24,z:100});
+  const soldier=rifle.soldiers[0];
+  Object.assign(soldier,{worldX:18,worldZ:100});
+  assert.equal(ask(he,aim).crew,light);
+  soldier.alive=false;
+  assert.equal(ask(he,aim).crew,medium);
+});

@@ -1,3 +1,4 @@
+import { friendlyBlastRisk } from './blastRisk.js';
 import { movementPreview, assaultRoutePreview } from './movementPreview.js';
 import { convoyLocation } from './convoyPanel.js';
 import { isAxle, mapId } from './scenario.js';
@@ -280,8 +281,7 @@ export function drawOperations(ctx, state, controls, project) {
   const strike = (x,z,kind,caption) => {
     const { radius, scatter } = strikeProfile(side,kind);
     const [cx,cy] = project(x,z);
-    const danger = kind === 'he' && state.units.some(u => u.faction === side && u.alive &&
-      Math.hypot(u.x-x,u.z-z) <= radius+scatter);
+    const danger = kind === 'he' && friendlyBlastRisk(state,side,x,z,radius+scatter);
     const color = kind === 'he' ? '#ff9d7d' : '#bbecff';
     ctx.lineWidth = 2;
     ctx.strokeStyle = color;

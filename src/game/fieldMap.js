@@ -1,5 +1,6 @@
 // Canvas tactical chart for machines without WebGL. Retain the live camera
 // projection so camera controls, hit tests and the normal HUD remain aligned.
+import { friendlyBlastRisk } from './blastRisk.js';
 import {
   MAP_BOUNDS, SETUP_ZONES, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
   INITIAL_PROPS, PONTOON_BOUNDS, BRIDGE_BOUNDS, FORD_BOUNDS, getElevationAt, getRiverZCenter, getRiverHalfWidth
@@ -545,12 +546,18 @@ function drawMortarTiming(ctx, state, side, project, tag, suggestion, aim) {
     const near = aim && Math.hypot(aim.x-suggestion.x,aim.z-suggestion.z)<20;
     marker(suggestion.x,suggestion.z,1,'#71cafc',near ? '' : 'SCREEN HERE',false);
   }
-  let shown;
+  // Two rounds may overlap in flight. Keep one clock per tube, but do
+  // not let a safe first round hide a dangerous second one.
+  let flights;
   for (const p of state.projectiles || []) {
-    if (p.kind !== 'mortar' || p.faction !== side || shown?.has(p.attackerId)) continue;
-    (shown ??= new Set()).add(p.attackerId);
-    const risk = !p.smoke && state.units.some(u=>u.faction === side && u.alive &&
-      Math.hypot(u.x-p.aimX,u.z-p.aimZ) <= p.radius);
+    if (p.kind !== 'mortar' || p.faction !== side) continue;
+    const risk = !p.smoke && friendlyBlastRisk(state,side,p.aimX,p.aimZ,p.radius);
+    const prev = flights?.get(p.attackerId);
+    if (!prev || (risk && !prev.risk) || (risk===prev.risk && p.ttl<prev.p.ttl))
+      (flights ??= new Map()).set(p.attackerId,{p,risk});
+  }
+  if (!flights) return;
+  for (const {p,risk} of flights.values()) {
     const label = (p.smoke ? 'SMOKE' : 'HE') + ' · ' + (p.ttl/SIM_TICK_RATE).toFixed(1) + 's' +
       (risk ? ' · FRIENDLIES' : '');
     marker(p.aimX,p.aimZ,1-p.ttl/p.durationTicks,risk ? '#ff907b' : p.smoke ? '#a3d8ff' : '#ffca79',label,risk);
@@ -630,10 +637,14 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') solution.reason = 'RETREATING';
     const planned = !preview && order.cmd === 'ORDER_UNITS';
     const ordnance = u.crewWeapon === 'mortar' || u.crewWeapon === 'gun';
-    const danger = !smoke && !solution.reason && (ordnance || solution.breachShot || (u.modelKey === 'tank' && u.ammo > 0 && !point.isVehicle)) &&
-      state.units.some(ally => ally.faction === u.faction && ally.alive &&
-        Math.hypot(ally.x-point.x,ally.z-point.z) <= (ordnance ? solution.radius + solution.scatter : solution.breachShot ? solution.radius : 13.5));
-    lanes.push({u,point,solution,planned,danger,smoke,ordnance});
+    // Focus fire can still launch HE. Show the same maximum miss as the
+    // automatic gunner allows, including on a selected infantry contact.
+    const tankHE = u.modelKey === 'tank' && u.ammo > 0 && !point.isVehicle;
+    const radius = tankHE ? 13.5 : solution.breachShot ? 13 : solution.radius;
+    const scatter = tankHE ? 9 : solution.breachShot ? 3 : solution.scatter || 0;
+    const danger = !smoke && !solution.reason && (ordnance || solution.breachShot || tankHE) &&
+      friendlyBlastRisk(state,u.faction,point.x,point.z,radius+scatter);
+    lanes.push({u,point,solution,planned,danger,smoke,ordnance,radius,scatter});
   }
   if (!lanes.length) return;
 
@@ -649,8 +660,8 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     lanes.unshift(lead);
   }
   for (const lane of lanes) {
-    const { u, point, solution, planned, smoke, ordnance } = lane;
-    const { range, reason, radius } = solution;
+    const { u, point, solution, planned, smoke, ordnance, radius, scatter } = lane;
+    const { range, reason } = solution;
     const source = project(u.x,u.z,u.y), end = project(point.x,point.z,point.y);
     const risk = lane.danger || (lane === lead && aim && ready.some(other => other.danger));
     const color = reason || risk ? '#ff967c' : smoke ? '#a3d8ff' : aim ? '#94f1c9' : planned ? '#ffbf7d' : '#ff805b';
@@ -690,7 +701,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     stroke(reason ? [3,5] : planned ? [11,4,2,4] : u.crewWeapon === 'mortar' ? [6,4] : [], 1.8);
 
     // Preserve distinct rings when weapons have different effect radii.
-    const key = [point.x,point.z,radius].join('/');
+    const key = [point.x,point.z,radius,scatter].join('/');
     if (!end.visible || marked.has(key)) continue;
     marked.add(key);
     let gap = 19;
@@ -706,8 +717,8 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
       ctx.fillStyle = color+'1c';
       ctx.fill();
       stroke(planned ? [5,4] : [], 1.45);
-      if (ordnance && solution.scatter > 0 && (!smoke || support) && !reason) {
-        const outer = radius + solution.scatter;
+      if (scatter > 0 && (!smoke || support) && !reason) {
+        const outer = radius + scatter;
         ctx.beginPath();
         for (let i=0; i<=40; i++) {
           const a = i*tau/40;
