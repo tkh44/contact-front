@@ -31,6 +31,10 @@ function burst(role, seed, options) {
   }]);
   const shots = state.events.filter(e => e.type === 'TRACER' && e.unitId === shooter.id);
   assert.equal(shots.length, 1);
+  if (role === 'support' || role === 'rifle') {
+    const muzzle = state.events.find(e => e.type === 'MUZZLE_FLASH' && e.unitId === shooter.id);
+    assert.equal(shots[0].weaponKind, muzzle.weaponKind);
+  }
   if (role === 'tank') assert.equal(shots[0].coax, true);
   return {shot: shots[0], target};
 }

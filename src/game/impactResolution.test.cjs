@@ -18,13 +18,13 @@ function fireGun(directed,mortarVersion,gunType='at_gun') {
   const state=createGameState({seed:2026,autoStartBattle:true,mortarVersion,
     oreliaLoadout:['otf_'+gunType],severiaLoadout:['sga_ifv']});
   const [gun,hull]=state.units;
-  pose(gun,70,Math.PI); pose(hull,20,0);
+  pose(gun,190,Math.PI); pose(hull,140,0);
   stepGameState(state);
   stepGameState(state,[order(gun,directed ? hull : {x:hull.x,z:hull.z})]);
   while (state.tick<50 && !state.events.some(e=>e.type==='EXPLOSION')) stepGameState(state);
   const shell=state.events.find(e=>e.type==='EXPLOSION');
   const hits=state.events.filter(e=>e.type==='HULL_DAMAGE' && e.unitId===hull.id);
-  return {hull,hits,shell};
+  return {hull,hits,shell,craters:state.craters};
 }
 
 test('HE on a hull resolves once, while aimed AP retains directional penetration',()=>{
@@ -32,6 +32,8 @@ test('HE on a hull resolves once, while aimed AP retains directional penetration
   assert.deepEqual([he.shell.x,he.shell.z],[ap.shell.x,ap.shell.z]);
   assert.deepEqual(ap.hits.map(e=>e.source),['gun_ap']);
   assert.equal(ap.hits[0].arc,'front');
+  assert.equal(ap.craters.length,0, 'a penetrating round hits the hull, not soil');
+  assert.equal(he.craters.length,1);
   assert.deepEqual(he.hits.map(e=>e.source),['gun_he']);
   assert.equal(he.hits[0].arc,'direct');
   assert.ok(he.hull.hp>ap.hull.hp && ap.hull.hp>0);

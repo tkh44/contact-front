@@ -226,30 +226,35 @@ async function runHeadlessSuite(battleCount = 100) {
       );
       if (scenMod.mapId === 'siversk') {
         // Keep the original simulation for recordings made before each rule change.
-        assert(runA.hash==='0x66B4DF0A', `Siversk escort behavior changed: ${runA.hash}`);
-        const beforeEscort=runSingleBattle(testSeed,true,{escortVersion:1});
+        assert(runA.hash==='0xD152BB2C', `Siversk blast behavior changed: ${runA.hash}`);
+        const escort=runSingleBattle(testSeed,true,{mortarVersion:1});
+        delete escort.replayJson.initialOpts.mortarVersion;
+        assert(escort.hash==='0x66B4DF0A' &&
+          computeStateHash(stepReplayPlayback(escort.replayJson,escort.state.tick))===escort.hash,
+          `Siversk escort replay changed: ${escort.hash}`);
+        const beforeEscort=runSingleBattle(testSeed,true,{escortVersion:1,mortarVersion:1});
         delete beforeEscort.replayJson.initialOpts.escortVersion;
         assert(beforeEscort.hash==='0x473142C7' &&
           computeStateHash(stepReplayPlayback(beforeEscort.replayJson,beforeEscort.state.tick))===beforeEscort.hash,
           `Siversk traffic replay changed: ${beforeEscort.hash}`);
-        const traffic=runSingleBattle(testSeed,true,{trafficVersion:1,escortVersion:1});
+        const traffic=runSingleBattle(testSeed,true,{trafficVersion:1,escortVersion:1,mortarVersion:1});
         delete traffic.replayJson.initialOpts.trafficVersion;
         assert(traffic.hash==='0xAA0FD7B9' &&
           computeStateHash(stepReplayPlayback(traffic.replayJson,traffic.state.tick))===traffic.hash,
           `Siversk engineer replay changed: ${traffic.hash}`);
-        const stationary = runSingleBattle(testSeed,true,{repairVersion:1,trafficVersion:1,escortVersion:1});
+        const stationary = runSingleBattle(testSeed,true,{repairVersion:1,trafficVersion:1,escortVersion:1,mortarVersion:1});
         delete stationary.replayJson.initialOpts.repairVersion;
         assert(stationary.hash==='0xAC8CF7D0' &&
           computeStateHash(stepReplayPlayback(stationary.replayJson,stationary.state.tick))===stationary.hash,
           `Siversk stationary repair replay changed: ${stationary.hash}`);
-        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1,missileVersion:1,repairVersion:1,trafficVersion:1,escortVersion:1});
+        const legacy = runSingleBattle(testSeed, true, {garrisonVersion:1,missileVersion:1,repairVersion:1,trafficVersion:1,escortVersion:1,mortarVersion:1});
         delete legacy.replayJson.initialOpts.garrisonVersion;
         const previous = stepReplayPlayback(legacy.replayJson,legacy.state.tick);
         assert(legacy.hash==='0xC0F4F4D9' && computeStateHash(previous)===legacy.hash,
           `Legacy Siversk garrison replay changed: ${legacy.hash}`);
         // Tapes recorded before guidance was versioned still fly the original
         // perfect pursuit trajectories and do not roll component faults.
-        const perimeter=runSingleBattle(testSeed,true,{missileVersion:1,repairVersion:1,trafficVersion:1,escortVersion:1});
+        const perimeter=runSingleBattle(testSeed,true,{missileVersion:1,repairVersion:1,trafficVersion:1,escortVersion:1,mortarVersion:1});
         delete perimeter.replayJson.initialOpts.missileVersion;
         assert(perimeter.hash==='0x4E28EECF' &&
           computeStateHash(stepReplayPlayback(perimeter.replayJson,perimeter.state.tick))===perimeter.hash,

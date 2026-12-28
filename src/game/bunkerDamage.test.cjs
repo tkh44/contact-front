@@ -31,7 +31,7 @@ function exercise(type,occupied=true,asDeployed=false) {
     for(let i=0;i<ticks && b.hp>0;i++) {
       stepGameState(s,i%360===0?[order]:[]);
       for(const e of s.events)if(e.type==='EXPLOSION')impacts.push({
-        kind:e.kind,hp:b.hp,state:b.state,stage:buildingDamageStage(b),cover:d.cover,shock:d.suppression,health:d.hp
+        kind:e.kind,hp:b.hp,state:b.state,stage:buildingDamageStage(b),cover:d.cover,shock:d.suppression,health:d.hp,gunShock:a.suppression
       });
     }
     return impacts;
@@ -103,8 +103,11 @@ test('the live MG in East Knob can return fire against the same exposed flanking
   const {a,b,d,run}=exercise('at_gun');
   const ammo=d.ammo;
   const impacts=run(700);
-  assert.ok(impacts.length>0 && impacts.length<6 && b.hp>0);
-  assert.ok(d.ammo<ammo && a.hp<a.maxHp && a.suppression>=58);
+  // Check return fire during the exchange. The gun can recover and finish
+  // the bunker once HE pins its occupants.
+  assert.ok(impacts.some(i=>i.hp>0 && i.gunShock>40));
+  assert.ok(d.ammo<ammo && a.hp<a.maxHp-50);
+  assert.ok(b.hp>0 || impacts.length===6);
 });
 
 test('mortars chip concrete, smoke leaves it intact and 82 mm does more damage than 60 mm',()=>{

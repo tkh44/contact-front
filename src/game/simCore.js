@@ -5102,7 +5102,7 @@ function exposedAtImpact(state) {
 }
 
 function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressionPower, caliberMm, kind,
-    attacker = null, exposed = exposedAtImpact(state)) {
+    attacker = null, exposed = exposedAtImpact(state), hullImpact = false) {
   const y = getElevationAt(x, z,state);
   state.factions[faction].stats.explosionsCaused += 1;
 
@@ -5118,7 +5118,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     caliberMm
   });
 
-  recordShellCrater(state,x,z,caliberMm,kind);
+  if (!hullImpact) recordShellCrater(state,x,z,caliberMm,kind);
 
   const garrisons=new Map();
   for (const b of state.buildings) {
@@ -5439,6 +5439,7 @@ function impactPiece(state, p) {
     return;
   }
   const exposed=exposedAtImpact(state);
+  let hullImpact=false;
   // HE is already evaluated against the hull by blastEffect. Applying the
   // gun's penetration damage as well can make a ground shot deadlier than AP.
   if (p.kind === 'gun' && (p.armorPiercing || !(state.mortarVersion>=2))) {
@@ -5454,12 +5455,13 @@ function impactPiece(state, p) {
         nearest = distance;
       }
     }
+    hullImpact=!!struck && state.mortarVersion>=2;
     if (struck) applyVehicleHit(state, struck, p.startX, p.startZ,
       p.armorPiercing ? def.mainPen : Math.min(56, def.mainPen), def.armorDamage, false, attacker);
   }
   triggerAreaExplosion(state, p.faction, p.aimX, p.aimZ, p.radius,
     def.mainDamage * (p.armorPiercing ? .25 : 1), def.suppressionPower, def.caliberMm,
-    p.kind === 'mortar' ? 'mortar_he' : p.armorPiercing ? 'gun_ap' : 'gun_he', attacker, exposed);
+    p.kind === 'mortar' ? 'mortar_he' : p.armorPiercing ? 'gun_ap' : 'gun_he', attacker, exposed, hullImpact);
 }
 
 // Only an uncommitted rifleman can defend the crew. He never changes
@@ -6127,7 +6129,7 @@ function updateUnitCombat(state, unit) {
     type: 'TRACER',
     faction: unit.faction,
     unitId: unit.id,
-    weaponKind: 'rifle',
+    weaponKind: shooter.role === 'mg' ? 'mg' : 'rifle',
     fromX: sx,
     fromY: (unit.garrisonBuildingId ? unit.y : getElevationAt(sx,sz,state)) + 1.2,
     fromZ: sz,

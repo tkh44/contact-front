@@ -119,7 +119,7 @@ test('fire commands survive a JSON replay with the same aim, ammo and expiry', (
 });
 
 test('covering fire creates a window to move before a single enemy soldier is lost', () => {
-  for (const [type,seconds,expected] of [['otf_rifle',7,'Cowering'],['otf_support',4,'Pinned']]) {
+  for (const [type,seconds,expected] of [['otf_rifle',5,'Cowering'],['otf_rifle',7,'Pinned'],['otf_support',4,'Pinned']]) {
     const state = range([type]);
     const [squad, enemy] = state.units;
     stepGameState(state,[order(squad,{x:3,z:115})]);

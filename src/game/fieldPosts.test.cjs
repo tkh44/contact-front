@@ -46,6 +46,9 @@ test('both sides can occupy, face, hold and vacate every post on foot',()=>{
   for(const side of ['orelia','severia'])for(let i=0;i<5;i++){
     const s=match(),p=s.fieldPosts[i];
     const u=s.units.find(u=>u.faction===side && !u.garrisonBuildingId && !u.isVehicle && !u.crewWeapon);
+    // Isolate station access from other squads returning fire across the yard.
+    s.units=[u,s.units.find(v=>v.faction!==side && !v.garrisonBuildingId && !v.isVehicle)];
+    Object.assign(s.units[1],{x:side==='orelia'?420:-420,z:270,waypoints:[]});
     Object.assign(u,{x:p.x,z:p.z+12,y:getElevationAt(p.x,p.z+12),waypoints:[],holdFire:true});
     stepGameState(s,[go(u,p)]);
     for(let j=0;j<250&&!u.garrisonBuildingId;j++)stepGameState(s,[]);

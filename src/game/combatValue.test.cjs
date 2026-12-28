@@ -11,9 +11,9 @@ test('deliberate rifle fire buys a pin in one mission against occupied cover wit
       assert.ok(focused.pin>6 && focused.pin<AREA_FIRE_SECONDS);
       assert.ok(focused.firstMissionPeak<86);
       assert.ok(focused.damage<direct.damage && focused.losses===0);
-      assert.deepEqual(direct,lane(seed,side,terrain,'direct',{ruleset:3}));
+      assert.deepEqual(direct,lane(seed,side,terrain,'direct',{ruleset:3,mortarVersion:2}));
     }
-    assert.deepEqual(lane(seed,side,'open','area'),lane(seed,side,'open','area',{ruleset:3}));
+    assert.deepEqual(lane(seed,side,'open','area'),lane(seed,side,'open','area',{ruleset:3,mortarVersion:2}));
   }
 });
 

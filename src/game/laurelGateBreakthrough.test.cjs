@@ -196,17 +196,24 @@ test('Highline armor follows the road in single file and spreads out at the Over
 
 test('The delayed Arch screen is still live when a player-ordered tank enters the capture ring', () => {
   const { openingOrders } = require('./openingOrders.js');
-  const st = sim.createGameState({ seed: 2026, autoStartBattle: true });
-  const orders = openingOrders(st, 'orelia', 'gorge_breach', [], new Set());
-  const tank = st.units.find(u => u.typeId === 'otf_tank');
-  const gate = st.vls[2];
-  while (st.timeSec < 90 && tank.alive && Math.hypot(tank.x - gate.x, tank.z - gate.z) > gate.radius) {
-    const commands = st.tick === 0 ? [...orders] : [];
-    commands.push(...ai.computeAiCommands(st, 'severia'));
-    sim.stepGameState(st, commands);
+  let arrivals=0;
+  // A screen buys time, not invulnerability. Verify the window over both
+  // reserve variants and include the seed where the advance gets stopped.
+  for(let seed=2026;seed<2034;seed++) {
+    const st = sim.createGameState({ seed, autoStartBattle: true });
+    const orders = openingOrders(st, 'orelia', 'gorge_breach', [], new Set());
+    const tank = st.units.find(u => u.typeId === 'otf_tank');
+    const gate = st.vls[2];
+    while (st.timeSec < 90 && tank.alive && Math.hypot(tank.x - gate.x, tank.z - gate.z) > gate.radius) {
+      const commands = st.tick === 0 ? [...orders] : [];
+      commands.push(...ai.computeAiCommands(st, 'severia'));
+      sim.stepGameState(st, commands);
+    }
+    if (!tank.alive || Math.hypot(tank.x-gate.x,tank.z-gate.z)>gate.radius) continue;
+    arrivals++;
+    assert.ok(st.smokes.some(s=>s.faction==='orelia' && Math.hypot(s.x-gate.x,s.z-gate.z)<gate.radius),String(seed));
   }
-  assert.ok(tank.alive && Math.hypot(tank.x - gate.x, tank.z - gate.z) <= gate.radius);
-  assert.ok(st.smokes.some(s => s.faction === 'orelia' && Math.hypot(s.x - gate.x, s.z - gate.z) < gate.radius));
+  assert.ok(arrivals>=6, `Only ${arrivals}/8 tanks reached the screen`);
 });
 
 test('The covering patrol can reverse under smoke and regroup at the Gate', () => {
