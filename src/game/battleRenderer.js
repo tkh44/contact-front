@@ -4053,8 +4053,18 @@ export class BattleRenderer {
 
   syncState(state, opts = {}) {
     if (!state || this._disposed) return;
-    const newMatch = state !== this._latestState;
-    if (newMatch && this._latestState) this._resetMatchVisuals();
+    const prevState = this._latestState;
+    const newMatch = state !== prevState;
+    const canInPlaceSeek = Boolean(
+      newMatch &&
+      prevState &&
+      opts.isSeek &&
+      this._canResyncInPlace(prevState, state)
+    );
+    if (newMatch && prevState) {
+      if (canInPlaceSeek) this._resyncReplayInPlace(state);
+      else this._resetMatchVisuals();
+    }
     this._latestState = state;
 
     if (opts.replayMode !== undefined) this.replayMode = opts.replayMode;
@@ -4080,6 +4090,7 @@ export class BattleRenderer {
     this._syncCraters(state);
     this._syncVls(state);
     this._syncUnits(state);
+    if (canInPlaceSeek) this._reregisterActiveWrecks();
     this._syncTacticalSmokes(state);
     this._syncLiveProjectiles(state);
     if (newMatch) {
@@ -4088,6 +4099,154 @@ export class BattleRenderer {
       this._fowAccum = 0;
       this._updateFogOfWarTexture(true);
       this._redraw = true;
+    }
+  }
+
+  _canResyncInPlace(prevState, nextState) {
+    if (!prevState || !nextState) return false;
+    if ((prevState.mapId || 'siversk') !== (nextState.mapId || 'siversk')) return false;
+    const prevUnits = (prevState.units || []).filter((u) => u && u.category !== 'support');
+    const nextUnits = (nextState.units || []).filter((u) => u && u.category !== 'support');
+    if (prevUnits.length !== nextUnits.length) return false;
+    for (let i = 0; i < nextUnits.length; i++) {
+      const a = prevUnits[i];
+      const b = nextUnits[i];
+      if (
+        a.id !== b.id ||
+        a.faction !== b.faction ||
+        a.typeId !== b.typeId ||
+        a.modelKey !== b.modelKey ||
+        a.variant !== b.variant ||
+        Boolean(a.isVehicle) !== Boolean(b.isVehicle) ||
+        Boolean(a.isConvoy) !== Boolean(b.isConvoy) ||
+        a.truckNumber !== b.truckNumber ||
+        a.crewWeapon !== b.crewWeapon ||
+        (a.soldiers?.length || 0) !== (b.soldiers?.length || 0)
+      ) {
+        return false;
+      }
+      if (b.variant === 'scout' && Array.isArray(b.soldiers)) {
+        for (let s = 0; s < b.soldiers.length; s++) {
+          if (a.soldiers?.[s]?.role !== b.soldiers[s]?.role) return false;
+        }
+      }
+      const rec = this._unitRecords?.get(b.id);
+      if (rec) {
+        const nextIsVehicle = Boolean(
+          b.isVehicle || b.category === 'vehicle' || b.modelKey === 'tank' || b.modelKey === 'ifv' || b.modelKey === 'btr'
+        );
+        if (
+          rec.faction !== b.faction ||
+          rec.modelKey !== (b.modelKey || (nextIsVehicle ? 'tank' : 'infantry')) ||
+          rec.variant !== b.variant ||
+          rec.isVehicle !== nextIsVehicle
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  _resyncReplayInPlace(nextState) {
+    this._wheelDust?.clear();
+    this._atmosphere?.clear();
+    this._radioChatter?.reset();
+    this._consumedEvents = new WeakSet();
+    this._syncTacticalSmokes({ smokes: [] });
+    this._syncLiveProjectiles({ projectiles: [] });
+    this._orderMark = null;
+    this.rosterHoverId = this.followId = this._followRig = null;
+    if (this.muzzleLight) this.muzzleLight.intensity = 0;
+    this._combatVfx?.clear();
+    for (const slot of this._blastLights || []) {
+      slot.active = false;
+      slot.light.intensity = 0;
+    }
+    this.plannedOrders = [];
+    if (this._plateHits) this._plateHits.length = 0;
+    while (this.vfxItems?.length) this._disposeVfxItem(this.vfxItems.pop());
+    if (this._trackRutItems?.length) {
+      for (const rut of this._trackRutItems) this.destructibleGroup?.remove(rut);
+      this._trackRutItems.length = 0;
+    }
+    if (this._trackRutPool) {
+      this._trackRutPool.count = 0;
+      this._trackRutPool.visible = false;
+      this._trackRutPool.instanceMatrix.needsUpdate = true;
+    }
+    this._trackRutCursor = 0;
+    this._trackRutCount = 0;
+    this.shakeIntensity = 0;
+
+    const nextUnitsById = new Map();
+    for (const u of nextState?.units || []) {
+      if (u) nextUnitsById.set(u.id, u);
+    }
+
+    for (const [uid, rec] of this._unitRecords || []) {
+      rec.initializedPos = false;
+      rec.motion = null;
+      rec.aboard = null;
+      rec.reloadPeak = 0;
+      rec.anchorVelocity?.set(0, 0, 0);
+      if (rec._readCache) {
+        rec._readCache.hasApp = false;
+        rec._readCache.hasSlope = false;
+        rec._readCache.hasMatrix = false;
+      }
+      if (rec.rig) {
+        rec.rig.x = null;
+        rec.rig.dustDistance = 0;
+        rec.rig.recoil = 0;
+        if (rec.rig.gun) rec.rig.gun.position.z = rec.rig.rest;
+      }
+      if (rec.piece) {
+        rec.piece.lastX = null;
+      }
+      if (rec.isVehicle && rec.markedWreck) {
+        const nu = nextUnitsById.get(uid);
+        const nextDead = !nu || nu.alive === false || nu.destroyed || (typeof nu.hp === 'number' && nu.hp <= 0);
+        if (!nextDead) this._restoreVehicleFromWreck(rec);
+      }
+      if (rec.soldierRigs?.length) {
+        for (const rig of rec.soldierRigs) {
+          if (rig._poseAdjusted) {
+            if (rig._hipLift && rig.bones?.hips) {
+              rig.bones.hips.position.y -= rig._hipLift;
+              rig._hipLift = 0;
+            }
+            if (rig._poseRest) {
+              for (const [bone, rest] of rig._poseRest) {
+                if (rest.active) bone.quaternion.copy(rest.rotation);
+                rest.active = false;
+              }
+            }
+            rig._poseAdjusted = false;
+          }
+          rig._recoilTimer = 0;
+          rig._recoilCooldown = 0;
+          rig.throwTime = 0;
+          rig._lodAccumDt = 0;
+          rig._lodAccumTravel = 0;
+          rig._lodSkipCount = 0;
+          rig.blendUntil = 0;
+          rig._deadFrozen = false;
+          rig.mixer?.stopAllAction?.();
+          rig.currentClip = null;
+        }
+      }
+    }
+  }
+
+  _reregisterActiveWrecks() {
+    for (const rec of this._unitRecords?.values() || []) {
+      if (rec.isVehicle && rec.isDead && rec.markedWreck && rec.root?.visible) {
+        this._atmosphere?.registerWreck(rec.unitData?.id || rec.id, rec.root.position, {
+          isHeavy: rec.variant === 'tank' || rec.modelKey === 'tank',
+          radius: rec.variant === 'tank' ? 3.2 : 2.4
+        });
+      }
     }
   }
 
@@ -4943,6 +5102,14 @@ export class BattleRenderer {
         if (!m) return m;
         const c = m.userData?.clonedForInstance ? m : m.clone();
         c.userData.clonedForInstance = true;
+        if (!c.userData._preWreck) {
+          c.userData._preWreck = {
+            color: c.color?.getHex?.() ?? null,
+            roughness: 'roughness' in c ? c.roughness : null,
+            metalness: 'metalness' in c ? c.metalness : null,
+            emissiveIntensity: 'emissiveIntensity' in c ? c.emissiveIntensity : null
+          };
+        }
         if (c.color) c.color.setHex(0x282522);
         if ('roughness' in c) c.roughness = 0.94;
         if ('metalness' in c) c.metalness = 0.22;
@@ -4951,6 +5118,27 @@ export class BattleRenderer {
       });
       obj.material = Array.isArray(obj.material) ? charred : charred[0];
     });
+  }
+
+  _restoreVehicleFromWreck(rec) {
+    rec.markedWreck = false;
+    rec.bodyGroup?.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of list) {
+        const pw = m?.userData?._preWreck;
+        if (!pw) continue;
+        if (m.color && pw.color !== null) m.color.setHex(pw.color);
+        if ('roughness' in m && pw.roughness !== null) m.roughness = pw.roughness;
+        if ('metalness' in m && pw.metalness !== null) m.metalness = pw.metalness;
+        if ('emissiveIntensity' in m && pw.emissiveIntensity !== null) m.emissiveIntensity = pw.emissiveIntensity;
+      }
+    });
+    if (rec.turretObj) {
+      rec.turretObj.rotation.z = 0;
+      rec.turretObj.rotation.x = 0;
+    }
+    if (rec._readCache) rec._readCache.hasApp = false;
   }
 
   _resolveInfantryPose(u) {
@@ -9055,20 +9243,45 @@ export class BattleRenderer {
     }
   }
 
-  _disposeTree(root, keepSharedGltf = true) {
-    const geos = new Set();
-    const mats = new Set();
+  _collectDisposable(root, keepSharedGltf, geos, mats, instanced = null, textures = null) {
+    if (!root) return;
+    const texSlots = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap', 'lightMap', 'specularMap'];
+    const addMat = (m, owned) => {
+      if (!m) return;
+      if (owned || m.userData?.clonedForInstance) {
+        mats.add(m);
+        if (!keepSharedGltf && textures) {
+          for (const slot of texSlots) {
+            const tex = m[slot];
+            if (tex && tex.isTexture) textures.add(tex);
+          }
+        }
+      }
+    };
     root.traverse((obj) => {
-      const owned = !keepSharedGltf || obj.userData.privateModel;
+      const owned = !keepSharedGltf || obj.userData?.privateModel;
+      if (!keepSharedGltf && instanced && obj.isInstancedMesh && typeof obj.dispose === 'function') {
+        instanced.add(obj);
+      }
       if (owned && obj.geometry) geos.add(obj.geometry);
       if (obj.material) {
         const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of list) {
-          if (!m) continue;
-          if (owned || m.userData?.clonedForInstance) mats.add(m);
-        }
+        for (const m of list) addMat(m, owned);
+      }
+      if (!keepSharedGltf) {
+        if (obj.customDepthMaterial) addMat(obj.customDepthMaterial, true);
+        if (obj.customDistanceMaterial) addMat(obj.customDistanceMaterial, true);
       }
     });
+  }
+
+  _disposeTree(root, keepSharedGltf = true) {
+    if (!root) return;
+    const geos = new Set();
+    const mats = new Set();
+    const instanced = keepSharedGltf ? null : new Set();
+    this._collectDisposable(root, keepSharedGltf, geos, mats, instanced);
+    if (instanced) instanced.forEach((im) => im.dispose());
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
   }
@@ -9077,32 +9290,45 @@ export class BattleRenderer {
     if (this._disposed) return;
     this._disposed = true;
 
-    if (this._raf) cancelAnimationFrame(this._raf);
-    if (this._ro) this._ro.disconnect();
+    if (this._raf) {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+    }
+    if (this._ro) {
+      this._ro.disconnect();
+      this._ro = null;
+    }
 
-    this.canvas.removeEventListener('contextmenu', this._onContextMenu);
-    this.canvas.removeEventListener('pointerdown', this._onPointerDown);
-    window.removeEventListener('pointermove', this._onPointerMove);
-    window.removeEventListener('pointerup', this._onPointerUp);
-    this.canvas.removeEventListener('dblclick', this._onDblClick);
-    this.canvas.removeEventListener('wheel', this._onWheel);
-    window.removeEventListener('keydown', this._onKeyDown);
-    window.removeEventListener('keyup', this._onKeyUp);
-    window.removeEventListener('blur', this._onBlur);
-    this.canvas.removeEventListener('pointercancel', this._onBlur);
-    this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
-    if (this._onContextLost) this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
-    if (this._onContextRestored) this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
-    if (this._onWindowResize) window.removeEventListener('resize', this._onWindowResize);
+    if (this.canvas) {
+      this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+      this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+      this.canvas.removeEventListener('dblclick', this._onDblClick);
+      this.canvas.removeEventListener('wheel', this._onWheel);
+      this.canvas.removeEventListener('pointercancel', this._onBlur);
+      this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
+      if (this._onContextLost) this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
+      if (this._onContextRestored) this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+      window.removeEventListener('blur', this._onBlur);
+      if (this._onWindowResize) window.removeEventListener('resize', this._onWindowResize);
+    }
 
     if (this.hudCanvas && this.hudCanvas.parentElement) {
       this.hudCanvas.parentElement.removeChild(this.hudCanvas);
     }
+    this.hudCanvas = null;
+    this.hudCtx = null;
 
     if (this._shadowCache) {
       this._shadowCache.dispose();
       this._shadowCache = null;
     }
+    const propBatchContainer = this._propBatchHandle?.container || null;
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
@@ -9115,25 +9341,26 @@ export class BattleRenderer {
       this._frameUbo.dispose();
       this._frameUbo = null;
     }
-    if (this._propRecords) {
-      for (const grp of this._propRecords.values()) {
-        if (!grp.parent) this._disposeTree(grp, true);
-      }
-    }
 
-    while (this.vfxItems.length) {
+    while (this.vfxItems?.length) {
       this._disposeVfxItem(this.vfxItems.pop());
     }
-    for (const grp of this._simCraterRecords.values()) {
-      this.destructibleGroup.remove(grp);
+    if (this._smokeRecords?.size) {
+      this._syncTacticalSmokes({ smokes: [] });
+    }
+    if (this._projectileRecords?.size) {
+      this._syncLiveProjectiles({ projectiles: [] });
+    }
+    for (const grp of this._simCraterRecords?.values() || []) {
+      this.destructibleGroup?.remove(grp);
       grp.userData?.bowlGeo?.dispose();
     }
-    this._simCraterRecords.clear();
+    this._simCraterRecords?.clear();
     while (this._trackRutItems?.length) {
-      this.destructibleGroup.remove(this._trackRutItems.pop());
+      this.destructibleGroup?.remove(this._trackRutItems.pop());
     }
     if (this._trackRutPool) {
-      this.destructibleGroup.remove(this._trackRutPool);
+      this.destructibleGroup?.remove(this._trackRutPool);
       this._trackRutPool.dispose();
       this._trackRutPool = null;
     }
@@ -9144,53 +9371,196 @@ export class BattleRenderer {
       this._craterClodHandles.length = 0;
     }
     if (this._craterClodPool) {
-      this.destructibleGroup.remove(this._craterClodPool);
+      this.destructibleGroup?.remove(this._craterClodPool);
       this._craterClodPool.dispose();
       this._craterClodPool = null;
     }
-    this._syncUnits({units:[]});
-    this._soldierRigTemplates.clear();
-    disposeRoleKitCache();
+    this._syncUnits({ units: [] });
     this._wheelDust?.dispose();
+    this._wheelDust = null;
     this._combatVfx?.dispose();
+    this._combatVfx = null;
     this._atmosphere?.dispose();
+    this._atmosphere = null;
     this._radioChatter?.reset();
     this._parish?.dispose();
-    for (const cache of [this._specialistKits,this._vehicleStores,this._propVariants]) {
-      if (cache) for (const kit of cache.values()) if (kit) this._disposeTree(kit,false);
-      cache?.clear();
+    this._parish = null;
+
+    // Collect every remaining scene-graph, detached record, template, and kit GPU resource
+    // so each shared geometry, material, instanced buffer, and texture disposes strictly once
+    // before WebGLRenderer.dispose() (firing all material dispose hooks & releasing WebGL programs).
+    const geos = new Set();
+    const mats = new Set();
+    const instanced = new Set();
+    const textures = new Set();
+
+    if (this._buildingRecords) {
+      for (const rec of this._buildingRecords.values()) {
+        if (rec.fractures) restoreExterior(rec);
+        if (rec.variants) {
+          for (const v of Object.values(rec.variants)) {
+            if (v && !v.parent) this._collectDisposable(v, false, geos, mats, instanced, textures);
+          }
+        }
+        if (rec.damage && !rec.damage.parent) this._collectDisposable(rec.damage, false, geos, mats, instanced, textures);
+        if (rec.rubbleApron && !rec.rubbleApron.parent) this._collectDisposable(rec.rubbleApron, false, geos, mats, instanced, textures);
+      }
+      this._buildingRecords.clear();
     }
-    this._rutPlaneGeo?.dispose();
+    if (this._propRecords) {
+      for (const grp of this._propRecords.values()) {
+        if (grp && !grp.parent) this._collectDisposable(grp, false, geos, mats, instanced, textures);
+      }
+      this._propRecords.clear();
+    }
+    if (propBatchContainer) {
+      this._collectDisposable(propBatchContainer, false, geos, mats, instanced, textures);
+    }
+    if (this.scene) {
+      this._collectDisposable(this.scene, false, geos, mats, instanced, textures);
+    }
+    for (const grp of [
+      this.worldGroup,
+      this.bridgeGroup,
+      this.destructibleGroup,
+      this.buildingsGroup,
+      this.forestsGroup,
+      this.propsGroup,
+      this.vlsGroup,
+      this.unitsGroup,
+      this.previewGroup,
+      this.smokeScreenGroup,
+      this.vfxGroup
+    ]) {
+      if (!grp) continue;
+      this._collectDisposable(grp, false, geos, mats, instanced, textures);
+      grp.clear();
+    }
+    if (this._soldierTemplates) {
+      for (const tpl of this._soldierTemplates.values()) {
+        if (tpl) this._collectDisposable(tpl, false, geos, mats, instanced, textures);
+      }
+      this._soldierTemplates.clear();
+    }
+    if (this._soldierRigTemplates) {
+      for (const tpl of this._soldierRigTemplates.values()) {
+        if (tpl?.root) this._collectDisposable(tpl.root, false, geos, mats, instanced, textures);
+        else if (tpl?.skinnedMesh) this._collectDisposable(tpl.skinnedMesh, false, geos, mats, instanced, textures);
+      }
+      this._soldierRigTemplates.clear();
+    }
+    disposeRoleKitCache();
+    for (const cache of [this._specialistKits, this._vehicleStores, this._propVariants]) {
+      if (cache) {
+        for (const kit of cache.values()) {
+          if (kit) this._collectDisposable(kit, false, geos, mats, instanced, textures);
+        }
+        cache.clear();
+      }
+    }
+    if (this._woodlandKit) {
+      const kit = this._woodlandKit;
+      for (const asset of [kit.birch, kit.pine, kit.hemlock, kit.maple, kit.snag]) {
+        if (asset?.trunk) geos.add(asset.trunk);
+        if (asset?.crown) geos.add(asset.crown);
+        if (asset?.map) textures.add(asset.map);
+      }
+      if (kit.shrub) geos.add(kit.shrub);
+      if (kit.scrub) geos.add(kit.scrub);
+      if (kit.bark) {
+        mats.add(kit.bark);
+        if (kit.bark.map) textures.add(kit.bark.map);
+      }
+      this._woodlandKit = null;
+    }
+
+    if (this._rutPlaneGeo) geos.add(this._rutPlaneGeo);
+    if (this._vfxGeos) {
+      for (const g of Object.values(this._vfxGeos)) if (g) geos.add(g);
+    }
+    for (const m of [
+      this._impactBowlMat,
+      this._concreteSpillMat,
+      this._rubbleCraterMat,
+      this._forestApronMat,
+      this._trackRutMat,
+      this._craterClodMat
+    ]) {
+      if (m) mats.add(m);
+    }
     if (this._terrainPbr) {
-      this._terrainPbr.featherAlpha?.dispose();
+      if (this._terrainPbr.featherAlpha) textures.add(this._terrainPbr.featherAlpha);
       for (const k of ['asphalt', 'cobblestone', 'mudroad', 'forest', 'rubble', 'river']) {
         const s = this._terrainPbr[k];
         if (!s) continue;
-        s.albedo?.dispose();
-        s.normal?.dispose();
-        s.roughness?.dispose();
-        s.normRough?.dispose();
+        if (s.albedo) textures.add(s.albedo);
+        if (s.normal) textures.add(s.normal);
+        if (s.roughness) textures.add(s.roughness);
+        if (s.normRough) textures.add(s.normRough);
       }
     }
-    this._impactBowlMat?.dispose();
-    this._concreteSpillMat?.dispose();
-    this._rubbleCraterMat?.dispose();
-    this._forestApronMat?.dispose();
-    this._trackRutMat?.dispose();
-    this._craterClodMat?.dispose();
-    if (this._vfxGeos) {
-      Object.values(this._vfxGeos).forEach((g) => g.dispose());
-    }
-    if (this._fowTexture) this._fowTexture.dispose();
-    if (this._modelSettles) this._modelSettles.length = 0;
-    this._assetPriority?.dispose?.();
     if (this._sharedTextureCache) {
-      for (const tex of this._sharedTextureCache.values()) tex.dispose();
+      for (const tex of this._sharedTextureCache.values()) {
+        if (tex) textures.add(tex);
+      }
       this._sharedTextureCache.clear();
     }
+    // Exclude textures disposed by dedicated hooks below so they fire strictly once
+    if (this._fowTexture) textures.delete(this._fowTexture);
+    if (this._envRT?.texture) textures.delete(this._envRT.texture);
+
+    const alreadyDisposedTex = new Set();
+    const markDisposedTex = (e) => alreadyDisposedTex.add(e.target);
+    for (const tex of textures) tex.addEventListener?.('dispose', markDisposedTex);
+
+    instanced.forEach((im) => im.dispose());
+    geos.forEach((g) => g.dispose());
+    mats.forEach((m) => m.dispose());
+
+    for (const tex of textures) {
+      tex.removeEventListener?.('dispose', markDisposedTex);
+      if (!alreadyDisposedTex.has(tex)) tex.dispose();
+    }
+
+    if (this._fowTexture) {
+      this._fowTexture.dispose();
+      this._fowTexture = null;
+    }
+    if (this._forestRecords) this._forestRecords.clear();
+    if (this._vlRecords) this._vlRecords.clear();
+    if (this._woodlandScreens) this._woodlandScreens.length = 0;
+    if (this._supplyStacks) this._supplyStacks.length = 0;
+    if (this._plateHits) this._plateHits.length = 0;
+    if (this._coverDotPool) this._coverDotPool.length = 0;
+    if (this._modelSettles) this._modelSettles.length = 0;
+    this._gltfPromises?.clear();
+    this._assetPriority?.dispose?.();
+    this._assetPriority = null;
+
+    if (this.sun?.shadow?.map) {
+      this.sun.shadow.map.dispose();
+      this.sun.shadow.map = null;
+    }
+    if (this.sun?.shadow?.mapPass) {
+      this.sun.shadow.mapPass.dispose();
+      this.sun.shadow.mapPass = null;
+    }
+    this.hemiLight?.dispose?.();
+    this.sun?.dispose?.();
+    this.rimLight?.dispose?.();
+    for (const slot of this._blastLights || []) {
+      slot.light?.dispose?.();
+    }
+    if (this._blastLights) this._blastLights.length = 0;
+
+    // UnrealBloomPass.dispose() omits materialHighPassFilter; dispose it explicitly so its program releases.
+    this.bloomPass?.materialHighPassFilter?.dispose?.();
     this._disposeEnvironmentIBL();
     this._disposePostProcessing();
     this._modelDecoders?.dispose?.();
+    this._modelDecoders = null;
+    this.scene?.clear?.();
+    this.renderer?.renderLists?.dispose?.();
     this.renderer?.dispose?.();
   }
 }
