@@ -87,6 +87,7 @@ header, form, .selection h2, h3, #pin, #missions span, dt, small {
 }
 .category svg { inline-size: 2.25em; color: var(--gold) }
 .utility { min-block-size: 44px; letter-spacing: inherit; text-transform: inherit }
+#terrain { margin-inline-start: auto; margin-inline-end: var(--gap); color: var(--gold) }
 .utility svg { inline-size: 1.65em }
 
 .intro {
@@ -217,6 +218,7 @@ dt { letter-spacing: 0 }
   .scene::after { background: linear-gradient(0deg, var(--coal) 56%, transparent 79%, var(--ink)) }
   #pin { inline-size: max-content }
   header { letter-spacing: .04em }
+  .category span { display: none }
   .category, .utility { gap: .5rem }
   .intro { padding-block: clamp(11rem, 5rem + 15svh, 19rem) 1.75rem; gap: .65rem }
   h1 img { inline-size: 16rem }
@@ -225,3 +227,5 @@ dt { letter-spacing: 0 }
   #missions strong { font-size: clamp(1.125rem, .75rem + 2vw, 1.5rem) }
   #missions span { font-size: .65rem; letter-spacing: 0 }
 }
+
+@media (max-width: 23rem) { .utility svg { display: none } }

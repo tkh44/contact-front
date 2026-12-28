@@ -1,0 +1,9 @@
+Package {
+    name: "atlas"
+    src: "."
+    entry: "atlas.root"
+    deps: [Dep { name: "web", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_*"] }
+}

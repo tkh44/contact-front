@@ -49,6 +49,7 @@ function preview(link) {
   landscape.src = './' + map + '.webp';
   pin.querySelector('span').textContent = landmark;
   pin.setAttribute('aria-label', 'Read briefing for ' + landmark);
+  get('terrain').href = './terrain/?map=' + map;
   play.href = get('launch').href = '/?map=' + map;
   play.querySelector('span').textContent = get('launch').textContent = 'Play ' + name;
   get('mission-name').textContent = name;

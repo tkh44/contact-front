@@ -1,0 +1,78 @@
+namespace atlas
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Select(i64)
+}
+
+@derive(Copy)
+pub struct State {
+    pub count: i64
+}
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: web.Cmds<Msg>) {
+    match msg {
+        .Select(i) => s.count = i,
+    }
+}
+
+priv fn choice(mut v: web.View<Msg>, label: str, index: i64, selected: bool) {
+    v.button { v =>
+        v.type_attr("button")
+        v.attr("aria-pressed", if selected { "true" } else { "false" })
+        v.on_click(.Select(index))
+        v.text(label)
+    }
+}
+
+priv fn metric(mut v: web.View<Msg>, name: str, amount: str) {
+    v.div { v =>
+        v.span { v => v.text(name) }
+        v.strong { v => v.text(amount) }
+    }
+}
+
+priv struct Chart {
+    pic: str
+    label: str
+    marker: str
+    clear: str
+    ridge: str
+    trees: str
+}
+
+priv fn plot(mut v: web.View<Msg>, chart: Chart) {
+    v.div { v =>
+        v.class("plot")
+        v.img(chart.pic, chart.label, { v => v.width_attr("720"); v.height_attr("480") })
+        v.span { v => v.class("marker"); v.style_attr(chart.marker) }
+    }
+    v.div { v =>
+        v.attr("aria-live", "polite")
+        v.class("metrics")
+        metric(mut v, "Clear", chart.clear)
+        metric(mut v, "Ridge", chart.ridge)
+        metric(mut v, "Woods", chart.trees)
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    let selected = s.count
+    v.div { v =>
+        v.class("missions")
+        v.aria_label("Battlefield")
+        v.role("group")
+        // MISSIONS
+    }
+    v.div { v =>
+        v.class("board")
+        // MAPS
+    }
+}
+
+test "an objective change persists" {
+    let s = State { count: 0i64 }
+    let cmds = web.Cmds.new<Msg>()
+    on(mut s, .Select(2i64), mut cmds)
+    assert s.count == 2i64
+}
