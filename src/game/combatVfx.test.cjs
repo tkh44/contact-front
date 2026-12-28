@@ -421,3 +421,43 @@ test('White-flash guard: combined muzzle light energy cap, inverse-square decay,
 
   bank.dispose();
 });
+
+test('Recon-fire white-flash regression: all CombatVfxBank shaders include tone-mapping/colorspace chunks without early returns and guard NaN/pow(0)/near-camera blowup', () => {
+  const vfxGroup = new THREE.Group();
+  const smokeGroup = new THREE.Group();
+  const scene = new THREE.Scene();
+  const bank = new CombatVfxBank(vfxGroup, smokeGroup, scene, { getSurfaceY: () => 1.0 });
+
+  for (const mat of bank._mats) {
+    const fs = mat.fragmentShader;
+    assert.ok(fs.includes('#include <tonemapping_fragment>'), 'every VFX fragment shader must include <tonemapping_fragment>');
+    assert.ok(fs.includes('#include <colorspace_fragment>'), 'every VFX fragment shader must include <colorspace_fragment>');
+    const mainBody = fs.slice(fs.indexOf('void main()'));
+    assert.ok(!/\breturn\s*;/.test(mainBody), 'VFX fragment shader must not early-return before <tonemapping_fragment>/<colorspace_fragment>');
+    assert.ok(!/pow\(\s*max\(\s*0\.0\s*,/.test(fs), 'VFX fragment shader must not pass 0.0 base to pow()');
+    assert.ok(!/pow\(\s*1\.0\s*-\s*smoothstep/.test(fs), 'VFX fragment shader must clamp pow() base away from 0.0');
+  }
+
+  // Verify TRACER_VERT caps world-space halfWidth so near-camera tracers never blow up into screen-filling cones
+  const tracerVs = bank._tracers.mesh.material.vertexShader;
+  assert.ok(tracerVs.includes('maxHalfWidth'), 'TRACER_VERT must enforce a world-space halfWidth ceiling');
+
+  // Verify CASING_FRAG guards half-vector length (L == -V) and pow() bases
+  const casingFs = bank._casings.mesh.material.fragmentShader;
+  assert.ok(casingFs.includes('hLen > 0.0001'), 'CASING_FRAG must guard normalize(L + V) against zero-length NaN');
+
+  bank.dispose();
+
+  // Verify BattleRenderer high-pass filter sanitizes NaN/Inf BEFORE luminance() and smoothstep()
+  const fsMod = require('node:fs');
+  const pathMod = require('node:path');
+  const brSrc = fsMod.readFileSync(pathMod.join(__dirname, 'battleRenderer.js'), 'utf8');
+  assert.ok(
+    brSrc.includes('texel.r >= 0.0 && texel.r <= 65504.0'),
+    'UnrealBloomPass materialHighPassFilter must sanitize NaN/Inf/negative texels before luminance()'
+  );
+  assert.ok(
+    brSrc.includes('if (this.bloomPass) this.bloomPass.enabled = Boolean(needsBloom);'),
+    'PBR battle loop must keep composer unified and toggle bloomPass.enabled instead of switching pipelines mid-burst'
+  );
+});

@@ -496,7 +496,9 @@ const TRACER_VERT = `
     float sLen = length(side);
     if (sLen < 0.0001) {
       vec3 fallbackUp = abs(flightDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-      side = normalize(cross(fallbackUp, flightDir));
+      vec3 fbSide = cross(fallbackUp, flightDir);
+      float fbLen = length(fbSide);
+      side = fbLen > 0.0001 ? fbSide / fbLen : vec3(1.0, 0.0, 0.0);
     } else {
       side /= sLen;
     }
@@ -504,9 +506,10 @@ const TRACER_VERT = `
     vec4 clipCenter = projectionMatrix * viewMatrix * vec4(center, 1.0);
     float projScale = max(0.0001, abs(projectionMatrix[1][1]));
     float vpH = max(1.0, uViewportH);
-    float depthW = uIsOrtho > 0.5 ? 1.0 : max(0.5, clipCenter.w);
+    float depthW = uIsOrtho > 0.5 ? 1.0 : max(2.5, clipCenter.w);
     float worldPerPx = (2.0 * depthW) / (projScale * vpH);
-    float halfWidth = max(aStyle.x, aStyle.y * worldPerPx * 0.5);
+    float maxHalfWidth = max(aStyle.x * 6.0, 1.65);
+    float halfWidth = min(max(aStyle.x, aStyle.y * worldPerPx * 0.5), maxHalfWidth);
 
     // Subtle taper toward tail for aerodynamic spear silhouette
     float widthTaper = mix(0.42, 1.0, smoothstep(0.0, 0.72, along));
@@ -544,6 +547,8 @@ const TRACER_FRAG = `
     float alpha = (crossGlow * 0.65 + hotSpine * 0.52 + headCore * 0.42) * tailFade * headCap * vMeta.x;
     if (alpha <= 0.004) discard;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -565,11 +570,13 @@ const MUZZLE_VERT = `
     float fLen = length(fwd);
     fwd = fLen > 0.0001 ? fwd / fLen : vec3(0.0, 0.0, 1.0);
     vec3 refUp = abs(fwd.y) < 0.94 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 right = normalize(cross(refUp, fwd));
+    vec3 rawRight = cross(refUp, fwd);
+    float rLen = length(rawRight);
+    vec3 right = rLen > 0.0001 ? rawRight / rLen : vec3(1.0, 0.0, 0.0);
     vec3 up = cross(fwd, right);
 
-    float age = aStyle.x;
-    float pop = 0.72 + 0.45 * sin(min(1.0, age * 1.45) * 3.14159);
+    float age = clamp(aStyle.x, 0.0, 1.0);
+    float pop = 0.72 + 0.45 * sin(clamp(age * 1.45, 0.0, 1.0) * 3.14159);
     float lenScale = aOrigin.w * pop;
     float radScale = aDir.w * pop;
 
@@ -616,17 +623,18 @@ const MUZZLE_FRAG = `
   }
 
   void main() {
-    float age = vStyle.x;
+    float age = clamp(vStyle.x, 0.0, 1.0);
     float seed = vStyle.y;
     float gain = min(1.30, vStyle.w);
     float life = pow(max(0.0001, 1.0 - age), 1.35);
 
+    vec4 outColor;
     if (vLobe > 1.5) {
       // Hot starburst chamber core (soft-capped for local punch without full-field bloom strobe)
       vec2 p = (vUv - 0.5) * 2.0;
       float r = length(p);
       if (r > 1.0) discard;
-      float ang = atan(p.y, p.x + 0.0001);
+      float ang = r > 0.0001 ? atan(p.y, p.x) : 0.0;
       float rays = pow(max(0.0001, abs(cos(ang * 3.0 + seed * 5.0))), 3.5) * 0.55
                  + pow(max(0.0001, abs(sin(ang * 5.0 - seed * 7.0))), 5.0) * 0.45;
       float core = 1.0 - smoothstep(0.0, 0.50, r);
@@ -634,26 +642,29 @@ const MUZZLE_FRAG = `
       float alpha = (core * 1.05 + spike * 0.78) * life;
       if (alpha <= 0.005) discard;
       vec3 col = softHdr(mix(vec3(1.95, 0.88, 0.18), vec3(2.65, 2.22, 1.38), clamp(core, 0.0, 1.0)) * gain, 2.65);
-      gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
-      return;
+      outColor = vec4(col, clamp(alpha, 0.0, 0.95));
+    } else {
+      // Flame tongue (axial or lateral brake vent): vUv.y = 0 at muzzle port -> 1 at flame tip
+      float along = vUv.y;
+      float across = abs(vUv.x * 2.0 - 1.0);
+      float n = texture2D(uFbmTex, vec2(vUv.x * 0.9 + seed, along * 1.1 - age * 0.65)).b;
+      float envelope = mix(0.28, 0.95, smoothstep(0.0, 0.22, along)) * (1.0 - smoothstep(0.32, 1.0, along));
+      float flameWidth = max(0.05, envelope * (0.72 + n * 0.48));
+      float radial = 1.0 - smoothstep(flameWidth * 0.25, flameWidth, across);
+      float tipFade = 1.0 - smoothstep(0.75 - n * 0.22, 1.0, along);
+      float rootFade = smoothstep(0.0, 0.06, along);
+      float density = radial * tipFade * rootFade * life;
+      if (density <= 0.005) discard;
+
+      float heat = clamp((1.0 - along * 0.82) * (1.0 - across * 0.55) + n * 0.22, 0.0, 1.2);
+      vec3 col = mix(vec3(1.85, 0.58, 0.08), vec3(2.35, 1.38, 0.36), smoothstep(0.2, 0.65, heat));
+      col = mix(col, vec3(2.65, 2.28, 1.48), smoothstep(0.65, 1.0, heat));
+      outColor = vec4(softHdr(col * gain, 2.65), clamp(density * (vLobe > 0.5 ? 0.82 : 0.95), 0.0, 0.95));
     }
 
-    // Flame tongue (axial or lateral brake vent): vUv.y = 0 at muzzle port -> 1 at flame tip
-    float along = vUv.y;
-    float across = abs(vUv.x * 2.0 - 1.0);
-    float n = texture2D(uFbmTex, vec2(vUv.x * 0.9 + seed, along * 1.1 - age * 0.65)).b;
-    float envelope = mix(0.28, 0.95, smoothstep(0.0, 0.22, along)) * (1.0 - smoothstep(0.32, 1.0, along));
-    float flameWidth = max(0.05, envelope * (0.72 + n * 0.48));
-    float radial = 1.0 - smoothstep(flameWidth * 0.25, flameWidth, across);
-    float tipFade = 1.0 - smoothstep(0.75 - n * 0.22, 1.0, along);
-    float rootFade = smoothstep(0.0, 0.06, along);
-    float density = radial * tipFade * rootFade * life;
-    if (density <= 0.005) discard;
-
-    float heat = clamp((1.0 - along * 0.82) * (1.0 - across * 0.55) + n * 0.22, 0.0, 1.2);
-    vec3 col = mix(vec3(1.85, 0.58, 0.08), vec3(2.35, 1.38, 0.36), smoothstep(0.2, 0.65, heat));
-    col = mix(col, vec3(2.65, 2.28, 1.48), smoothstep(0.65, 1.0, heat));
-    gl_FragColor = vec4(softHdr(col * gain, 2.65), clamp(density * (vLobe > 0.5 ? 0.82 : 0.95), 0.0, 0.95));
+    gl_FragColor = outColor;
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -745,17 +756,19 @@ const FLASH_FRAG = `
     vec2 p = (vUv - 0.5) * 2.0;
     float r = length(p);
     if (r > 1.0) discard;
-    float age = vAnim.x;
+    float age = clamp(vAnim.x, 0.0, 1.0);
     float seed = vAnim.y;
-    float ang = atan(p.y, p.x + 0.0001);
+    float ang = r > 0.0001 ? atan(p.y, p.x) : 0.0;
     float spikes = pow(max(0.0001, abs(cos(ang * 3.0 + seed))), 3.5) * 0.55
                  + pow(max(0.0001, abs(sin(ang * 5.0 - seed * 1.4))), 5.0) * 0.45;
-    float core = pow(1.0 - smoothstep(0.0, 0.44, r), 1.35);
+    float core = pow(max(0.0001, 1.0 - smoothstep(0.0, 0.44, r)), 1.35);
     float rays = (1.0 - smoothstep(0.12, 0.92, r)) * spikes;
     float intensity = (core * 1.05 + rays * 0.72) * (1.0 - age) * vColor.w;
     if (intensity <= 0.004) discard;
     vec3 col = softHdr(mix(vColor.rgb, vec3(2.62, 2.18, 1.38), clamp(core, 0.0, 1.0)), 2.62);
     gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.92));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -814,6 +827,8 @@ const FIREBALL_FRAG = `
     float fadeIn = smoothstep(0.0, 0.05, age);
     float fadeOut = 1.0 - smoothstep(0.24, 1.0, age);
     gl_FragColor = vec4(col, clamp(density * softFade * fadeIn * fadeOut * 0.95 * vColor.w, 0.0, 1.0));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -847,8 +862,9 @@ const PLUME_FRAG = `
     float mode = vExtra.y;
     float t = uTime + vExtra.z;
 
+    vec4 outColor;
     if (mode > 1.5) {
-      // Water splash column (stretched vertically; foamy sunlit white-cyan spray!)
+      // Water splash column (stretched vertically; foamy sunlit white-cyan spray in linear space!)
       vec2 uv1 = vec2(vUv.x * 1.1 + seed * 0.13, vUv.y * 1.4 - age * 0.55);
       vec4 s1 = texture2D(uFbmTex, uv1);
       vec4 s2 = texture2D(uFbmTex, uv1 * 1.9 + vec2(0.3, -age * 0.4));
@@ -862,59 +878,62 @@ const PLUME_FRAG = `
       float fadeIn = smoothstep(0.0, 0.08, age);
       float fadeOut = 1.0 - smoothstep(0.32, 1.0, age);
       float crest = smoothstep(0.2, 0.95, spray + vUv.y * 0.28);
-      vec3 col = mix(vec3(0.56, 0.68, 0.74), vec3(0.96, 0.98, 1.0), crest);
-      gl_FragColor = vec4(col, clamp(mask * fadeIn * fadeOut * vColor.w, 0.0, 0.94));
-      return;
-    }
+      vec3 col = mix(vec3(0.20, 0.30, 0.36), vec3(0.68, 0.74, 0.78), crest);
+      outColor = vec4(col, clamp(mask * fadeIn * fadeOut * vColor.w, 0.0, 0.94));
+    } else {
+      vec2 drift = vec2(seed * 0.19 + t * 0.028, -t * 0.095 + seed * 0.11);
+      vec4 s1 = texture2D(uFbmTex, vUv * 0.78 + drift);
+      vec4 s2 = texture2D(uFbmTex, vUv * 1.52 - drift * 0.72 + (s1.rg - 0.5) * 0.24);
+      float cloud = s1.r * 0.60 + s2.g * 0.30 + s2.a * 0.10;
 
-    vec2 drift = vec2(seed * 0.19 + t * 0.028, -t * 0.095 + seed * 0.11);
-    vec4 s1 = texture2D(uFbmTex, vUv * 0.78 + drift);
-    vec4 s2 = texture2D(uFbmTex, vUv * 1.52 - drift * 0.72 + (s1.rg - 0.5) * 0.24);
-    float cloud = s1.r * 0.60 + s2.g * 0.30 + s2.a * 0.10;
+      float edgeMask = 1.0 - smoothstep(0.16, 0.88, r + (0.52 - cloud) * 0.56);
+      float softFade = computeSoftFeather(vWorldPos.y, groundY, vSoftRange, cloud, vViewZ);
+      float combinedMask = edgeMask * softFade;
+      if (combinedMask <= 0.006) discard;
 
-    float edgeMask = 1.0 - smoothstep(0.16, 0.88, r + (0.52 - cloud) * 0.56);
-    float softFade = computeSoftFeather(vWorldPos.y, groundY, vSoftRange, cloud, vViewZ);
-    float combinedMask = edgeMask * softFade;
-    if (combinedMask <= 0.006) discard;
+      float z = sqrt(max(0.001, 1.0 - min(0.99, r2)));
+      vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.82, p.y + (s2.g - 0.5) * 0.82, z));
 
-    float z = sqrt(max(0.001, 1.0 - min(0.99, r2)));
-    vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.82, p.y + (s2.g - 0.5) * 0.82, z));
+      if (mode > 0.5) {
+        // Dust / masonry / gunsmoke / barrel wisp / contrail plume (linearized reflectance)
+        float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.45 + 0.60, 0.38, 1.18);
+        float lit = clamp(sunLit * (0.78 + cloud * 0.40), 0.38, 1.24);
+        vec3 baseAlbedo = vColor.rgb * vColor.rgb;
+        vec3 col = baseAlbedo * lit;
+        if (uFireLightPos.w > 0.01) {
+          vec3 toFire = uFireLightPos.xyz - vWorldPos;
+          float atten = uFireLightPos.w / (1.0 + dot(toFire, toFire) * 0.0022);
+          float thin = pow(max(0.0001, clamp(1.0 - edgeMask * 0.50, 0.0, 1.0)), 1.25) * (0.45 + cloud * 0.55);
+          col += vec3(0.95, 0.38, 0.09) * atten * thin * 0.55;
+        }
+        float fadeIn = smoothstep(0.0, 0.07, age);
+        float fadeOut = 1.0 - smoothstep(0.26, 1.0, age);
+        outColor = vec4(col, clamp(combinedMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
+      } else {
+        // Dark soot explosion smoke column with HDR orange under-lighting
+        float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
 
-    if (mode > 0.5) {
-      // Dust / masonry / gunsmoke / barrel wisp / contrail plume
-      float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.45 + 0.60, 0.38, 1.18);
-      float lit = clamp(sunLit * (0.78 + cloud * 0.40), 0.38, 1.24);
-      vec3 col = vColor.rgb * lit;
-      if (uFireLightPos.w > 0.01) {
-        vec3 toFire = uFireLightPos.xyz - vWorldPos;
-        float atten = uFireLightPos.w / (1.0 + dot(toFire, toFire) * 0.0022);
-        float thin = pow(clamp(1.0 - edgeMask * 0.50, 0.0, 1.0), 1.25) * (0.45 + cloud * 0.55);
-        col += vec3(1.25, 0.56, 0.16) * atten * thin * 0.65;
+        float coolMix = smoothstep(0.12, 0.85, age);
+        vec3 darkSoot = vec3(0.014, 0.014, 0.017);
+        vec3 midAsh = vec3(0.055, 0.053, 0.053);
+        vec3 litPlume = vec3(0.125, 0.120, 0.116);
+        vec3 smokeCol = mix(darkSoot, mix(midAsh, litPlume, coolMix * 0.55), sunLit * 0.76 + (cloud - 0.35) * 0.35);
+
+        float underLit = clamp(-p.y * 0.55 + 0.45, 0.0, 1.0);
+        float thinScat = pow(max(0.0001, 1.0 - edgeMask * 0.52), 1.45) * (0.45 + cloud * 0.65);
+        float emberFactor = clamp(vExtra.x * underLit * thinScat * 1.2, 0.0, 1.1);
+        vec3 emberGlow = mix(vec3(0.85, 0.14, 0.015), vec3(1.95, 0.56, 0.07), clamp(emberFactor, 0.0, 1.0));
+        vec3 finalCol = smokeCol + emberGlow * emberFactor;
+
+        float fadeIn = smoothstep(0.0, 0.10, age);
+        float fadeOut = 1.0 - smoothstep(0.52, 1.0, age);
+        outColor = vec4(finalCol, clamp(combinedMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
       }
-      float fadeIn = smoothstep(0.0, 0.07, age);
-      float fadeOut = 1.0 - smoothstep(0.26, 1.0, age);
-      gl_FragColor = vec4(col, clamp(combinedMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
-      return;
     }
 
-    // Dark soot explosion smoke column with HDR orange under-lighting
-    float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
-
-    float coolMix = smoothstep(0.12, 0.85, age);
-    vec3 darkSoot = vec3(0.042, 0.042, 0.048);
-    vec3 midAsh = vec3(0.18, 0.175, 0.175);
-    vec3 litPlume = vec3(0.33, 0.32, 0.31);
-    vec3 smokeCol = mix(darkSoot, mix(midAsh, litPlume, coolMix * 0.55), sunLit * 0.76 + (cloud - 0.35) * 0.35);
-
-    float underLit = clamp(-p.y * 0.55 + 0.45, 0.0, 1.0);
-    float thinScat = pow(max(0.0001, 1.0 - edgeMask * 0.52), 1.45) * (0.45 + cloud * 0.65);
-    float emberFactor = clamp(vExtra.x * underLit * thinScat * 1.2, 0.0, 1.1);
-    vec3 emberGlow = mix(vec3(1.05, 0.20, 0.02), vec3(2.15, 0.66, 0.09), clamp(emberFactor, 0.0, 1.0));
-    vec3 finalCol = smokeCol + emberGlow * emberFactor;
-
-    float fadeIn = smoothstep(0.0, 0.10, age);
-    float fadeOut = 1.0 - smoothstep(0.52, 1.0, age);
-    gl_FragColor = vec4(finalCol, clamp(combinedMask * fadeIn * fadeOut * vColor.w, 0.0, 1.0));
+    gl_FragColor = outColor;
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -990,30 +1009,34 @@ const TACTICAL_SMOKE_FRAG = `
     float z = sqrt(max(0.001, 1.0 - min(0.99, r2)));
     vec3 N = normalize(vec3(p.x + (s1.r - 0.5) * 0.82, p.y + (s2.g - 0.5) * 0.82, z));
     float sunLit = clamp(dot(N, normalize(vec3(0.46, 0.75, 0.47))) * 0.5 + 0.5, 0.0, 1.0);
-    // Volumetric self-shadowing: deeper cool-slate underside/core, crisp sunlit crests + silver rim
+    // Volumetric self-shadowing: physically-calibrated linear reflectance (prevents ACES+sRGB white flash!)
     float coreShadow = clamp((1.0 - r) * 0.48 + (0.45 - p.y * 0.55) * 0.42, 0.0, 1.0);
-    float rimScatter = pow(clamp(1.0 - z, 0.0, 1.0), 1.85) * (0.35 + cloud * 0.65);
+    float rimScatter = pow(max(0.0001, clamp(1.0 - z, 0.0, 1.0)), 1.85) * (0.35 + cloud * 0.65);
 
-    vec3 deepCore = vec3(0.24, 0.27, 0.31);
-    vec3 midCloud = vec3(0.58, 0.60, 0.62);
-    vec3 sunCrest = vec3(0.84, 0.84, 0.81);
+    vec3 deepCore = vec3(0.068, 0.080, 0.098);
+    vec3 midCloud = vec3(0.24, 0.255, 0.27);
+    vec3 sunCrest = vec3(0.50, 0.505, 0.48);
     float lightMix = clamp(sunLit * 0.82 + (cloud - 0.42) * 0.36 - coreShadow * 0.26, 0.0, 1.0);
     vec3 col = mix(deepCore, midCloud, smoothstep(0.0, 0.55, lightMix));
     col = mix(col, sunCrest, smoothstep(0.45, 1.0, lightMix));
-    col += vec3(0.08, 0.09, 0.10) * rimScatter;
+    col += vec3(0.035, 0.040, 0.045) * rimScatter;
 
     // Soft warm backlight scattering from nearby explosions, fireballs & muzzle flashes
     if (uFireLightPos.w > 0.01) {
       vec3 toFire = uFireLightPos.xyz - vWorldPos;
-      float atten = uFireLightPos.w / (1.0 + dot(toFire, toFire) * 0.0013);
-      float thinEdge = pow(clamp(1.0 - mask * 0.55, 0.0, 1.0), 1.35) * (0.45 + cloud * 0.65);
-      float dirFacing = clamp(dot(N, normalize(toFire + vec3(0.001))) * 0.5 + 0.55, 0.15, 1.0);
-      col += vec3(1.48, 0.62, 0.16) * atten * thinEdge * dirFacing;
+      float fLen = length(toFire);
+      vec3 fireDir = fLen > 0.001 ? toFire / fLen : vec3(0.0, 1.0, 0.0);
+      float atten = uFireLightPos.w / (1.0 + dot(toFire, toFire) * 0.0015);
+      float thinEdge = pow(max(0.0001, clamp(1.0 - mask * 0.55, 0.0, 1.0)), 1.35) * (0.45 + cloud * 0.65);
+      float dirFacing = clamp(dot(N, fireDir) * 0.5 + 0.55, 0.15, 1.0);
+      col += vec3(0.85, 0.34, 0.08) * atten * thinEdge * dirFacing * 0.65;
     }
 
-    float alpha = clamp(pow(mask, 0.90) * softFade * vParams.w * 0.80, 0.0, 0.84);
+    float alpha = clamp(pow(max(0.0001, mask), 0.90) * softFade * vParams.w * 0.80, 0.0, 0.84);
     if (alpha <= 0.008) discard;
     gl_FragColor = vec4(col, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -1047,26 +1070,24 @@ const RING_FRAG = `
     float mode = vParams.z;
     float op = vParams.w;
 
+    vec4 outColor;
     if (mode > 2.5) {
       // 125mm / 100mm muzzle blast low-altitude ground-dust pressure shockwave ring
       vec4 sn = texture2D(uFbmTex, vUv * 1.25 + vec2(seed * 0.2, -age * 0.32));
-      float ang = atan(p.y, p.x + 0.0001);
+      float ang = d > 0.0001 ? atan(p.y, p.x) : 0.0;
       float rays = sin(ang * 16.0 + seed + sn.r * 3.4) * 0.5 + 0.5;
       float turb = sn.g * 0.65 + rays * 0.35;
       float r = d + (sn.g - 0.5) * 0.085;
       float frontWave = smoothstep(0.66, 0.84, r) * (1.0 - smoothstep(0.88, 0.99, r));
       float dustCollar = smoothstep(0.32 + age * 0.22, 0.58 + age * 0.16, r) * (1.0 - smoothstep(0.72, 0.96, r)) * (0.48 + turb * 0.52);
       float fade = (1.0 - smoothstep(0.08, 1.0, age)) * smoothstep(0.0, 0.05, age);
-      vec3 dustCol = mix(vec3(0.62, 0.56, 0.47), vec3(0.84, 0.77, 0.66), turb);
-      vec3 shockCol = mix(vec3(1.85, 1.38, 0.82), dustCol, smoothstep(0.0, 0.48, age));
+      vec3 dustCol = mix(vec3(0.32, 0.26, 0.18), vec3(0.58, 0.49, 0.36), turb);
+      vec3 shockCol = mix(vec3(1.55, 1.08, 0.58), dustCol, smoothstep(0.0, 0.48, age));
       vec3 col = mix(dustCol, shockCol, clamp(frontWave * 1.25, 0.0, 1.0));
       float a = (frontWave * 0.92 + dustCollar * 0.62) * fade * op;
       if (a <= 0.004) discard;
-      gl_FragColor = vec4(col, clamp(a, 0.0, 0.88));
-      return;
-    }
-
-    if (mode > 1.5) {
+      outColor = vec4(col, clamp(a, 0.0, 0.88));
+    } else if (mode > 1.5) {
       // Water splash expanding organic frothy ripple (FBM-broken natural wave, subtle alpha)
       float wn = texture2D(uFbmTex, vUv * 1.4 + vec2(seed * 0.13, age * 0.22)).g;
       float rd = d + (wn - 0.5) * 0.08;
@@ -1075,40 +1096,42 @@ const RING_FRAG = `
       float fade = (1.0 - smoothstep(0.08, 1.0, age)) * smoothstep(0.0, 0.06, age);
       float a = (r1 + r2) * (0.55 + wn * 0.45) * fade * op * 0.44;
       if (a <= 0.004) discard;
-      gl_FragColor = vec4(vec3(0.76, 0.84, 0.86), clamp(a, 0.0, 0.46));
-      return;
+      outColor = vec4(vec3(0.48, 0.58, 0.62), clamp(a, 0.0, 0.46));
+    } else {
+      float n = texture2D(uFbmTex, vUv * 1.2 + vec2(seed * 0.17, -age * 0.25)).r;
+      if (mode > 0.5) {
+        // Explosion ground debris dust wave ring
+        float ang = d > 0.0001 ? atan(p.y, p.x) : 0.0;
+        float streaks = sin(ang * 20.0 + seed + n * 3.0) * 0.5 + 0.5;
+        float turb = n * 0.65 + streaks * 0.35;
+        float outerBound = 0.97 - turb * 0.11;
+        float innerBound = 0.30 + age * 0.28 - turb * 0.09;
+        float band = smoothstep(innerBound, innerBound + 0.24, d) * (1.0 - smoothstep(outerBound - 0.18, outerBound, d));
+        float fadeIn = smoothstep(0.0, 0.08, age);
+        float fadeOut = 1.0 - smoothstep(0.28, 1.0, age);
+        vec3 col = mix(vec3(0.06, 0.05, 0.04), vec3(0.28, 0.21, 0.14), smoothstep(0.42, 0.88, d) * 0.72 + turb * 0.28);
+        col += vec3(1.85, 0.68, 0.14) * (1.0 - smoothstep(0.0, 0.30, age)) * (1.0 - smoothstep(0.32, 0.70, d)) * 0.52;
+        float a = band * (0.48 + turb * 0.52) * fadeIn * fadeOut * 0.84 * op;
+        if (a <= 0.004) discard;
+        outColor = vec4(col, clamp(a, 0.0, 1.0));
+      } else {
+        // Concussive hot ground shockwave ring
+        float r = d + (n - 0.5) * 0.07;
+        float outerFade = 1.0 - smoothstep(0.86, 1.0, r);
+        float innerRing = smoothstep(0.66, 0.86, r) * outerFade;
+        float hotEdge = smoothstep(0.80, 0.90, r) * outerFade;
+        float lifeFade = 1.0 - smoothstep(0.05, 1.0, age);
+        vec3 col = mix(vec3(1.15, 0.68, 0.28), vec3(0.46, 0.38, 0.30), age);
+        col = mix(col, vec3(2.05, 1.55, 0.95), hotEdge * (1.0 - age));
+        float a = innerRing * lifeFade * 0.92 * op;
+        if (a <= 0.004) discard;
+        outColor = vec4(col, clamp(a, 0.0, 1.0));
+      }
     }
 
-    float n = texture2D(uFbmTex, vUv * 1.2 + vec2(seed * 0.17, -age * 0.25)).r;
-    if (mode > 0.5) {
-      // Explosion ground debris dust wave ring
-      float ang = atan(p.y, p.x + 0.0001);
-      float streaks = sin(ang * 20.0 + seed + n * 3.0) * 0.5 + 0.5;
-      float turb = n * 0.65 + streaks * 0.35;
-      float outerBound = 0.97 - turb * 0.11;
-      float innerBound = 0.30 + age * 0.28 - turb * 0.09;
-      float band = smoothstep(innerBound, innerBound + 0.24, d) * (1.0 - smoothstep(outerBound - 0.18, outerBound, d));
-      float fadeIn = smoothstep(0.0, 0.08, age);
-      float fadeOut = 1.0 - smoothstep(0.28, 1.0, age);
-      vec3 col = mix(vec3(0.22, 0.19, 0.17), vec3(0.58, 0.50, 0.40), smoothstep(0.42, 0.88, d) * 0.72 + turb * 0.28);
-      col += vec3(2.05, 0.80, 0.18) * (1.0 - smoothstep(0.0, 0.30, age)) * (1.0 - smoothstep(0.32, 0.70, d)) * 0.52;
-      float a = band * (0.48 + turb * 0.52) * fadeIn * fadeOut * 0.84 * op;
-      if (a <= 0.004) discard;
-      gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
-      return;
-    }
-
-    // Concussive hot ground shockwave ring
-    float r = d + (n - 0.5) * 0.07;
-    float outerFade = 1.0 - smoothstep(0.86, 1.0, r);
-    float innerRing = smoothstep(0.66, 0.86, r) * outerFade;
-    float hotEdge = smoothstep(0.80, 0.90, r) * outerFade;
-    float lifeFade = 1.0 - smoothstep(0.05, 1.0, age);
-    vec3 col = mix(vec3(1.35, 0.88, 0.44), vec3(0.76, 0.68, 0.58), age);
-    col = mix(col, vec3(2.15, 1.65, 1.05), hotEdge * (1.0 - age));
-    float a = innerRing * lifeFade * 0.92 * op;
-    if (a <= 0.004) discard;
-    gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+    gl_FragColor = outColor;
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -1127,7 +1150,9 @@ const SPARK_VERT = `
     float spd = length(aVel);
     vec3 fwd = spd > 0.05 ? aVel / spd : vec3(0.0, 1.0, 0.0);
     vec3 refUp = abs(fwd.y) < 0.94 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 right = normalize(cross(refUp, fwd));
+    vec3 rawRight = cross(refUp, fwd);
+    float rLen = length(rawRight);
+    vec3 right = rLen > 0.0001 ? rawRight / rLen : vec3(1.0, 0.0, 0.0);
     vec3 up = cross(fwd, right);
 
     float taper = mix(0.45, 1.15, vAlong);
@@ -1148,6 +1173,8 @@ const SPARK_FRAG = `
     float m = max(col.r, max(col.g, col.b));
     if (m > 2.65) col *= 2.65 / m;
     gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -1173,11 +1200,15 @@ const CASING_VERT = `
     vec3 p2 = vec3(p1.x, p1.y * cp - p1.z * sp, p1.y * sp + p1.z * cp);
     vec3 n2 = vec3(n1.x, n1.y * cp - n1.z * sp, n1.y * sp + n1.z * cp);
     vec3 p3 = vec3(p2.x * cy + p2.z * sy, p2.y, -p2.x * sy + p2.z * cy);
-    vec3 n3 = normalize(vec3(n2.x * cy + n2.z * sy, n2.y, -n2.x * sy + n2.z * cy));
+    vec3 rawN = vec3(n2.x * cy + n2.z * sy, n2.y, -n2.x * sy + n2.z * cy);
+    float nLen = length(rawN);
+    vec3 n3 = nLen > 0.0001 ? rawN / nLen : vec3(0.0, 1.0, 0.0);
 
     vec3 wp = aPosScale.xyz + p3 * aPosScale.w;
     vNormalW = n3;
-    vViewDir = normalize(cameraPosition - wp);
+    vec3 toCam = cameraPosition - wp;
+    float vLen = length(toCam);
+    vViewDir = vLen > 0.0001 ? toCam / vLen : vec3(0.0, 1.0, 0.0);
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }
 `;
@@ -1189,15 +1220,22 @@ const CASING_FRAG = `
 
   void main() {
     if (vAlpha <= 0.01) discard;
-    vec3 N = normalize(vNormalW);
+    float nLen = length(vNormalW);
+    vec3 N = nLen > 0.0001 ? vNormalW / nLen : vec3(0.0, 1.0, 0.0);
+    float vLen = length(vViewDir);
+    vec3 V = vLen > 0.0001 ? vViewDir / vLen : vec3(0.0, 1.0, 0.0);
     vec3 L = normalize(vec3(0.46, 0.78, 0.42));
-    vec3 H = normalize(L + normalize(vViewDir));
+    vec3 rawH = L + V;
+    float hLen = length(rawH);
+    vec3 H = hLen > 0.0001 ? rawH / hLen : L;
     float diff = clamp(dot(N, L) * 0.55 + 0.45, 0.25, 1.0);
-    float spec = pow(max(0.0, dot(N, H)), 14.0);
-    float rim = pow(clamp(1.0 - max(0.0, dot(N, normalize(vViewDir))), 0.0, 1.0), 2.5);
-    vec3 brass = vec3(0.92, 0.72, 0.24) * diff + vec3(0.16, 0.14, 0.08) * rim;
-    vec3 glint = vec3(2.45, 2.05, 1.05) * spec;
+    float spec = pow(max(0.0001, dot(N, H)), 14.0);
+    float rim = pow(max(0.0001, clamp(1.0 - max(0.0, dot(N, V)), 0.0, 1.0)), 2.5);
+    vec3 brass = vec3(0.68, 0.46, 0.08) * diff + vec3(0.09, 0.07, 0.03) * rim;
+    vec3 glint = vec3(2.15, 1.75, 0.85) * spec;
     gl_FragColor = vec4(brass + glint, vAlpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -1214,7 +1252,9 @@ const DEBRIS_VERT = `
     float c = cos(aSpin), s = sin(aSpin);
     vec3 p = position;
     vec3 rp = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-    vec3 rn = normalize(vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c));
+    vec3 rawN = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
+    float nLen = length(rawN);
+    vec3 rn = nLen > 0.0001 ? rawN / nLen : vec3(0.0, 1.0, 0.0);
     vLit = clamp(dot(rn, normalize(vec3(0.46, 0.78, 0.42))) * 0.55 + 0.55, 0.35, 1.15);
     vec3 wp = aPosSize.xyz + rp * aPosSize.w;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
@@ -1226,7 +1266,10 @@ const DEBRIS_FRAG = `
   varying float vLit;
   void main() {
     if (vColor.w <= 0.01) discard;
-    gl_FragColor = vec4(vColor.rgb * vLit, vColor.w);
+    vec3 baseAlbedo = vColor.rgb * vColor.rgb;
+    gl_FragColor = vec4(baseAlbedo * vLit, vColor.w);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
