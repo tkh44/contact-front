@@ -130,6 +130,51 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+// refineEarthworks emits triangles in map-row order. Trim invisible runs
+// from either end of the existing index buffer, keeping a single draw and
+// the original triangle order, including the fans at subdivision seams.
+function trimTerrainDraw(mesh) {
+  const geo = mesh.geometry;
+  const indices = geo.index.array;
+  const positions = geo.attributes.position.array;
+  const boxes = [], offsets = [];
+  const point = new THREE.Vector3();
+  let box, originX;
+  for (let i = 0; i < indices.length; i += 3) {
+    // Keep each run local even when the next row wraps back across the map.
+    const x = positions[indices[i] * 3];
+    if (!box || Math.abs(x - originX) > 64) {
+      box = new THREE.Box3();
+      boxes.push(box);
+      offsets.push(i);
+      originX = x;
+    }
+    for (let j = i; j < i + 3; j++) box.expandByPoint(point.fromArray(positions, indices[j] * 3));
+  }
+  offsets.push(indices.length);
+  for (const bounds of boxes) bounds.expandByScalar(.01);
+  const clip = new THREE.Matrix4();
+  const frustum = new THREE.Frustum();
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    // Use the final view, including shake and the offset briefing camera.
+    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    frustum.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth);
+    let first = 0, end = boxes.length;
+    while (first < end && !frustum.intersectsBox(boxes[first])) first++;
+    while (end > first && !frustum.intersectsBox(boxes[end - 1])) end--;
+    geo.setDrawRange(offsets[first], offsets[end] - offsets[first]);
+  };
+  mesh.onAfterRender = () => geo.setDrawRange(0, Infinity);
+}
+
+// Three caches instance bounds. Refresh them only on matrix edits so the
+// rings and contact shadows follow scattered, crawling and fallen soldiers.
+function updateBaseInstances(mesh, count) {
+  mesh.count = count;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+}
+
 function lerpAngle(a, b, t) {
   let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -2079,6 +2124,7 @@ export class BattleRenderer {
     };
 
     this.terrainMesh = new THREE.Mesh(geo, terrainMat);
+    trimTerrainDraw(this.terrainMesh);
     this._impactGround = bedSampler(geo,bounds);
     this.terrainMesh.receiveShadow = true;
     this.terrainMesh.name = 'battlefield-terrain';
@@ -4410,7 +4456,6 @@ export class BattleRenderer {
       }), capacity);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.renderOrder = order;
-      mesh.frustumCulled = false;
       mesh.visible = false;
       root.add(mesh);
       return mesh;
@@ -4644,10 +4689,9 @@ export class BattleRenderer {
         rec.selRing.setMatrixAt(0, marker.matrix);
         ringCount = 1;
       }
-      rec.contactShadow.count = 1;
-      rec.selRing.count = rec.outerSelRing.count = ringCount;
-      rec.contactShadow.instanceMatrix.needsUpdate = true;
-      rec.selRing.instanceMatrix.needsUpdate = rec.outerSelRing.instanceMatrix.needsUpdate = true;
+      updateBaseInstances(rec.contactShadow, 1);
+      updateBaseInstances(rec.selRing, ringCount);
+      updateBaseInstances(rec.outerSelRing, ringCount);
 
       cache.hasMatrix = true;
       cache.matX = x;
@@ -4737,10 +4781,9 @@ export class BattleRenderer {
       marker.matrix.elements[13] += .009;
       rec.selRing.setMatrixAt(ringCount++, marker.matrix);
     }
-    rec.contactShadow.count = shadowCount;
-    rec.selRing.count = rec.outerSelRing.count = ringCount;
-    rec.contactShadow.instanceMatrix.needsUpdate = true;
-    rec.selRing.instanceMatrix.needsUpdate = rec.outerSelRing.instanceMatrix.needsUpdate = true;
+    updateBaseInstances(rec.contactShadow, shadowCount);
+    updateBaseInstances(rec.selRing, ringCount);
+    updateBaseInstances(rec.outerSelRing, ringCount);
 
     cache.hasMatrix = true;
     cache.matSlotsRef = slots;
