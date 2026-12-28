@@ -1,3 +1,4 @@
+import { friendlyBlastRisk } from './blastRisk.js';
 import { fireSolution } from './simCore.js';
 
 // The support picker borrows idle tubes only. A manual fire order clears a
@@ -49,8 +50,7 @@ export function mortarSupport(state, faction, orders, mode, point=null) {
       const solution=fireSolution(state,crew,aim,smoke?'SMOKE_FIRE':'FIRE');
       if (solution.reason) {misses.add(solution.reason);continue;}
       candidate.solution=solution;
-      candidate.risk=!smoke && state.units.some(u=>u.alive && u.faction===faction &&
-        Math.hypot(u.x-aim.x,u.z-aim.z)<=solution.radius+solution.scatter);
+      candidate.risk=!smoke && friendlyBlastRisk(state,faction,aim.x,aim.z,solution.radius+solution.scatter);
       // Aim delay and traverse overlap in updatePiece.
       const yaw=Math.atan2(aim.x-crew.x,aim.z-crew.z)-crew.weaponYaw;
       const turn=Math.abs(Math.atan2(Math.sin(yaw),Math.cos(yaw)));

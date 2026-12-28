@@ -111,6 +111,10 @@ test('support preview warns only about live friendlies in reach and includes que
   tags.length = 0;
   view._drawRoutes(ctx,tags);
   assert.equal(tags[0].risk,false);
+  Object.assign(u.soldiers[0],{worldX:30,worldZ:0});
+  tags.length = 0;
+  view._drawRoutes(ctx,tags);
+  assert.equal(tags[0].risk,true,'the formation extends into the off-map footprint');
   view._pointer = null;
   view.plannedOrders = [{cmd:'CALL_OFFMAP',strikeKind:'smoke',faction:'orelia',x:0,z:0}];
   state.pendingStrikes = ['orelia','severia'].map(faction=>({
