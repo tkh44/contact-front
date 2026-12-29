@@ -1,3 +1,4 @@
+import { validHoles } from './campaignScars.js';
 import { componentInfo, COMPONENT_STEPS } from './vehicleDamage.js';
 
 // Campaign objectives use the same control footprints as a regular capture.
@@ -55,6 +56,10 @@ export function prepareCampaign(state, campaign, mapId, tickRate) {
       state.playerFaction !== 'orelia') throw new Error('Campaign mission does not match this battlefield.');
   state.campaign = {chapter, fuel, tickRate, holdTicks:0, lostTicks:0, contact:false};
   if (chapter !== 4) return;
+  if (!validHoles(campaign)) throw new Error('Invalid return battlefield.');
+  for (const {x,z,radius} of campaign.craters || []) {
+    state.craters.push({id:'overnight_'+state.craters.length,x,z,radius,cover:.42});
+  }
   // The west bank has fallen overnight. Our force is facing back towards
   // town, with the damage from the previous assault still on the ground.
   for (const b of state.buildings) {

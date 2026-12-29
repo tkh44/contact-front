@@ -1,7 +1,6 @@
 import { isOnBridge, isOnFord, isOnFootbridge, isWaterAt } from './mapData.js';
 import { isInsideBuilding } from './buildingFootprint.js';
-
-const LIMIT = 96;
+import { craterLimit as LIMIT } from './campaignScars.js';
 
 function occupied(state, c) {
   const reach = (c.radius + 2.5) ** 2;
