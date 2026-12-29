@@ -62,7 +62,7 @@ import { mapId, isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
 import { parkLorry } from './motorPool.js';
 import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
-import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
+import { earthworkGrid, dressEarthworks } from './earthworkModels.js';
 import { buildGristmill } from './laurelGristmill.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
@@ -143,7 +143,7 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// refineEarthworks emits triangles in map-row order. Trim invisible runs
+// earthworkGrid emits triangles in map-row order. Trim invisible runs
 // from either end of the existing index buffer, keeping a single draw and
 // the original triangle order, including the fans at subdivision seams.
 function trimTerrainDraw(mesh) {
@@ -1574,8 +1574,6 @@ export class BattleRenderer {
 
   _buildTerrainAndRiver() {
     const bounds = getMapBounds();
-    const geo = new THREE.PlaneGeometry(bounds.width, bounds.depth, 240, 160);
-    geo.rotateX(-Math.PI / 2);
     // Keep the fine cells stitched into the earthwork grid. These grades are
     // visual only: units and screenToWorld still use the authored heightfield.
     const spans = [], pads = [];
@@ -1599,7 +1597,7 @@ export class BattleRenderer {
       return Math.abs(dx * c.cos + dz * c.sin) < c.halfLength + 7 &&
         Math.abs(dz * c.cos - dx * c.sin) < c.halfWidth + 9;
     }) || pads.some(p => Math.abs(x - p.x) < p.rx + 4 && Math.abs(z - p.z) < p.rx + 4);
-    refineEarthworks(geo, isLaurelGate ? refineCell : undefined);
+    const geo = earthworkGrid(bounds, isLaurelGate ? refineCell : undefined);
     // Align the central deck without moving the pontoon's +48 m landing.
     // Apply exactly the same warp to terrain and water, including fine rows.
     const riverRow = (x,z) => z - Math.sign(z) * Math.max(0,2-.5*Math.abs(Math.abs(z)-48)) *
