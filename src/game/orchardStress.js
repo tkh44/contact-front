@@ -7,7 +7,7 @@ import { soloRules } from './soloRules.js';
 export const STRESS_SEED = 2026;
 export const STRESS_TICKS = 30 * SIM_TICK_RATE;
 export const STRESS_VIEWS = [
-  {name:'Battle line',height:250},
+  {name:'Battle line',height:300},
   {name:'Junction',height:102},
   {name:'Overview',height:415}
 ];

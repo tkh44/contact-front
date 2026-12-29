@@ -435,6 +435,7 @@ button.radio-line:is(:hover, :focus-visible) { background: var(--ink); text-deco
   .stress-field .stress-result { top:54%; }
 }
 @media (max-height:510px) {
-  .stress-field:has(.stress-result:not([hidden])) header { display:none; }
+  .stress-field:has(.stress-result:not([hidden])) header.stress-strip { left:auto; right:6px; top:6px; transform:none; width:auto; padding:0; z-index:7; }
+  .stress-field:has(.stress-result:not([hidden])) header :is(div,progress) { display:none; }
   .stress-field .stress-result { max-height:calc(100% - 85px); top:calc(50% - 30px); }
 }
