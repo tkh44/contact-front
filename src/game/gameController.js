@@ -1905,8 +1905,8 @@ export function initPlayableGame(rootEl) {
 
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
-        {...operation.options,battlefieldVersion:1} : {
-        ...(mode === 'ai' ? {battlefieldVersion:1,movementVersion:2} : {}),
+        {...operation.options,battlefieldVersion:2} : {
+        ...(mode === 'ai' ? {battlefieldVersion:2,movementVersion:2} : {}),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
