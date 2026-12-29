@@ -52,6 +52,8 @@ The gallery pairs a close view of each battlefield with a link to its full comma
 
 Run `npm run playtest -- orchard --show` after installing dependencies to open a fresh solo game. [Drive it through normal player controls](docs/agent-playtest.md), inspect screenshots, or reproduce a bug from a recorded command file.
 
+[Run an overnight review](docs/nightly.md) to compare matching map views, test five campaign chapters and check battle replays.
+
 ## Tactical controls
 
 | Input | Action |
