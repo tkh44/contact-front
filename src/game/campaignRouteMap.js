@@ -8,7 +8,7 @@ const stops = [
 ];
 const bearings = [
   'Clear the junction to release the three tankers waiting behind the orchard.',
-  'Two deliveries fuel an extra carrier. With one, the column crosses on foot.',
+  'Two deliveries unlock a choice between the bridge and trestle. With one, take the trestle.',
   'The two routes depend on the fuel that reaches Siversk.',
   'The damage you do to the garrison buildings stays for the return journey.',
   'This is the return through Laurel Gate. Keep the road open for the wounded.'
@@ -80,9 +80,9 @@ export function attachRouteMap(el, campaign, checkpoint) {
     buttons.forEach((button,index)=>button.setAttribute('aria-pressed',index===i));
     const past = campaign.history[i];
     const note = past ? `${past.losses} personnel lost · ${past.vehiclesLost} vehicles lost · +${past.earned} RP` : '';
-    const choices = i===2 && !fuel ? 'Two deliveries · Steel span and north bridgehead. One delivery · Rail trestle and grain silo.' :
+    const choices = i===2 && !fuel ? 'Two deliveries · Steel span or rail trestle. One delivery · Rail trestle and grain silo.' :
       campaignObjective(i,fuel);
-    const story = i===2 && fuel ? (fuel===1?'One tanker made it through. The spare carrier stays behind.':'Two loads arrived. An additional carrier joins your force.') : bearings[i];
+    const story = i===2 && fuel ? (fuel===1?'One fuel load is allocated to the crossing. The spare carrier stays behind.':'Two loads arrived. An additional carrier joins your force.') : bearings[i];
     map.querySelector('.op-intel').innerHTML = `<section><h3>0${i+1} &nbsp; / &nbsp; ${missionDefs[i].title}</h3>
       <p>${story}</p><strong>${choices}</strong>${note?`<small>${note}</small>`:''}</section>
       <button class="hq-primary" type="button" data-orders>${i>campaign.chapter?'Preview orders':past?'Review chapter':'View orders'} →</button>`;

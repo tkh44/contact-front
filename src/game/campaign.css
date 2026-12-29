@@ -276,3 +276,12 @@
 .hq-history .pw-roll li { display:flex; justify-content:space-between; gap:.7rem; padding:.4rem 0; }
 .hq-history .pw-roll span { color:var(--muted); text-align:end; }
 .hq-task b { color:var(--gold); margin-inline-end:.35em; }
+
+.hq-decision { padding-block:.7em; }
+.hq-decision > div { display:grid; grid-template-columns:1fr 1fr; margin-block-start:.4em; }
+.hq-decision button { display:block; border:1px solid var(--line); padding:.65em; }
+.hq-decision button + button { border-inline-start:none; }
+.hq-decision button[aria-pressed=true] { box-shadow:inset 0 2px var(--gold); background:var(--wash); }
+.hq-decision [aria-pressed=true] b { color:var(--gold); }
+.hq-decision [aria-pressed=true] b::before { content:'✓ '; }
+.hq-decision button small { margin-block-start:.25em; }
