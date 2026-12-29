@@ -27,6 +27,9 @@ async function smoke(){
       for(const line of ['click #btn-start-battle-now','wait 800','click #btn-hud-pause',
         'expect paused','squad 1','wait 500']) await run(line);
       if(map==='orchard') {
+        await run('click Sneak');
+        await run('expect Crawl quietly');
+        await run('key Escape');
         for(const label of ['Mortar HE','Mortar smoke']) {
           await run('click '+label);
           await run('expect click ground');

@@ -139,8 +139,16 @@ async function session(cfg) {
         }));
         case 'click': {
           check(rest);
-          const el=/^#[\w-]+$/.test(rest) ? page.locator(rest) :
-            page.getByText(rest,{exact:true}).filter({visible:true});
+          const id=/^#[\w-]+$/.test(rest);
+          let el=id ? page.locator(rest) : page.getByText(rest,{exact:true}).filter({visible:true});
+          // The selected squad's action buttons can include a shortcut in
+          // the same line as the label. Never guess from a partial match.
+          if (!id && !await el.count()) {
+            const caption=rest.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+            const buttons=page.locator('button:visible:has(kbd)')
+              .filter({hasText:new RegExp('^\\s*(?:⇧?[A-Z]\\s*)?'+caption+'\\s*$')});
+            if (await buttons.count()) el=buttons;
+          }
           await el.click();
           break;
         }

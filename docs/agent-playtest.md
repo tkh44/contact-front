@@ -42,7 +42,7 @@ Check the selected squad's order after resuming. Compare a later screenshot for 
 | Command | What it does |
 | --- | --- |
 | `look`, `controls`, `shot` | Read onscreen text, list rendered controls with IDs and centers, or capture pixels. A clipped or covered control may require scrolling. |
-| `click #btn-hud-pause`, `click Menu` | Click by ID or exact visible text. Use coordinates for duplicate labels. |
+| `click #btn-hud-pause`, `click Menu` | Click by ID or exact visible text. A leading keyboard shortcut can be omitted, as in `click Sneak`. Use coordinates for duplicate labels. |
 | `squad 2`, `add 3` | Click roster row 02 or Shift-click row 03. |
 | `left 600 360`, `right 580 412`, `queue 705 367` | Select, give a contextual order, or Shift-right-click a waypoint. |
 | `double 500 400`, `hover 500 400` | Double-click or move the pointer. |
