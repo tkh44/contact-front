@@ -890,9 +890,15 @@ function planLaurelGateOrelia(state, allies, enemies, myUnits, t, offmap, busyId
       knownFortTargets.push({ x: 169, z: -10 }, { x: 12, z: -34 }, { x: 82, z: 44 });
     } else if (vl5.owner !== faction) knownFortTargets.push({ x: 169, z: -10 }, { x: 302, z: 46 }, { x: 368, z: -14 });
   } else {
-    if (vl2.owner !== faction) knownFortTargets.push({ x: 30, z: -169 });
-    else if (vl5.owner !== faction) knownFortTargets.push({ x: 302, z: 46 }, { x: 368, z: -14 });
-    else knownFortTargets.push({ x: 169, z: -10 }, { x: 12, z: -34 });
+    // Flanking columns can suppress the gun and mortar covering their descent.
+    // Retain the original fire priorities when resuming older saves.
+    if (vl2.owner !== faction) {
+      knownFortTargets.push({ x: 30, z: -169 });
+      if (state.battlefieldVersion >= 4) knownFortTargets.push({ x: 169, z: -10 });
+    } else if (vl5.owner !== faction) {
+      if (state.battlefieldVersion >= 4) knownFortTargets.push({ x: 169, z: -10 }, { x: 228, z: 38 });
+      knownFortTargets.push({ x: 302, z: 46 }, { x: 368, z: -14 });
+    } else knownFortTargets.push({ x: 169, z: -10 }, { x: 12, z: -34 });
   }
   lgFireMortarHe(state, faction, allies, enemies, cmds, offmap, flags, knownFortTargets);
   if (!flags.offmapHeUsed && offmap.he > 0 && offmap.heCooldown <= 0 && state.timeSec >= 16 && knownFortTargets.length) {
