@@ -53,17 +53,17 @@ export const orderProblems = {
   NO_EXIT: 'Halt on dry ground with room to dismount.',
   NO_ROCKETS: 'No AT rounds. Resupply at a crate or use X up close.',
   NO_CHARGE: 'Select a foot squad with a charge remaining.',
-  IMMOBILIZED: 'Tracks out. Engineers can restore mobility.',
+  IMMOBILIZED: 'Immobilized. Move engineers within 14 m.',
   MOVED_OFF: 'Contact moved away. Charge saved.',
   ASSAULT_PINNED: 'Squad suppressed. Charge saved.',
   ESCORTED: 'Assault stopped. Pin nearby defenders first.',
   NO_OFFICER: 'Select a command squad to rally.',
   NO_RALLY_TARGETS: 'No nearby infantry need rallying.',
   RALLY_COOLDOWN: 'Command is preparing the next rally.',
-  OUT_OF_RANGE: 'Out of range. Holding position.',
-  BLOCKED: 'Shot blocked by a building or smoke.',
-  RIDGE: 'Ground blocks the shot.',
-  WOODS: 'Trees block the shot.',
+  OUT_OF_RANGE: 'Out of range. Move closer or choose a longer-range weapon.',
+  BLOCKED: 'Building or smoke in the way. Press F to check the firing lane.',
+  RIDGE: 'Ground blocks the shot. Move onto higher ground.',
+  WOODS: 'Trees block the shot. Move to the treeline.',
   NO_CONTACT: 'Target lost. Holding position.',
   NO_WEAPON: 'No suitable weapon or ammo for that target.',
   MIN_RANGE: 'Inside minimum range. Choose a more distant target.',
@@ -72,7 +72,7 @@ export const orderProblems = {
   NO_ROUTE: 'No clear route. Choose closer ground.',
   GARRISON_FULL: 'Building full. Choose another position.',
   GARRISON_UNAVAILABLE: 'Building unavailable. Choose nearby cover.',
-  BROKEN: 'Squad is retreating until morale recovers.'
+  BROKEN: 'Squad retreating. Wait for morale to recover.'
 };
 
 export function situation(state, side) {
