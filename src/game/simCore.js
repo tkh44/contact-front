@@ -3065,7 +3065,8 @@ function processCommands(state, commands, onlyUnitId = null) {
         ? Math.max(0, Math.min(cmdObj.delayTicks, 60 * SIM_TICK_RATE)) : 0;
       const arrival=state.tick+delayTicks+Math.round(delaySec*SIM_TICK_RATE);
       const run=state.battlefieldVersion>=3 && strikeKind==='he'
-        ? airPlan(faction,pos.x,pos.z,cmdObj.flight==='strafe',cmdObj.axis) : null;
+        ? airPlan(faction,pos.x,pos.z,cmdObj.flight==='strafe',
+            state.battlefieldVersion>=4 || Number.isInteger(cmdObj.axis) ? cmdObj.axis : 0) : null;
       if (run) Object.assign(pos,run);
       const guns=run?.flight==='strafe';
       state.pendingStrikes.push({
@@ -7009,6 +7010,19 @@ export function stepGameState(state, commands = []) {
   state.events = [];
   if (state.done) return state;
 
+  // The final recorded frame advances the clock, but never executes orders,
+  // resolves an incoming round or awards another objective after confirmation.
+  const end=commands.length===1 && commands[0];
+  if (state.phase==='battle' && end?.cmd==='RESIGN' && end.faction===state.playerFaction) {
+    state.tick++;
+    state.timeSec=state.tick*SIM_DT;
+    state.timeRemainingSec=Math.max(0,(state.maxTicks-state.tick)*SIM_DT);
+    state.done=true;
+    state.phase='ended';
+    state.winner=end.faction==='orelia'?'severia':'orelia';
+    state.winReason='resigned';
+    return state;
+  }
   processCommands(state, commands);
 
   // While still in pre-battle 'deploy' phase, do not advance combat clock until START_BATTLE

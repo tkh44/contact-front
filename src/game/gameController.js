@@ -2065,7 +2065,7 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Simulation Fixed-Step Execution ---
-  function advanceOneSimTick() {
+  function advanceOneSimTick(resign = false) {
     if (!state || state.phase === 'ended' || state.done) return;
 
     const wasDeploying = state.phase === 'deploy';
@@ -2111,6 +2111,7 @@ export function initPlayableGame(rootEl) {
       mp.localCmdsByTick.delete(curTick);
       mp.remoteCmdsByTick.delete(curTick);
       cmds = playerFaction === 'orelia' ? [...localCmds, ...remoteCmds] : [...remoteCmds, ...localCmds];
+      cmds = cmds.filter(c=>c.cmd!=='RESIGN');
       // Hashes travel with future commands. Compare the two snapshots
       // captured at the sending tick, never against the state two ticks later.
       const localHash = mp.localHashesByTick.get(curTick);
@@ -2130,11 +2131,11 @@ export function initPlayableGame(rootEl) {
       // Solo battle
       const curTick = state.tick || 0;
       const aiFaction = playerFaction === 'orelia' ? 'severia' : 'orelia';
-      const aiCmds = state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
+      const aiCmds = !resign && state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
       for (const c of pendingLocalCmds) {
         if (state.phase === 'battle' && ['ORDER_UNITS','BOARD','DISEMBARK'].includes(c.cmd)) for (const id of c.unitIds) committed.add(id);
       }
-      cmds = [...pendingLocalCmds, ...aiCmds];
+      cmds = resign ? [{cmd:'RESIGN',faction:playerFaction}] : [...pendingLocalCmds,...aiCmds];
       plan.drain();
       if (renderer) renderer.plannedOrders = null;
 
@@ -2219,6 +2220,13 @@ export function initPlayableGame(rootEl) {
 
   function handleGameplayEvents(events) {
     const now = performance.now();
+    const redirects=events.filter(e=>e.type==='GARRISON_REDIRECT' && e.faction===playerFaction);
+    if (redirects.length) {
+      const houses=redirects.filter(e=>e.assignedBuildingId).length;
+      const cover=redirects.length-houses;
+      const spread=[houses && houses+' to nearby buildings',cover && cover+' to perimeter cover'].filter(Boolean);
+      pushRadio('Building full · '+spread.join(' · '),'info',redirects[0]);
+    }
     for (const ev of events) {
       const t = ev.type || ev.kind;
       if (t==='CROSS_ROAD') {
@@ -3927,6 +3935,7 @@ export function initPlayableGame(rootEl) {
       const [x,z]=drag.fromMap ? readMapPoint(e) : [];
       const target=drag.fromMap ? {x,z} : renderer.screenToWorld(e.clientX,e.clientY);
       airAxis=dragAxis(playerFaction,drag.origin,target);
+      if (state.battlefieldVersion<4) airAxis=Math.round(airAxis)%8;
     }
     renderer.airAxis=airAxis;
     renderer._redraw=true;
@@ -4172,6 +4181,7 @@ export function initPlayableGame(rootEl) {
     const elapsed = formatClock(state.tick / SIM_TICK_RATE);
     const saved = savedBattle();
     const practicing = practice && mode === 'ai';
+    const canResign = mode==='ai' && state.phase==='battle' && !state.done && replayRecorder;
     briefingModalEl.innerHTML = `
       <section class="game-modal-card pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
         <div class="operation-name">${practicing ? 'Practice · Original preserved' : mode === 'replay' ? 'Replay paused' : 'Battle paused'} · ${elapsed}</div>
@@ -4184,8 +4194,15 @@ export function initPlayableGame(rootEl) {
           <button class="btn" id="discard-attempt">Discard changes &amp; return</button>` :
           mode === 'ai' ? `<button class="btn" type="button" id="save-battle" title="One save in this browser">${saved ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
           <button class="btn" id="btn-change-battle" ${practicing ? 'hidden' : ''}>New battle</button>
-          <button class="btn" id="btn-main-menu" ${practicing ? 'hidden' : ''}>End session</button>
+          <button class="btn" id="btn-main-menu" ${practicing || (canResign && operation) ? 'hidden' : ''}>${canResign?'Exit without report':'End session'}</button>
         </div>
+        ${canResign ? `<button type="button" class="btn" id="resign-battle">Resign &amp; view report</button>
+          <section id="resign-check" hidden aria-label="Confirm resignation">
+            <strong>End this ${practicing?'attempt':'battle'} as a defeat?</strong>
+            <p>${operation?'This clears the current checkpoint. Completed chapters stay saved. ':practicing?'Your original replay stays intact. ':''}You can download the replay from the report.</p>
+            <div class="pause-choices"><button class="btn" id="cancel-resign">Keep playing</button>
+            <button class="btn" id="confirm-resign">Resign now</button></div>
+          </section>` : ''}
         <label class="mix-slider">Volume
           <input type="range" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
           <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
@@ -4217,6 +4234,25 @@ export function initPlayableGame(rootEl) {
     }
     displaySettings.mount(briefingModalEl.querySelector('.hud-preferences'),renderer);
     bindSessionActions();
+    if (canResign) {
+      const find=selector=>briefingModalEl.querySelector(selector);
+      const resign=find('#resign-battle'), check=find('#resign-check');
+      resign.onclick=()=>{
+        resign.hidden=true;
+        check.hidden=false;
+        find('#cancel-resign').focus();
+      };
+      find('#cancel-resign').onclick=closePlanner;
+      find('#confirm-resign').onclick=()=>{
+        if (mode!=='ai' || !briefingOpen || state.done || state.phase!=='battle') return;
+        plan.drain();
+        if (guide) endGuide();
+        closePlanner();
+        advanceOneSimTick(true);
+        syncRendererFull();
+        updateAllHud();
+      };
+    }
     briefingModalEl.querySelector('#discard-attempt')?.addEventListener('click', returnToOriginal);
     briefingModalEl.querySelector('#review-mission').onclick = () => {
       if (state.campaign) {
@@ -4549,6 +4585,7 @@ export function initPlayableGame(rootEl) {
     const finalHash = computeStateHash(state);
     const mismatch = mode === 'replay' && reportReplay?.finalHash && reportReplay.finalHash !== finalHash;
     const reason = {
+      resigned: loser+' resigned. The battle ended at '+formatClock(state.tick/SIM_TICK_RATE)+'.',
       convoy_delivered: 'Two fuel trucks finished unloading in time.',
       convoy_lost: 'Two fuel trucks were destroyed.',
       convoy_stranded: 'No escorts remain to open a route for the remaining loads.',
@@ -4590,7 +4627,7 @@ export function initPlayableGame(rootEl) {
         <h2>${winnerTitle}</h2>
         ${state.units.some(u=>u.faction===playerFaction && u.surrendered)
           ? '<p>Troops captured · '+state.units.reduce((n,u)=>n+(u.faction===playerFaction ? u.surrendered||0 : 0),0)+'</p>' : ''}
-        <p class="dispatch">${state.campaign ? missionDefs[state.campaign.chapter].title : dispatchFor(winner)}</p>
+        <p class="dispatch">${state.campaign ? missionDefs[state.campaign.chapter].title : state.winReason==='resigned' ? 'Battle ended by resignation' : dispatchFor(winner)}</p>
         <p class="muted" id="end-reason"></p>
         ${campaignResult()}
         ${practice?.unsaved ? '<p role="alert">Storage full. Download this attempt before leaving.</p>' : ''}
@@ -4621,7 +4658,7 @@ export function initPlayableGame(rootEl) {
       </div>
     `;
     aarModalEl.hidden = false;
-    aarModalEl.querySelector('#end-reason').textContent = state.campaign ? state.winReason : reason;
+    aarModalEl.querySelector('#end-reason').textContent = state.campaign && state.winReason!=='resigned' ? state.winReason : reason;
     aarModalEl.querySelector('#campaign-onward')?.addEventListener('click', () => {
       if (pendingResult && !operation.replaying &&
           !window.confirm('Leave without saving this victory?')) return;

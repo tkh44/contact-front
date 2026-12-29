@@ -1010,8 +1010,20 @@ async function run(game) {
   frames(5);
   assert.equal(lead.order, 'FAST_MOVE');
   click('#btn-hud-briefing');
-  click('#btn-main-menu');
-  console.log('PASS  Guided battle, mixed garrison undo and rush command');
+  click('#resign-battle');
+  click('#cancel-resign');
+  assert.equal(state().phase,'battle');
+  if (!el('#btn-hud-pause').textContent.includes('▶')) key(' ');
+  const beforeResign=state().tick;
+  click('#btn-hud-briefing');
+  click('#resign-battle');
+  click('#confirm-resign');
+  assert.equal(state().tick,beforeResign+1);
+  assert.equal(state().winReason,'resigned');
+  assert.match(el('#end-reason').textContent,/Orelia resigned/);
+  assert.ok(!el('#btn-aar-download').disabled && !el('#game-aar-modal').hidden);
+  click('#btn-aar-again');
+  console.log('PASS  Guided battle, mixed garrison undo, rush and resignation report');
 
   click('[data-side="severia"]');
   deploy({keyboard:true});

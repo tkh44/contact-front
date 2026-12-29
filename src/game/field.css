@@ -369,3 +369,12 @@ button.radio-line:is(:hover, :focus-visible) { background: var(--ink); text-deco
 .order-editor ol { padding:0; margin:0; }
 .order-editor :is(small,p) { color:#bdc9c6; font-size:.88rem; display:block; }
 .order-editor button:hover, #edit-orders:hover { background:var(--brass); color:var(--ink); }
+
+.pause-card :is(#resign-battle,#confirm-resign) { color:var(--signal-danger); }
+.pause-card #resign-check {
+  padding:.8rem;
+  background:var(--ink);
+  border-inline-start:3px solid var(--signal-danger);
+}
+.pause-card #resign-check p { margin:.3rem 0 .75rem; font-size:.9rem; }
+.pause-card #resign-battle[hidden],.pause-card #resign-check[hidden] { display:none; }
