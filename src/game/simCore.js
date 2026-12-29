@@ -18,6 +18,7 @@ import { isDeploymentPlan } from './deploymentPlans.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
+import { assignMedic, stepMedics } from './combatMedic.js';
 import { stepAid, aidHash } from './casualtyAid.js';
 import { canRecoverRout, recoverRout, stepSurrender } from './rally.js';
 import { incomingFire } from './incomingFire.js';
@@ -1270,6 +1271,7 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
   };
 
   if (def.variant==='supply') Object.assign(unit,{stock:STOCK,unloadTicks:0,supplyCursor:0,supplyingId:null});
+  if (state.battlefieldVersion>=3) assignMedic(unit);
   if (state.battlefieldVersion>=2) issueBursts(unit);
   evaluateUnitCover(state, unit);
   return unit;
@@ -7055,9 +7057,10 @@ export function stepGameState(state, commands = []) {
   }
 
   stepProjectiles(state);
+  if (state.battlefieldVersion>=3) stepMedics(state,SIM_TICK_RATE,isLaurelGate ? getLgTraversable('infantry') : canTraverseRiver);
   if (state.battlefieldVersion>=2) for (const u of state.units) {
     if (!u.alive || u.isVehicle || u.isConvoy) continue;
-    stepAid(state,u,SIM_TICK_RATE);
+    if (state.battlefieldVersion===2) stepAid(state,u,SIM_TICK_RATE);
     if (u.moraleState==='Routed' || u.isolatedTicks) stepSurrender(state,u,SIM_TICK_RATE,hasClearShot);
   }
   updateFences(state);

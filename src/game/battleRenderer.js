@@ -5460,6 +5460,10 @@ export class BattleRenderer {
         seed: (Number(u.id.split('_').at(-1)) || 0) * 1.19,
         wx: rec.root.position.x + x, wz: rec.root.position.z + z
       };
+      if (alive && data?.medic && u.medicApproach && !rec.preview) {
+        x=u.medicApproach.x-u.x;
+        z=u.medicApproach.z-u.z;
+      }
       m.tx = x;
       m.tz = z;
       m.serving = Boolean(serving && crew[s].serving);
@@ -7577,6 +7581,35 @@ export class BattleRenderer {
     if (isAxle && state) drawConvoyRoad(ctx,this,state);
     this._drawRoutes(ctx,tags,planned);
     drawMissileWarnings(this,ctx,state,tags,W,H);
+    if (state?.battlefieldVersion>=3) for (const u of state.units) {
+      if (u.medicIndex==null || !u.alive || u.faction!==this.playerFaction || u.carrierId ||
+          (!u.medicTargetId && (!this.selectedUnitIds.has(u.id) || this.camHeight>115))) continue;
+      const medic=u.soldiers[u.medicIndex];
+      const m=this._unitRecords.get(u.id)?.motion?.[u.medicIndex];
+      if (!m || !medic.alive || medic.injured || medic.embarking) continue;
+      const p=this.worldToScreen(m.wx,m.wy+2.5,m.wz);
+      if (!p.visible) continue;
+      ctx.save();
+      ctx.translate(Math.round(p.x),Math.round(p.y)-6);
+      ctx.fillStyle='#0c2526';
+      ctx.beginPath();
+      ctx.arc(0,0,8,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle=medic.medic==='rescue' ? '#ffe597' : '#a1edbc';
+      ctx.fillRect(-5,-1.5,10,3);
+      ctx.fillRect(-1.5,-5,3,10);
+      if (u.medicTargetId) {
+        const aid=state.units.find(t=>t.id===u.medicTargetId)?.aid;
+        if (aid) {
+          ctx.beginPath();
+          ctx.arc(0,0,8,-Math.PI/2,Math.PI*(2*aid.ticks/aid.totalTicks-.5));
+          ctx.strokeStyle=ctx.fillStyle;
+          ctx.lineWidth=2;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
 
     // Keep objective names attached to the flag and out of panel bounds.
     const screen = {w:W,h:H};

@@ -1,3 +1,4 @@
+import { MEDICS } from './combatMedic.js';
 import { AID_SECONDS } from './casualtyAid.js';
 import { ROUT_RALLY_RANGE } from './rally.js';
 import { missionDefs, missionBrief } from './campaign.js';
@@ -940,6 +941,13 @@ export function initPlayableGame(rootEl) {
     return '';
   }
 
+  function aidStatus(u) {
+    const aid=u.aid || (u.medicTargetId && state.units.find(t=>t.id===u.medicTargetId)?.aid);
+    if (!aid) return '';
+    const label=aid.medic==='rescue' ? 'Rescue' : aid.medic ? 'Medic' : 'Aid';
+    return label+' · '+Math.ceil(((aid.totalTicks ?? AID_SECONDS*SIM_TICK_RATE)-aid.ticks)/SIM_TICK_RATE)+'s';
+  }
+
   function updateRoster() {
     for (const btn of roster.children) {
       const u = state.units.find(v => v.id === btn.dataset.unit);
@@ -965,7 +973,7 @@ export function initPlayableGame(rootEl) {
         : target ? loadingStatus(u,target)
         : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
-        : u.isolatedTicks ? 'Overrun' : u.aid ? 'Aid · '+Math.ceil(AID_SECONDS-u.aid.ticks/SIM_TICK_RATE)+'s'
+        : u.isolatedTicks ? 'Overrun' : u.aid || u.medicTargetId ? aidStatus(u)
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
         : u.escortId ? 'Escort '+u.escortId.split('_').pop().padStart(2,'0')
         : u.fireOrder?.relay ? assistedStatus(u,true)
@@ -2436,7 +2444,7 @@ export function initPlayableGame(rootEl) {
         );
       } else if (t === 'WOUND_DRESSED' && ev.faction===playerFaction) {
         const u=state.units.find(u=>u.id===ev.unitId);
-        pushRadio(unitLabel(u)+(ev.injured ? ' · Stabilized, still wounded' : ' · Treated, back on duty'),'good',ev,u.id);
+        pushRadio(unitLabel(u)+(ev.medic ? ' · '+MEDICS[ev.medic].label : '')+(ev.injured ? ' · Stabilized, still wounded' : ' · Treated, back on duty'),'good',ev,u.id);
       } else if (t === 'UNIT_SURRENDERED') {
         const u=state.units.find(u=>u.id===ev.unitId);
         if (ev.faction===playerFaction) pushRadio(unitLabel(u)+' surrendered · '+ev.count+' captured','danger',ev);
@@ -3037,6 +3045,12 @@ export function initPlayableGame(rootEl) {
     } else {
       // Even and odd indices are the two alternating rifle elements.
       const members = primary.soldiers || [];
+      const medic = members[primary.medicIndex];
+      const spec = MEDICS[medic?.medic];
+      const treating = primary.medicTargetId && state.units.find(t=>t.id===primary.medicTargetId);
+      const medicStatus = !spec ? '' : !medic.alive ? 'KIA' : medic.injured ? 'Wounded'
+        : treating ? (treating===primary ? 'Treating' : formatCallsign(treating))+' · '+Math.ceil((treating.aid.totalTicks-treating.aid.ticks)/SIM_TICK_RATE)+'s'
+        : 'Halt near wounded · '+spec.range+' m · '+spec.seconds+' s';
       const soldiers = members.length===12 ? members.filter(s=>!(s.index&1)).concat(members.filter(s=>s.index&1)) : members;
       const aliveCount = soldiers.filter((s) => s.alive).length;
       const wreck = !primary.carrierId && wreckAt(state,primary.x,primary.z,primary.faction);
@@ -3051,15 +3065,16 @@ export function initPlayableGame(rootEl) {
           ${soldiers
             .map((s) => {
               const cls = !s.alive ? 'is-kia' : s.embarking ? 'is-boarding' : s.injured ? 'is-injured' : '';
-              const ch = !s.alive ? '×' : primary.aid?.patient===s.index ? '+' : s.embarking ? '✓' : s.injured ? '!' : s.role==='mg' ? 'M' : s.role==='at' ? 'A' : s.role==='leader' ? 'L' : '●';
+              const ch = !s.alive ? '×' : primary.aid?.patient===s.index ? '+' : s.embarking ? '✓' : s.injured ? '!' : s.medic ? '✚' : s.role==='mg' ? 'M' : s.role==='at' ? 'A' : s.role==='leader' ? 'L' : '●';
               const role = scout && ({sniper:'Sniper', spotter:'Spotter', rifle:'Rifle'}[s.role]);
               const condition = !s.alive ? 'KIA' : s.embarking ? 'Boarding' : primary.aid?.patient===s.index ? 'Receiving first aid' :
-                primary.aid?.helper===s.index ? 'Giving first aid' : s.dressed ? s.injured ? 'Dressed, still wounded' : 'Treated' :
-                s.injured ? state.battlefieldVersion>=2 ? 'Wounded · Halt out of contact for 8 s with a fit squadmate nearby' : 'Injured' : 'Healthy';
-              return `<span class="soldier-pip ${cls}" title="${role || s.role || 'Rifleman'}: ${condition}">${ch}</span>${role ? `<small>${role}</small>` : ''}`;
+                (s.medic && treating || primary.aid?.helper===s.index && !primary.aid.helperUnitId) ? 'Giving first aid' : s.dressed ? s.injured ? 'Dressed, still wounded' : 'Treated' :
+                s.injured ? state.battlefieldVersion>=3 ? 'Wounded · Stop out of contact near a medic or fit squadmate' : state.battlefieldVersion>=2 ? 'Wounded · Halt out of contact for 8 s with a fit squadmate nearby' : 'Injured' : 'Healthy';
+              return `<span class="soldier-pip ${cls}" title="${MEDICS[s.medic]?.label || role || s.role || 'Rifleman'}: ${condition}">${ch}</span>${role ? `<small>${role}</small>` : ''}`;
             })
             .join('')}
         </div>
+        ${spec && primary.faction===playerFaction ? `<div class="crew-hint" title="Automatic first aid out of contact · Allow extra time to reach the casualty · Worst wounds first"><b style="color:var(--signal-good)">✚ ${spec.label}</b> · ${medicStatus}</div>` : ''}
       `;
     }
 
