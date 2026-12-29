@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#11191b">
+  <title>Aircraft · Contact Front</title>
+  <link rel="icon" href="/src/game/wordmark.svg">
+  <link rel="stylesheet" href="/src/game/type.css">
+  <link rel="stylesheet" href="./viewer.css">
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <a href="/studio/" aria-label="Back to Studio"><img src="/src/game/wordmark.svg" alt="">‹ Studio</a>
+  <nav aria-label="Aircraft">
+    <button data-kind="strafe" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M15 13V4L16 1L17 4V13L31 14V17L19 18V23H21V19H24V24H18V27H22V30H10V27H14V24H8V19H11V23H13V18L1 17V14Z"/></svg>Strafe</button>
+    <button data-kind="jet" aria-pressed="false"><svg viewBox="0 0 32 32"><path d="M16 1L19 12L27 20V23L19 21L22 28V30L16 28L10 30V28L13 21L5 23V20L13 12Z"/></svg>Airstrike</button>
+  </nav>
+  <select id="side" aria-label="Aircraft paint"><option value="orelia">Orelia</option><option value="severia">Severia</option></select>
+</header>
+<main>
+  <canvas tabindex="0" aria-label="3D aircraft. Drag to orbit. Pinch or scroll to zoom."></canvas>
+  <section id="title">
+    <p id="number"></p>
+    <h1></h1>
+    <div id="loadout"></div>
+  </section>
+  <div id="status" hidden></div>
+  <aside id="fallback" hidden>3D preview unavailable. Check WebGL 2 support or reload this page.</aside>
+  <footer>
+    <section id="inspect">
+      <div class="group" aria-label="Camera presets" role="group">
+        <button data-view="iso">Reset</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="below">Belly</button>
+      </div>
+      <button class="gold" id="fly"><svg viewBox="0 0 24 24"><path d="M5 3L21 12L5 21Z"/></svg>Watch run</button>
+      <span id="hint">Drag to rotate · Scroll to zoom</span>
+    </section>
+    <section id="playback" hidden>
+      <label><span id="clock"></span><input type="range" min="0" step=".01" value="0" aria-label="Flight timeline"></label>
+      <div class="group">
+        <button id="play" class="gold">Pause</button>
+        <button id="restart">Restart</button>
+        <select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option></select>
+        <button id="wide" aria-pressed="false">Wide</button>
+        <button id="sound" aria-pressed="false">Sound off</button>
+        <button id="return">Inspect</button>
+      </div>
+    </section>
+  </footer>
+</main>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>

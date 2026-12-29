@@ -23,6 +23,10 @@ Run npm run check:solo and try the preview at phone width. From /studio/ check /
 
 Radio & Audio also opens at /#audio. The player uses the original Ogg Opus files with AAC copies for browsers without Ogg Opus support. To add a voice clip, include the .ogg and matching .m4a in assets/audio/radio and update manifest.json. Check individual playback and the sequence on a touch device.
 
+## Aircraft
+
+Open [/aircraft/](https://contact-front-solo.tkh.workers.dev/aircraft/) to inspect either aircraft. Add `?flight=jet&demo=1` for a running airstrike or `?flight=strafe&side=severia&demo=1` for a paired gun run. The viewer shares the flight scene and sound modules with the game. The background is an orthographic capture of Siversk. Dust illustrates the nominal impact line without running combat. Run `node scripts/qa/flight.cjs http://127.0.0.1:8787` against the site preview.
+
 ## Deploy
 
 Thermite owns the release plan. Its command plugin runs the pinned Wrangler dependency for the upload. The [reference Thermite configuration](https://github.com/anomalyco/blood/blob/dev/site/thermite.js) uses the Cloudflare plugin directly. That plugin at d4fdb23 exceeded its execution slice processing our 92 MiB distribution. Wrangler also applies the game's _headers rules for cache lifetimes and content types. Do not deploy the standalone solo configuration to production, as that would remove the Blood homepage and Worker.

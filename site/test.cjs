@@ -121,3 +121,12 @@ test('every model and battlefield view has a deployed WebP preview', () => {
     assert.ok(cards.some(item => id === item.id), id);
   }
 });
+
+test('standalone aircraft studies share no battle shell or map loader', () => {
+  const page=asset('aircraft/index.html').toString();
+  assert.match(asset('studio/index.html').toString(), /href="\/aircraft\/"/);
+  assert.match(page,/href="\/studio\/"/);
+  assert.doesNotMatch(page,/node_modules|runtime\/|game-entry/);
+  for(const file of ['viewer.js','viewer.css','cover.webp','field.webp']) assert.ok(asset('aircraft/'+file).length);
+  assert.doesNotMatch(asset('aircraft/viewer.js').toString(), /__ironCrossingGame|contact-front-replay|\.glb\b|bldg_house_sw_farm/);
+});

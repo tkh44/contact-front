@@ -55,13 +55,13 @@ priv fn studio(css: str) -> web.Document {
                     v.strong { v => v.text("Browse models →") }
                 }
             }
+            v.a("/aircraft/") { v =>
+                v.img("/aircraft/cover.webp", "") { v => v.attr("decoding", "async") }
+                v.span { v => v.text("Aircraft & flyovers") }
+            }
             v.a("/studio3d/?model=scout") { v =>
                 v.img("/assets/model-previews/scout-cover.webp", "") { v => v.attr("decoding", "async") }
                 v.span { v => v.text("Scout sniper patrol") }
-            }
-            v.a("/studio3d/?model=gristmill") { v =>
-                v.img("/assets/model-previews/gristmill-cover.webp", "") { v => v.attr("decoding", "async") }
-                v.span { v => v.text("West Prong mill") }
             }
         }
         v.h2 { v => v.text("Battlefields") }
@@ -77,6 +77,7 @@ priv fn studio(css: str) -> web.Document {
         v.h2 { v => v.text("Map room") }
         v.nav { v =>
             v.aria_label("Map studies")
+            section_link(mut v, Section {title:"West Prong mill", blurb:"Inspect the waterwheel and timberwork at Laurel Gate.", href:"/studio3d/?model=gristmill", image:"/assets/model-previews/gristmill-cover.webp"})
             section_link(mut v, Section {title:"Regional atlas", blurb:"Four battlefield concepts, two plans through first contact.", href:"/map-room/", image:"/studio/images/regional-atlas.jpg"})
             section_link(mut v, Section {title:"Original studies", blurb:"Four ways to change the battle: routes, opening moves and terrain.", href:"/map-room/first-look", image:"/studio/images/map-room.jpg"})
             section_link(mut v, Section {title:"Terrain sight", blurb:"Clear sight lines, ridges and woods from twenty objectives.", href:"/guide/terrain/", image:"/guide/terrain/siversk-0.png"})

@@ -42,7 +42,7 @@ blood build front_worker.root -o dist/worker/server.wasm --emit cdylib --target 
 blood build front_site.main -o target/site-build
 cp .blood-web/js/blood-worker.min.js dist/worker/blood-worker.js
 cp "$site/worker-entry.js" dist/worker/index.js
-# Only the game uses esbuild. Keep game assets rooted at the existing origin.
+# Keep game assets rooted at the existing origin.
 npm --prefix "$game" run build:solo
 for path in assets runtime src THREE-LICENSE.txt map-room campaign-endings _headers; do
   if [[ -e "$game/dist-solo/$path" ]]; then cp -r "$game/dist-solo/$path" dist/assets/; fi
@@ -57,6 +57,13 @@ for section in overview studio3d gallery textures maps engine audio; do
   mkdir -p "dist/assets/$section"
   sed "s/<body class=/<body data-initial-tab=\"$section\" class=/" dist/assets/play/index.html >"dist/assets/$section/index.html"
 done
+# Bundle only Three and the shared flight modules. The inspection route
+# has no dependency on the game entry point, its save store or map data.
+mkdir -p dist/assets/aircraft
+cp "$game"/aircraft/{viewer.css,cover.webp,field.webp} dist/assets/aircraft/
+"$game/node_modules/.bin/esbuild" "$game/aircraft/viewer.js" --bundle --format=esm --minify \
+  --outfile=dist/assets/aircraft/viewer.js
+sed '/<script type="importmap">/d' "$game/aircraft/index.html" >dist/assets/aircraft/index.html
 mkdir -p dist/assets/studio/{clips,images}
 cp "$game"/docs/images/{map-room,regional-atlas}.jpg dist/assets/studio/images/
 cp "$game"/docs/images/campaign-endings.webp dist/assets/studio/images/

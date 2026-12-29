@@ -769,6 +769,7 @@ function initStudioTabMarkup() {
             <h2 id="studio-hud-asset"></h2>
           </div>
           <div class="studio-nav">
+            ${hostedSite ? '<a href="/aircraft/">Aircraft ↗</a>' : ''}
             <button type="button" id="studio-copy" aria-label="Copy model link" title="Copy model link" ${location.protocol === 'file:' ? 'hidden' : ''}>
               ${icon('M10 14l4-4M10 8l3-3a4.25 4.25 0 016 6l-3 3M14 16l-3 3a4.25 4.25 0 01-6-6l3-3')}<span>Copy link</span>
             </button>
