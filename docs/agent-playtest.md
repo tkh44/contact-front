@@ -52,6 +52,35 @@ Check the selected squad's order after resuming. Compare a later screenshot for 
 | `wait 400`, `expect 1 planned` | Allow time to pass or wait up to 6.5 seconds for visible text. |
 | `errors`, `quit` | Inspect diagnostic events or finish and close Chrome. |
 
+## Inspect maps with phone gestures
+
+```sh
+npm run playtest -- laurelgate --mode explore --phone
+```
+
+Chrome emulates touch at 390 × 844 with a device scale factor of two. Add `--size 844x390` for landscape. PNGs use CSS pixels, so their coordinates match commands exactly. Start with `shot` and inspect it before picking a location. At the default phone size try the following sequence.
+
+```text
+shot
+pinch 195 422 40 100
+shot
+pinch 195 422 80 80 30
+pan 195 422 290 350
+shot
+tap 195 422
+expect Reset
+controls
+shot
+errors
+quit
+```
+
+- `tap X Y` touches a point. In Explore a tap reveals the map controls for five seconds. Use `controls` to find the center of a visible button and tap those coordinates.
+- `pan X Y X2 Y2` and `swipe X Y X2 Y2` drag one finger between points.
+- `pinch X Y R1 R2 [DEGREES]` moves two fingers centered on X and Y. Radii are distances in pixels from the center to **each** finger, starting horizontally. Increasing the radius zooms in. Decrease it to zoom out. Equal radii allow a pure twist. Positive angles turn the fingers clockwise, with a limit of 180° either way. Keep the full gesture on screen and use radii of at least six pixels.
+
+Run `node scripts/qa/phone.cjs` for five simultaneous Explore sessions on the deployed maps. Optionally append a local game URL ending in `/play/`. This smoke test also needs `@napi-rs/canvas` from the [Nightwatch setup](nightly.md). It saves six PNGs per session and compares scene movement, visible controls and the reset frame. It exercises Chromium touch input and cannot establish physical device performance or Safari compatibility.
+
 ## Reproduce a bug
 
 The first line prints a private temporary folder. Use `--out /tmp/my-new-folder` for an explicit new directory. It contains a command file, timed JSONL events, requested PNGs and any browser, WebGL or request errors. A failed command also attempts a screenshot. A piped run stops on command failure. Browser errors make the final exit status nonzero. In a terminal, a mistyped command lets you try again.
