@@ -166,6 +166,10 @@ At 15% primary ammunition, a unit opens its one reserve over eight seconds and a
 
 **Fifteen minutes.** The side behind on objective points loses tickets. A points lead wins at timeout. Compare three routes on **O**. The steel bridge is the shortest commitment to the center. Infantry can wade at the western ford, where Severia can also use an amphibious vehicle. The eastern pontoon takes armor toward Pine Ridge. Check the route preview before sending a mixed column across water.
 
+**Slow** beside a faction means its surviving force buys time for a counterattack. In new solo skirmishes, every 250 points of combat strength the trailing side has gained over its opponent since deployment slows its ticket loss by 20%, up to 60%. Only the current lead counts. A half-strength squad contributes half its purchase price. A surviving vehicle counts at full value. Supply trucks and off-map calls contribute nothing.
+
+Read the score from your side first. **OTF slow ~02:30** means Orelia has about two and a half minutes of tickets at the current rate. A rate in tickets per second appears instead when the clock would expire first. Hover for details. Equalize objective points to stop the drain. There are no ticket refunds for kills.
+
 During the first 90 seconds, **P** lets you preview an opening. Try **Western flank** and leave a gun watching the steel deck. On a second run, switch to **East pontoon** and compare how long it takes your infantry to catch the armor.
 
 ### [Broken Axle · Saint Anne](https://contact-front-solo.tkh.workers.dev/?map=axle)

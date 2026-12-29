@@ -17,6 +17,7 @@ import { createPanelRectCache } from './layoutCache.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { soloRules } from './soloRules.js';
 import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
@@ -1943,7 +1944,7 @@ export function initPlayableGame(rootEl) {
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
         {...operation.options,battlefieldVersion:4} : {
-        ...(mode === 'ai' ? {battlefieldVersion:4,movementVersion:2} : {}),
+        ...(mode === 'ai' ? soloRules(mapId) : {}),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
@@ -2717,11 +2718,22 @@ export function initPlayableGame(rootEl) {
       } else {
         const forecast = ticketForecast(state);
         const losing = forecast?.side === 'orelia' ? 'OTF' : 'SGA';
-        territory.textContent = trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
-          ? losing + ' out ~' + formatClock(forecast.seconds)
-          : state.done ? 'Final' : trend.flow);
-        territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
-          ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
+        if (state.siverskScoring === 2 && forecast) {
+          const {relief, rate, seconds} = forecast;
+          const eta = seconds <= remainingSec ? '~' + formatClock(seconds) : '−' + rate.toFixed(1) + '/s';
+          const flow = relief ? 'slow ' : seconds <= remainingSec ? 'out ' : '';
+          territory.textContent = trend.territory.replace(' pts','') + ' · ' + losing + ' ' + flow + eta;
+          territory.title = 'Your points first. ' + losing + ' loses ' + rate.toFixed(2) + ' tickets/s. ' +
+            (relief ? 'A surviving force advantage slows this drain by ' + relief + '%. ' : '') +
+            (seconds <= remainingSec ? 'At this rate tickets run out in ' + formatClock(seconds) + '. ' : 'The clock expires first. ') +
+            'Tie objective points to stop the drain. A lead at 15 minutes wins.';
+        } else {
+          territory.textContent = trend.territory + ' · ' + (forecast && forecast.seconds <= remainingSec
+            ? losing + ' out ~' + formatClock(forecast.seconds)
+            : state.done ? 'Final' : trend.flow);
+          territory.title = forecast ? (forecast.side === 'orelia' ? 'Orelia' : 'Severia') +
+            ' runs out of tickets in about ' + formatClock(forecast.seconds) + ' if control stays the same.' : 'Objective points';
+        }
       }
       territory.dataset.trend = Math.sign(trend.margin);
       scoreOreliaEl.title = `Orelia · ${oTickets} tickets · ${state.factions.orelia.score} objective points`;
