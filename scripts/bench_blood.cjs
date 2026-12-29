@@ -16,7 +16,8 @@ async function load(map, blood, {capture=false,wasm=kernel}={}) {
       export {mapId} from './scenario.js';
       export {INITIAL_VLS, getElevationAt} from './mapData.js';
       export {terrainObstruction, usingBlood${capture ? ',trace' : ''}} from './terrainSight.js';
-      export {createReplayRecorder, stepReplayPlayback, computeStateHash} from './simCore.js';
+      export {orchardStress, stressOrders, STRESS_TICKS} from './orchardStress.js';
+      export {createReplayRecorder, stepReplayPlayback, stepGameState, computeStateHash} from './simCore.js';
     `},
     banner: {js: `const self={location:{search:'?map=${map}'}};`},
     define: { __SIGHT_WASM__: JSON.stringify(blood ? wasm.toString('base64') : null) },
@@ -136,17 +137,41 @@ async function battleRays(map, previous) {
   return {map,finalHash,ticks:end,rays:rays.length,blocked,rayMs};
 }
 
+// node scripts/bench_blood.cjs --stress [previous.wasm]
+// This is the simulation portion of /play/?map=orchard&stress=1. Terrain
+// rays alone do not exercise the building candidate mask or narrow phase.
+async function stress(previous) {
+  const map = 'orchard';
+  const sims = {js:await load(map,false), blood:await load(map,true)};
+  if (previous) sims.previous = await load(map,true,{wasm:previous});
+  const run = key => {
+    const sim = sims[key], state = sim.orchardStress();
+    const checkpoints = [];
+    for (let i=1; i<=sim.STRESS_TICKS; i++) {
+      sim.stepGameState(state,sim.stressOrders(state));
+      if (i % 300 === 0) checkpoints.push(sim.computeStateHash(state));
+    }
+    assert.equal(state.tick,sim.STRESS_TICKS);
+    return checkpoints;
+  };
+  const checkpoints = run('js');
+  const battleMs = compare(run, (_,hashes)=>assert.deepEqual(hashes,checkpoints),Object.keys(sims));
+  return {map,checkpoints,ticks:sims.js.STRESS_TICKS,battleMs};
+}
+
 (async () => {
   const trace = process.argv[2] === '--rays';
-  const previous = trace && process.argv[3] ? fs.readFileSync(process.argv[3]) : null;
+  const battle = process.argv[2] === '--stress';
+  const previous = (trace || battle) && process.argv[3] ? fs.readFileSync(process.argv[3]) : null;
   const results = [];
-  for (const map of ['orchard','axle','siversk','laurelgate']) {
+  if (battle) results.push(await stress(previous));
+  else for (const map of ['orchard','axle','siversk','laurelgate']) {
     results.push(trace ? await battleRays(map,previous) : await measure(map));
     console.error(map, 'verified');
   }
   console.log(JSON.stringify({
     revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
     node:process.version, cpu:os.cpus()[0].model, platform:os.platform(), arch:os.arch(),
-    kernelBytes:kernel.length, ...(trace ? {previousBytes:previous?.length} : {rays:240*160,ticks}), seed, warmup, pairs, results
+    kernelBytes:kernel.length, ...(trace || battle ? {previousBytes:previous?.length} : {rays:240*160,ticks}), seed, warmup, pairs, results
   },null,2));
 })().catch(e => { console.error(e.message, e.stack?.split('\n').slice(1,3).join('\n').slice(0,250)); process.exitCode=1; });
