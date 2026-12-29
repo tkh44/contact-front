@@ -305,7 +305,8 @@ function initOverviewTab() {
         <p id="field-note" aria-live="polite">${FIELD_VIEWS[0].notes}</p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="field-build">${isAxle ? 'Back to escort' : 'Build a platoon'}</button>
-          <button type="button" class="btn" data-jump-tab="maps">Tactical map</button>
+          ${hostedSite ? `<a class="btn" href="/maps/?map=${mapId}">Tactical map</a>` :
+            '<button type="button" class="btn" data-jump-tab="maps">Tactical map</button>'}
         </div>
       </div>
       <figure class="field-plate">
@@ -321,17 +322,26 @@ function initOverviewTab() {
       </figure>
     </section>
 
-    <section class="field-keys" aria-label="Command reference">
-      ${GAME_CONCEPT.pillars.map(p => `
-        <article>
-          <h2>${p.code}</h2>
-          <p class="muted">${p.summary}</p>
-          <dl>${p.specs.map(spec => {
-            const [key, action] = spec.split(' · ');
-            return `<div><dt><kbd>${key}</kbd></dt><dd>${action}</dd></div>`;
-          }).join('')}</dl>
-        </article>`).join('')}
+    <section class="field-keys" aria-label="First orders">
+      <article><h2>Scout ahead</h2><p>Click a squad to select it. Send scouts ahead to check the next road before you move your armor.</p></article>
+      <article><h2>Move under cover</h2><p>Right-click to move. Use houses and trees for cover, then lay smoke before crossing open ground.</p></article>
+      <article><h2>Pause and plan</h2><p>Press Space to pause a solo battle and give orders. Open Menu to save your progress or leave the field.</p></article>
     </section>
+
+    <details class="field-reference">
+      <summary>Keyboard and mouse reference</summary>
+      <section class="field-keys" aria-label="Command reference">
+        ${GAME_CONCEPT.pillars.map(p => `
+          <article>
+            <h2>${p.code}</h2>
+            <p class="muted">${p.summary}</p>
+            <dl>${p.specs.map(spec => {
+              const [key, action] = spec.split(' · ');
+              return `<div><dt><kbd>${key}</kbd></dt><dd>${action}</dd></div>`;
+            }).join('')}</dl>
+          </article>`).join('')}
+      </section>
+    </details>
 
     <section id="faction-dossiers-section" tabindex="-1" aria-label="Force builder"></section>
     <section id="morale-widget" class="panel-card is-primary" aria-label="Morale exercise"></section>
@@ -1267,7 +1277,7 @@ function initTexturesTab() {
 // ============================================================================
 function initMapsTab() {
   const root = document.getElementById('panel-maps');
-  initMapPlanner(root);
+  initMapPlanner(root, hostedSite);
 }
 
 // ============================================================================
