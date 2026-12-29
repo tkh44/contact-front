@@ -48,14 +48,14 @@ test('Studio links every original section to a working game entry point', () => 
   for (const page of [home, asset('guide/terrain/index.html'), asset('map-room/index.html'), asset('map-room/first-look.html')]) {
     assert.ok(page.includes('href="/studio/"'));
   }
-  assert.doesNotMatch(studio, /<script/);
+  assert.doesNotMatch(studio, /src=".*?runtime\//);
   const play = asset('play/index.html').toString();
   for (const id of ['overview', 'studio3d', 'gallery', 'textures', 'maps', 'engine', 'audio']) {
     assert.ok(studio.includes('href="/' + id + '/"'), id);
     const shell = asset(id + '/index.html').toString();
     assert.ok(shell.includes('data-initial-tab="' + id + '"'), id);
     assert.ok(shell.includes('data-panel="' + id + '"'), id);
-    assert.equal(shell.replace(' data-initial-tab="' + id + '"', ''), play);
+    assert.ok(shell.includes(play.match(/runtime\/app-[\w-]+\.js/)[0]));
   }
 });
 
@@ -87,7 +87,7 @@ test('legacy audio bookmarks open the player and every clip has a mobile fallbac
       window: { addEventListener() {} },
       document: { querySelector() { return null; } }
     });
-    assert.equal(target, hash === '#orchard' ? undefined : '/play/' + hash);
+    assert.equal(target, hash === '#orchard' ? undefined : '/' + hash.slice(1) + '/');
   }
   const { samples } = JSON.parse(asset('assets/audio/radio/manifest.json'));
   assert.ok(samples.length >= 10);

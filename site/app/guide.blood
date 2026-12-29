@@ -112,17 +112,10 @@ priv fn heading(mut v: web.View<Msg>, m: Mission, s: State) {
             icon(mut v, "0 0 30 30", "2", "M3 12V3h9m6 0h9v9m0 6v9h-9m-6 0H3v-9M8 15l7-5 7 5M8 21l7-5 7 5")
             v.span { v => v.text("Real-time tactics") }
         }
-        v.a("/studio/") { v =>
-            v.id("studio")
+        v.a("/maps/?map=${m.slug}") { v =>
+            v.id("chart")
             v.class("utility")
-            icon(mut v, "0 0 24 24", "1.7", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")
-            v.text("Studio")
-        }
-        v.a("/blog/") { v =>
-            v.id("blog")
-            v.class("utility")
-            v.aria_label("Development Blog")
-            v.text("Blog")
+            v.text("Tactical map")
         }
         v.a("/guide/terrain/?map=${m.slug}") { v =>
             v.id("terrain")
@@ -229,14 +222,13 @@ priv fn manual(mut v: web.View<Msg>, m: Mission) {
             order(mut v, "Space", "Pause or resume solo play")
             order(mut v, "Click", "Select a squad")
             order(mut v, "Right-click", "Move or enter a building")
-            order(mut v, "Q + click", "Advance and engage")
-            order(mut v, "O", "Toggle the command map")
+            order(mut v, "Menu", "Save or leave the battle")
         }
         v.nav { v =>
             v.class("brief-links")
             v.aria_label("Mission resources")
-            v.a("/overview/?map=${m.slug}") { v => v.text("Full field manual →") }
-            v.a("/gallery/?field=${m.slug}") { v => v.text("Field gallery →") }
+            v.a("/overview/?map=${m.slug}") { v => v.text("Field manual") }
+            v.a("/gallery/?field=${m.slug}") { v => v.text("Gallery") }
         }
         v.a("/play/?map=${m.slug}") { v =>
             v.id("launch")
@@ -260,10 +252,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
             v.attr("aria-labelledby", "title")
             v.h1 { v =>
                 v.id("title")
-                v.img("/src/game/wordmark.svg", "Contact Front") { v =>
-                    v.attr("width", "356")
-                    v.attr("height", "143")
-                }
+                v.text(m.title)
             }
             v.p { v =>
                 v.id("summary")
@@ -286,11 +275,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                 v.class("explore-row")
                 v.a("/play/?map=${m.slug}&explore=1") { v =>
                     v.id("explore")
-                    v.text("Explore map ↗")
-                }
-                v.small { v =>
-                    v.class("mouse-guide")
-                    v.text("Mouse & keyboard · Esc to return")
+                    v.text("Explore map")
                 }
                 v.small { v =>
                     v.class("touch-guide")

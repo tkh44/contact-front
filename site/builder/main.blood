@@ -31,8 +31,8 @@ priv fn terrain(atlas: str, css: str, location: str) -> web.Document {
     let v = web.View.new<web.NoMsg>()
     v.main_el { v =>
         v.header { v =>
-            v.a("/studio/") { v => v.el("b") { v => v.text("← Studio") } }
-            v.a("/guide/") { v => v.text("Back to guide") }
+            v.a("/guide/") { v => v.text("Mission selection") }
+            v.a("/maps/") { v => v.text("Tactical map") }
         }
         v.h1 { v => v.text("Terrain sight") }
         v.p { v => v.text("Pick an objective. Gold shows clear lines from its center. Gray marks a blocking ridge and teal marks woods.") }
@@ -104,6 +104,11 @@ priv fn build_site() -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys
     site.add_page("/blog/using-blood/", using_blood(blog_css, timings))
     site.add_page("/404.html", missing())
     site.add_raw("robots.txt", "User-agent: *\nDisallow: /\n")
+    site.add_raw("play.nav", navigation("Play"))
+    site.add_raw("studio.nav", navigation("Studio"))
+    site.add_raw("manual.nav", navigation("Field manual"))
+    site.add_raw("blog.nav", navigation("Dev blog"))
+    site.add_raw("home.nav", navigation(""))
     let report = site.build()?
     std.sys.Stdio.write_out(report.format_table())?
     true

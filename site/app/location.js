@@ -2,7 +2,7 @@
 // hydration, so forward the initial fragment once when the island is ready.
 function forwardGameTab() {
   if (location.pathname === "/" && /^#(play|overview|studio3d|gallery|textures|maps|engine|audio)$/.test(location.hash)) {
-    location.replace("/play/" + location.hash);
+    location.replace("/" + location.hash.slice(1) + "/");
   }
 }
 forwardGameTab();
@@ -19,3 +19,5 @@ if (island && location.hash) {
     observer.observe(island, { attributeFilter: ['data-bw-hydrated'] });
   }
 }
+
+window.addEventListener('hashchange', () => document.querySelector('#signal-index:popover-open')?.hidePopover());

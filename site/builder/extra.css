@@ -47,3 +47,34 @@ dialog form { position:sticky; inset-block-start:0; background:var(--coal); z-in
   #explore { display:flex; min-block-size:48px; align-items:center; gap:.5rem }
   .explore-row { gap:.25rem .75rem }
 }
+
+/* Blue Hour mission strip inside the Signal Corps masthead. */
+:root { --coal:#07141b; --ink:#07141bdb; --text:#f4f1e8; --gold:#f1c458 }
+main { min-block-size:calc(100svh - 4.85rem); padding-block:1rem 1.6rem }
+#chart { margin-inline-start:auto; color:var(--gold) }
+#title { font:700 clamp(4rem,7.9vw,8.75rem)/.91 var(--display); text-transform:uppercase; letter-spacing:-.02em }
+.intro { padding-block:clamp(1.4rem,5svh,4rem) }
+#explore { display:inline-flex; align-items:center; min-height:44px; border-bottom:1px solid currentColor }
+#missions { counter-reset:mission }
+#missions a { counter-increment:mission }
+#missions a::after {
+  content:counter(mission,decimal-leading-zero);
+  position:absolute;
+  inset:.6rem auto auto .7rem;
+  font:500 .8rem/1 var(--mono);
+  color:var(--text);
+  background:#06141bc9;
+  padding:.3rem .4rem;
+  clip-path:none;
+  aspect-ratio:auto;
+  inline-size:auto;
+}
+#missions a[aria-current]::after {background:var(--gold);color:var(--coal)}
+@media(max-width:49rem) {
+  main {min-block-size:calc(100svh - 6rem)}
+  #chart {margin:0}
+  header .category {display:none}
+  .intro {padding-block:clamp(8rem,20svh,14rem) 1.2rem}
+  #title {font-size:clamp(2.65rem,11.6vw,5rem)}
+  #missions a::after {inset:.35rem auto auto .35rem;font-size:.65rem}
+}

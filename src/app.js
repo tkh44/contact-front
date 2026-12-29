@@ -82,22 +82,19 @@ const openLightbox = createPhotoViewer(document.getElementById('lightbox'));
 // --- Tab Navigation ---
 const tabButtons = Array.from(document.querySelectorAll('.nav-tab[data-tab]'));
 const tabPanels = Array.from(document.querySelectorAll('.tab-panel[data-panel]'));
-const topbarEl = document.querySelector('.topbar');
-// The offline game has no Studio directory or website homepage.
 const hostedSite = !!document.querySelector('base[href="/"]');
-if (hostedSite) {
-  const studio = document.createElement('a');
-  studio.className = 'studio-link';
-  studio.href = '/studio/';
-  studio.textContent = 'Studio ↗';
-  const home = document.createElement('a');
-  home.href = '/';
-  home.setAttribute('aria-label', 'Contact Front home');
-  const brand = topbarEl.querySelector('.brand');
-  home.append(brand.querySelector('img'));
-  brand.append(home);
-  brand.after(studio);
+const topbarEl = document.querySelector('.signal') || document.querySelector('.topbar');
+function syncMissionLinks(mission) {
+  if (!hostedSite) return;
+  for (const link of topbarEl.querySelectorAll('a')) {
+    if (link.pathname === '/guide/' && !link.hash) link.hash = mission;
+    if (['/maps/', '/overview/', '/guide/terrain/'].includes(link.pathname) ||
+        (link.pathname === '/play/' && !link.search)) {
+      link.search = '?map=' + mission;
+    }
+  }
 }
+syncMissionLinks(mapId);
 
 function syncTopbarHeightVar() {
   if (!topbarEl) return;
@@ -174,7 +171,11 @@ function switchTab(tabId, { updateHash = true } = {}) {
   if (updateHash && window.location.protocol !== 'file:' && window.location.hash !== `#${tabId}`) {
     // Fragment-only URLs resolve against <base href="/"> on the hosted site.
     const destination = new URL(window.location.href);
-    destination.hash = tabId;
+    if (hostedSite) {
+      destination.pathname = '/' + tabId + '/';
+      destination.search = '?map=' + mapId;
+      destination.hash = '';
+    } else destination.hash = tabId;
     history.pushState(null, '', destination.href);
   }
 
@@ -268,6 +269,10 @@ tabButtons.forEach((btn) => {
 document.addEventListener('click', (e) => {
   const jumpBtn = e.target.closest('[data-jump-tab]');
   if (jumpBtn) {
+    if (hostedSite && tabPanels.some(p => p.dataset.panel === jumpBtn.dataset.jumpTab)) {
+      location.assign('/' + jumpBtn.dataset.jumpTab + '/?map=' + mapId);
+      return;
+    }
     switchTab(jumpBtn.dataset.jumpTab);
     if (activeTab !== 'play') document.getElementById(`tab-${activeTab}`)?.focus();
   }
@@ -769,7 +774,7 @@ function initStudioTabMarkup() {
             <h2 id="studio-hud-asset"></h2>
           </div>
           <div class="studio-nav">
-            ${hostedSite ? '<a href="/aircraft/">Aircraft ↗</a>' : ''}
+            ${hostedSite ? '<a href="/aircraft/">Aircraft</a>' : ''}
             <button type="button" id="studio-copy" aria-label="Copy model link" title="Copy model link" ${location.protocol === 'file:' ? 'hidden' : ''}>
               ${icon('M10 14l4-4M10 8l3-3a4.25 4.25 0 016 6l-3 3M14 16l-3 3a4.25 4.25 0 01-6-6l3-3')}<span>Copy link</span>
             </button>
@@ -1427,8 +1432,16 @@ const tabInitializers = new Map([
 ]);
 
 function openLocation() {
-  const tab = window.location.hash.slice(1) || document.body.dataset.initialTab;
+  const hash = location.hash.slice(1);
+  const tab = hostedSite ? location.pathname.split('/')[1] : hash || document.body.dataset.initialTab;
+  if (hostedSite && hash !== tab && tabPanels.some(p => p.dataset.panel === hash)) {
+    location.replace('/' + hash + '/' + location.search);
+    return;
+  }
   switchTab(tabPanels.some(p => p.dataset.panel === tab) ? tab : 'play', { updateHash: false });
 }
 openLocation();
 window.addEventListener('hashchange', openLocation);
+if (hostedSite) window.addEventListener('popstate', () => {
+  if (location.pathname !== '/' + activeTab + '/') openLocation();
+});

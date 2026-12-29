@@ -72,6 +72,12 @@ export function initFieldGallery(root, art, enlarge, hosted) {
   const album = root.querySelector('.photo-album');
   function render(key) {
     buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.collection === key)));
+    if (hosted && maps.some(([id]) => id === key)) {
+      document.querySelectorAll('.signal a[href^="/guide/#"]').forEach(link => {
+        if (link.closest('.signal-row')) link.hash = key;
+      });
+      for (const link of document.querySelectorAll('.signal a[href^="/maps/"]')) link.search = '?map=' + key;
+    }
     const concept = key === 'art';
     const photos = concept ? art : FIELD_PHOTOS.filter(photo => key === 'all' || key === photo.mapId);
     function group([map, name, id, model]) {
@@ -84,7 +90,10 @@ export function initFieldGallery(root, art, enlarge, hosted) {
         <section class="photo-set">
           <header>
             <h3>${name}</h3>
-            ${concept ? '<span>Early art studies</span>' : `<a href="${modelHref}">${model} in 3D ↗</a>`}
+            ${concept ? '<span>Early art studies</span>' : `<div class="field-actions">
+              ${hosted ? `<a href="/maps/?map=${map}">Tactical map</a><a href="/play/?map=${map}">Play this map</a>` : ''}
+              <a href="${modelHref}">${model} in 3D</a>
+            </div>`}
           </header>
           <div class="gallery-grid">
             ${rows.map(photo => `
