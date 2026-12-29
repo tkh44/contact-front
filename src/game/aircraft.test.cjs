@@ -75,3 +75,27 @@ test('ordinary shelling stays on the ground and concurrent passes clean up on se
   syncAircraft(r,{tick:0});
   assert.equal(r.unitsGroup.children.length,0);
 });
+
+test('both aircraft respect the close camera span cap and bank onto a curved exit path',async()=>{
+  const {PerspectiveCamera}=await import('three');
+  for(const flight of ['jet','strafe']) {
+    const r=await rig();
+    const cam=r.activeCamera=new PerspectiveCamera(32,16/9,1.5,1100);
+    cam.position.set(4,68,15);
+    cam.lookAt(4,0,15);
+    cam.updateMatrixWorld();
+    const {plane,root}=frame(r,flight,flight==='jet'?-3:34);
+    root.updateMatrixWorld();
+    const p=plane.geometry.attributes.position;
+    const point=plane.position.clone();
+    let low=Infinity,high=-Infinity;
+    for (let i=0;i<p.count;i++) {
+      point.fromBufferAttribute(p,i).applyMatrix4(plane.matrixWorld).project(cam);
+      low=Math.min(low,point.x);
+      high=Math.max(high,point.x);
+    }
+    assert.ok(high-low<.39 && high-low>.11);
+    frame(r,flight,62);
+    assert.ok(plane.position.x < -2 && plane.rotation.y<0 && plane.rotation.z>.4);
+  }
+});

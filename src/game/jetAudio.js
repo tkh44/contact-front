@@ -1,3 +1,4 @@
+import { flightPath } from './flightPath.js';
 import { SIM_TICK_RATE } from './simCore.js';
 import { GUN_PASS } from './airSupport.js';
 
@@ -130,13 +131,14 @@ export function syncJets(audio, strikes, tick) {
 
     // Match aircraft.js centreline. Project speed onto the listener's radial
     // axis, softening the pitch shift near the closest point of approach.
-    const speed = guns ? 72 : 130;
-    const along = speed * (t + (guns ? -1.35 : .1));
-    const x = strike.x + along * strike.dx, z = strike.z + along * strike.dz;
+    const path = flightPath(guns,t);
+    const x = strike.x + path.z*strike.dx - path.x*strike.dz;
+    const z = strike.z + path.z*strike.dz + path.x*strike.dx;
     const {pan, dist, volume} = audio._space({x, z}, 640);
     if (volume < .003) continue;
-    const radial = ((x-audio.listenerX)*strike.dx + (z-audio.listenerZ)*strike.dz)
-      * speed / Math.hypot(39, dist);
+    const vx=path.speed*strike.dx-path.vx*strike.dz;
+    const vz=path.speed*strike.dz+path.vx*strike.dx;
+    const radial = ((x-audio.listenerX)*vx + (z-audio.listenerZ)*vz) / Math.hypot(39, dist);
     const pitch = (guns ? .83 : 1.04) / (1 + radial / 470);
     const fade = Math.min(1, (t+3)*2, (2.5-t)*2);
     const headroom = 1 / (1 + .045 * Math.max(0, audio._active.size-5));

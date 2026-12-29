@@ -15,7 +15,7 @@ if (!process.argv[2]) {
   const {createGameState,computeStateHash,createReplayRecorder,stepReplayPlayback,
     stepGameState,PRESET_LOADOUTS}=require(game+'simCore.js');
   for (const seed of [2026,2027]) {
-    const battlefieldVersion=Number(process.env.FIELD_VERSION||3);
+    const battlefieldVersion=Number(process.env.FIELD_VERSION||4);
     const options={battlefieldVersion,seed,mapId,movementVersion:2,playerFaction:'orelia',
       autoStartBattle:true,oreliaLoadout:PRESET_LOADOUTS.orelia,severiaLoadout:PRESET_LOADOUTS.severia};
     const state=createGameState(options), recorder=createReplayRecorder(options);
