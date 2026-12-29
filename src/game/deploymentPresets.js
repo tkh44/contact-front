@@ -1,4 +1,5 @@
-import { SETUP_ZONES, getSpeedMultiplierAt, isInSetupZone, isWaterAt } from './mapData.js';
+import { deploymentAssignment, isDeploymentPlan } from './deploymentPlans.js';
+import { SETUP_ZONES, setupZoneFor, getTerrainTypeAt, getSpeedMultiplierAt, isInSetupZone, isWaterAt } from './mapData.js';
 import { isInsideBuilding } from './buildingFootprint.js';
 import { canEnter, GARRISON_CAPACITY } from './garrison.js';
 import { defaultWindowYaw } from './objectiveDefense.js';
@@ -50,7 +51,79 @@ function openSlot(state, unit, taken, anchor, yaw, seekCover) {
   return best;
 }
 
+// Each anchor is a short file in the local direction of advance. Solve
+// the restricted spaces first and retain roster order in the output.
+const posts={
+  recon:['road',0,14], armor:['road',0,0], carrier:['road',0,-14],
+  scout:['lead',-12,6], rifle:['lead',0,0], assault:['lead',17,-4],
+  engineer:['road',-13,-2], officer:['hq',0,0], mortar:['hq',-14,-35],
+  mg:['lead',-14,-16], gun:['lead',24,-16], at:['lead',15,-24]
+};
+const roads=new Set(['asphalt','cobblestone','mud_road']);
+
+function planPoint(state,u,origin,taken,zone) {
+  // Prefer actual road surfaces for vehicles. Foot teams get the road
+  // shoulder and nearby woods, without spending setup time on a long walk.
+  const vehicle=u.isVehicle;
+  const chapter=state.campaign?.chapter;
+  const margin=vehicle ? 5 : 6;
+  const ax=Math.round(Math.max(zone.minX+margin,Math.min(zone.maxX-margin,origin.x)));
+  const az=Math.round(Math.max(zone.minZ+margin,Math.min(zone.maxZ-margin,origin.z)));
+  const limit=Math.max(zone.maxX-zone.minX,zone.maxZ-zone.minZ);
+  let best,score=Infinity;
+  for(let r=0;r<=limit && r<=score;r+=4) {
+    for(let dx=-r;dx<=r;dx+=4) for(let dz=-r;dz<=r;dz+=Math.abs(dx)===r ? 4 : 2*r) {
+      const x=ax+dx,z=az+dz;
+      if(x<zone.minX+margin || x>zone.maxX-margin || z<zone.minZ+margin || z>zone.maxZ-margin) continue;
+      // Keep the lane directly ahead of all three Axle trucks clear.
+      if(isAxle && u.faction==='orelia' && Math.abs(x-(240-z)*10/85)<6) continue;
+      if(taken.some(p=>Math.hypot(x-p.x,z-p.z)<(p.isConvoy?16:vehicle||p.isVehicle?12:14))) continue;
+      if(!isInSetupZone(u.faction,x,z,chapter) || isWaterAt(x,z) || getSpeedMultiplierAt(x,z,u)<=0) continue;
+      const terrain=getTerrainTypeAt(x,z);
+      if(terrain==='cliff') continue;
+      const road=roads.has(terrain);
+      const cost=Math.hypot(dx,dz)+(vehicle ? road?0:55 : road ? 10 : terrain==='forest' ? 0:4);
+      if(cost>=score) continue;
+      if(state.props.some(p=>Math.hypot(x-p.x,z-p.z)<p.radius+(vehicle?3.5:2.2))) continue;
+      if(state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
+          isInsideBuilding(b,x,z,vehicle?4.6:3.6))) continue;
+      best={x,z};
+      score=cost;
+    }
+  }
+  return best;
+}
+
+function authoredLayout(state,faction,presetId) {
+  const chapter=state.campaign?.chapter;
+  const zone=setupZoneFor(faction,chapter);
+  if(!zone) return {presetId,placements:[]};
+  const forward=(faction==='orelia' && chapter!==4) ? 1 : -1;
+  const fx=isLaurelGate ? forward : 0, fz=isLaurelGate ? 0 : -forward;
+  const active=state.units.filter(u=>u.alive && u.faction===faction && !u.carrierId);
+  const fixed=u=>u.isConvoy || u.immobilized || u.boardTargetId || u.pickupTeamId;
+  const taken=active.filter(fixed);
+  const slots=active.filter(u=>!fixed(u)).map(u=>({
+    u,assignment:deploymentAssignment(u,presetId,chapter,state)
+  }));
+  const planned=new Map();
+  for(const {u,assignment:a} of slots.sort((a,b)=>Number(b.u.isVehicle)-Number(a.u.isVehicle))) {
+    const [post,right,ahead]=posts[a.roleKey];
+    const [x,z]=a.route[post];
+    const p=planPoint(state,u,{x:x+fx*ahead-fz*right,z:z+fz*ahead+fx*right},taken,zone);
+    if(!p) continue;
+    const objective=state.vls.find(v=>v.id===a.objectiveId);
+    const dx=objective.x-p.x,dz=objective.z-p.z;
+    const facingYaw=dx*fx+dz*fz>0 ? Math.atan2(dx,dz) : Math.atan2(fx,fz);
+    taken.push({...p,isVehicle:u.isVehicle});
+    planned.set(u.id,{unitId:u.id,...p,facingYaw,garrisonBuildingId:null,holdFire:false,
+      pose:u.modelKey==='atgm'?'atgm':'standing'});
+  }
+  return {presetId,placements:active.map(u=>planned.get(u.id)).filter(Boolean)};
+}
+
 export function computeDeployPresetLayout(state, faction, presetId) {
+  if(isDeploymentPlan(presetId)) return authoredLayout(state,faction,presetId);
   const zone = SETUP_ZONES[faction];
   const placements = [];
   if (!zone || !DEPLOY_PRESET_IDS.includes(presetId)) return { presetId, placements };
