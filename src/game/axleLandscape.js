@@ -1,3 +1,4 @@
+import { addWorkshop } from './neighborhoods.js';
 import * as THREE from 'three';
 import { projectedDriver } from './convoyPanel.js';
 import { westRoute, eastRoute, buildings, props } from './axleData.js';
@@ -229,6 +230,7 @@ export function addAxleLandscape(group) {
   root.name='St. Anne parish';
   group.add(root);
   root.add(flowers);
+  addWorkshop(root,'freight',ground);
   addSunflowers(flowers,rand);
   burntOrchards(root,rand);
   const time=addFires(root);

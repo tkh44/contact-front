@@ -1,3 +1,4 @@
+import { addWorkshop } from './neighborhoods.js';
 // Map 04 scenery only. Local +X follows the frontage, +Z points out into the lot.
 import { dressFieldPosts } from './laurelFieldPostModels.js';
 import * as THREE from 'three';
@@ -152,6 +153,7 @@ function paintSigns(labels, random) {
 }
 
 export function buildLaurelTown(parent, getSurfaceY) {
+  addWorkshop(parent,'rental',getSurfaceY);
   let seed = 4104;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const pick = list => list[Math.floor(random()*list.length)];

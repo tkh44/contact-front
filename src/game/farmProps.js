@@ -1,3 +1,4 @@
+import { addWorkshop } from './neighborhoods.js';
 import { nearEarthwork } from './earthworks.js';
 import { parcels } from './farmland.js';
 import { isOrchard, isAxle, mapId } from './scenario.js';
@@ -110,6 +111,7 @@ export function farmTractor(beam, paint, profile = null) {
 // Rural set dressing only. Each implement is a single reusable, vertex-painted
 // mesh. Placement follows the field rows and never enters the navigation data.
 export function addFarmProps(THREE, worldGroup, map) {
+  if (isOrchard) addWorkshop(worldGroup,'mill',map.getGroundElevationAt);
   const { sin, cos, PI } = Math;
   const ground = map.getGroundElevationAt;
   let seed = 122172;
