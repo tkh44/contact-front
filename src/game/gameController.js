@@ -1,3 +1,4 @@
+import { sessionGuard } from './sessionGuard.js';
 import { MEDICS } from './combatMedic.js';
 import { AID_SECONDS } from './casualtyAid.js';
 import { ROUT_RALLY_RANGE } from './rally.js';
@@ -502,6 +503,15 @@ export function initPlayableGame(rootEl) {
   let closeHQ = null;
   let loadingMission = false;
 
+  const guard = sessionGuard(window,
+    () => hasMatch && (savedSession?.mode ?? mode) === 'ai' && state.phase === 'battle' && !state.done,
+    () => {
+      if (!isActive || !hasMatch || briefingOpen || state.done || mode !== 'ai') return;
+      if (state.phase === 'deploy') return operation ? leaveCampaign() : returnToBoard();
+      rootEl.querySelector('.order-editor[open]')?.close();
+      openPlanner('ai', true);
+    });
+
   function addressHQ(open) {
     if (window.location.protocol === 'file:' || (!open && !window.location.search.includes('campaign'))) return;
     const url = new URL(window.location.href);
@@ -511,6 +521,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function showHQ(error = '') {
+    rootEl.dataset.gameScreen = 'hq';
     closeHQ?.();
     addressHQ(true);
     briefingModalEl.replaceChildren();
@@ -617,6 +628,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function showTitle() {
+    rootEl.dataset.gameScreen = 'briefing';
     const checkpoint = savedBattle();
     briefingOpen = true;
     resetFieldPreviews();
@@ -672,6 +684,7 @@ export function initPlayableGame(rootEl) {
     setTargetingMode(null);
     setMapOpen(false);
     audio.updateMovement([], playerFaction, null, false);
+    rootEl.dataset.gameScreen = 'field';
     if (hasMatch && !savedSession) savedSession = { playerFaction, mode };
     if (hasMatch && mp.ws) disconnectMp();
     mode = choice;
@@ -701,6 +714,7 @@ export function initPlayableGame(rootEl) {
       return;
     }
     ({ playerFaction, mode } = savedSession);
+    if (mode === 'ai') guard.arm();
     savedSession = null;
     briefingOpen = false;
     briefingModalEl.hidden = true;
@@ -1890,6 +1904,7 @@ export function initPlayableGame(rootEl) {
     lastIncident = null;
     visibleContacts.clear();
     lastIncidentTick = -Infinity;
+    rootEl.dataset.gameScreen = 'field';
     hasMatch = true;
     forceDraft = null;
     loadoutOpen = false;
@@ -1989,6 +2004,8 @@ export function initPlayableGame(rootEl) {
     }
     briefingOpen = false;
     briefingModalEl.hidden = true;
+    if (mode === 'ai') guard.arm();
+    else guard.release();
     deployBarEl.hidden = mode === 'replay' || state.phase !== 'deploy';
     lastFormation = null;
     rootEl.querySelector('#deploy-notice').hidden = true;
@@ -4160,16 +4177,28 @@ export function initPlayableGame(rootEl) {
         e.currentTarget.textContent = 'Save failed · check browser storage';
         return;
       }
-      briefingModalEl.querySelector('#btn-main-menu').click();
+      returnToBoard();
     });
+    const ask = briefingModalEl.querySelector('#leave-battle');
+    if (ask) {
+      const check = briefingModalEl.querySelector('#leave-check');
+      ask.onclick = () => {
+        check.hidden = false;
+        ask.hidden = true;
+        check.querySelector('#cancel-leave').focus();
+      };
+      check.querySelector('#cancel-leave').onclick = closePlanner;
+    }
     briefingModalEl.querySelector('#btn-main-menu')?.addEventListener('click', () => {
       if (operation) {
-        if (state.phase === 'deploy' || window.confirm('Abandon this attempt and return to the chapter start?')) leaveCampaign(true);
+        try { leaveCampaign(true); }
+        catch { briefingModalEl.querySelector('.muted').textContent = 'Could not clear the checkpoint. Check browser storage or another open tab.'; }
       } else returnToBoard();
     });
   }
 
   function returnToBoard() {
+    guard.release();
     operation = null;
     addressHQ(false);
     viewer?.cancel();
@@ -4195,6 +4224,8 @@ export function initPlayableGame(rootEl) {
     const saved = savedBattle();
     const practicing = practice && mode === 'ai';
     const canResign = mode==='ai' && state.phase==='battle' && !state.done && replayRecorder;
+    const live = mode === 'ai' && !practicing && state.phase === 'battle' && !state.done;
+    const destination = operation ? 'HQ' : 'briefing';
     briefingModalEl.innerHTML = `
       <section class="game-modal-card pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
         <div class="operation-name">${practicing ? 'Practice · Original preserved' : mode === 'replay' ? 'Replay paused' : 'Battle paused'} · ${elapsed}</div>
@@ -4202,13 +4233,21 @@ export function initPlayableGame(rootEl) {
         <p class="muted">${side} · ${isAxle ? state.convoy.delivered+' of 2 delivered · '+state.convoy.lost+' lost' : (own.vlsHeld ?? 0)+' of '+state.vls.length+' objectives · '+Math.ceil(own.tickets)+' tickets'}</p>
         <button class="btn btn-primary" id="btn-close-briefing">${paused ? 'Back to paused field' : 'Resume'} <kbd>Esc</kbd></button>
         <button class="btn" id="review-mission">Mission brief · ${missionFor(playerFaction).heading}</button>
+        ${live && saved && !operation ? `<p class="muted">Save replaces ${mapName} at ${formatClock(saved.tick / SIM_TICK_RATE)} in this browser.</p>` : ''}
         <div class="pause-choices">
           ${practicing ? `<button class="btn" id="save-battle">Save &amp; return to original</button>
           <button class="btn" id="discard-attempt">Discard changes &amp; return</button>` :
-          mode === 'ai' ? `<button class="btn" type="button" id="save-battle" title="One save in this browser">${saved ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
-          <button class="btn" id="btn-change-battle" ${practicing ? 'hidden' : ''}>New battle</button>
-          <button class="btn" id="btn-main-menu" ${practicing || (canResign && operation) ? 'hidden' : ''}>${canResign?'Exit without report':'End session'}</button>
+          mode === 'ai' ? `<button class="btn" type="button" id="save-battle" title="One save in this browser">Save &amp; return to briefing</button>` : ''}
+          <button class="btn" id="btn-change-battle" ${practicing || (live && isAxle) ? 'hidden' : ''}>New battle</button>
+          ${live ? '<button class="btn" id="leave-battle">Leave without saving</button>' :
+            `<button class="btn" id="btn-main-menu" ${practicing ? 'hidden' : ''}>Return to briefing</button>`}
         </div>
+        ${live ? `<section id="leave-check" hidden aria-label="Confirm leaving">
+          <strong>Leave without saving?</strong>
+          <p>${operation ? 'This clears the current checkpoint. Completed chapters stay saved.' : 'This ends the current battle without a report. Existing saves stay intact.'}</p>
+          <div class="pause-choices"><button class="btn" id="cancel-leave">Keep playing</button>
+            <button class="btn" id="btn-main-menu">Leave for ${destination}</button></div>
+        </section>` : ''}
         ${canResign ? `<button type="button" class="btn" id="resign-battle">Resign &amp; view report</button>
           <section id="resign-check" hidden aria-label="Confirm resignation">
             <strong>End this ${practicing?'attempt':'battle'} as a defeat?</strong>
@@ -4221,7 +4260,7 @@ export function initPlayableGame(rootEl) {
           <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
         </label>
         <section class="hud-preferences" aria-label="Battle display"></section>
-        <dl class="pause-keys">
+        <details><summary>Keyboard shortcuts</summary><dl class="pause-keys">
           <dt>F</dt><dd>Fire at enemy or area</dd><dt>Shift+F</dt><dd>Hold fire</dd>
           <dt>Space</dt><dd>Pause or run</dd><dt>O</dt><dd>Command map</dd>
           <dt>1–0</dt><dd>Select unit</dd><dt>T</dt><dd>Follow unit</dd>
@@ -4229,7 +4268,7 @@ export function initPlayableGame(rootEl) {
           <dt>I</dt><dd>Next idle unit</dd><dt>G</dt><dd>Screen with smoke</dd>
           <dt>L</dt><dd>Last alert</dd><dt>V</dt><dd>Switch view</dd>
           ${mode === 'ai' ? '<dt>P</dt><dd>Opening plans</dd><dt>Backspace</dt><dd>Undo while paused</dd>' : ''}
-        </dl>
+        </dl></details>
       </section>`;
     if (state.campaign) {
       const {chapter} = state.campaign;
@@ -4239,9 +4278,9 @@ export function initPlayableGame(rootEl) {
       find('#review-mission').textContent = 'Campaign orders';
       if (operation) {
         find('#btn-change-battle').hidden = true;
-        find('#btn-main-menu').textContent = state.phase === 'deploy' ? 'Headquarters' : 'Abandon attempt';
+        find('#btn-main-menu').textContent = state.phase === 'deploy' ? 'Headquarters' : 'Abandon & return to HQ';
         find('#save-battle').hidden = state.phase !== 'battle';
-        find('#save-battle').textContent = 'Save & exit to HQ';
+        find('#save-battle').textContent = 'Save & return to HQ';
         if (campaignError) find('.muted').textContent = campaignError;
       }
     }
@@ -4494,6 +4533,8 @@ export function initPlayableGame(rootEl) {
 
     briefingModalEl.querySelector('#btn-deploy-arrange')?.addEventListener('click', () => {
       if (!solo || !canDeploy || spent > PLANNER_BUDGET) return;
+      if (savedSession?.mode === 'ai' && state.phase === 'battle' &&
+          !window.confirm('Start a new battle and lose unsaved progress?')) return;
       if (!changed && savedSession?.mode==='ai' && savedSession.playerFaction===playerFaction &&
           state.phase==='deploy') return closePlanner();
       audio.unlock?.();
@@ -4666,7 +4707,7 @@ export function initPlayableGame(rootEl) {
           ${canReplay ? '<button type="button" class="btn" id="btn-aar-rewind">Back 5 s</button>' : ''}
           ${practice ? '<button type="button" class="btn" id="btn-aar-original">Return to original</button>' : ''}
           ${state.winReason==='resigned' && reportReplay ? '' : `<button type="button" class="btn" id="btn-aar-download" ${reportReplay ? '' : 'disabled'}>Download replay</button>`}
-          <button type="button" class="btn" id="btn-aar-again" ${operation ? 'hidden' : ''}>Mission board</button>
+          <button type="button" class="btn" id="btn-aar-again" ${operation ? 'hidden' : ''}>Mission briefing</button>
           ${mode === 'ai' && reportReplay && !state.campaign ? '<button type="button" class="btn btn-primary" id="btn-aar-rematch">Rematch</button>' : ''}
         </div>
       </div>
@@ -5083,6 +5124,7 @@ export function initPlayableGame(rootEl) {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      guard.release();
       clearTimeout(deployNoticeTimer);
       closeHQ?.();
       viewer?.cancel();

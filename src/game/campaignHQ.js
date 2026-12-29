@@ -129,7 +129,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
   } catch {
     el.innerHTML = `<div class="campaign-hq"><section class="hq-error"><h2>Campaign unavailable</h2>
       <p>Check storage permissions or open the game in the browser that made this save. Your data is untouched.</p>
-      <button type="button" data-back>Back to menu</button></section></div>`;
+      <button type="button" data-back>Mission briefing</button></section></div>`;
     find('[data-back]').focus();
     return unmount;
   }
@@ -141,7 +141,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     if (checkpoint) selected = checkpoint.chapter;
     showSurvivors = complete && !checkpoint;
     el.innerHTML = `<div class="campaign-hq">
-      <header class="hq-header"><button data-back type="button">← &nbsp; Menu</button>
+      <header class="hq-header"><button data-back type="button">Mission briefing</button>
         <h1>The Relief Column</h1><span class="hq-label">${complete ? 'Campaign complete' : 'Campaign &nbsp; / &nbsp; '+campaign.chapter+' of 5 cleared'}</span></header>
       <nav aria-label="Campaign route" class="hq-route">${route.map(({place,action},i)=>{
         const state = i < campaign.chapter ? 'Cleared' : i === campaign.chapter ? 'Current' : 'Preview';

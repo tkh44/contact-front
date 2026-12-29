@@ -378,3 +378,22 @@ button.radio-line:is(:hover, :focus-visible) { background: var(--ink); text-deco
 }
 .pause-card #resign-check p { margin:.3rem 0 .75rem; font-size:.9rem; }
 .pause-card #resign-battle[hidden],.pause-card #resign-check[hidden] { display:none; }
+
+.pause-card summary { color:var(--brass); cursor:pointer; padding-block:.7rem; }
+.pause-card #leave-check {
+  border-inline-start:3px solid var(--brass);
+  padding-inline-start:.9rem;
+}
+.pause-card #leave-check p { margin-block:.5rem .75rem; line-height:1.4; }
+.pause-card .pause-choices .btn { min-block-size:44px; }
+@container (inline-size < 34rem) {
+  .pause-keys { grid-template-columns:auto 1fr; }
+}
+
+/* Keep the field menu on screen beside the longest sound and camera labels. */
+@container (inline-size < 23rem) {
+  .game-hud-top :is(#btn-hud-mute,#btn-hud-style,#btn-hud-briefing).hud-mini-btn {
+    padding-inline:.22rem;
+    font-size:.68rem;
+  }
+}
