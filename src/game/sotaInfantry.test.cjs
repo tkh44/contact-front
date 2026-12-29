@@ -459,3 +459,27 @@ test('a pinned man crawls into cover, freezes on pause and ducks once planted', 
   assert.equal(rec.motion[0].z,2.5);
   assert.equal(u.soldiers[0].animStance,'pinned');
 });
+
+test('a soldier changes sides around the wreck instead of crossing the engine deck', async t => {
+  const {view,recOn:rec,onScreenUnit:u}=await squadFixture(t);
+  const {isInsideBuilding}=require('./buildingFootprint.js');
+  u.speed=0;
+  u.z=180;
+  rec.root.position.z=180;
+  const w={x:0,z:180,width:3.2,depth:7,rotY:Math.PI/2};
+  view.activeCamera=null;
+  view._latestState={wrecks:{orelia:[w],severia:[]}};
+  const m=rec.motion[0];
+  Object.assign(m,{x:0,z:-3.2,wx:0,wz:176.8,tx:0,tz:3.2});
+  let flank=0;
+  for(let i=0;i<260;i++) {
+    view._animateFormation(rec,1/60);
+    assert.ok(!isInsideBuilding(w,m.wx,m.wz,.74));
+    flank=Math.max(flank,Math.abs(m.wx));
+  }
+  assert.ok(flank>4);
+  assert.ok(Math.hypot(m.wx,m.wz-183.2)<.01);
+  const {shelterCorner}=require('./infantryShelter.js');
+  assert.equal(shelterCorner(view._latestState,'severia',0,176.8,0,183.2),null);
+  assert.equal(shelterCorner(view._latestState,'orelia',0,176.8,1,176.8),null);
+});
