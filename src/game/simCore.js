@@ -33,7 +33,7 @@ export { buildingCondition, buildingDamageStage, buildingProtection };
 import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { perimeter, bookings } from './garrisonOverflow.js';
 import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
-import { ticketRate, observeFlag } from './battleHistory.js';
+import { ticketPressure, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
 import { applyReserveLosses, applyVeteran, prepareCampaign, returnForce, returnSlot, stepCampaign } from './campaignBattle.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
@@ -1391,6 +1391,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
     ...([1,2,3,4].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
@@ -6810,13 +6811,10 @@ function stepVictoryLocationsAndWinConditions(state) {
   if (state.convoy) return checkConvoy(state,SIM_TICK_RATE);
   if (isLaurelGate) return stepLaurelGateMission(state, SIM_TICK_RATE);
 
-  // Ticket bleed when one faction holds higher VL point total
-  if (oreliaScore > severiaScore) {
-    const bleed = ticketRate(oreliaScore - severiaScore) * SIM_DT;
-    state.factions.severia.tickets = Math.max(0, state.factions.severia.tickets - bleed);
-  } else if (severiaScore > oreliaScore) {
-    const bleed = ticketRate(severiaScore - oreliaScore) * SIM_DT;
-    state.factions.orelia.tickets = Math.max(0, state.factions.orelia.tickets - bleed);
+  const pressure = ticketPressure(state);
+  if (pressure) {
+    const trailing = state.factions[pressure.side];
+    trailing.tickets = Math.max(0, trailing.tickets - pressure.rate * SIM_DT);
   }
 
   // Update average faction morale & check elimination / army-wide rout

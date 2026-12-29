@@ -296,6 +296,7 @@ function initOverviewTab() {
       <div class="field-copy">
         <p class="eyebrow">Field manual &nbsp; / &nbsp; ${isOrchard || isAxle || isLaurelGate ? mapName : 'Siversk'}</p>
         <h1 id="guide-title">${isLaurelGate ? 'Break through<br>the gate' : isAxle ? 'Escort the<br>convoy' : isOrchard ? 'Take the<br>Junction' : 'Your first<br>crossing'}</h1>
+        ${mapId === 'siversk' ? '<p>In solo skirmishes, falling behind on objective points costs tickets. <strong>Slow</strong> means the trailing side has preserved more combat strength and is losing tickets up to 60% slower. Use that time to take a crossing. A points lead at 15 minutes wins.</p>' : ''}
         <p id="field-note" aria-live="polite">${FIELD_VIEWS[0].notes}</p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="field-build">${isAxle ? 'Back to escort' : 'Build a platoon'}</button>

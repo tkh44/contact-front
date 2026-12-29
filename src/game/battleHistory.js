@@ -2,6 +2,31 @@
 // reconstructs it along with the match, without changing the save format.
 export const ticketRate = margin => Math.abs(margin) / 25 * 1.15;
 
+// A smaller opening roster or a pile of unused requisition cannot earn
+// relief. Count only the strength advantage gained since deployment. Bands
+// keep the public rate from disclosing individual hits through fog of war.
+function reliefPercent(state, trailing) {
+  if (state.siverskScoring !== 2) return 0;
+  let openingLead = 0, liveLead = 0;
+  for (const unit of state.units) {
+    if (unit.variant === 'supply' || unit.isConvoy) continue;
+    const value = unit.faction === trailing ? unit.cost : -unit.cost;
+    openingLead += value;
+    if (unit.alive) liveLead += unit.isVehicle ? value : value * unit.aliveCount / unit.maxCount;
+  }
+  const earnedLead = liveLead - Math.max(0, openingLead);
+  return earnedLead >= 750 ? 60 : earnedLead >= 500 ? 40 : earnedLead >= 250 ? 20 : 0;
+}
+
+// Positive control always drains tickets. Only the speed can change.
+export function ticketPressure(state) {
+  const margin = state.factions.orelia.score - state.factions.severia.score;
+  if (!margin) return null;
+  const side = margin < 0 ? 'orelia' : 'severia';
+  const relief = reliefPercent(state, side);
+  return {side, relief, rate:ticketRate(margin) * (1 - relief / 100)};
+}
+
 export function observeFlag(state, flag, previousOwner, before, tickRate) {
   const direction = Math.sign(flag.capture - before);
   const sign = flag.owner === 'orelia' ? 1 : flag.owner === 'severia' ? -1 : 0;
@@ -31,12 +56,10 @@ export function flagStatus(vl, side) {
 }
 
 export function ticketForecast(state) {
-  const a = state.factions.orelia, b = state.factions.severia;
-  const rate = ticketRate(a.score-b.score);
-  if (!rate || state.done) return null;
-  const side = a.score < b.score ? 'orelia' : 'severia';
-  const seconds = Math.ceil(state.factions[side].tickets/rate);
-  return {side,seconds,rate};
+  const pressure = !state.done && ticketPressure(state);
+  if (!pressure) return null;
+  const seconds = Math.ceil(state.factions[pressure.side].tickets / pressure.rate);
+  return {...pressure, seconds};
 }
 
 const sign = owner => owner === 'orelia' ? 1 : owner === 'severia' ? -1 : 0;
