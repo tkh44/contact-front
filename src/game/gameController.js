@@ -17,6 +17,7 @@ import { createPanelRectCache } from './layoutCache.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { soloRules } from './soloRules.js';
 import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
 import { crewPanel } from './crewPanel.js';
@@ -1943,7 +1944,7 @@ export function initPlayableGame(rootEl) {
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
         {...operation.options,battlefieldVersion:4} : {
-        ...(mode === 'ai' ? {battlefieldVersion:4,movementVersion:2} : {}),
+        ...(mode === 'ai' ? soloRules(mapId) : {}),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
