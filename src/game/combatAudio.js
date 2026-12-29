@@ -1,5 +1,6 @@
 // Combat audio uses the same generated PCM on the web, in the disk build and
 // in scripts/render_audio.cjs. No fetched samples or continuously running loops.
+import { chassisBeat, driveLoad, runningGear, mechanicalSeconds, mechanicalSound } from './vehicleAudio.js';
 import { launchSeconds, launchReport } from './weaponReports.js';
 import { blastRecovery } from './blastRecovery.js';
 import { isInsideBuilding } from './buildingFootprint.js';
@@ -49,7 +50,7 @@ const durations = {
   tube: .93, fieldgun: 1.35, rifle: .65, suppressed: .24, mg: .43, autocannon: .78, cannon: 1.62, ...launchSeconds, crack: .143,
   heavy: 2.14, medium: 1.65, grenade:.74, collapse: 2.31, steel: .38, ricochet: .52, grit: .19, smoke: .72,
   chip: .27, splash: .39, shell_pass: .31, incoming: .19, cookoff: 1.88, battle_tail: 2.32,
-  motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
+  ...mechanicalSeconds, motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
   breeze: 3.7, river: 4.1, orchard: 3.7, lark: 1.35,
   whistle: .82, firecrackle: 2.6, armor_pen: .72, infantry_hit: .17, valley_echo: 1.85,
   select: .061, order: .108, alert: .22, radio_squelch: .26
@@ -385,6 +386,8 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
       ring(t, power * .24, heavy ? 221 : 354, .003);
       layer(t, power * .48, 158, heavy ? 775 : 1490, .004);
     }
+  } else if (Object.hasOwn(mechanicalSeconds,kind)) {
+    mechanicalSound(kind, layer, ring, rand);
   } else if (kind === 'coast') {
     layer(0, .47, 59, 414, .165, .012);
     layer(.018, .32, 702, 2940, .086, .041);
@@ -1208,7 +1211,8 @@ export class CombatAudio {
       const { pan, volume } = this._space(unit, unit.isVehicle ? 196 : 105);
       if (volume < .02) continue;
       if (!(unit.speed > .22)) {
-        if (unit.isVehicle && this._movement.get(unit.id)?.speed > .75) {
+        const previous = this._movement.get(unit.id);
+        if (unit.isVehicle && previous?.speed > .75 && !previous.coasting) {
           this._play('coast', volume*.103, pan, 0, unit.mobility === 'wheeled' ? 1.24 : .83);
         }
         continue;
@@ -1227,14 +1231,24 @@ export class CombatAudio {
       current.set(unit.id, voice);
       const wheeled = unit.mobility === 'wheeled';
       const speed = unit.speed;
+      if (unit.isVehicle && (now >= voice.engineAt || now + .035 >= voice.stepAt)) {
+        chassisBeat(voice,unit,now);
+      }
       if (unit.isVehicle && now >= voice.engineAt) {
-        const change = speed - voice.speed;
-        const rpm = Math.min(1, speed / (wheeled ? 13 : 9));
-        const load = clamp(rpm + change*.17, 0, 1);
-        const pitch = .79 + .38*rpm + .12*load + Math.random()*.035;
+        const {rpm,load,change} = driveLoad(voice,speed,wheeled);
+        const shift = change > .38 && now >= (voice.shiftAt ?? 0) &&
+          Math.floor(voice.speed / (wheeled ? 5 : 3.6)) < Math.floor(speed / (wheeled ? 5 : 3.6));
+        const pitch = .79 + .38*rpm + .12*load + Math.random()*.035 - (shift ? .085 : 0);
         const kind = wheeled ? 'motor' : 'diesel';
         this._play(kind, volume * (.092 + .088 * load), pan, 0, pitch);
-        if (change < -1.25) this._play('coast', volume*.072, pan, 0, wheeled ? 1.24 : .83);
+        if (change >= -.3) voice.coasting = false;
+        if (shift) {
+          voice.shiftAt = now + .84;
+          if (this._active.size<20) this._play('shift',volume*.071,pan,0,wheeled ? 1.14 : .83);
+        } else if (change < -1.25 && !voice.coasting) {
+          voice.coasting = true;
+          this._play('coast', volume*.072, pan, 0, wheeled ? 1.24 : .83);
+        }
         voice.engineAt = now + durations[kind] * .48 / pitch;
         voice.speed = speed;
       }
@@ -1242,8 +1256,10 @@ export class CombatAudio {
       const delay = Math.max(0, voice.stepAt - now);
       const variation = .88 + Math.random() * .24;
       if (unit.isVehicle) {
-        this._play(wheeled ? 'tyre' : 'track', volume * (wheeled ? .051 : .078), pan, delay, variation);
-        voice.stepAt = now + delay + Math.max(.104, .68 / speed) * variation;
+        const gear = runningGear(voice,wheeled);
+        this._play(gear.kind, volume * gear.gain, pan, delay, variation * gear.pitch);
+        const interval = gear.kind === 'bowWave' ? .25 : .104;
+        voice.stepAt = now + delay + clamp(.68/speed,interval,.6) * variation;
       } else {
         this._play('boot', volume * .118, pan, delay, variation);
         if (unit.aliveCount > 1) this._play('boot', volume * .065, pan, delay + .08 + Math.random() * .063, 1.13);
