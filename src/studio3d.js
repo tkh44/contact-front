@@ -10,921 +10,76 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-export const STUDIO_ASSETS = [
-  {
-    id: 'infantry',
-    name: 'Infantry Fireteam (3-Man)',
-    category: 'Characters & Poses',
-    polyBudget: '~12,000 tris · 1K PBR GLB',
-    scale: '1.8m height · 3-man display',
-    description:
-      'Sculpted tactical infantry fireteam with 1K PBR camo, plate carriers, helmets, rifles, ATGM launcher, and high-readability IFF armbands. Switch poses and faction palettes below.',
-    hasFaction: true,
-    hasPoses: true
-  },
-  {
-    id: 'tank',
-    name: 'O-72M "Volk" Main Battle Tank',
-    category: 'Heavy Armor',
-    polyBudget: '~24,000 tris · 1K PBR GLB',
-    scale: '6.9m × 3.5m × 2.3m',
-    description:
-      'Modernized main battle tank with sculpted ERA armor bricks, 125mm smoothbore cannon, smoke dischargers, track shoes, weathered 1K PBR camo, and traversing turret.',
-    hasFaction: true
-  },
-  {
-    id: 'ifv',
-    name: 'BMP-9 "Viper" Tracked IFV',
-    category: 'Mechanized Armor',
-    polyBudget: '~20,000 tris · 1K PBR GLB',
-    scale: '6.7m × 3.1m × 2.4m',
-    description:
-      'Low-slung amphibious infantry fighting vehicle featuring a 30mm autocannon turret, mounted ATGM tube, sloped bow glacis, rear troop doors, and 1K weathered PBR armor.',
-    hasFaction: true
-  },
-  {
-    id: 'apartment',
-    name: 'Khrushchyovka Apartment Block',
-    category: 'Modular Architecture',
-    polyBudget: '~18,000 tris · 1K PBR GLB',
-    scale: '14m × 7.5m × 9.5m (3-story)',
-    description:
-      'Multi-story precast concrete building with instant roof cutaway revealing interior rooms and stairwells, plus battle-damaged rubbled ruins.',
-    hasBuildingState: true
-  },
-  {
-    id: 'bridge',
-    name: 'Siversk Steel Truss Bridge Span',
-    category: 'Landmark Structure',
-    polyBudget: '~22,000 tris · 1K PBR GLB',
-    scale: '16m × 7.2m × 5.4m',
-    description:
-      'Riveted steel Pratt road truss crossing dark rippled river water, complete with cracked wet asphalt deck, concrete abutments, Jersey barriers, sandbags, and shell craters.'
-  },
-  {
-    id: 'forest',
-    name: 'Autumn Birch & Pine Forest Set',
-    category: 'Foliage & Concealment',
-    polyBudget: '~43,900 tris · 1K PBR GLB',
-    scale: '12m × 12m tactical grove',
-    description:
-      'Multi-branch white-barked golden autumn birch and dark evergreen pines with mossy boulders and concealed ATGM ambush team below. Toggle Canopy Fade to test visibility.',
-    hasCanopyFade: true
-  },
-  {
-    id: 'btr',
-    name: 'BTR-V4 "Korsar" 8×8 IFV',
-    category: 'Wheeled Armor',
-    polyBudget: '~29,700 tris · 1K PBR GLB',
-    scale: '7.4m × 3.0m × 3.6m',
-    description:
-      'High-speed 8×8 amphibious wheeled IFV with chevron mud-tread tires, armored ballistic shutters, twin ATGM pods, and rotating unmanned 30mm autocannon turret.',
-    hasFaction: true
-  },
-  {
-    id: 'officer_drone',
-    name: 'Command Section & Recon Quad-Drone',
-    category: 'Command & ISR',
-    polyBudget: '~15,600 tris · PBR GLB',
-    scale: '1.8m squad · 2.4m ISR hover',
-    description:
-      'The drone helps spot concealed enemies. Allies within 55 m recover morale and shed suppression 35% faster. Press Y to rally shaken infantry.',
-    hasFaction: true
-  },
-  {
-    id: 'breach',
-    name: 'Urban Breach & Thermobaric Team',
-    category: 'Assault Infantry',
-    polyBudget: '~17,300 tris · PBR GLB',
-    scale: '1.8m height · 3-man CQB',
-    description:
-      'Heavy-vest urban assault breachers equipped with shoulder-fired thermobaric rocket launcher and suppressed CQB carbines for clearing Khrushchyovka strongpoints.',
-    hasFaction: true
-  },
-  {
-    id: 'grain_silo',
-    name: 'Riverside Concrete Grain Silo',
-    category: 'Map 01 VL4 Fortress',
-    polyBudget: '1K PBR Landmark GLB',
-    scale: '4-tower silo & mill complex',
-    description:
-      'Commanding south-bank reinforced concrete grain silo complex with overhead steel conveyor catwalk and brick mill house anchoring Map 01 Victory Location 4.'
-  },
-  {
-    id: 'rural_house',
-    name: 'Eastern European Brick Townhouse',
-    category: 'Residential Cover',
-    polyBudget: '1K PBR Architecture GLB',
-    scale: 'Multi-room brick house',
-    description:
-      'Weathered masonry and timber Eastern European townhouse populating the residential approaches around Siversk Town Square for infantry ambush positions.'
-  },
-  {
-    id: 'ruined_trestle',
-    name: 'Collapsed Steel Rail Trestle',
-    category: 'Map 01 VL6 Western Ford',
-    polyBudget: '1K PBR Landmark GLB',
-    scale: 'Twisted girders & stone piers',
-    description:
-      'Shattered steel railway trestle girders dropping into the shallow western river ford — passable by infantry and amphibious BMP-9s while blocking heavy main battle tanks.'
-  },
-  {
-    id: 'wreck_truck',
-    name: 'Roadblock Wreck & Tactical Cover Kit',
-    category: 'Battlefield Props & Cover',
-    polyBudget: '~39,000+ tris · 5 PBR GLBs',
-    scale: 'Burned truck, ammo & barriers',
-    description:
-      'Composite bridge checkpoint barricade pairing the burned-out military cargo truck wreck, sandbagged 120mm munitions cache, chipped Jersey barrier, and steel Czech hedgehog.'
-  },
-  {
-    id: 'park_gateway_arch',
-    name: 'Laurel Gate Stone Park Arch',
-    category: 'Map 04 Landmark · US-441',
-    polyBudget: '17,628 tris · 1K PBR GLB',
-    scale: '24.6m × 7.5m × 10.9m (16.4m clear span)',
-    description:
-      'Stacked Appalachian river-cobble piers, heavy dark-stained timber gable truss, warm-amber timber lanterns, cedar-shingle hood, and carved LAUREL GATE NATIONAL PARK signboard straddling US-441.'
-  },
-  {
-    id: 'stone_arch_bridge',
-    name: 'CCC Double-Arch Stone Bridge',
-    category: 'Map 04 Landmark · West Prong',
-    polyBudget: '16,388 tris · 1K PBR GLB',
-    scale: '34.1m × 15.0m × 6.4m (deck +5.2m)',
-    description:
-      'Historic 1930s CCC dressed-granite double segmental arch bridge with proud radial voussoirs, pointed river cutwater pier, weathered asphalt US-441 deck, and battle-scuffed masonry parapets.'
-  },
-  {
-    id: 'pillbox_bunker',
-    name: 'Reinforced Mountain Pillbox Casemate',
-    category: 'Map 04 Fortification · B1–B4',
-    polyBudget: '10,010 tris · 1K PBR GLB',
-    scale: '10.0m × 8.0m × 3.5m (90% cover)',
-    description:
-      'Low-slung reinforced concrete & Ocoee sandstone casemate with overhanging concrete blast brow, curved burlap sandbag glacis, mossy earth roof camouflage, and recessed +Z firing embrasure.'
-  },
-  {
-    id: 'visitor_lodge',
-    name: 'Sugarlands Stone & Log Visitor Lodge',
-    category: 'Map 04 VL5 Citadel HQ',
-    polyBudget: '19,538 tris · 1K PBR GLB',
-    scale: '24.1m × 14.1m × 11.5m (2-story)',
-    description:
-      'Two-story sandstone-and-log National Park HQ citadel with steep cedar-shingle gable roof, 4 dormers, tapering river-stone chimney, flagstone entry portico, and warm amber glowing windows.'
-  }
-];
-
-export const INFANTRY_POSES = [
-  { id: 'standing', label: 'Standing Ready' },
-  { id: 'crouched', label: 'Crouched Firing' },
-  { id: 'prone', label: 'Prone Suppressed' },
-  { id: 'sprint', label: 'Advancing Sprint' },
-  { id: 'atgm', label: 'ATGM Kneeling' }
-];
+import { studioModel } from './studioCatalog.js';
+import { modelSample } from './game/modelSamples.js';
+import { createSoldierRig, updateSoldierRig } from './game/soldierRig.js';
+import { fitSpecialistKit, fitVehicleStores } from './game/worldModels.js';
+export { STUDIO_ASSETS, INFANTRY_POSES } from './studioCatalog.js';
 
 export const CAMERA_PRESETS = {
-  cc2: { label: 'CC2 Classic (68°)', pos: [0, 12.2, 5.1], target: [0, 0.8, 0] },
-  top: { label: 'Top-Down (90°)', pos: [0, 14.5, 0.01], target: [0, 0.4, 0] },
-  iso: { label: 'Isometric 3/4', pos: [8.8, 7.6, 8.8], target: [0, 0.9, 0] },
-  front: { label: 'Front', pos: [0, 2.4, 11.2], target: [0, 1.0, 0] },
-  side: { label: 'Side', pos: [11.2, 2.4, 0], target: [0, 1.0, 0] },
-  rear: { label: 'Rear', pos: [0, 2.6, -11.2], target: [0, 1.0, 0] }
+  cc2: { label:'Tactical', pos:[0, 12.2, 5.1] },
+  top: { label:'Top', pos:[0, 14.5, .001] },
+  iso: { label:'Three-quarter', pos:[.87, .61, 1] },
+  front: { label:'Front', pos:[0, .1, 1] },
+  side: { label:'Side', pos:[1, .1, 0] },
+  rear: { label:'Rear', pos:[0, .1, -1] }
 };
 
-function makeMat(color, roughness = 0.82, metalness = 0.08, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
-}
-
-function factionColors(faction) {
-  if (faction === 'severia') {
-    return {
-      uniform: 0x2f4331,
-      gear: 0x223024,
-      hull: 0x344634,
-      era: 0x273628,
-      iff: 0xd93838,
-      ring: 0xe04242
-    };
-  }
-  return {
-    uniform: 0x5c5b3e,
-    gear: 0x474530,
-    hull: 0x555b3e,
-    era: 0x454a32,
-    iff: 0xf2bf30,
-    ring: 0xf2bf30
-  };
-}
-
-function buildSoldier(faction, pose, offsetX = 0, offsetZ = 0, showRing = true) {
-  const pal = factionColors(faction);
-  const g = new THREE.Group();
-  g.position.set(offsetX, 0, offsetZ);
-
-  const uniMat = makeMat(pal.uniform, 0.9, 0.04);
-  const gearMat = makeMat(pal.gear, 0.85, 0.08);
-  const skinMat = makeMat(0xc59a7a, 0.78, 0.02);
-  const bootMat = makeMat(0x2a2520, 0.9, 0.05);
-  const gunMat = makeMat(0x232528, 0.55, 0.55);
-  const iffMat = new THREE.MeshStandardMaterial({
-    color: pal.iff,
-    roughness: 0.45,
-    metalness: 0.05,
-    emissive: pal.iff,
-    emissiveIntensity: 0.18
-  });
-
-  if (showRing) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.5, 28),
-      new THREE.MeshBasicMaterial({ color: pal.ring, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.02;
-    ring.name = 'tactical-ring';
-    g.add(ring);
-  }
-
-  const body = new THREE.Group();
-  g.add(body);
-
-  // Legs
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), uniMat);
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), uniMat);
-  const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.16, 0.28), bootMat);
-  const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.16, 0.28), bootMat);
-  leftBoot.position.set(0, -0.34, 0.04);
-  rightBoot.position.set(0, -0.34, 0.04);
-  leftLeg.add(leftBoot);
-  rightLeg.add(rightBoot);
-
-  // Torso + plate carrier + backpack
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.62, 0.26), uniMat);
-  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.46, 0.31), gearMat);
-  vest.position.y = 0.03;
-  torso.add(vest);
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.18), gearMat);
-  pack.position.set(0, 0.04, -0.22);
-  torso.add(pack);
-
-  // Head + tactical helmet
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), skinMat);
-  head.position.set(0, 0.46, 0.01);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.168, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), gearMat);
-  helmet.position.set(0, 0.03, 0);
-  const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.05), gunMat);
-  nvgMount.position.set(0, 0.09, 0.16);
-  helmet.add(nvgMount);
-  head.add(helmet);
-  torso.add(head);
-
-  // Arms + bright IFF armband
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.15), uniMat);
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.15), uniMat);
-  const iffBandL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.17), iffMat);
-  iffBandL.position.y = 0.07;
-  leftArm.add(iffBandL);
-  const iffBandR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.17), iffMat);
-  iffBandR.position.y = 0.07;
-  rightArm.add(iffBandR);
-
-  // Weapon: Rifle or ATGM tube
-  const weapon = new THREE.Group();
-  if (pose === 'atgm') {
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.32, 12), makeMat(0x3b4432, 0.65, 0.35));
-    tube.rotation.x = Math.PI / 2;
-    const capFront = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.14, 12), gunMat);
-    capFront.rotation.x = Math.PI / 2;
-    capFront.position.z = 0.62;
-    const capRear = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.102, 0.14, 12), gunMat);
-    capRear.rotation.x = Math.PI / 2;
-    capRear.position.z = -0.62;
-    const optic = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.22), gunMat);
-    optic.position.set(-0.1, 0.04, 0.15);
-    weapon.add(tube, capFront, capRear, optic);
-  } else {
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.58), gunMat);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 8), gunMat);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.02, 0.45);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.18, 0.07), gunMat);
-    mag.position.set(0, -0.12, 0.1);
-    mag.rotation.x = 0.22;
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.11, 0.24), gunMat);
-    stock.position.set(0, -0.02, -0.34);
-    weapon.add(receiver, barrel, mag, stock);
-  }
-
-  body.add(leftLeg, rightLeg, torso, leftArm, rightArm, weapon);
-
-  // Apply pose transformations
-  if (pose === 'standing') {
-    leftLeg.position.set(-0.12, 0.42, 0);
-    rightLeg.position.set(0.12, 0.42, 0.04);
-    torso.position.set(0, 1.04, 0);
-    leftArm.position.set(-0.26, 1.06, 0.12);
-    leftArm.rotation.set(-0.68, 0, -0.18);
-    rightArm.position.set(0.24, 1.04, 0.12);
-    rightArm.rotation.set(-0.82, 0, 0.12);
-    weapon.position.set(0.08, 1.05, 0.34);
-    weapon.rotation.set(0.1, -0.18, 0);
-  } else if (pose === 'crouched') {
-    leftLeg.position.set(-0.14, 0.32, 0.14);
-    leftLeg.rotation.x = -0.75;
-    rightLeg.position.set(0.14, 0.26, -0.12);
-    rightLeg.rotation.x = 0.72;
-    torso.position.set(0, 0.78, 0.04);
-    torso.rotation.x = 0.2;
-    leftArm.position.set(-0.24, 0.84, 0.22);
-    leftArm.rotation.set(-1.25, 0.25, 0);
-    rightArm.position.set(0.24, 0.82, 0.16);
-    rightArm.rotation.set(-1.32, -0.1, 0);
-    weapon.position.set(0.06, 0.9, 0.42);
-  } else if (pose === 'prone') {
-    body.rotation.x = Math.PI / 2 - 0.1;
-    body.position.set(0, 0.22, -0.32);
-    leftLeg.position.set(-0.14, 0.38, 0);
-    rightLeg.position.set(0.14, 0.38, 0);
-    torso.position.set(0, 1.0, 0);
-    head.rotation.x = -1.1;
-    leftArm.position.set(-0.24, 1.08, 0.18);
-    leftArm.rotation.set(-1.2, 0.25, 0);
-    rightArm.position.set(0.24, 1.08, 0.18);
-    rightArm.rotation.set(-1.2, -0.2, 0);
-    weapon.position.set(0.02, 1.12, 0.42);
-    weapon.rotation.x = -1.45;
-    // Sandbag cover in front of prone soldier
-    const bagMat = makeMat(0x8a7d63, 0.95, 0);
-    for (let i = 0; i < 3; i++) {
-      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.22), bagMat);
-      bag.position.set((i - 1) * 0.36, 0.08, 0.62);
-      bag.rotation.y = (i - 1) * 0.18;
-      g.add(bag);
-    }
-  } else if (pose === 'sprint') {
-    leftLeg.position.set(-0.12, 0.44, 0.18);
-    leftLeg.rotation.x = -0.52;
-    rightLeg.position.set(0.12, 0.42, -0.2);
-    rightLeg.rotation.x = 0.56;
-    torso.position.set(0, 1.02, 0.08);
-    torso.rotation.x = 0.34;
-    leftArm.position.set(-0.25, 1.02, 0.22);
-    leftArm.rotation.set(-0.95, 0.2, -0.15);
-    rightArm.position.set(0.24, 1.0, 0.18);
-    rightArm.rotation.set(-0.75, -0.2, 0.1);
-    weapon.position.set(0.02, 0.98, 0.42);
-    weapon.rotation.set(0.25, -0.45, 0.2);
-  } else if (pose === 'atgm') {
-    leftLeg.position.set(-0.15, 0.32, 0.14);
-    leftLeg.rotation.x = -0.78;
-    rightLeg.position.set(0.15, 0.26, -0.14);
-    rightLeg.rotation.x = 0.8;
-    torso.position.set(0, 0.78, 0);
-    torso.rotation.x = 0.08;
-    leftArm.position.set(-0.22, 0.92, 0.2);
-    leftArm.rotation.set(-1.35, 0.35, 0);
-    rightArm.position.set(0.26, 0.94, 0.16);
-    rightArm.rotation.set(-1.42, -0.15, 0);
-    weapon.position.set(0.24, 1.06, 0.15);
-  }
-
-  g.traverse((obj) => {
-    if (obj.isMesh && obj.name !== 'tactical-ring') {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
-  return g;
-}
-
-function buildInfantrySquad(faction, pose) {
-  const group = new THREE.Group();
-  const poses =
-    pose === 'atgm'
-      ? ['atgm', 'crouched', 'prone']
-      : [pose, pose, pose === 'standing' ? 'crouched' : pose];
-  group.add(buildSoldier(faction, poses[0], 0, 0.55));
-  group.add(buildSoldier(faction, poses[1], -1.35, -0.55));
-  group.add(buildSoldier(faction, poses[2], 1.35, -0.45));
-  return group;
-}
-
-function buildTank(faction) {
-  const pal = factionColors(faction);
-  const g = new THREE.Group();
-  const hullMat = makeMat(pal.hull, 0.72, 0.28);
-  const eraMat = makeMat(pal.era, 0.78, 0.22);
-  const trackMat = makeMat(0x202122, 0.88, 0.35);
-  const steelMat = makeMat(0x3a3e40, 0.5, 0.65);
-  const iffMat = new THREE.MeshStandardMaterial({
-    color: pal.iff,
-    roughness: 0.45,
-    emissive: pal.iff,
-    emissiveIntensity: 0.16
-  });
-
-  // Main hull
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.85, 6.2), hullMat);
-  hull.position.y = 0.86;
-  g.add(hull);
-
-  // Sloped front glacis
-  const glacis = new THREE.Mesh(new THREE.BoxGeometry(3.12, 0.35, 1.55), hullMat);
-  glacis.position.set(0, 1.06, 2.75);
-  glacis.rotation.x = 0.34;
-  g.add(glacis);
-
-  // Rear engine louvres
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 1.9), makeMat(0x282b27, 0.82, 0.3));
-  deck.position.set(0, 1.32, -1.9);
-  g.add(deck);
-
-  // Tracks & 6 road wheels per side
-  [-1.58, 1.58].forEach((sideX) => {
-    const track = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.82, 6.45), trackMat);
-    track.position.set(sideX, 0.45, 0);
-    g.add(track);
-
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 6.1), hullMat);
-    skirt.position.set(sideX + Math.sign(sideX) * 0.28, 0.85, 0);
-    g.add(skirt);
-
-    // Side ERA bricks
-    for (let i = 0; i < 9; i++) {
-      const brick = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.46), eraMat);
-      brick.position.set(sideX + Math.sign(sideX) * 0.36, 0.88, -1.7 + i * 0.52);
-      g.add(brick);
-    }
-
-    // Faction IFF stripe on side skirt
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.24, 0.6), iffMat);
-    stripe.position.set(sideX + Math.sign(sideX) * 0.37, 0.88, -2.35);
-    g.add(stripe);
-
-    for (let w = 0; w < 6; w++) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.62, 14), steelMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(sideX, 0.34, -2.35 + w * 0.94);
-      g.add(wheel);
-    }
-  });
-
-  // Frontal ERA brick array
-  for (let c = -3; c <= 3; c++) {
-    const brick = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.42), eraMat);
-    brick.position.set(c * 0.42, 1.24, 2.65);
-    brick.rotation.x = 0.34;
-    g.add(brick);
-  }
-
-  // Rotating turret group
-  const turretGroup = new THREE.Group();
-  turretGroup.name = 'animated-turret';
-  turretGroup.position.set(0, 1.38, 0.25);
-
-  const turretCore = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.48, 0.68, 8), hullMat);
-  turretCore.position.y = 0.32;
-  turretGroup.add(turretCore);
-
-  // Turret wedge ERA cheeks
-  [-0.78, 0.78].forEach((sx) => {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.46, 0.85), eraMat);
-    cheek.position.set(sx, 0.32, 0.92);
-    cheek.rotation.y = Math.sign(sx) * -0.42;
-    turretGroup.add(cheek);
-  });
-
-  // Main 125mm cannon + bore evacuator
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 5.2, 12), steelMat);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.36, 3.15);
-  turretGroup.add(barrel);
-
-  const evac = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.72, 12), hullMat);
-  evac.rotation.x = Math.PI / 2;
-  evac.position.set(0, 0.36, 2.85);
-  turretGroup.add(evac);
-
-  // Commander cupola & HMG
-  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.22, 12), eraMat);
-  cupola.position.set(0.42, 0.74, -0.2);
-  turretGroup.add(cupola);
-  const hmg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.15, 8), trackMat);
-  hmg.rotation.x = Math.PI / 2;
-  hmg.position.set(0.46, 0.95, 0.3);
-  turretGroup.add(hmg);
-
-  // Top IFF tactical chevron on turret roof
-  const roofIff = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.18), iffMat);
-  roofIff.position.set(-0.15, 0.68, -0.58);
-  turretGroup.add(roofIff);
-
-  g.add(turretGroup);
-
-  g.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
-  return g;
-}
-
-function buildIFV(faction) {
-  const pal = factionColors(faction);
-  const g = new THREE.Group();
-  const hullMat = makeMat(pal.hull, 0.74, 0.26);
-  const darkMat = makeMat(pal.era, 0.8, 0.2);
-  const trackMat = makeMat(0x202224, 0.88, 0.32);
-  const steelMat = makeMat(0x3b3f42, 0.5, 0.65);
-  const iffMat = new THREE.MeshStandardMaterial({
-    color: pal.iff,
-    roughness: 0.45,
-    emissive: pal.iff,
-    emissiveIntensity: 0.18
-  });
-
-  // Low sleek IFV hull
-  const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.72, 6.2), hullMat);
-  lowerHull.position.y = 0.76;
-  g.add(lowerHull);
-
-  const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.44, 4.6), hullMat);
-  upperDeck.position.set(0, 1.24, -0.45);
-  g.add(upperDeck);
-
-  // Sharp amphibious nose glacis
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.3, 2.0), hullMat);
-  nose.position.set(0, 1.12, 2.35);
-  nose.rotation.x = 0.34;
-  g.add(nose);
-
-  // Twin rear troop doors
-  [-0.56, 0.56].forEach((dx) => {
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.12), darkMat);
-    door.position.set(dx, 0.98, -3.12);
-    g.add(door);
-  });
-
-  // Tracks & wheels
-  [-1.36, 1.36].forEach((sx) => {
-    const track = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.68, 6.0), trackMat);
-    track.position.set(sx, 0.38, -0.05);
-    g.add(track);
-    const fender = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 6.1), hullMat);
-    fender.position.set(sx, 0.84, -0.05);
-    g.add(fender);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 1.15), iffMat);
-    stripe.position.set(sx + Math.sign(sx) * 0.24, 1.06, 0.8);
-    g.add(stripe);
-    for (let w = 0; w < 6; w++) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.5, 12), steelMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(sx, 0.3, -2.2 + w * 0.88);
-      g.add(wheel);
-    }
-  });
-
-  // 30mm autocannon turret + ATGM launcher pod
-  const turret = new THREE.Group();
-  turret.name = 'animated-turret';
-  turret.position.set(0, 1.46, 0.05);
-
-  const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 1.06, 0.52, 8), darkMat);
-  dome.position.y = 0.26;
-  turret.add(dome);
-
-  const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.058, 3.3, 10), steelMat);
-  cannon.rotation.x = Math.PI / 2;
-  cannon.position.set(0, 0.28, 2.05);
-  turret.add(cannon);
-
-  const atgmPod = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.4, 10), makeMat(0x4a523e, 0.65, 0.3));
-  atgmPod.rotation.x = Math.PI / 2 - 0.06;
-  atgmPod.position.set(0.68, 0.64, 0.15);
-  turret.add(atgmPod);
-
-  const iffTop = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.22), iffMat);
-  iffTop.position.set(0, 0.54, -0.25);
-  turret.add(iffTop);
-
-  g.add(turret);
-
-  g.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
-  return g;
-}
-
-function buildApartment(state = 'intact') {
-  const g = new THREE.Group();
-  const concreteMat = makeMat(0x939087, 0.92, 0.04);
-  const darkConcrete = makeMat(0x636058, 0.95, 0.05);
-  const floorMat = makeMat(0x7c6a54, 0.9, 0.02);
-  const roofMat = makeMat(0x55524c, 0.88, 0.12);
-  const winMat = makeMat(0x212930, 0.35, 0.4);
-  const rustMat = makeMat(0x634031, 0.85, 0.25);
-
-  const W = 9.2;
-  const D = 5.0;
-  const floorH = 2.05;
-  const stories = state === 'cutaway1' ? 1 : state === 'cutaway2' ? 2 : 3;
-
-  // Base foundation plinth
-  const base = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.28, D + 0.5), darkConcrete);
-  base.position.y = 0.14;
-  g.add(base);
-
-  if (state === 'intact') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(W, floorH * 3, D), concreteMat);
-    body.position.y = 0.28 + (floorH * 3) / 2;
-    g.add(body);
-
-    // Pitched Soviet corrugated roof
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(W, D) * 0.72, 1.35, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1.06, 1, D / W);
-    roof.position.y = 0.28 + floorH * 3 + 0.65;
-    g.add(roof);
-
-    // Windows & balconies
-    for (let f = 0; f < 3; f++) {
-      for (let i = -3; i <= 3; i++) {
-        [-D / 2 - 0.02, D / 2 + 0.02].forEach((zPos) => {
-          const win = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.95, 0.08), winMat);
-          win.position.set(i * 1.22, 1.25 + f * floorH, zPos);
-          g.add(win);
-        });
+// The gallery ranges from a single mortar bomb to a 40 m grove. Measure
+// visible geometry once, including posed skin and instanced building pieces.
+// A bounding sphere alone leaves long, narrow models tiny in end-on views.
+export function measureStudioModel(root) {
+  const points = [], bounds = new THREE.Box3(), point = new THREE.Vector3();
+  const transform = new THREE.Matrix4();
+  let triangles = 0;
+  root.updateMatrixWorld(true);
+  root.traverseVisible(node => {
+    if (!node.isMesh) return;
+    const geometry = node.geometry;
+    const count = node.isInstancedMesh ? node.count : 1;
+    triangles += count * (geometry.index || geometry.attributes.position).count / 3;
+    for (let i=0; i<count; i++) {
+      if (node.isInstancedMesh) {
+        node.getMatrixAt(i,transform);
+        transform.premultiply(node.matrixWorld);
+      } else transform.copy(node.matrixWorld);
+      const vertices = new Float32Array(geometry.attributes.position.count * 3);
+      for (let j=0; j<vertices.length/3; j++) {
+        node.getVertexPosition(j,point).applyMatrix4(transform);
+        bounds.expandByPoint(point);
+        point.toArray(vertices,j*3);
       }
-      if (f > 0) {
-        [-1.22, 1.22].forEach((bx) => {
-          const balc = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 0.55), rustMat);
-          balc.position.set(bx, 0.92 + f * floorH, D / 2 + 0.26);
-          g.add(balc);
-        });
-      }
-    }
-  } else if (state === 'cutaway2' || state === 'cutaway1') {
-    const h = floorH * stories;
-    // Outer shell walls (hollow interior!)
-    const wallT = 0.28;
-    const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(W - 0.2, 0.18, D - 0.2), floorMat);
-    floorSlab.position.y = 0.28 + h - floorH + 0.09;
-    g.add(floorSlab);
-
-    if (stories > 1) {
-      const lowerShell = new THREE.Mesh(new THREE.BoxGeometry(W, floorH, D), concreteMat);
-      lowerShell.position.y = 0.28 + floorH / 2;
-      g.add(lowerShell);
-    }
-
-    const topBaseY = 0.28 + (stories - 1) * floorH;
-    const cutH = floorH * 0.78;
-    // 4 perimeter cutaway walls
-    const backW = new THREE.Mesh(new THREE.BoxGeometry(W, cutH, wallT), concreteMat);
-    backW.position.set(0, topBaseY + cutH / 2, -D / 2 + wallT / 2);
-    const frontW = new THREE.Mesh(new THREE.BoxGeometry(W, cutH, wallT), concreteMat);
-    frontW.position.set(0, topBaseY + cutH / 2, D / 2 - wallT / 2);
-    const leftW = new THREE.Mesh(new THREE.BoxGeometry(wallT, cutH, D), concreteMat);
-    leftW.position.set(-W / 2 + wallT / 2, topBaseY + cutH / 2, 0);
-    const rightW = new THREE.Mesh(new THREE.BoxGeometry(wallT, cutH, D), concreteMat);
-    rightW.position.set(W / 2 - wallT / 2, topBaseY + cutH / 2, 0);
-    g.add(backW, frontW, leftW, rightW);
-
-    // Interior room partition walls & central hallway
-    [-2.0, 2.0].forEach((px) => {
-      const part = new THREE.Mesh(new THREE.BoxGeometry(0.18, cutH * 0.92, D - 0.8), darkConcrete);
-      part.position.set(px, topBaseY + (cutH * 0.92) / 2, 0);
-      g.add(part);
-    });
-    const hall = new THREE.Mesh(new THREE.BoxGeometry(W - 0.8, cutH * 0.88, 0.18), darkConcrete);
-    hall.position.set(0, topBaseY + (cutH * 0.88) / 2, -0.3);
-    g.add(hall);
-
-    // Stairwell steps in center-back
-    for (let s = 0; s < 5; s++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.34), darkConcrete);
-      step.position.set(0, topBaseY + 0.15 + s * 0.24, -1.6 + s * 0.32);
-      g.add(step);
-    }
-
-    // Put two tiny defending soldiers inside the cutaway floor!
-    const defender = buildSoldier('orelia', 'crouched', -3.1, 1.0, true);
-    defender.scale.setScalar(0.72);
-    defender.position.y = topBaseY + 0.18;
-    g.add(defender);
-  } else {
-    // Rubbled / battle-damaged state
-    const leftIntact = new THREE.Mesh(new THREE.BoxGeometry(W * 0.48, floorH * 2.1, D), concreteMat);
-    leftIntact.position.set(-W * 0.24, 0.28 + floorH * 1.05, 0);
-    g.add(leftIntact);
-
-    const brokenWall = new THREE.Mesh(new THREE.BoxGeometry(W * 0.44, floorH * 0.85, 0.32), darkConcrete);
-    brokenWall.position.set(W * 0.22, 0.28 + floorH * 0.42, -D / 2 + 0.2);
-    g.add(brokenWall);
-
-    // Rubble mound + scattered concrete chunks
-    for (let i = 0; i < 42; i++) {
-      const rx = 0.2 + ((Math.sin(i * 17.3) + 1) * 0.5) * 4.4;
-      const rz = -2.6 + ((Math.sin(i * 31.7) + 1) * 0.5) * 5.2;
-      const sz = 0.35 + (i % 4) * 0.22;
-      const chunk = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(sz, 0),
-        i % 3 === 0 ? rustMat : darkConcrete
-      );
-      chunk.position.set(rx, 0.3 + (i % 5) * 0.28, rz);
-      chunk.rotation.set(i, i * 0.7, i * 0.3);
-      g.add(chunk);
-    }
-  }
-
-  g.traverse((obj) => {
-    if (obj.isMesh && obj.name !== 'tactical-ring') {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
+      points.push(vertices);
     }
   });
-  return g;
+  const dimensions = bounds.getSize(new THREE.Vector3()).toArray();
+  if (bounds.isEmpty() || !dimensions.every(Number.isFinite) || Math.max(...dimensions) <= 0)
+    throw new Error('The model has no visible surfaces.');
+  return {points, bounds, dimensions, triangles:Math.round(triangles)};
 }
 
-function buildBridge() {
-  const g = new THREE.Group();
-  const steelMat = makeMat(0x3f4347, 0.58, 0.62);
-  const deckMat = makeMat(0x33363b, 0.9, 0.08);
-  const concreteMat = makeMat(0x7c7b74, 0.92, 0.05);
-  const waterMat = makeMat(0x1f303c, 0.28, 0.22);
-  const sandbagMat = makeMat(0x8e8065, 0.95, 0);
-
-  // River water plane beneath bridge
-  const water = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.12, 13.5), waterMat);
-  water.position.y = 0.06;
-  water.name = 'bridge-water';
-  g.add(water);
-
-  // Concrete abutments
-  [-5.6, 5.6].forEach((z) => {
-    const abut = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.9, 2.2), concreteMat);
-    abut.position.set(0, 0.95, z);
-    g.add(abut);
-  });
-
-  // Asphalt roadway deck
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.34, 13.2), deckMat);
-  deck.position.y = 1.85;
-  deck.name = 'bridge-deck';
-  g.add(deck);
-
-  // Yellow dashed lane line
-  for (let z = -5.2; z <= 5.2; z += 1.9) {
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.95), makeMat(0xcbb97a, 0.85, 0));
-    dash.position.set(0, 2.03, z);
-    g.add(dash);
+export function fitStudioView(metrics, preset, aspect, fov, spinning=false) {
+  const direction = new THREE.Vector3(...preset.pos).normalize();
+  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),direction).normalize();
+  const up = new THREE.Vector3().crossVectors(direction,right);
+  const center = metrics.bounds.getCenter(new THREE.Vector3());
+  const point = new THREE.Vector3();
+  const tangent = Math.tan(THREE.MathUtils.degToRad(fov*.5));
+  let distance = 0, halfHeight = 0;
+  for (const positions of metrics.points) {
+    for (let j=0; j<positions.length; j+=3) {
+      point.fromArray(positions,j).sub(center);
+      const extent = Math.max(Math.abs(point.dot(up)),Math.abs(point.dot(right))/aspect)*1.15;
+      distance = Math.max(distance,point.dot(direction)+extent/tangent);
+      halfHeight = Math.max(halfHeight,extent);
+    }
   }
-
-  // Steel Pratt truss sides & overhead cross-bracing
-  [-2.65, 2.65].forEach((sx) => {
-    const topChord = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 8.2), steelMat);
-    topChord.position.set(sx, 4.65, 0);
-    g.add(topChord);
-
-    const botChord = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 11.4), steelMat);
-    botChord.position.set(sx, 2.08, 0);
-    g.add(botChord);
-
-    for (let z = -4.0; z <= 4.0; z += 2.0) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.6, 0.22), steelMat);
-      post.position.set(sx, 3.35, z);
-      g.add(post);
-    }
-
-    // Sloped end portals
-    [-4.8, 4.8].forEach((ez) => {
-      const diag = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.1, 0.24), steelMat);
-      diag.position.set(sx, 3.35, ez);
-      diag.rotation.x = Math.sign(ez) * -0.52;
-      g.add(diag);
-    });
-
-    // Diagonal truss webs
-    for (let z = -3.0; z <= 3.0; z += 2.0) {
-      const web = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.2, 0.16), steelMat);
-      web.position.set(sx, 3.35, z);
-      web.rotation.x = z < 0 ? 0.65 : -0.65;
-      g.add(web);
-    }
-  });
-
-  // Overhead crossbeams
-  for (let z = -4.0; z <= 4.0; z += 2.0) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.2, 0.2), steelMat);
-    beam.position.set(0, 4.65, z);
-    g.add(beam);
+  if (spinning) {
+    const radius = metrics.bounds.getBoundingSphere(new THREE.Sphere()).radius;
+    halfHeight = 1.08*radius / Math.min(1,aspect);
+    distance = Math.hypot(radius,halfHeight/tangent);
   }
-
-  // Concrete Jersey barriers & sandbag positions on bridge
-  const barrier1 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.72, 0.42), concreteMat);
-  barrier1.position.set(-1.3, 2.38, 2.3);
-  barrier1.rotation.y = 0.22;
-  const barrier2 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.72, 0.42), concreteMat);
-  barrier2.position.set(1.35, 2.38, -2.1);
-  barrier2.rotation.y = -0.25;
-  g.add(barrier1, barrier2);
-
-  for (let i = 0; i < 4; i++) {
-    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.25, 0.34), sandbagMat);
-    bag.position.set(1.5 - i * 0.45, 2.15, 4.35);
-    g.add(bag);
-  }
-
-  g.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
-  return g;
-}
-
-function buildForest(canopyFade = false) {
-  const g = new THREE.Group();
-  const groundMat = makeMat(0x3f432c, 0.96, 0.02);
-  const birchBark = makeMat(0xd4d0c5, 0.9, 0.02);
-  const pineBark = makeMat(0x4b3828, 0.92, 0.02);
-  const rockMat = makeMat(0x63645f, 0.92, 0.05);
-
-  const canopyOpts = {
-    transparent: canopyFade,
-    opacity: canopyFade ? 0.28 : 1.0,
-    depthWrite: !canopyFade
-  };
-  const goldMat = makeMat(0xc7922e, 0.88, 0.02, canopyOpts);
-  const ochreMat = makeMat(0xa86f24, 0.9, 0.02, canopyOpts);
-  const pineMat = makeMat(0x274027, 0.9, 0.02, canopyOpts);
-
-  // Mossy forest patch
-  const patch = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.8, 0.22, 24), groundMat);
-  patch.position.y = 0.11;
-  g.add(patch);
-
-  // Birch trees
-  const birches = [
-    [-2.5, -1.8, 1.15],
-    [2.2, -1.4, 1.0],
-    [-1.4, 2.4, 0.95],
-    [2.6, 1.9, 1.1]
-  ];
-  birches.forEach(([x, z, sc], idx) => {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * sc, 0.16 * sc, 3.8 * sc, 8), birchBark);
-    trunk.position.set(x, 1.9 * sc, z);
-    g.add(trunk);
-
-    const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45 * sc, 1), idx % 2 === 0 ? goldMat : ochreMat);
-    crown1.position.set(x, 3.8 * sc, z);
-    crown1.scale.set(1.1, 0.85, 1.0);
-    const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05 * sc, 1), goldMat);
-    crown2.position.set(x + 0.55, 4.4 * sc, z - 0.35);
-    g.add(crown1, crown2);
-  });
-
-  // Evergreen pines
-  const pines = [
-    [0.2, -2.7, 1.1],
-    [-3.1, 0.6, 1.0],
-    [0.6, 2.6, 0.9]
-  ];
-  pines.forEach(([x, z, sc]) => {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * sc, 0.2 * sc, 2.2 * sc, 8), pineBark);
-    trunk.position.set(x, 1.1 * sc, z);
-    g.add(trunk);
-
-    for (let t = 0; t < 3; t++) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry((1.6 - t * 0.35) * sc, 1.8 * sc, 7), pineMat);
-      cone.position.set(x, (2.2 + t * 1.15) * sc, z);
-      g.add(cone);
-    }
-  });
-
-  // Tactical boulders & hidden ATGM ambush team underneath!
-  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), rockMat);
-  rock.position.set(-0.7, 0.45, 0.2);
-  rock.scale.set(1.3, 0.65, 1.0);
-  g.add(rock);
-
-  const scout1 = buildSoldier('orelia', 'atgm', 0.35, 0.15, true);
-  const scout2 = buildSoldier('orelia', 'prone', -0.55, 1.1, true);
-  g.add(scout1, scout2);
-
-  g.traverse((obj) => {
-    if (obj.isMesh && obj.name !== 'tactical-ring') {
-      obj.castShadow = !canopyFade || !obj.material.transparent;
-      obj.receiveShadow = true;
-    }
-  });
-  return g;
+  return {distance, halfHeight, direction};
 }
 
 class Software3DRenderer {
@@ -1084,7 +239,7 @@ class Software3DRenderer {
     const p2 = this._p2;
 
     if (studio?.assetGroup) {
-      studio.assetGroup.traverse((obj) => {
+      studio.assetGroup.traverseVisible((obj) => {
         if (!obj.visible || !obj.isMesh || !obj.geometry) return;
         const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         if (!mat) return;
@@ -1323,13 +478,13 @@ export class Studio3D {
     this.canvas.style.height = '100%';
 
     this.state = {
-      asset: 'infantry',
+      asset: 'tank',
       faction: 'orelia',
       pose: 'standing',
       buildingState: 'cutaway2',
       canopyFade: false,
       renderMode: 'studio', // 'studio' | 'cc2'
-      cameraPreset: 'cc2',
+      cameraPreset: 'iso',
       autoRotate: false
     };
 
@@ -1393,6 +548,8 @@ export class Studio3D {
     this.gltfLoader = new GLTFLoader();
     this._modelDecoders = attachModelDecoders(this.gltfLoader, this.renderer);
     this._gltfCache = new Map();
+    this._rigs = [];
+    this._vehicleStores = new Map();
     this._loadToken = 0;
     this._activeTurret = null;
     this._turretBaseY = 0;
@@ -1401,7 +558,7 @@ export class Studio3D {
     this._activeBridgeDeck = null;
     this._bridgeDeckY = 2.02;
     this._activeCanopyMeshes = [];
-    this._activeAssetKey = null;
+
 
     this._setupEnvironment();
     this.assetGroup = new THREE.Group();
@@ -1463,7 +620,7 @@ export class Studio3D {
     }
 
     this.rebuildAsset();
-    this.setCameraPreset('cc2');
+
     this.resize();
     this._renderOnce();
 
@@ -1508,7 +665,9 @@ export class Studio3D {
   }
 
   _renderScene() {
-    if (this.composer && this.isWebGL) {
+    // Preserve WebGL multisampling on model edges. Bloom is only needed
+    // while a live flash, smoke trail or impact needs an HDR surface.
+    if (this.composer && this.isWebGL && this.vfxItems?.length) {
       this.renderPass.camera = this.activeCamera;
       this.composer.render();
     } else {
@@ -2794,8 +1953,8 @@ export class Studio3D {
         if (!this._disposed) this.resize();
       });
     }
-    const w = Math.max(320, rawW);
-    const h = Math.max(260, rawH);
+    const w = Math.max(1, rawW);
+    const h = Math.max(1, rawH);
     const aspect = w / h;
 
     const isCC2 = this.state.renderMode === 'cc2';
@@ -2813,28 +1972,12 @@ export class Studio3D {
     this.canvas.style.height = '100%';
     this.canvas.style.imageRendering = isCC2 ? 'pixelated' : 'auto';
 
+    const changed = this.perspCamera.aspect !== aspect;
     this.perspCamera.aspect = aspect;
     this.perspCamera.updateProjectionMatrix();
 
-    const isSmallAsset = this.state.asset === 'infantry' || this.state.asset === 'officer_drone' || this.state.asset === 'breach';
-    const frustum = isSmallAsset
-      ? 6.2
-      : this.state.asset === 'stone_arch_bridge'
-        ? 30.0
-        : this.state.asset === 'park_gateway_arch' || this.state.asset === 'visitor_lodge'
-          ? 24.0
-          : this.state.asset === 'grain_silo'
-            ? 19.5
-            : this.state.asset === 'bridge' || this.state.asset === 'apartment'
-              ? 15.0
-              : 12.2;
-    this.orthoCamera.left = (-frustum * aspect) / 2;
-    this.orthoCamera.right = (frustum * aspect) / 2;
-    this.orthoCamera.top = frustum / 2;
-    this.orthoCamera.bottom = -frustum / 2;
-    this.orthoCamera.updateProjectionMatrix();
-
-    this._renderOnce();
+    if (changed && this._metrics) this.setCameraPreset(this.state.cameraPreset);
+    else this._renderOnce();
   }
 
   setState(patch) {
@@ -2882,8 +2025,8 @@ export class Studio3D {
       this.setCameraPreset(this.state.cameraPreset);
     }
 
-    if (patch.cameraPreset !== undefined) {
-      this.setCameraPreset(patch.cameraPreset);
+    if (patch.cameraPreset !== undefined || patch.autoRotate === true || prevMode !== this.state.renderMode) {
+      this.setCameraPreset(this.state.cameraPreset);
     }
 
     this._renderOnce();
@@ -2909,48 +2052,53 @@ export class Studio3D {
   }
 
   setCameraPreset(presetKey) {
-    const p = CAMERA_PRESETS[presetKey] || CAMERA_PRESETS.cc2;
+    // The three original posed groups overlap at a 45° angle.
+    const posed = ['infantry','breach','officer_drone'].includes(this.state.asset);
+    const preset = posed && presetKey==='iso' ? {pos:[.32,.49,1]} :
+      CAMERA_PRESETS[presetKey] || CAMERA_PRESETS.iso;
     this.state.cameraPreset = presetKey;
-    const scaleMap = {
-      infantry: 0.52,
-      officer_drone: 0.58,
-      breach: 0.54,
-      tank: 0.96,
-      ifv: 0.94,
-      btr: 1.0,
-      apartment: 1.38,
-      bridge: 1.44,
-      forest: 1.34,
-      grain_silo: 2.18,
-      rural_house: 1.24,
-      ruined_trestle: 1.44,
-      wreck_truck: 1.12,
-      park_gateway_arch: 2.35,
-      stone_arch_bridge: 2.95,
-      pillbox_bunker: 1.25,
-      visitor_lodge: 2.45
-    };
-    const scale = scaleMap[this.state.asset] || 1.05;
-    const targetY =
-      this.state.asset === 'apartment'
-        ? 2.1
-        : this.state.asset === 'grain_silo' || this.state.asset === 'park_gateway_arch' || this.state.asset === 'visitor_lodge'
-          ? 4.8
-          : this.state.asset === 'stone_arch_bridge'
-            ? 3.2
-            : this.state.asset === 'bridge' || this.state.asset === 'ruined_trestle'
-              ? 1.8
-              : this.state.asset === 'rural_house' || this.state.asset === 'pillbox_bunker'
-                ? 1.6
-                : this.state.asset === 'officer_drone'
-                  ? 1.25
-                  : p.target[1];
-    this.orthoCamera.zoom = 1;
-    this.orthoCamera.updateProjectionMatrix();
-    this.activeCamera.position.set(p.pos[0] * scale, p.pos[1] * scale, p.pos[2] * scale);
-    this.controls.target.set(p.target[0], targetY, p.target[2]);
+    this.assetGroup.rotation.y = 0;
+    if (!this._metrics) return;
+    const {distance,halfHeight,direction} = fitStudioView(this._metrics,preset,this.perspCamera.aspect,this.perspCamera.fov,this.state.autoRotate);
+    const aspect = this.perspCamera.aspect;
+    const radius = this._radius;
+    const ortho = this.orthoCamera;
+    ortho.zoom = 1;
+    ortho.left = -aspect*halfHeight;
+    ortho.right = aspect*halfHeight;
+    ortho.top = halfHeight;
+    ortho.bottom = -halfHeight;
+    this.controls.minDistance = radius*.12;
+    this.controls.maxDistance = Math.max(distance*4,radius*8);
+    this.controls.minZoom = .25;
+    this.controls.maxZoom = 20;
+    for (const camera of [this.perspCamera,ortho]) {
+      camera.near = radius*.002;
+      camera.far = Math.max(this.controls.maxDistance*2,100);
+      camera.updateProjectionMatrix();
+    }
+    // Flush residual orbit damping before snapping to a preset.
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
     this.controls.update();
+    this.controls.enableDamping = damping;
+    this.controls.target.set(0,this._metrics.dimensions[1]/2,0);
+    this.activeCamera.position.copy(direction).multiplyScalar(distance).add(this.controls.target);
     this._renderOnce();
+  }
+
+  _fitStage() {
+    const radius = this._radius = this._metrics.bounds.getBoundingSphere(new THREE.Sphere()).radius;
+    this.plinthGroup.scale.setScalar(radius/8);
+    this.grid.scale.setScalar(radius/10);
+    this.grid.position.y = radius*.0005;
+    this.scene.fog.density = .017/radius;
+    this.sun.position.set(11,18,9).setLength(radius*4);
+    const shadow = this.sun.shadow.camera;
+    const d = radius*2.1;
+    Object.assign(shadow,{near:radius*.1,far:radius*8,left:-d,right:d,top:d,bottom:-d});
+    shadow.updateProjectionMatrix();
+    this.sun.shadow.normalBias = radius*.003;
   }
 
   _disposeObjectTree(root, { keepSharedAssets = false } = {}) {
@@ -2979,55 +2127,28 @@ export class Studio3D {
   }
 
   _getModelUrl() {
-    switch (this.state.asset) {
-      case 'infantry':
-        return `./assets/models/infantry_${this.state.pose}_${this.state.faction}.glb`;
-      case 'tank':
-        return `./assets/models/tank_${this.state.faction}.glb`;
-      case 'ifv':
-        return `./assets/models/ifv_${this.state.faction}.glb`;
-      case 'btr':
-        return `./assets/models/btr_${this.state.faction}.glb`;
-      case 'officer_drone':
-        return `./assets/models/officer_drone_${this.state.faction}.glb`;
-      case 'breach':
-        return `./assets/models/breach_${this.state.faction}.glb`;
-      case 'apartment':
-        return `./assets/models/apartment_${this.state.buildingState}.glb`;
-      case 'bridge':
-        return './assets/models/bridge.glb';
-      case 'forest':
-        return './assets/models/forest.glb';
-      case 'grain_silo':
-        return './assets/models/grain_silo.glb';
-      case 'rural_house':
-        return './assets/models/rural_house.glb';
-      case 'ruined_trestle':
-        return './assets/models/ruined_trestle.glb';
-      case 'wreck_truck':
-        return './assets/models/wreck_truck.glb';
-      case 'park_gateway_arch':
-        return './assets/models/park_gateway_arch.glb';
-      case 'stone_arch_bridge':
-        return './assets/models/stone_arch_bridge.glb';
-      case 'pillbox_bunker':
-        return './assets/models/pillbox_bunker.glb';
-      case 'visitor_lodge':
-        return './assets/models/visitor_lodge.glb';
-      default:
-        return `./assets/models/infantry_${this.state.pose}_${this.state.faction}.glb`;
-    }
+    return studioModel(this.state).source.url;
   }
 
   _loadGltfCached(url) {
     if (!this._gltfCache.has(url)) {
+      // Retain a few recent sources, enough for the five-piece barricade.
+      // rebuildAsset clears the previous instance before requesting the next.
       const p = loadModel(this.gltfLoader, url).catch((err) => {
-        this._gltfCache.delete(url);
+        if (this._gltfCache.get(url) === p) this._gltfCache.delete(url);
         throw err;
       });
       this._gltfCache.set(url, p);
     }
-    return this._gltfCache.get(url);
+    const current = this._gltfCache.get(url);
+    this._gltfCache.delete(url);
+    this._gltfCache.set(url,current);
+    while (this._gltfCache.size > 8) {
+      const [key,oldest] = this._gltfCache.entries().next().value;
+      this._gltfCache.delete(key);
+      oldest.then(gltf=>this._disposeObjectTree(gltf.scene),()=>{});
+    }
+    return current;
   }
 
   _hasAncestorPrefix(obj, prefix) {
@@ -3128,6 +2249,13 @@ export class Studio3D {
   }
 
   _clearAssetGroup() {
+    for (const {rig} of this._rigs) {
+      rig.dispose();
+      rig.skeleton.dispose();
+    }
+    this._rigs.length = 0;
+    this._metrics = null;
+    this.assetGroup.rotation.y = 0;
     while (this.assetGroup.children.length) {
       const child = this.assetGroup.children[0];
       this.assetGroup.remove(child);
@@ -3139,118 +2267,108 @@ export class Studio3D {
     this._activeCanopyMeshes = [];
   }
 
-  _buildFallbackAsset() {
-    switch (this.state.asset) {
-      case 'infantry':
-        return buildInfantrySquad(this.state.faction, this.state.pose);
-      case 'tank':
-        return buildTank(this.state.faction);
-      case 'ifv':
-        return buildIFV(this.state.faction);
-      case 'apartment':
-        return buildApartment(this.state.buildingState);
-      case 'bridge':
-        return buildBridge();
-      case 'forest':
-        return buildForest(this.state.canopyFade);
-      default:
-        return buildInfantrySquad(this.state.faction, this.state.pose);
-    }
+  _assembleTeam(gltf,card,faction) {
+    const group = new THREE.Group();
+    card.roles.forEach((role,i) => {
+      const rig = createSoldierRig(gltf,faction,role,card.variant);
+      const params = { stance: i===0 && card.roles.length>1 ? 'crouch_aim' : 'idle', speed:0, watchPhase:i*2.1 };
+      this._rigs.push({rig,params});
+      if (card.roles.length>1) {
+        rig.root.position.set(i===1 ? -1.14 : i===2 ? 1.14 : 0,0,i===0 ? .22 : -.12);
+        rig.root.rotation.y = i===1 ? -.34 : i===2 ? .4 : 0;
+      }
+      group.add(rig.root);
+      updateSoldierRig(rig,{...params,dt:.35,resample:true});
+    });
+    return group;
   }
 
-  rebuildAsset() {
+  _equipVehicle(model,card,faction) {
+    const type = card.vehicle;
+    const targetLength = {cavalry:5.15,tank:8.8,btr:7.3,ifv:6.9}[type];
+    const box = new THREE.Box3().setFromObject(model);
+    const rawLength = Math.max(1,box.max.z-box.min.z);
+    model.scale.setScalar(THREE.MathUtils.clamp(targetLength/rawLength,.72,1.35));
+    const recon = card.id==='recon';
+    fitVehicleStores(this._vehicleStores,model,type,faction,recon);
+    if (recon) fitSpecialistKit(this._vehicleStores,model,'recon',null,faction);
+  }
+
+  _report(status,info={}) {
+    this.status = {asset:this.state.asset,status,...info};
+    this.canvas.dispatchEvent(new CustomEvent('studio-status',{detail:this.status}));
+  }
+
+  async rebuildAsset() {
     const token = ++this._loadToken;
     const assetId = this.state.asset;
-    const url = this._getModelUrl();
-
-    const loadPromise = this._loadGltfCached(url);
-    const extraForestInfantry =
-      assetId === 'forest'
-        ? this._loadGltfCached('./assets/models/infantry_atgm_orelia.glb').catch(() => null)
-        : Promise.resolve(null);
-
-    const extraCoverKit =
-      assetId === 'wreck_truck'
-        ? Promise.all([
-            this._loadGltfCached('./assets/models/crates_ammo.glb').catch(() => null),
-            this._loadGltfCached('./assets/models/cover_sandbags.glb').catch(() => null),
-            this._loadGltfCached('./assets/models/cover_jersey.glb').catch(() => null),
-            this._loadGltfCached('./assets/models/cover_hedgehog.glb').catch(() => null)
-          ])
-        : Promise.resolve(null);
-
-    Promise.all([loadPromise, extraForestInfantry, extraCoverKit])
-      .then(([gltf, forestTeamGltf, coverKitGltfs]) => {
-        if (this._disposed || token !== this._loadToken) return;
-
-        const container = new THREE.Group();
-        container.userData.isGltfInstance = true;
-        const cloned = SkeletonUtils.clone(gltf.scene);
-        container.add(cloned);
-
-        const { turretObj, droneObj, bridgeDeckObj, bridgeDeckY, canopyMeshes } = this._prepareLoadedScene(cloned, assetId);
-
-        if (assetId === 'forest' && forestTeamGltf) {
-          let hasSoldier = false;
-          cloned.traverse((o) => {
-            const n = (o.name || '').toLowerCase();
-            if (n.includes('soldier') || n.includes('infantry') || n.includes('tactical-ring')) hasSoldier = true;
-          });
-          if (!hasSoldier) {
-            const teamClone = SkeletonUtils.clone(forestTeamGltf.scene);
-            this._prepareLoadedScene(teamClone, 'infantry');
-            teamClone.scale.setScalar(0.86);
-            teamClone.position.set(0.15, 0.14, 0.25);
-            container.add(teamClone);
-          }
+    const faction = this.state.faction;
+    this._clearAssetGroup();
+    this._report('loading');
+    try {
+      const {card,source} = studioModel(this.state);
+      const extras = assetId==='forest' ? ['infantry_atgm_orelia'] :
+        assetId==='wreck_truck' ? ['crates_ammo','cover_sandbags','cover_jersey','cover_hedgehog'] : [];
+      const [gltf,...parts] = await Promise.all([
+        source.url && this._loadGltfCached(source.url),
+        ...extras.map(id=>this._loadGltfCached('./assets/models/'+id+'.glb'))
+      ]);
+      if (this._disposed || token !== this._loadToken) return;
+      const container = new THREE.Group();
+      this.assetGroup.add(container);
+      container.userData.isGltfInstance = !!gltf;
+      const model = card.sample ? modelSample(card.id) :
+        card.roles ? this._assembleTeam(gltf,card,faction) : SkeletonUtils.clone(gltf.scene);
+      if (card.vehicle) this._equipVehicle(model,card,faction);
+      container.add(model);
+      const { turretObj, droneObj, bridgeDeckObj, bridgeDeckY, canopyMeshes } = this._prepareLoadedScene(model,assetId);
+      if (assetId==='forest') {
+        let occupied = false;
+        model.traverse(o=>{if (/soldier|infantry|tactical-ring/i.test(o.name)) occupied = true;});
+        if (!occupied) {
+          const team = SkeletonUtils.clone(parts[0].scene);
+          this._prepareLoadedScene(team,'infantry');
+          team.scale.setScalar(.86);
+          team.position.set(.15,.14,.25);
+          container.add(team);
         }
+      }
+      if (assetId==='wreck_truck') {
+        model.position.set(-.6,0,-.3);
+        model.rotation.y=.28;
+        const placements = [[2.75,-1.15,-.45],[2.3,2.25,.35],[-2.15,2.7,-.25],[.35,3.2,.55]];
+        parts.forEach((part,i)=>{
+          const item = SkeletonUtils.clone(part.scene);
+          this._prepareLoadedScene(item,'prop');
+          const [x,z,yaw]=placements[i];
+          item.position.x=x;
+          item.position.z=z;
+          item.rotation.y=yaw;
+          container.add(item);
+        });
+      }
+      this._activeTurret = turretObj;
+      this._turretBaseY = turretObj?.rotation.y || 0;
+      this._activeDrone = droneObj;
+      this._droneBaseY = droneObj?.position.y ?? 2.4;
+      this._activeBridgeDeck = bridgeDeckObj;
+      this._activeCanopyMeshes = canopyMeshes;
+      if (assetId==='forest') this._applyCanopyFade(this.state.canopyFade);
 
-        // Compose Roadblock Wreck & Tactical Cover Kit diorama cleanly around the burned-out truck
-        if (assetId === 'wreck_truck' && Array.isArray(coverKitGltfs)) {
-          cloned.position.set(-0.6, 0, -0.3);
-          cloned.rotation.y = 0.28;
-          const placements = [
-            { gltf: coverKitGltfs[0], pos: [2.75, 0, -1.15], rotY: -0.45 }, // crates_ammo
-            { gltf: coverKitGltfs[1], pos: [2.3, 0, 2.25], rotY: 0.35 },    // cover_sandbags
-            { gltf: coverKitGltfs[2], pos: [-2.15, 0, 2.7], rotY: -0.25 },  // cover_jersey
-            { gltf: coverKitGltfs[3], pos: [0.35, 0, 3.2], rotY: 0.55 }     // cover_hedgehog
-          ];
-          for (const p of placements) {
-            if (!p.gltf) continue;
-            const part = SkeletonUtils.clone(p.gltf.scene);
-            this._prepareLoadedScene(part, 'prop');
-            part.position.set(p.pos[0], p.pos[1], p.pos[2]);
-            part.rotation.y = p.rotY;
-            container.add(part);
-          }
-        }
-
-        this._clearAssetGroup();
-        this.assetGroup.add(container);
-        this._activeTurret = turretObj;
-        this._turretBaseY = turretObj ? turretObj.rotation.y : 0;
-        this._activeDrone = droneObj;
-        this._droneBaseY = droneObj ? droneObj.position.y : 2.4;
-        this._activeBridgeDeck = bridgeDeckObj;
-        this._bridgeDeckY = bridgeDeckY;
-        this._activeCanopyMeshes = canopyMeshes;
-        if (assetId === 'forest') {
-          this._applyCanopyFade(this.state.canopyFade);
-        }
-        this._renderOnce();
-      })
-      .catch(() => {
-        if (this._disposed || token !== this._loadToken) return;
-        this._clearAssetGroup();
-        const fallback = this._buildFallbackAsset();
-        this.assetGroup.add(fallback);
-        this._activeTurret = fallback.getObjectByName('animated-turret') || null;
-        this._turretBaseY = 0;
-        this._activeDrone = null;
-        this._activeBridgeDeck = fallback.getObjectByName('bridge-deck') || null;
-        this._bridgeDeckY = 2.02;
-        this._renderOnce();
-      });
+      const metrics = this._metrics = measureStudioModel(container);
+      const center = metrics.bounds.getCenter(new THREE.Vector3());
+      container.position.set(-center.x,-metrics.bounds.min.y,-center.z);
+      this._bridgeDeckY = bridgeDeckY+container.position.y;
+      this._fitStage();
+      this.setCameraPreset(this.state.cameraPreset);
+      this._report('ready',{triangles:metrics.triangles,dimensions:metrics.dimensions});
+    } catch (error) {
+      if (this._disposed || token !== this._loadToken) return;
+      this._clearAssetGroup();
+      this._renderOnce();
+      this._report('error',{message:'Unable to load this model. Select it again to retry.'});
+      console.warn('[Studio]',assetId,error);
+    }
   }
 
   dispose() {
@@ -3281,6 +2399,8 @@ export class Studio3D {
       });
       this._gltfCache.clear();
     }
+    for (const mesh of this._vehicleStores.values()) if (mesh) this._disposeObjectTree(mesh);
+    this._vehicleStores.clear();
     if (this.plinthGroup) this._disposeObjectTree(this.plinthGroup);
     if (this.grid) this._disposeObjectTree(this.grid);
     if (this._envRT) this._envRT.dispose();
@@ -3303,13 +2423,17 @@ export class Studio3D {
     this._elapsed += dt;
     const t = this._elapsed;
 
+    for (const {rig,params} of this._rigs) {
+      params.dt = dt;
+      updateSoldierRig(rig,params);
+    }
     if (this.state.autoRotate) {
-      this.assetGroup.rotation.y += 0.006;
+      this.assetGroup.rotation.y += dt*.36;
     }
 
     const turret = this._activeTurret || this.assetGroup.getObjectByName('Turret') || this.assetGroup.getObjectByName('animated-turret');
     if (turret) {
-      turret.rotation.y = (this._turretBaseY || 0) + Math.sin(t * 0.65) * 0.42;
+      turret.rotation.y = (this._turretBaseY || 0) + (this.state.autoRotate ? Math.sin(t * 0.65) * 0.42 : 0);
     }
 
     const drone = this._activeDrone || this.assetGroup.getObjectByName('Drone_Body');
