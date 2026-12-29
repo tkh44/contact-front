@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP='siversk';
 require('./runSimCli.js');
+const {showStrike,passLabel}=require('./airSupport.js');
 const {createGameState,stepGameState,createReplayRecorder,stepReplayPlayback,computeStateHash}=require('./simCore.js');
 const {getElevationAt}=require('./mapData.js');
 
@@ -47,12 +48,15 @@ test('one air call schedules two independent passes along the same drawn bearing
   assert.equal(state.events.filter(e=>e.type==='OFFMAP_CALLED').length,1);
   const [lead,wing]=state.pendingStrikes;
   assert.notEqual(lead.id,wing.id);
-  assert.deepEqual(wing,{...lead,pass:2,id:wing.id,impactTick:180,nextShellTick:180});
+  assert.deepEqual(wing,{...lead,pass:2,leadId:lead.id,id:wing.id,impactTick:180,nextShellTick:180});
   assert.equal(lead.pass,1);
   assert.equal(lead.axis,2.2);
+  assert.deepEqual(state.pendingStrikes.filter(s=>showStrike(state,s)),[lead]);
+  assert.equal(passLabel(state,lead),'Strafe 1/2');
   const bursts=[];
   while(state.tick<260 && !state.done) {
     stepGameState(state);
+    if (state.tick===139) assert.deepEqual(state.pendingStrikes.filter(s=>showStrike(state,s)),[wing]);
     for (const e of state.events) if (e.kind==='strafe' && e.type==='EXPLOSION') bursts.push(state.tick);
   }
   assert.deepEqual(bursts,[102,180].flatMap(first=>Array.from({length:13},(_,i)=>first+3*i)));
