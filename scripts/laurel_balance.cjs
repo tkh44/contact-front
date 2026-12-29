@@ -14,7 +14,8 @@ function play({ seed, doctrine }) {
   const sim = require('../src/game/simCore.js');
   const { computeAiCommands } = require('../src/game/aiCommander.js');
   const map = require('../src/game/mapData.js');
-  const opts = { seed, autoStartBattle: true };
+  const { soloRules } = require('../src/game/soloRules.js');
+  const opts = { seed, autoStartBattle: true, ...soloRules('laurelgate') };
   const state = sim.createGameState(opts);
   const recorder = sim.createReplayRecorder(opts);
   const withdrawals = new Map();

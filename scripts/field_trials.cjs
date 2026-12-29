@@ -29,7 +29,9 @@ function simulate({map,plan,seed,checkReplay}) {
   const terrain=require('../src/game/mapData.js');
   const {computeAiCommands}=require('../src/game/aiCommander.js');
   const {openingOrders}=require('../src/game/openingOrders.js');
-  const opts={seed,autoStartBattle:true};
+  const {soloRules}=require('../src/game/soloRules.js');
+  const rules=soloRules(map);
+  const opts={seed,autoStartBattle:true,...rules};
   if (map==='siversk' && plan!=='standard') {
     // The tank and carrier prices differ by faction. Spend exactly 1,200
     // points on each side, varying the supporting sections to cover the gap.
@@ -59,13 +61,17 @@ function simulate({map,plan,seed,checkReplay}) {
   const recorder=checkReplay ? sim.createReplayRecorder(opts) : null;
   const firstControl={}, tickets={};
   const lanes={west:new Set(),center:new Set(),east:new Set()};
-  let boarded=0,demolished=0,flags=0;
+  let boarded=0,demolished=0,flags=0,maxGateCit=0,maxFour=0;
   while (!state.done && state.tick<state.maxTicks) {
     const orders=map==='axle' ? convoyOrders(state,plan,sim.SIM_TICK_RATE,openingOrders)
       : computeAiCommands(state,'orelia',map==='laurelgate'?{doctrine:plan}:null);
     const commands=[...orders,...computeAiCommands(state,'severia')];
     if(recorder && commands.length) recorder.record(state.tick+1,commands);
     sim.stepGameState(state,commands);
+    if(state.breakthrough) {
+      maxGateCit=Math.max(maxGateCit,state.breakthrough.gateAndCitadelHoldTicks);
+      maxFour=Math.max(maxFour,state.breakthrough.fourVlHoldTicks);
+    }
     if(state.tick===90*sim.SIM_TICK_RATE || state.tick===180*sim.SIM_TICK_RATE)
       tickets[state.tick/sim.SIM_TICK_RATE]=Math.round(state.factions.orelia.tickets-state.factions.severia.tickets);
     for(const e of state.events) {
@@ -90,7 +96,9 @@ function simulate({map,plan,seed,checkReplay}) {
     const replay=sim.stepReplayPlayback(record,state.tick);
     assert.equal(sim.computeStateHash(replay),hash,[map,plan,seed,'replay mismatch'].join(' '));
   }
-  return {map,plan,seed,hash,winner:state.winner,firstControl,tickets,seconds:Math.round(state.timeSec),boarded,demolished,flags,
+  return {map,plan,seed,rules,hash,winner:state.winner,reason:state.winReason,firstControl,tickets,seconds:Math.round(state.timeSec),boarded,demolished,flags,
+    maxGateCitHoldSec:Number((maxGateCit/sim.SIM_TICK_RATE).toFixed(1)),
+    maxFourHoldSec:Number((maxFour/sim.SIM_TICK_RATE).toFixed(1)),
     west:lanes.west.size,center:lanes.center.size,east:lanes.east.size,
     losses:state.stats.oreliaCasualties+state.stats.severiaCasualties};
 }
