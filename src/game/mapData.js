@@ -667,10 +667,7 @@ export function isOnFootbridge(x, z) {
 }
 
 export function isRiverChannelAt(x, z) {
-  if (isLaurelGate) {
-    const r = laurelGate.sampleRiver(x, z);
-    return r.dist <= r.halfWidth;
-  }
+  if (isLaurelGate) return laurelGate.inRiverChannel(x, z);
   if (inland) return false;
   const zc = getRiverZCenter(x);
   const hw = getRiverHalfWidth(x);
@@ -678,6 +675,7 @@ export function isRiverChannelAt(x, z) {
 }
 
 export function isWaterAt(x, z) {
+  if (isLaurelGate) return laurelGate.inRiverChannel(x, z) && !isOnBridge(x, z) && !isOnFord(x, z);
   if (isOnBridge(x, z) || isOnFord(x, z)) return false;
   return isRiverChannelAt(x, z);
 }

@@ -75,6 +75,31 @@ test('Laurel Gate wheeled roads stay clear of buildings, props, earthworks, and 
   }
 });
 
+test('Laurel Gate channel and water checks agree with full river projections', () => {
+  function check(x, z) {
+    const r = lg.sampleRiver(x, z);
+    const channel = r.dist <= r.halfWidth;
+    const water = channel && !map.isOnBridge(x, z) && !map.isOnFord(x, z);
+    assert.equal(map.isRiverChannelAt(x, z), channel, `channel at ${x},${z}`);
+    assert.equal(map.isWaterAt(x, z), water, `water at ${x},${z}`);
+  }
+  // Farthest points from the nearest grid sample, including off-map edges.
+  for (let z = -321; z <= 321; z += 2) {
+    for (let x = -481; x <= 481; x += 2) check(x, z);
+  }
+  // Probe both banks within a fraction of a millimeter of the threshold.
+  for (let i = 1; i < lg.riverPolyline.length; i++) {
+    const a = lg.riverPolyline[i - 1], b = lg.riverPolyline[i];
+    const r = lg.sampleRiver((a.x + b.x) / 2, (a.z + b.z) / 2);
+    for (const side of [-1, 1]) {
+      for (const delta of [-1e-7, 0, 1e-7]) {
+        const offset = side * (r.halfWidth + delta);
+        check(r.cx - r.tz * offset, r.cz + r.tx * offset);
+      }
+    }
+  }
+});
+
 test('Laurel Gate crossings achieve bank-to-bank clearance and cliff slopes enforce impassability', () => {
   for (const c of map.CROSSINGS) {
     assert.ok(!map.isWaterAt(c.entryA.x, c.entryA.z), `${c.id} entryA must be dry land`);

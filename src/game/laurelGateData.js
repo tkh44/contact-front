@@ -455,14 +455,24 @@ function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
+// Keep the original segment order (including ties at vertices) and the
+// projection division. Multiplying by a reciprocal can change replay bits.
+const riverSegments = riverPolyline.slice(1).map((b, i) => {
+  const a = riverPolyline[i];
+  const vx = b.x - a.x, vz = b.z - a.z;
+  const lenSq = vx * vx + vz * vz;
+  const len = Math.sqrt(lenSq) || 1;
+  return { a, vx, vz, lenSq, tx: vx / len, tz: vz / len,
+    db: b.bedY - a.bedY, dw: b.halfWidth - a.halfWidth };
+});
+
 // Closest point sample along the downhill West Prong polyline
 export function sampleRiver(x, z) {
   let bestD2 = Infinity;
   let cx = 0, cz = 0, bedY = 2.0, halfWidth = 9.5, tx = -1, tz = 0;
-  for (let i = 1; i < riverPolyline.length; i++) {
-    const a = riverPolyline[i - 1], b = riverPolyline[i];
-    const vx = b.x - a.x, vz = b.z - a.z;
-    const lenSq = vx * vx + vz * vz;
+  for (let i = 0; i < riverSegments.length; i++) {
+    const seg = riverSegments[i];
+    const { a, vx, vz, lenSq } = seg;
     let t = ((x - a.x) * vx + (z - a.z) * vz) / lenSq;
     if (t < 0) t = 0;
     else if (t > 1) t = 1;
@@ -472,10 +482,9 @@ export function sampleRiver(x, z) {
     if (d2 < bestD2) {
       bestD2 = d2;
       cx = px; cz = pz;
-      bedY = a.bedY + (b.bedY - a.bedY) * t;
-      halfWidth = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
-      const len = Math.sqrt(lenSq) || 1;
-      tx = vx / len; tz = vz / len;
+      bedY = a.bedY + seg.db * t;
+      halfWidth = a.halfWidth + seg.dw * t;
+      tx = seg.tx; tz = seg.tz;
     }
   }
   const dist = Math.sqrt(bestD2);
@@ -518,10 +527,9 @@ export function riverHalfWidth(x) {
 export function riverMargin(x, z) {
   let bestD2 = Infinity;
   let halfWidth = 9.5;
-  for (let i = 1; i < riverPolyline.length; i++) {
-    const a = riverPolyline[i - 1], b = riverPolyline[i];
-    const vx = b.x - a.x, vz = b.z - a.z;
-    const lenSq = vx * vx + vz * vz;
+  for (let i = 0; i < riverSegments.length; i++) {
+    const seg = riverSegments[i];
+    const { a, vx, vz, lenSq } = seg;
     let t = ((x - a.x) * vx + (z - a.z) * vz) / lenSq;
     if (t < 0) t = 0;
     else if (t > 1) t = 1;
@@ -530,7 +538,7 @@ export function riverMargin(x, z) {
     const d2 = dx * dx + dz * dz;
     if (d2 < bestD2) {
       bestD2 = d2;
-      halfWidth = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
+      halfWidth = a.halfWidth + seg.dw * t;
     }
   }
   return Math.sqrt(bestD2) - halfWidth;
@@ -932,6 +940,23 @@ export function elevation(x, z) {
 export function slopeAt(x, z) {
   ensureGrids();
   return sampleGridBilinear(slopeGrid, x, z);
+}
+
+// The nearest grid point is at most half a cell diagonal away. Even if
+// another segment wins at (x,z), distance to the polyline can fall by at
+// most that much. Only use the dry flag if it covers the full width range.
+const widths = riverPolyline.map(p => p.halfWidth);
+const safeDryFlag = Math.max(...widths) - Math.min(...widths) + GRID_CELL * Math.SQRT1_2 < 4;
+
+export function inRiverChannel(x, z) {
+  if (safeDryFlag && terrainGrid && x >= -480 && x <= 480 && z >= -320 && z <= 320) {
+    const col = Math.round((x + 480) / GRID_CELL);
+    const row = Math.round((z + 320) / GRID_CELL);
+    if (terrainGrid[row * GRID_COLS + col] & 0x40) return false;
+  }
+  // The deep flag has less than a half-diagonal of clearance. Keep the
+  // analytic check near either bank, beyond the grid and before grid setup.
+  return riverMargin(x, z) <= 0;
 }
 
 // Fast O(1) river zone check: 1 = guaranteed dry (>1.5 m from river, no crossing),
