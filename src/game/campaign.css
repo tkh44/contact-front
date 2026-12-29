@@ -200,6 +200,24 @@
   background:var(--ink);
   color:var(--paper);
 }
+.campaign-hq .hq-fault { color:var(--gold); }
+.hq-priority select {
+  display:block;
+  inline-size:100%;
+  min-block-size:2.75rem;
+  margin-block:.4rem;
+  padding-inline:.6rem;
+  color:var(--paper);
+  background:var(--ink);
+  font:inherit;
+  border:1px solid var(--line);
+}
+.campaign-hq [data-receipt]:not(:empty) {
+  display:block;
+  color:var(--good);
+  font:var(--mono-label);
+  margin-block:var(--gap);
+}
 .campaign-hq dialog::backdrop { background: color-mix(in oklch,var(--ink) 82%, transparent); }
 .campaign-hq dialog p,.hq-error p { margin-block:var(--gap); }
 @media (hover:hover) and (pointer:fine) {

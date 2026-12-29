@@ -92,3 +92,30 @@ test('HQ confirms requisition, displays the accepted survivor roll and preserves
   assert.equal(get('.hq-manifest').children.length,final.history[0].start.roster.length);
   assert.equal(get('[data-launch]').textContent,'Retry mission');
 });
+
+test('HQ previews replacement distribution, preserves cancellations and warns of armor damage', options,t=>{
+  const {storage,open,click,get} = fixture(t);
+  const c=cleared(1);
+  Object.assign(c.roster[0],{soldiers:1,hp:100});
+  Object.assign(c.roster[1],{soldiers:5,hp:500});
+  Object.assign(c.roster[4],{damagedComponent:'tracks',eraBlocks:0});
+  writeCampaign(storage,c);
+  open();
+  assert.match(get('.hq-manifest').textContent,/Speed −36%/);
+  assert.match(get('.hq-manifest').textContent,/0\/4 reactive armor/);
+  click('[data-supply]');
+  click('[data-buy="0"]');
+  const choose = () => {
+    get('[data-priority]').value='Lark';
+    get('[data-priority]').onchange();
+    assert.match(get('[data-receipt]').textContent,/Lark  5 → 9\/12/);
+  };
+  choose();
+  click('[data-cancel]');
+  assert.deepEqual(readCampaign(storage),c);
+  click('[data-buy="0"]');
+  choose();
+  click('[data-confirm]');
+  assert.equal(readCampaign(storage).roster[1].soldiers,9);
+  assert.equal(readCampaign(storage).points,c.points-2);
+});

@@ -1,3 +1,5 @@
+import { componentInfo, COMPONENT_STEPS } from './vehicleDamage.js';
+
 // Campaign objectives use the same control footprints as a regular capture.
 // Track only deterministic state here so a replay or resumed save needs no HQ.
 const junction = { map:'orchard', sites:['vl1'], title:'Junction', seconds:20 };
@@ -78,7 +80,15 @@ export function applyVeteran(unit, record) {
     if (Number.isInteger(record[key])) unit[key] = Math.max(0, Math.min(unit[key], record[key]));
   }
   if (Number.isFinite(record.hp)) unit.hp = Math.max(.01, Math.min(unit.maxHp, record.hp));
-  if (unit.isVehicle) return;
+  if (unit.isVehicle) {
+    if (Number.isInteger(record.eraBlocks)) unit.eraBlocks=Math.max(0,Math.min(unit.maxEraBlocks,record.eraBlocks));
+    if (typeof record.damagedComponent==='string' && componentInfo(record)) {
+      unit.damagedComponent=record.damagedComponent;
+      unit.componentService=Number.isInteger(record.componentService)
+        ? Math.max(0,Math.min(COMPONENT_STEPS-1,record.componentService)) : 0;
+    }
+    return;
+  }
   // Survivors occupy the first available stations. Do not emit casualty
   // events or subtract yesterday's casualties from today's starting strength.
   if (Number.isInteger(record.soldiers)) unit.aliveCount = Math.max(1, Math.min(unit.maxCount, record.soldiers));
