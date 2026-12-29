@@ -76,3 +76,30 @@ test "second lane and odd tail stop before the next raster access" {
     assert cast(h, w, -480.0, -320.0, 6.0, 0.0, 2.0, 2.0, 3, 2.0) == 0.5
     assert cast(h, w, -480.0, -320.0, 4.8, 0.0, 3.0, 3.0, 3, 1.6) == 0.0
 }
+
+/// Broad phase for 32 static building footprints. Each group holds the
+/// left, right, near and far limits of two buildings, in that order.
+/// The caller pads an odd tail with an empty box. Closed edges are hits.
+@export("candidates")
+pub fn candidates(boxes: [f64], min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> u32 {
+    let lo_x = std.simd.f64x2.splat(min_x)
+    let hi_x = std.simd.f64x2.splat(max_x)
+    let lo_z = std.simd.f64x2.splat(min_z)
+    let hi_z = std.simd.f64x2.splat(max_z)
+    let mask: u32 = 0
+    for i in 0..(boxes.len() >> 3) {
+        let p = i << 3
+        let x = (std.simd.f64x2.load_slice(boxes, p) <= hi_x) & (std.simd.f64x2.load_slice(boxes, p + 2) >= lo_x)
+        let z = (std.simd.f64x2.load_slice(boxes, p + 4) <= hi_z) & (std.simd.f64x2.load_slice(boxes, p + 6) >= lo_z)
+        mask = mask | (std.simd.boolx2.bitmask(x & z) << (i << 1).to_u32())
+    }
+    mask
+}
+
+test "paired bounds include exact tangents and preserve index order" {
+    let bounds: [f64; 8] = [-8.0, 1.0, -1.0, 8.0, -8.0, 1.0, -1.0, 8.0]
+    assert candidates(bounds, -2.0, -1.0, -2.0, -1.0) == 1
+    assert candidates(bounds, -1.0, 1.0, -1.0, 1.0) == 3
+    assert candidates(bounds, 1.0, 2.0, 1.0, 2.0) == 2
+    assert candidates(bounds, 2.0, 3.0, -3.0, -2.0) == 0
+}

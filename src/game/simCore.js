@@ -77,7 +77,7 @@ import {
   normalizeMobilityType,
   createInitialMapObjects
 } from './mapData.js';
-import { terrainObstruction } from './terrainSight.js';
+import { terrainObstruction, buildingCandidates } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
   crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
 import { recordShellCrater } from './shellCraters.js';
@@ -3861,12 +3861,21 @@ function rayObstruction(state, viewer, target, hit, screen) {
   const rayMaxX = viewer.x > target.x ? viewer.x : target.x;
   const rayMinZ = viewer.z < target.z ? viewer.z : target.z;
   const rayMaxZ = viewer.z > target.z ? viewer.z : target.z;
-  for (let i = 0; i < state.buildings.length; i++) {
+  // Pop low bits first to retain building order. A nullish mask uses the
+  // original scalar scan. A zero mask means no footprint intersects.
+  let mask = buildingCandidates?.(state.buildings,rayMinX,rayMaxX,rayMinZ,rayMaxZ);
+  for (let i = 0; mask == null ? i < state.buildings.length : mask; i++) {
+    if (mask) {
+      i = 31 - Math.clz32(mask & -mask);
+      mask &= mask - 1;
+    }
     const b = state.buildings[i];
     if (b.passable || b.state === 'rubbled') continue;
     if (viewer.garrisonBuildingId === b.id || target.garrisonBuildingId === b.id) continue;
-    const reach = (b.width + b.depth) * 0.5;
-    if (b.x + reach < rayMinX || b.x - reach > rayMaxX || b.z + reach < rayMinZ || b.z - reach > rayMaxZ) continue;
+    if (mask == null) {
+      const reach = (b.width + b.depth) * 0.5;
+      if (b.x + reach < rayMinX || b.x - reach > rayMaxX || b.z + reach < rayMinZ || b.z - reach > rayMaxZ) continue;
+    }
     if (!segmentIntersectsBox2D(viewer.x,viewer.z,target.x,target.z,b,0,sample)) continue;
     const t = Math.max(0, Math.min(1, ((b.x - viewer.x) * dx + (b.z - viewer.z) * dz) / rayLengthSq));
     if (b.height + getElevationAt(b.x, b.z,state) < viewerElev + t * (targetElev - viewerElev)) continue;

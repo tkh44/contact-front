@@ -1,19 +1,37 @@
 // Each battle or replay worker owns one immutable map. Copy both rasters once, beyond
 // the module's static data and stack. The freestanding cast export allocates
 // nothing and borrows the two slices (byte offset, element count) per ray.
-export function createBloodSight(encoded, heights, woods) {
+export function createBloodSight(encoded, heights, woods, buildings = []) {
   try {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
-    const { memory, cast } = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+    const { memory, cast, candidates } = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
     if (typeof cast !== 'function' || cast.length !== 12) return null;
     const page = 65536;
-    const start = memory.grow(Math.ceil((heights.byteLength + woods.byteLength) / page)) * page;
+    // Each SIMD pair holds eight doubles aligned after the byte raster.
+    const boxesAt = Math.ceil((heights.byteLength + woods.byteLength)/8)*8;
+    const pairs = buildings.length <= 32 ? Math.ceil(buildings.length/2) : 0;
+    const start = memory.grow(Math.ceil((boxesAt + pairs*64)/page)) * page;
     const mask = start + heights.byteLength;
     new Float32Array(memory.buffer, start, heights.length).set(heights);
     new Uint8Array(memory.buffer, mask, woods.length).set(woods);
-    return (x, z, dx, dz, fromY, toY, steps, spacing, wooded) =>
+    const ray = (x, z, dx, dz, fromY, toY, steps, spacing, wooded) =>
       cast(start, heights.length, mask, wooded ? woods.length : 0,
         x, z, dx, dz, fromY, toY, steps, spacing);
+    if (pairs && candidates?.length === 6) {
+      const boxes = new Float64Array(memory.buffer, start + boxesAt, pairs*8);
+      for (let i=0; i<buildings.length; i++) {
+        const b = buildings[i], reach = (b.width + b.depth)*.5;
+        const j = (i >> 1)*8 + (i & 1);
+        boxes[j] = b.x - reach;
+        boxes[j+2] = b.x + reach;
+        boxes[j+4] = b.z - reach;
+        boxes[j+6] = b.z + reach;
+      }
+      // A padded left edge must fail even for a ray through the origin.
+      if (buildings.length & 1) boxes[boxes.length - 7] = NaN;
+      ray.candidates = (x1,x2,z1,z2) => candidates(boxes.byteOffset,boxes.length,x1,x2,z1,z2);
+    }
+    return ray;
   } catch {
     // A CSP can disable Wasm compilation independently of worker support.
     return null;

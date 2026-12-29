@@ -1,5 +1,5 @@
 import { createBloodSight } from './bloodSight.js';
-import { MAP_BOUNDS, INITIAL_FORESTS, getElevationAt, getTerrainTypeAt } from './mapData.js';
+import { MAP_BOUNDS, INITIAL_FORESTS, INITIAL_BUILDINGS, getElevationAt, getTerrainTypeAt } from './mapData.js';
 
 // Terrain and forest footprints are fixed for the life of a battle. Sample
 // each cell once, so spotting and weapon checks share allocation-free rays.
@@ -46,7 +46,22 @@ const mapWoods = rasterize(INITIAL_FORESTS);
 // browsers without Wasm SIMD retain the same JS midpoint rules.
 const cast = typeof __SIGHT_WASM__ === 'string' &&
   cols === 481 && rows === 321 && minX === -480 && minZ === -320 && CELL === 2 && WOOD_DEPTH === 22
-  ? createBloodSight(__SIGHT_WASM__, currentHeights, mapWoods) : null;
+  ? createBloodSight(__SIGHT_WASM__, currentHeights, mapWoods, INITIAL_BUILDINGS) : null;
+
+// A battle fixes the layout. Damage, occupants and rubble remain dynamic.
+const layouts = new WeakMap();
+export const buildingCandidates = cast?.candidates ? (buildings,x1,x2,z1,z2) => {
+  if (buildings.length !== INITIAL_BUILDINGS.length) return null;
+  let standard = layouts.get(buildings);
+  if (standard === undefined) {
+    standard = buildings.every((b,i)=>{
+      const ref = INITIAL_BUILDINGS[i];
+      return b.x===ref.x && b.z===ref.z && b.width===ref.width && b.depth===ref.depth;
+    });
+    layouts.set(buildings,standard);
+  }
+  return standard ? cast.candidates(x1,x2,z1,z2) : null;
+} : null;
 
 const masks = new WeakMap([[INITIAL_FORESTS, mapWoods]]);
 function woodsFor(groves) {

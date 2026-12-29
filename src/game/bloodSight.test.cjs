@@ -13,7 +13,8 @@ function loadSight(map, module) {
   const result = buildSync({
     stdin: { resolveDir: __dirname, contents: `
       export { mapId } from './scenario.js';
-      export { terrainObstruction } from './terrainSight.js';
+      export { terrainObstruction, buildingCandidates } from './terrainSight.js';
+      export { INITIAL_BUILDINGS } from './mapData.js';
       export { createBloodSight } from './bloodSight.js';
     ` },
     define: { __SIGHT_WASM__: JSON.stringify(module) },
@@ -60,6 +61,20 @@ test('paired samples respect exact grid ties, first obstruction and an odd final
   assert.equal(short(-480,-320,3,0,3,3,3,1,false), 0);
 });
 
+test('building masks handle an odd tail, exact tangents, sign bit and oversized layouts', async () => {
+  const {createBloodSight} = await loadSight('siversk', null);
+  const make = count => createBloodSight(encoded,new Float32Array(2),new Uint8Array(3),
+    Array.from({length:count},(_,i)=>({x:i*10,z:-i,width:2,depth:4}))).candidates;
+  const odd = make(31), all = make(32);
+  assert.equal(odd(0,0,0,0), 1);
+  assert.equal(odd(0,320,-40,0), 0x7fffffff);
+  assert.equal(odd(-Infinity,Infinity,-Infinity,Infinity), 0x7fffffff);
+  assert.equal(all(0,320,-40,0) >>> 0, 0xffffffff);
+  assert.equal(all(313,313,-28,-28) >>> 0, 0x80000000);
+  assert.equal(all(313.0000001,314,-28,-28), 0);
+  assert.equal(make(33), undefined);
+});
+
 for (const map of ['orchard','axle','siversk','laurelgate']) {
   test(map + ' Blood rays match JS obstruction and exact impact fraction', async () => {
     const js = await loadSight(map, null);
@@ -73,7 +88,25 @@ for (const map of ['orchard','axle','siversk','laurelgate']) {
       assert.equal(blood.terrainObstruction(state,a,b,actual), js.terrainObstruction(state,a,b,expected));
       assert.equal(actual.t,expected.t);
     }
-    for (let i=0; i<2000; i++) compare(point(),point());
+    const sites = structuredClone(blood.INITIAL_BUILDINGS);
+    assert.equal(js.buildingCandidates,null);
+    const custom = structuredClone(sites);
+    custom[0].x += 1;
+    assert.equal(blood.buildingCandidates(custom,-480,480,-320,320),null);
+    for (let i=0; i<2000; i++) {
+      const a=point(), b=point();
+      compare(a,b);
+      const left=Math.min(a.x,b.x), right=Math.max(a.x,b.x);
+      const top=Math.min(a.z,b.z), bottom=Math.max(a.z,b.z);
+      let expected=0;
+      for (const [i,building] of sites.entries()) {
+        const {x,z,width,depth}=building, r=(width+depth)*.5;
+        if (x+r>=left && x-r<=right && z+r>=top && z-r<=bottom) expected |= 1<<i;
+      }
+      assert.equal(blood.buildingCandidates(sites,left,right,top,bottom),expected);
+    }
+    sites.pop();
+    assert.equal(blood.buildingCandidates(sites,-480,480,-320,320),null);
     const a={x:-480,z:-320}, b={x:480,z:320};
     compare(a,b);
     compare(b,a,{forests:[]});
