@@ -22,7 +22,7 @@ export const missionDefs = [
 
 export function missionBrief(chapter, fuel) {
   return chapter === 2 && fuel === 1
-    ? 'One tanker survived. The spare carrier stays behind. Clear a way through the grain yards so the relief teams can use the old rail crossing on foot.'
+    ? 'One load is available for the crossing. The spare carrier stays behind. Clear a way through the grain yards so the relief teams can use the old rail crossing on foot.'
     : missionDefs[chapter]?.brief;
 }
 
@@ -61,6 +61,42 @@ export function campaignOptions(c, chapter=c.chapter) {
   return {mapId,seed,movementVersion:2,budget:5000,playerFaction:'orelia',autoStartBattle:chapter === 1 || chapter === 4,
     oreliaLoadout:[...start.roster.map(u=>u.typeId),...support,...(chapter===0?[]:support)],
     campaign:structuredClone(start)};
+}
+
+// Only the arriving detachment can be reassigned. Keep its callsign and slot
+// so existing soldiers and purchases retain their service records.
+const assignments = {
+  1: [['ifv','Marten escort','Carry a team under armor alongside the tankers.'],
+      ['rifle','Foot escort','Send twelve more riflemen to clear the depots.']],
+  2: [['btr','Steel Span','Fuel the carrier and secure the north bridgehead.'],
+      ['scout','Rail trestle','Send spare fuel to the lodge. Scouts join you to hold the trestle and grain silo.']],
+  3: [['mortar_medium','Mortar section','Bring an 82 mm mortar to suppress the gate.'],
+      ['breach','Breach team','Take another assault team into the bunkers.']]
+};
+
+export function operationalChoice(c) {
+  const i=c.chapter, orders=assignments[i];
+  const last=c.history[i-1];
+  if (!orders || !last || (i===2 && last.delivered<2)) return null;
+  const active=Number(last.alternative===true);
+  const slot=c.roster.findIndex(u=>!u.veteran && u.name.endsWith('-'+(i+1)) && u.typeId==='otf_'+orders[active][0]);
+  if (slot<0) return null;
+  return {slot,active,orders};
+}
+
+export function changeOrders(c) {
+  const choice=operationalChoice(c);
+  if (!choice) throw new Error('Orders unavailable');
+  const {slot,active,orders}=choice;
+  const next=structuredClone(c);
+  const last=next.history.at(-1);
+  if (active) delete last.alternative;
+  else last.alternative=true;
+  next.roster[slot]=team('otf_'+orders[1-active][0],c.roster[slot].name);
+  // The delivery receipt stays intact. Only fuel allocated to the column
+  // determines which sites the existing battle and AI will contest.
+  if (c.chapter===2) next.fuel=active ? 2 : 1;
+  return next;
 }
 
 // Replacements go to the most depleted teams first. Infantry recover
@@ -229,6 +265,7 @@ export function finishCampaign(c,state,lossTimes) {
   const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
     points:start.points+earned,roster,buildings,
     history:structuredClone([...c.history.slice(0,chapter),report])};
+  if (c.alternate) next.alternate=structuredClone(c.alternate);
   if (next.chapter<missionDefs.length) rendezvous(next);
   return next;
 }
@@ -282,14 +319,22 @@ export function validCampaignSetup(opts) {
         getUnitDefinition(id)?.faction==='severia'));
 }
 
-function validCampaign(c) {
+function validTimeline(c) {
   return c?.version===1 && typeof c.revision==='string' && c.revision.length>0 &&
     validStart(c) && Array.isArray(c.history) && c.history.length===c.chapter &&
     c.history.every((entry,i)=>entry?.start?.chapter===i && validStart(entry.start) &&
       (i<2 || entry.start.fuel===c.fuel) &&
       (entry.optional===undefined || typeof entry.optional==='boolean') &&
       count(entry.losses,0,168) && count(entry.vehiclesLost,0,14) && count(entry.earned,0,6) && validLosses(entry) &&
-      (i===1 ? count(entry.delivered,1,3) && Math.min(2,entry.delivered)===c.fuel : entry.delivered===0));
+      (entry.alternative===undefined || (entry.alternative===true && i<3)) &&
+      (i===1 ? count(entry.delivered,1,3) && (entry.alternative
+        ? entry.delivered>=2 && c.fuel===1
+        : Math.min(2,entry.delivered)===c.fuel) : entry.delivered===0));
+}
+
+function validCampaign(c) {
+  return validTimeline(c) && (c.alternate===undefined ||
+    (validTimeline(c.alternate) && c.alternate.alternate===undefined));
 }
 
 export function readCampaign(storage) {

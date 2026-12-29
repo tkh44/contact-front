@@ -1,6 +1,8 @@
 import {
-  missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition
+  missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition, operationalChoice, changeOrders
 } from './campaign.js';
+import { rewindCampaign, swapCampaign } from './campaignRewind.js';
+import { enemyCommander } from './commanderProfiles.js';
 import { componentInfo } from './vehicleDamage.js';
 import { attachRouteMap } from './campaignRouteMap.js';
 import { serviceRecord, dutyLabel, specialty, rollSection } from './serviceRecord.js';
@@ -130,34 +132,45 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     find('[data-back]').focus();
     return unmount;
   }
-  const complete = campaign.chapter === route.length;
-  selected = complete ? route.length - 1 : campaign.chapter;
-  if (checkpoint?.revision !== campaign.revision || checkpoint?.chapter > campaign.chapter || !route[checkpoint?.chapter]) checkpoint = null;
-  if (checkpoint) selected = checkpoint.chapter;
-  let showSurvivors = complete && !checkpoint;
-  el.innerHTML = `<div class="campaign-hq">
-    <header class="hq-header"><button data-back type="button">← &nbsp; Menu</button>
-      <h1>The Relief Column</h1><span class="hq-label">${complete ? 'Campaign complete' : 'Campaign &nbsp; / &nbsp; '+campaign.chapter+' of 5 cleared'}</span></header>
-    <nav aria-label="Campaign route" class="hq-route">${route.map(({place,action},i)=>{
-      const state = i < campaign.chapter ? 'Cleared' : i === campaign.chapter ? 'Current' : 'Preview';
-      return `<button type="button" data-stage="${i}" data-state="${state}" ${state==='Current'?'aria-current="step"':''} aria-label="${number(i)} · ${place} · ${action} · ${state}">
-        <span>${number(i)}</span><div><strong>${place}</strong><small>${action}${state === 'Preview' ? ' · Locked' : ''}</small></div></button>`;
-    }).join('')}</nav>
-    <div class="hq-desk">
-      <section class="hq-brief" aria-live="polite"></section>
-      <section class="hq-company" aria-label="Company"></section>
-    </div>
-    <footer class="hq-actions"><span role="status"></span><div></div></footer>
-    <dialog aria-labelledby="hq-confirm-title"><h2 id="hq-confirm-title"></h2><p></p>
-      <label hidden class="hq-priority">Fill first<select data-priority></select></label>
-      <output data-receipt aria-live="polite"></output><div>
-      <button type="button" data-cancel autofocus>Cancel</button><button type="button" data-confirm class="hq-primary"></button>
-    </div></dialog>
-  </div>`;
-  const feedback = find('[role=status]');
-  const modal = find('dialog');
-  attachRouteMap(el, campaign, checkpoint);
-  let logOpen = false;
+  let complete, showSurvivors, feedback, modal, logOpen;
+  function drawDesk() {
+    complete = campaign.chapter === route.length;
+    selected = complete ? route.length - 1 : campaign.chapter;
+    if (checkpoint?.revision !== campaign.revision || checkpoint?.chapter > campaign.chapter || !route[checkpoint?.chapter]) checkpoint = null;
+    if (checkpoint) selected = checkpoint.chapter;
+    showSurvivors = complete && !checkpoint;
+    el.innerHTML = `<div class="campaign-hq">
+      <header class="hq-header"><button data-back type="button">← &nbsp; Menu</button>
+        <h1>The Relief Column</h1><span class="hq-label">${complete ? 'Campaign complete' : 'Campaign &nbsp; / &nbsp; '+campaign.chapter+' of 5 cleared'}</span></header>
+      <nav aria-label="Campaign route" class="hq-route">${route.map(({place,action},i)=>{
+        const state = i < campaign.chapter ? 'Cleared' : i === campaign.chapter ? 'Current' : 'Preview';
+        return `<button type="button" data-stage="${i}" data-state="${state}" ${state==='Current'?'aria-current="step"':''} aria-label="${number(i)} · ${place} · ${action} · ${state}">
+          <span>${number(i)}</span><div><strong>${place}</strong><small>${action}${state === 'Preview' ? ' · Locked' : ''}</small></div></button>`;
+      }).join('')}</nav>
+      <div class="hq-desk">
+        <section class="hq-brief" aria-live="polite"></section>
+        <section class="hq-company" aria-label="Company"></section>
+      </div>
+      <footer class="hq-actions"><span role="status"></span><div></div></footer>
+      <dialog aria-labelledby="hq-confirm-title"><h2 id="hq-confirm-title"></h2><p></p>
+        <label hidden class="hq-priority">Fill first<select data-priority></select></label>
+        <output data-receipt aria-live="polite"></output><div>
+        <button type="button" data-cancel autofocus>Cancel</button><button type="button" data-confirm class="hq-primary"></button>
+      </div></dialog>
+    </div>`;
+    feedback = find('[role=status]');
+    modal = find('dialog');
+    attachRouteMap(el, campaign, checkpoint);
+    logOpen = shopping = false;
+  }
+  drawDesk();
+  function commitOrders(next) {
+    writeCampaign(storage,next);
+    campaign=next;
+    drawDesk();
+    render();
+    find('[data-stage="'+selected+'"]').focus({preventScroll:true});
+  }
   const button = (key, title, primary=false) => `<button type="button" data-${key} ${primary?'class="hq-primary"':''}>${title}</button>`;
   const confirm = (title,body,label,callback) => {
     modal.querySelector('h2').textContent = title;
@@ -207,13 +220,15 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     const start = past?.start || campaign;
     const fuel = selected === 2 && campaign.chapter < 2 ? 2 : start.fuel;
     const {title} = missionDefs[selected];
+    const commander=enemyCommander(selected);
+    const choice=!past && !locked && !checkpoint ? operationalChoice(campaign) : null;
     const last = complete && selected === route.length - 1 && !resumable;
     const home = last && showSurvivors;
     el.querySelectorAll('[data-stage]').forEach(b => b.setAttribute('aria-pressed',+b.dataset.stage === selected));
     let note = '';
     if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} ${past.losses===1?'soldier':'soldiers'} lost · ${past.vehiclesLost} vehicle${past.vehiclesLost===1?'':'s'} lost · +${past.earned} RP`;
     else if (selected === 2 && locked) note = 'With one delivery, hold the trestle and grain silo instead.';
-    else if (selected === 2) note = fuel === 2 ? 'Two deliveries · Extra carrier attached' : 'One delivery · No extra carrier';
+    else if (selected === 2) note = fuel === 2 ? 'Extra carrier attached' : campaign.history[1].alternative ? 'Spare fuel sent to Sugarlands · Scouts attached' : 'One delivery · No extra carrier';
     else if (selected === 4) note = 'Building damage from the assault carries over.';
     find('.hq-brief').innerHTML = `${survey(selected,fuel)}<div class="hq-copy">
       <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
@@ -224,11 +239,15 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       : `<h2>${esc(title)}</h2>
       <p>${esc(missionBrief(selected,fuel))}</p>
       <strong>${esc(campaignObjective(selected,fuel))}</strong>
+      <small><b>${esc(commander.name)} · ${esc(commander.style)}</b> · ${esc(commander.brief)}</small>
       <small class="hq-task"><b>Optional</b> ${esc(optionalOrder(selected))}</small>
       ${optionalResult(past) ? '<small>'+esc(optionalResult(past))+'</small>' : ''}
       ${note ? `<small>${esc(note)}</small>` : ''}`}</div>`;
     const allowPurchase = !past && !locked && !checkpoint;
     if (!allowPurchase) shopping = false;
+    const decision=choice ? `<div class="hq-decision"><small>Field orders · ${esc(campaign.roster[choice.slot].name)} · Choose one</small>
+      <div>${choice.orders.map(([,label,detail],i)=>`<button type="button" data-order="${i}" aria-pressed="${i===choice.active}">
+        <b>${esc(label)}</b><small>${esc(detail)}</small></button>`).join('')}</div></div>` : '';
     find('.hq-company').innerHTML = `<div class="hq-tabs">${last ?
       `<button data-home type="button" aria-pressed="${home && !logOpen}">Survivors</button>
        <button data-original type="button" aria-pressed="${!home && !logOpen}">Starting force</button>` : allowPurchase ?
@@ -237,12 +256,14 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       `<button data-roster type="button" aria-pressed="${!logOpen}">${locked ? 'Current force' : 'Starting force'} · ${start.roster.length}</button>`}
       <button data-records type="button" aria-pressed="${logOpen}">Records</button>
       <span class="hq-points">${home ? campaign.points : start.points} RP</span></div>
-      <div class="hq-scroll" tabindex="0">${logOpen ? records(campaign,reports) : shopping ? orders(offers(campaign)) : manifest(home ? campaign.roster : start.roster,teamRoll)}</div>`;
+      <div class="hq-scroll" tabindex="0">${logOpen ? records(campaign,reports) : shopping ? orders(offers(campaign)) : decision + manifest(home ? campaign.roster : start.roster,teamRoll)}</div>`;
     feedback.textContent = home ? 'Operation complete · Select a chapter to review or retry.' : resumable ? 'Saved at ' + clock(checkpoint.tick) + ' · Resume with the force already in the field.' :
       locked ? 'Clear ' + missionDefs[selected-1].title + ' to unlock.' :
       past ? 'Retry with the original force. Decide after victory whether to replace this result.' :
       campaign.revision ? 'Saved in this browser' : 'Your campaign saves in this browser.';
     find('.hq-actions div').innerHTML =
+      (campaign.alternate && !checkpoint ? button('swap','Switch timeline') : '') +
+      (past && !checkpoint && !home ? button('rewind','Rewind here') : '') +
       (resumable ? button('restart','Restart mission') : '') +
       (locked || (past && !complete) ? button('current','Current mission') : '') +
       (home ? button('review','Review final mission',true) : !locked ? button('launch', resumable ? 'Resume battle' : past ? 'Retry mission' : selected === 1 || selected === 4 ? 'Start battle →' : 'Deploy →',true) : '');
@@ -283,6 +304,21 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
         shopping = 'supply' in d;
         render();
         find(shopping?'[data-supply]':'[data-roster]').focus({preventScroll:true});
+      } else if ('order' in d && !checkpoint && selected===campaign.chapter) {
+        if (operationalChoice(campaign)?.active===+d.order) return;
+        commitOrders(changeOrders(campaign));
+        find('[data-order="'+d.order+'"]').focus({preventScroll:true});
+        feedback.textContent = 'Orders saved · Change freely before deployment.';
+      } else if ('rewind' in d && !checkpoint) {
+        const start=campaign.history[selected].start;
+        const warning=campaign.alternate ? ' This replaces the other saved timeline.' : '';
+        confirm('Rewind to '+missionDefs[selected].title+'?',
+          'Restore the original '+start.roster.length+' teams and '+start.points+' RP. Your current campaign stays available under Switch timeline.'+warning,
+          'Rewind here',()=>commitOrders(rewindCampaign(campaign,selected)));
+      } else if ('swap' in d && campaign.alternate && !checkpoint) {
+        const summary=run=>run.chapter+' of 5 cleared · '+run.history.reduce((n,r)=>n+r.losses,0)+' lost · '+run.roster.length+' teams · '+run.points+' RP';
+        confirm('Switch timeline?', 'Current · '+summary(campaign)+'. Other · '+summary(campaign.alternate)+'. Both runs stay saved.',
+          'Switch timeline',()=>commitOrders(swapCampaign(campaign)));
       } else if ('buy' in d) {
         purchase(offers(campaign)[+d.buy]);
       } else if ('restart' in d || 'launch' in d) {
