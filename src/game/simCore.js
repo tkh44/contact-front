@@ -1390,7 +1390,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
-    ...([1,2,3].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...([1,2,3,4].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
       opts.supportVersion===1 || opts.scoutVersion===1 || opts.mortarVersion===1 ? 1 : 2),
@@ -5257,6 +5257,7 @@ function hitGunPosition(state,u,x,z,d,mm,damage,pressure,attacker) {
 // and field teams instead take the blast at the nearest exposed stations.
 function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
   const mortar=kind==='mortar_he';
+  const strafe=kind==='strafe' && state.battlefieldVersion>=4;
   const frag=kind==='grenade';
   const breach=kind==='thermobaric';
   const stations=[];
@@ -5308,7 +5309,11 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
     // A round outside the parapet hits the bank first. Inside the pit a
     // near burst defeats part of the cover, without stripping distant bays.
     const cover=u.cover*(breach ? .45 : frag ? .55 : 1)*(1-close*(outside ? .18 : work ? .65 : .85));
-    const force=damage*pattern*falloff*(1+(frag ? .9 : 1.45)*close)*(.72**i);
+    // Each strafe impact represents a burst. Concentrate its extra damage
+    // inside 3 m of the actual soldier. Use full cover here because the
+    // ordinary fragment calculation already discounts nearby protection.
+    const focus=strafe ? 1+2*Math.max(0,1-d/3)*(1-u.cover)**2 : 1;
+    const force=damage*pattern*falloff*(1+(frag ? .9 : 1.45)*close)*(.72**i)*focus;
     const shock=i ? 0 : Math.min(maxShock,pressure*(1-.72*d/radius)*(1+.7*close));
     applyInfantryDamage(state,u,force,shock,attacker,cover,s);
   }
