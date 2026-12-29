@@ -31,7 +31,8 @@ export const gateDefensePlans = [
 ];
 
 export function openingOrders(state, faction, kind, pending, committed) {
-  const defending = state.campaign?.chapter === 4;
+  const defending = state.campaign?.chapter === 4 ||
+    (isLaurelGate && faction === 'severia' && gateDefensePlans.some(p=>p.id===kind));
   const south = faction === 'orelia';
   const sign = south ? 1 : -1;
   const [span, north, flats, silo, ridge, ford, farm] = state.vls;
@@ -59,7 +60,7 @@ export function openingOrders(state, faction, kind, pending, committed) {
     let goal;
     if (defending) {
       if (kind === 'screen' && u.isVehicle) continue;
-      if (kind === 'reserve' && !['otf_rifle','otf_support','otf_breach'].includes(u.typeId)) continue;
+      if (kind === 'reserve' && !['rifle','support','breach'].some(role=>u.typeId.endsWith('_'+role))) continue;
       goal = state.vls.find(v=>v.id==='vl3');
     } else if (isLaurelGate) {
       const [vl1, vl2, vl3, vl4] = state.vls;

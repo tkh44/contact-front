@@ -272,7 +272,7 @@ async function waitForGameReady(cdp, id) {
       await new Promise(requestAnimationFrame);
     }
     await Promise.all(renderer._gltfPromises.values());
-    if (state.tick || renderer._soldierRigTemplates.size < 2) throw new Error('Warmup failed or soldier rigs missing');
+    if (state.tick !== (deploy ? 0 : 1) || renderer._soldierRigTemplates.size < 2) throw new Error('Warmup failed or soldier rigs missing');
     window.__captureClock.enterManual();
     // Reset the controller accumulator and establish a 25 ms phase offset. Each
     // pair of RAFs then advances one sim tick on its first half, away from rounding boundaries.

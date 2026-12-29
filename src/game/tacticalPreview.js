@@ -6,7 +6,7 @@ import { EARTHWORKS, workAvailable, earthworkAt, earthworkPoint, traverse } from
 import { objectiveNames } from './commandPlan.js';
 import { garrisonSite, canEnter, WATCH_HALF_ANGLE } from './garrison.js';
 import * as SimCore from './simCore.js';
-import { BRIDGE_BOUNDS, PONTOON_BOUNDS, SETUP_ZONES, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
+import { BRIDGE_BOUNDS, PONTOON_BOUNDS, setupZoneFor, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
 
 // The plan arrays are mutated by undo. Cache a snapshot of the order
 // identities rather than the arrays, and keep tentative openings separate.
@@ -247,19 +247,25 @@ function haloStroke(ctx, color, width) {
 }
 
 export function drawSetupZoneOverlay(ctx, state, playerFaction, project, W, H, blocked = []) {
-  const zone = SETUP_ZONES[playerFaction];
+  const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
   if (!zone || state.phase !== 'deploy') return;
   const { minX, maxX, minZ, maxZ } = zone;
-  const south = playerFaction === 'orelia';
-  const z = south ? minZ : maxZ;
+  const vertical = mapId === 'laurelgate';
+  const forward = playerFaction === 'orelia' && state.campaign?.chapter !== 4;
+  const start = vertical ? minZ : minX;
+  const end = vertical ? maxZ : maxX;
+  const front = vertical ? (forward ? maxX : minX) : (forward ? minZ : maxZ);
+  const along = (distance,inset=0) => vertical
+    ? project(front + (forward ? -inset : inset),distance)
+    : project(distance,front + (forward ? inset : -inset));
   const gold = '#ffce4a';
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.beginPath();
   const candidates = [];
   let previous;
-  for (let x = minX; x < maxX + 16; x += 16) {
-    const p = project(Math.min(x, maxX), z);
+  for (let x = start; x < end + 16; x += 16) {
+    const p = along(Math.min(x, end));
     if (p.visible === false) {
       previous = null;
       continue;
@@ -285,8 +291,8 @@ export function drawSetupZoneOverlay(ctx, state, playerFaction, project, W, H, b
   ctx.setLineDash([7,14]);
   stroke(ctx,'#6be8ff',1.6);
   ctx.setLineDash([]);
-  for (const x of [minX,maxX]) {
-    const corner = [project(x,z+(south?9:-9)),project(x,z),project(x+(x===minX?9:-9),z)];
+  for (const x of [start,end]) {
+    const corner = [along(x,9),along(x),along(x+(x===start?9:-9))];
     if (corner.every(p=>p.visible!==false)) {
       path(ctx,corner);
       haloStroke(ctx,gold,3.5);

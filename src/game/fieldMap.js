@@ -2,7 +2,7 @@
 // projection so camera controls, hit tests and the normal HUD remain aligned.
 import { friendlyBlastRisk } from './blastRisk.js';
 import {
-  MAP_BOUNDS, SETUP_ZONES, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
+  MAP_BOUNDS, setupZoneFor, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
   INITIAL_PROPS, PONTOON_BOUNDS, BRIDGE_BOUNDS, FORD_BOUNDS, getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
@@ -290,18 +290,17 @@ function drawTerrain(ctx, owner, project, W, H) {
   ctx.fillStyle = shade;
   ctx.fillRect(0,0,W,H);
   if (state?.phase === 'deploy') {
-    const zone = SETUP_ZONES[owner.playerFaction];
+    const zone = setupZoneFor(owner.playerFaction,state.campaign?.chapter);
     if (zone) {
       const tint = colorOf(owner.playerFaction);
-      const frontZ = owner.playerFaction === 'orelia' ? zone.minZ : zone.maxZ;
-      const rearZ = owner.playerFaction === 'orelia' ? zone.maxZ : zone.minZ;
+      const forward = owner.playerFaction === 'orelia' && state.campaign?.chapter !== 4;
+      const vertical = mapId === 'laurelgate';
+      const front = vertical ? (forward ? zone.maxX : zone.minX) : (forward ? zone.minZ : zone.maxZ);
       path([[zone.minX,zone.minZ],[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ],[zone.minX,zone.maxZ]],tint+'22');
       ctx.setLineDash([12,6]);
-      path([[zone.minX,rearZ],[zone.maxX,rearZ]],null,tint+'aa',1.8);
-      path([[zone.minX,zone.minZ],[zone.minX,zone.maxZ]],null,tint+'aa',1.8);
-      path([[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ]],null,tint+'aa',1.8);
+      path([[zone.minX,zone.minZ],[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ],[zone.minX,zone.maxZ],[zone.minX,zone.minZ]],null,tint+'aa',1.8);
       ctx.setLineDash([]);
-      path([[zone.minX,frontZ],[zone.maxX,frontZ]],null,tint,3);
+      path(vertical ? [[front,zone.minZ],[front,zone.maxZ]] : [[zone.minX,front],[zone.maxX,front]],null,tint,3);
     }
   }
   ctx.restore();
@@ -368,7 +367,7 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
   dst.fillRect(0, 0, w, h);
   if (mapId === 'siversk') drawSiverskCrossings(dst);
   if (state?.phase === 'deploy') {
-    const zone = SETUP_ZONES[playerFaction];
+    const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
     if (zone) {
       const tint = colorOf(playerFaction);
       const zx = zone.minX - minX, zy = zone.minZ - minZ;

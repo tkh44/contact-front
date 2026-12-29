@@ -558,7 +558,10 @@
   color: var(--paper);
 }
 .deploy-formation { padding-inline-start: clamp(.7rem,2cqi,2rem); border-inline-start: 1px solid var(--rule); }
-#deploy-presets { display: flex; gap: .38rem; }
+#deploy-presets { display: flex; align-items: center; gap: .38rem; }
+#deploy-presets > span { font: 600 .75rem/1.2 var(--readout); text-transform: uppercase; color: var(--fg-muted); margin-inline-end: .4rem; }
+#deploy-notice { color: var(--signal-danger); font-weight: 600; }
+#deploy-notice:not([hidden]) + #deploy-hint-text { display: none; }
 .deploy-preset-chip {
   padding: .4rem .9rem;
   border: 1px solid var(--rule);
@@ -618,6 +621,7 @@
   .game-shell .game-hud-layer:has(#game-deploy-bar:not([hidden])) { --header-end: calc(var(--edge) + 12.6rem); }
   .game-hud-layer #game-deploy-bar { grid-template-columns: 1fr; padding: .45rem; }
   .deploy-actions { justify-content: space-between; }
+  #deploy-presets > span { display: none; }
   #game-deploy-bar .btn, .deploy-preset-chip { flex: 1; padding: .4rem .2rem; }
   .game-hud-layer:not(:has(.expanded)) #game-deploy-bar:not([hidden]) + #deploy-detail { display: none; }
 }

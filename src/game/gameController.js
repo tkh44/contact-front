@@ -178,7 +178,7 @@ export function initPlayableGame(rootEl) {
   let briefingOpen = true;
   let activeDeployPreset = null, lastFormation = null;
 
-  let deployGesture = null;
+  let deployGesture = null, deployNoticeTimer;
   let pressedHouse = null;
   let transportHover = null;
   let aarShown = false;
@@ -297,6 +297,7 @@ export function initPlayableGame(rootEl) {
           </div>
           <div class="deploy-formation">
             <div id="deploy-presets" role="group" aria-label="Starting positions">
+              <span>Formation</span>
               ${deploymentPlans('orelia').map(()=>'<button type="button" class="deploy-preset-chip"></button>').join('')}
             </div>
             <span id="deploy-description"></span>
@@ -309,6 +310,7 @@ export function initPlayableGame(rootEl) {
         </section>
         <div id="deploy-detail">
           <div><strong id="deploy-assignment"></strong><span id="deploy-status-pill" class="deploy-status-pill" aria-live="polite"></span></div>
+          <span id="deploy-notice" role="alert" hidden></span>
           <span id="deploy-hint-text">Drag or right-click to place · Right-drag to face · Click a house to garrison · Right-click a carrier to board</span>
         </div>
         <div class="transport-hover-tip" id="transport-hover-tip" hidden role="status" aria-live="polite"></div>
@@ -818,6 +820,7 @@ export function initPlayableGame(rootEl) {
   let gateOverview = null;
   function frameDeployment(own) {
     if (!renderer || !own.length) return;
+    if (isAxle) own = own.concat(state.units.filter(u=>u.isConvoy && u.alive));
     const xs = own.map(u => u.x), zs = own.map(u => u.z);
     const width = Math.max(...xs) - Math.min(...xs);
     const depth = Math.max(...zs) - Math.min(...zs);
@@ -826,7 +829,10 @@ export function initPlayableGame(rootEl) {
     const sign = !isLaurelGate && playerFaction === 'severia' ? -1 : 1;
     const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
     const centerZ = (Math.min(...zs) + Math.max(...zs)) / 2;
-    renderer.framePosition(centerX, centerZ - sign * height * .045, height, sign === 1 ? 0 : Math.PI);
+    // Shift a narrow column toward the roster to expose the route ahead.
+    const ahead = isLaurelGate && playerFaction === 'orelia' && state.campaign?.chapter !== 4
+      ? clamp(.12 * aspect * height - width / 2, 0, .072 * aspect * height) : 0;
+    renderer.framePosition(centerX + ahead, centerZ - sign * height * .022, height, sign === 1 ? 0 : Math.PI);
     if (isLaurelGate) gateOverview = renderer.getCameraFocus();
   }
 
@@ -834,7 +840,7 @@ export function initPlayableGame(rootEl) {
     if (!renderer || !lead) return;
     const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16/9;
     const height = clamp(194 / aspect, 128, 164);
-    const x = lead.x + (playerFaction === 'orelia' ? 1 : -1) * Math.min(22, height * aspect * .09);
+    const x = lead.x + (playerFaction === 'orelia' && state.campaign?.chapter !== 4 ? 1 : -1) * Math.min(22, height * aspect * .09);
     const z = lead.z + height * .05;
     if (animate) renderer.focusWorldPos(x, z, height);
     else renderer.framePosition(x, z, height, 0);
@@ -987,6 +993,13 @@ export function initPlayableGame(rootEl) {
   function pushRadio(text, tone = 'info', position = null, selectId = null, stillRelevant = null) {
     // Keep the reported location fixed even if the contact moves back into fog.
     const located = Number.isFinite(position?.x) && Number.isFinite(position?.z);
+    if (state?.phase === 'deploy' && tone === 'danger' && typeof text === 'string') {
+      const notice = rootEl.querySelector('#deploy-notice');
+      notice.textContent = text;
+      notice.hidden = false;
+      clearTimeout(deployNoticeTimer);
+      deployNoticeTimer = setTimeout(() => notice.hidden = true, 3000);
+    }
     const line = document.createElement(located ? 'button' : 'div');
     line.className = 'radio-line tone-' + tone;
     const refresh = typeof text === 'function' ? text : null;
@@ -1926,7 +1939,7 @@ export function initPlayableGame(rootEl) {
     }
 
     if (isLaurelGate) {
-      const plans = state.campaign?.chapter === 4 ? gateDefensePlans : openings;
+      const plans = openingChoices();
       desk.querySelectorAll('[data-opening]').forEach((button,index) => {
         button.dataset.opening = plans[index].id;
         button.textContent = plans[index].name;
@@ -1936,6 +1949,7 @@ export function initPlayableGame(rootEl) {
     briefingModalEl.hidden = true;
     deployBarEl.hidden = mode === 'replay' || state.phase !== 'deploy';
     lastFormation = null;
+    rootEl.querySelector('#deploy-notice').hidden = true;
     if (!deployBarEl.hidden) {
       deployBarEl.querySelector('#deploy-back').textContent = operation ? '‹ Headquarters' : '‹ Briefing';
       deployBarEl.querySelector('#deploy-fixed').textContent = operation ? 'Campaign force' : isAxle ? 'Convoy escort' : '';
@@ -2101,6 +2115,7 @@ export function initPlayableGame(rootEl) {
 
     if (wasDeploying && state.phase === 'battle' && mode !== 'replay') {
       if (guide) paused = true;
+      else if (isAxle) pushRadio('Escort ready · Choose a truck and a delivery road.', 'good');
       pushRadio(mapName + ' · Battle started.', 'good');
     }
     if (wasDeploying && state.phase === 'battle' && gateOverview && mode !== 'replay') {
@@ -3301,9 +3316,13 @@ export function initPlayableGame(rootEl) {
   const openingToggle = rootEl.querySelector('#opening-toggle');
   const applyOrders = desk.querySelector('#orders-apply');
   const mapHelp = mapPanel.querySelector('.map-help');
+  function openingChoices() {
+    const defending = isLaurelGate && (state.campaign?.chapter === 4 || playerFaction === 'severia');
+    return defending ? gateDefensePlans : openings;
+  }
   function availableReserves(kind) {
     if (mode !== 'ai' || state.phase !== 'battle' || state.tick > 90 * SIM_TICK_RATE) return [];
-    if (state.campaign?.chapter === 4 && !gateDefensePlans.some(p => p.id === kind)) kind = gateDefensePlans[0].id;
+    if (!openingChoices().some(p => p.id === kind)) kind = openingChoices()[0].id;
     return openingOrders(state, playerFaction, kind, pendingLocalCmds, committed);
   }
   function closeProposal() {
@@ -3331,7 +3350,7 @@ export function initPlayableGame(rootEl) {
     for (const btn of desk.querySelectorAll('[data-opening]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.opening === kind));
     }
-    desk.querySelector('#order-summary').textContent = (state.campaign?.chapter === 4 ? gateDefensePlans : openings).find(o=>o.id === kind).detail;
+    desk.querySelector('#order-summary').textContent = openingChoices().find(o=>o.id === kind).detail;
     const count = new Set(orders.flatMap(c => c.unitIds)).size;
     applyOrders.textContent = 'Order ' + count + (count === 1 ? ' unit' : ' units');
     updateTopHud();
@@ -3340,7 +3359,7 @@ export function initPlayableGame(rootEl) {
   function toggleOpening() {
     if (proposal) setMapOpen(false);
     else if (mode === 'ai' && state.phase === 'battle') {
-      const options = state.campaign?.chapter === 4 ? gateDefensePlans : openings;
+      const options = openingChoices();
       const match = deploymentPlans(playerFaction,state.campaign?.chapter).find(p=>p.id===activeDeployPreset);
       const opening = options.find(o=>o.id===match?.openingId) || options[0];
       previewOpening(state.campaign?.chapter === 2 && state.campaign.fuel === 1 ? 'ford' : opening.id);
@@ -3425,7 +3444,7 @@ export function initPlayableGame(rootEl) {
   const lgMinimapCache = new WeakMap();
   function drawLaurelGateMinimapTerrain(ctx, st, faction) {
     const { width, height } = ctx.canvas;
-    const key = [width, height, st.phase, faction, ...(st.buildings || []).map(b => b.state?.[0] || 'i')].join('|');
+    const key = [width, height, st.phase, faction, st.campaign?.chapter, ...(st.buildings || []).map(b => b.state?.[0] || 'i')].join('|');
     const cached = lgMinimapCache.get(ctx);
     if (cached?.key === key) {
       if (cached.canvas) ctx.drawImage(cached.canvas, 0, 0, width, height);
@@ -4110,7 +4129,7 @@ export function initPlayableGame(rootEl) {
         ${forcePlanner({ faction:playerFaction, catalog, loadout:curLoadout, spent, section,
           summary:formatCatalogSummary, solo, changed, mapName, badge:factionBadge(playerFaction) })}
       </div>` : `
-      <div class="game-modal-card force-planner" role="dialog" aria-modal="true" aria-label="Plan deployment">
+      <div class="game-modal-card force-planner" role="dialog" aria-modal="true" aria-label="${mode === 'replay' ? 'Replays' : 'Multiplayer'}">
         <header class="force-head">
           <div>
             <p class="eyebrow">${mapName} · ${missionFor(playerFaction).operation}</p>
@@ -4491,7 +4510,7 @@ export function initPlayableGame(rootEl) {
     aarModalEl.querySelector('#btn-aar-rematch')?.addEventListener('click', () => {
       const opts = reportReplay.initialOpts;
       loadouts[playerFaction] = [...opts[playerFaction + 'Loadout']];
-      startNewMatch({ autoStartBattle: opts.autoStartBattle });
+      startNewMatch();
     });
     aarModalEl.querySelector('#btn-aar-inspect')?.addEventListener('click', () => {
       aarModalEl.hidden = true;
@@ -4859,6 +4878,7 @@ export function initPlayableGame(rootEl) {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      clearTimeout(deployNoticeTimer);
       closeHQ?.();
       viewer?.cancel();
       viewer = null;

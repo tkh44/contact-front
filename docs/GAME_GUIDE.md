@@ -8,11 +8,19 @@ The road into the Junction looks empty. Your scouts can see a hedge, your machin
 
 ![The opening patrol in Orchard Vale](images/battles/orchard-patrol.webp)
 
-1. Open **First Light**, choose Orelia and start **Guided battle**. With scouts selected, press **Q** and click **Orchard** in the top bar. Use **P** to preview **Secure two**. Check where the tank will stop, then press **Space**.
+1. Open **First Light**, choose Orelia, check **Coach me through the opening** and press **Play**. Keep the Junction formation and press **Start battle**. With scouts selected, press **Q** and click **Orchard** in the top bar. Use **P** to preview **Secure two**. Check where the tank will stop, then press **Space**.
 2. At first contact, stop the machine gun in cover. Press **F** and click the enemy to engage from here. If the contact disappears, aim at the ground where the enemy was firing. A rifle squad can suppress that patch for 12 seconds.
 3. Choose **Mortar smoke** on the command bar. Aim beyond the Junction, between the enemy and the crossing. Wait for the cloud. Smoke on your own gun team will blind it too.
 4. Move rifles into the Old Post Office or right-click **Junction** to have them choose a position nearby. Leave scouts on the first flag. Holding those two flags gives you the lead.
 5. If the defenders are still shooting, pause and check the view from your gun. Trees, a wall or the smoke itself may block its fire. Try a second angle before sending another team across.
+
+### Place your force
+
+**Play** takes you to **Tactical Deployment**. Take as long as you like. Select a team to see its role, cover and line of sight. Each formation places your whole force along a different approach. Pick one before making individual adjustments. A formation gives no movement orders.
+
+- **Choose force** opens the skirmish roster. Try a preset or change quantities by category. Check the points remaining and the list on the right. Off-map calls do not put a unit on the field. **Cancel** keeps your positions. **Apply force** arranges a changed roster in your chosen formation. The convoy mission has a fixed escort, and campaign reinforcements come from headquarters.
+- Drag a unit or select it and right-click in the marked zone. Right-drag to face a particular approach. Click a house to garrison infantry or right-click a carrier to board. Changing formations keeps passengers aboard.
+- **Start battle** starts the clock. Coaching pauses the opening to let you inspect orders. Press **P** to preview a plan and use **Space** to resume.
 
 **Try it twice.** Watch the replay, rewind to first contact and choose **Play from here**. This time leave the machine gun behind the hedge and take the far farm with the scouts. Compare tickets, casualties and how long the crossing stayed open.
 

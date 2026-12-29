@@ -16,7 +16,7 @@ Lead the same platoon from Orchard Vale to Laurel Gate. Deliveries at Broken Axl
 
 ## Your first five minutes in skirmish
 
-Open [First Light](https://contact-front-solo.tkh.workers.dev/?map=orchard) with a mouse and keyboard. Choose **Orelia** and **Guided battle**. You have six teams, three flags and eight minutes.
+Open [First Light](https://contact-front-solo.tkh.workers.dev/?map=orchard) with a mouse and keyboard. Choose **Orelia**, check **Coach me through the opening** and press **Play**. In **Tactical Deployment**, keep the Junction formation and click **Start battle**. You have six teams, three flags and eight minutes.
 
 1. **Scout the lane.** Start with your scouts selected. Press **Q**, then click **Orchard** in the objective bar. Press **Space** to run the clock.
 2. **Get across the road.** When the shooting starts, pause. Choose **Mortar smoke** on the command bar and click between the enemy and the crossing. Wait for the cloud to form before sending the rifles across. Smoke also blocks your view.
@@ -52,7 +52,7 @@ The gallery pairs a close view of each battlefield with a link to its full comma
 
 Run `npm run playtest -- orchard --show` after installing dependencies to open a fresh solo game. [Drive it through normal player controls](docs/agent-playtest.md), inspect screenshots, or reproduce a bug from a recorded command file.
 
-[Run an overnight review](docs/nightly.md) to compare matching map views, test five campaign chapters and check battle replays.
+[Author and test starting formations](docs/deployment-authoring.md) · [Run an overnight review](docs/nightly.md) to compare matching map views, test five campaign chapters and check battle replays.
 
 ## Tactical controls
 

@@ -27,12 +27,12 @@ async function test(browser,width,height,map) {
     await p.click('#place-battle');
     if(map==='axle') {
       await shot('deployment');
-      const panel=await p.locator('#convoy-panel').boundingBox();
-      const deploy=await p.locator('#game-deploy-bar').boundingBox();
-      assert.ok(deploy.x+deploy.width<panel.x);
+      assert.ok(await p.locator('#convoy-panel').isHidden());
+      assert.ok(await p.locator('#btn-start-battle-now').isVisible());
     }
     await p.click('#btn-start-battle-now');
     await p.waitForFunction(()=>window.__ironCrossingGame.getState().tick>=2);
+    if (map==='axle') await p.waitForSelector('#convoy-panel');
     await p.click('#btn-hud-pause');
     const normal=(await roster.boundingBox()).width;
     await shot('original');

@@ -30,7 +30,7 @@ priv fn briefing(mission: Msg) -> Mission {
             slug: "orchard", title: "First Light", area: "Orchard Vale · 8 min",
             landmark: "Windmill",
             summary: "Lead six teams into Orchard Vale. Secure the farm and the Junction before the enemy can dig in.",
-            objective: "Hold two of the three flags. New to command? Choose Orelia and start Guided battle.",
+            objective: "Hold two of the three flags. New to command? Choose Orelia, check Coach me through the opening, then press Play.",
             tip: "Scout the orchard before crossing the road. Leave one team on the first flag and cover the advance to the Junction with mortar smoke.",
         }
         .Axle => Mission {
