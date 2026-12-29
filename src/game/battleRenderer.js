@@ -7316,7 +7316,7 @@ export class BattleRenderer {
     const eta = status === 'incoming' ? Math.max(0,(strike.nextShellTick-state.tick)/SIM_TICK_RATE) : profile.delaySec;
     const count = strike.shellsLeft ?? profile.shellsCount;
     const label = (status === 'planned' ? 'QUEUED  ' : '') + count + '× ' +
-      (smoke ? 'SMOKE' : state?.battlefieldVersion>=3?'BOMBS':'HE') + '  ·  ' + eta.toFixed(1) + 's  ·  ' +
+      (smoke ? 'SMOKE' : state?.battlefieldVersion>=3?'BLAST':'HE') + '  ·  ' + eta.toFixed(1) + 's  ·  ' +
       reach + ' m ' + (smoke ? 'MAX' : 'DANGER') + (risk ? '  ·  FRIENDLIES' : '');
     const gap = center.y-top < 128 ? center.y-top+6 : 20;
     tag(center,label,color,risk,gap);

@@ -3,6 +3,7 @@ import { commandBenefits, RALLY_RELIEF } from './commandSupport.js';
 export const previewKeys = ['rifle','command','scout','breach','atgm','support','engineer','tank',
   'btr','ifv','cavalry','recon','mortar_light','mortar_medium','at_gun','field_gun'];
 
+import { GUN_PASS } from './airSupport.js';
 import { unitInsignia } from './insignia.js';
 import { strikeProfile } from './strikeProfile.js';
 import { buildTaskForce, FORCE_BUDGET, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, RALLY_COOLDOWN_SECONDS } from './simCore.js';
@@ -47,9 +48,8 @@ const labels={
 function benefit(u,key) {
   if (u.category==='support') {
     const salvo=strikeProfile(u.faction,u.supportKind);
-    if (u.supportKind==='he') return `Airstrike or strafe · Shared calls · First impact in ${salvo.delaySec} s`;
-    const effect=u.supportKind==='smoke' ? 'Screen an advance' : 'Hit a fixed area';
-    return `${effect} · ${salvo.shellsCount} × ${salvo.caliberMm} mm per call · First impact in ${salvo.delaySec} s`;
+    if (u.supportKind==='he') return `Shared calls · ${salvo.shellsCount} blasts or ${GUN_PASS.length} m strafe · First impact in ${salvo.delaySec} s`;
+    return `Screen an advance · ${salvo.shellsCount} × ${salvo.caliberMm} mm per call · First impact in ${salvo.delaySec} s`;
   }
   if (u.crewWeapon==='mortar')
     return `${u.minRange}–${u.mainRange} m · ${u.setupSeconds} s setup · ${u.maxAmmo} explosive rounds and ${u.maxCrewSmoke} smoke`;

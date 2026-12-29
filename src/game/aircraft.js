@@ -171,7 +171,19 @@ function createPass(renderer,strike) {
   }
   root.add(plane,shadow,...trails);
   renderer.unitsGroup.add(root);
-  return {root,plane,shadow,trails,rounds,hog,faction:strike.faction};
+  // A run over the gorge may approach from above a higher ridge. Sample
+  // the corridor once, lifting the entire track instead of snapping to hills.
+  const {x,z,dx,dz}=strike;
+  let floor=getElevationAt(x,z);
+  for (let frame=-60;frame<=72;frame+=2) {
+    pose(sample,hog,frame/SIM_TICK_RATE);
+    const along=sample.position.z;
+    for (const wing of [-12,0,12]) {
+      const y=getElevationAt(x+along*dx-wing*dz,z+along*dz+wing*dx);
+      floor=Math.max(floor,y+15-sample.position.y);
+    }
+  }
+  return {root,plane,shadow,trails,rounds,hog,faction:strike.faction,floor,x,z,dx,dz};
 }
 
 // Smoothly blend from descent to climb. During the burst the nose tracks
@@ -200,7 +212,7 @@ const point=new THREE.Vector3(), aim=new THREE.Vector3(), sample=new THREE.Objec
 function animate(renderer,pass,strike,t) {
   const {root,plane,trails,rounds,hog}=pass;
   const {x,z,dx,dz}=strike;
-  root.position.set(x,getElevationAt(x,z),z);
+  root.position.set(x,pass.floor,z);
   root.rotation.y=Math.atan2(dx,dz);
   const scale=1+.85*THREE.MathUtils.smoothstep(renderer.camHeight ?? 100,140,670);
   plane.scale.setScalar(scale);
@@ -251,7 +263,7 @@ function animate(renderer,pass,strike,t) {
       bomb.position.set(i ? -2.1 : 2.1,-.82,0).multiplyScalar(scale).add(sample.position);
       bomb.position.x*=1-fall;
       bomb.position.z*=1-fall;
-      bomb.position.y*=1-.42*fall-.58*fall*fall;
+      bomb.position.y=THREE.MathUtils.lerp(bomb.position.y,getElevationAt(x,z)-pass.floor,.42*fall+.58*fall*fall);
       bomb.rotation.x=.19+fall*.44;
     }
   }
@@ -276,7 +288,8 @@ export function syncAircraft(renderer,state) {
     const t=(state.tick-strike.impactTick)/SIM_TICK_RATE;
     if(!(t>=-3 && t<2.5)) continue;
     let pass=flights.get(strike.id);
-    if(!pass || pass.hog!==(strike.flight==='strafe') || pass.faction!==strike.faction) {
+    if(!pass || pass.hog!==(strike.flight==='strafe') || pass.faction!==strike.faction ||
+        pass.x!==strike.x || pass.z!==strike.z || pass.dx!==strike.dx || pass.dz!==strike.dz) {
       if(pass) removePass(pass);
       flights.set(strike.id,pass=createPass(renderer,strike));
     }

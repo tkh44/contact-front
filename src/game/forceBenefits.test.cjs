@@ -27,7 +27,10 @@ for (const faction of ['orelia','severia']) {
       if (u.maxCrewSmoke) assert.ok(text.includes(u.maxCrewSmoke+' smoke'));
       if (u.supportKind) {
         const strike=strikeProfile(faction,u.supportKind);
-        assert.ok(text.includes(strike.shellsCount+' × '+strike.caliberMm+' mm'));
+        if (u.supportKind==='he') {
+          assert.ok(text.includes(strike.shellsCount+' blasts or 48 m strafe'));
+          assert.match(text,/Shared calls/);
+        } else assert.ok(text.includes(strike.shellsCount+' × '+strike.caliberMm+' mm'));
         assert.ok(text.includes(strike.delaySec+' s'));
       }
     }
