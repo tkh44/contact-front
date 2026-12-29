@@ -348,3 +348,20 @@ test('#1019 build_offline.mjs cleans stale files in playtest/ safely before rebu
   assert.ok(fs.existsSync(path.join(outDir, 'THREE-LICENSE.txt')));
   assert.ok(fs.existsSync(path.join(outDir, 'assets/models/fresh_unit.glb.js')));
 });
+
+test('local preview rejects invalid file paths and keeps serving the aircraft report', {timeout:10000}, async t => {
+  const {spawn} = require('node:child_process');
+  const {once} = require('node:events');
+  const preview = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT, env:{...process.env, PORT:'0'}, stdio:['ignore','pipe','inherit']
+  });
+  t.after(() => preview.kill());
+  const [line] = await once(preview.stdout, 'data');
+  const base = line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  for (const path of ['/%00', '/%zz']) {
+    assert.equal((await fetch(base + path, {method:'HEAD'})).status, 400);
+  }
+  const hit = await fetch(base + '/aircraft/impact.wav', {method:'HEAD'});
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get('content-type'), 'audio/wav');
+});
