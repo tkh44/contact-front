@@ -37,6 +37,14 @@ Click a roster entry to find a unit. The inspector shows its ammunition, orders 
 | Friendlies at risk | A friendly position is inside the possible blast or dispersion area. | Move the aim point or wait. A deliberate shot can injure your own troops. |
 | A roof lifts | The game is showing the occupants. | Read the structural condition separately. Use **C** to inspect interiors. |
 
+### Contact left!
+
+“Left” means the squad’s left. Turn the camera and the direction stays the same. Stationary teams use their ordered facing, moving teams use their direction of travel, and a garrison uses its watch direction. A contact warning can come from unseen fire. Click the radio report to find the team under fire. With a surviving Command team, you may hear a numbered Kestrel or Rook call to Actual followed by a reply. [Listen to the voice banks and read the design notes](contact-voices.md).
+
+Watch the two ends of a squad under fire. Exposed soldiers can duck or scramble to nearby cover while others stay on watch. A burst across the flank or rear can pin the squad faster. Halt wounded infantry clear of contact. A fit teammate within **5 m** needs **8 uninterrupted seconds** to dress a wound. Each soldier can receive one dressing, gaining up to 22 health with a ceiling of 60.
+
+Get Command within **28 m** of routed infantry and use **Y** to try to stop their withdrawal. If the last one or two survivors are routed, cut off and outnumbered at least two to one at close range, they can surrender. The report counts prisoners separately.
+
 ### Fire and movement
 
 **F** keeps the firing unit at its position. Click a visible enemy to concentrate fire or a patch of ground to keep heads down. A team behind a wall still needs a clear shot. **Q** advances and engages along the way. **J** prioritizes speed. **U** sneaks without firing on that leg. **Shift+F** toggles an ambush until you release it or issue a fire order.
@@ -93,11 +101,19 @@ Right-click a friendly or empty structure to enter. Check its team slots before 
 
 **Light damage** already reduces protection. **Damaged** means 62% or less of the structure remains. **Critical** means less than 30%. Collapse forces survivors out and prevents reoccupation. For a defended house, suppress the occupants, end explosive fire, wait for the last rounds to land and use **X** on the building with fresh infantry. A pinned team can stall at the entrance.
 
+At critical damage, look through the torn roof to see the exposed floor. Hover to lift the remaining shell. In a collapsed house you can still see pieces of the old roof in the rubble.
+
+Select infantry on foot and hover over a **trench**. Dots show available positions. Right-click to occupy them. Move farther along the same trench and the squad follows the bends. Gaps between trenches expose the team. Click directly on a nearby carrier to board it.
+
 Laurel Gate's five open field posts each take two teams. Right-click the post to occupy the sandbag positions and move outside to leave. Occupying a field post gives you prepared cover without a roof.
 
 ## Armor and transport
 
 ![A carrier enters the smoke while its tank is still on the Siversk span](images/battles/siversk-crossing.webp)
+
+Order several vehicles forward along a road and the leader takes the destination. The others form a file behind it. A following vehicle eases off the throttle as it closes on the vehicle ahead.
+
+A tank can fire its cannon at armor while the **roof MG** tracks a spotted infantry team between 7 and 150 m away. The roof mount has 60 bursts and rotates independently. Hold fire silences it. The **coax** follows the main gun. A tracked IFV fires three separate 30 mm rounds per burst and generally saves missiles for heavy armor, long shots or explicit orders. Multiple vehicle systems can fail in one battle. Engineers service them in sequence.
 
 **Give the tank a spotter.** Let scouts find the next line of fire before exposing the hull. Keep infantry close enough to protect it against assault. When a missile warning appears, click the alert to select the threatened vehicle. Press **G** for smoke and move away from the line of fire. A moving vehicle is still vulnerable.
 
@@ -120,6 +136,10 @@ The seat display counts living passengers. A team must fit as a whole. Select in
 Select engineers and a vehicle together and choose **Escort**. Normal moves pace the column for the team on foot. Rush and Reverse can leave it behind. An alert escort within 16 m can spend its smoke in response to a detected missile. Hold fire also holds that smoke. Use **Release** or issue the engineers their own move or halt order to split up.
 
 An idle team out of combat can approach a stationary friendly vehicle within 24 m on a clear route. **H** holds the team in place while preserving repairs within 14 m. Disabled tracks come first and can be refitted even with the parts kit empty. A full kit has 90 parts. At full rate, engineers restore 20.7 hull points per second up to 85% strength. Within 6 m they can work through smoke. Farther out they need a clear view, and firing slows repairs. Heavy suppression interrupts work.
+
+In a custom skirmish, add an **Ammo truck** from Vehicles for 85 points. Stop it within **16 m** of a halted team with a clear route. It distributes one package per second, rotating among nearby teams until the 180 stores run out. Keep it protected. It is unarmed and cannot hold an objective by itself. The fixed campaign roster and escort convoy stay separate.
+
+Hover over a squad’s ammo counter to see individual burst counts. When the shooter runs dry a teammate can pass over up to four bursts. **Shared** counts transfers within the team.
 
 At 15% primary ammunition, a unit opens its one reserve over eight seconds and adds half a load. To replenish from the field, press **O**, right-click a green crate and stay within 16 m. Stocks are finite. An on-map mortar can draw HE and smoke. Off-map calls use their own counter.
 

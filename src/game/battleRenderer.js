@@ -7414,7 +7414,8 @@ export class BattleRenderer {
         return p;
       },tag,this._viewW,this._viewH);
     }
-    if (preview && !this.replayMode && !this.targetingMode && !enemy && !hover.buildingId &&
+    let trenchHint=null;
+    if (state.phase==='battle' && preview && !this.replayMode && !this.targetingMode && !enemy && !hover.buildingId &&
         !hover.left && !target?.unitData?.seats && own.length && own.every(trenchTeam)) {
       const cut=trenchAtPointer(state,hover);
       if (cut && !flagAt(state,hover.x,hover.z)) {
@@ -7433,12 +7434,11 @@ export class BattleRenderer {
             }
           }
         }
-        const p=this.worldToScreen(hover.x,getSurfaceY(hover.x,hover.z)+.5,hover.z);
-        if (p.visible) tag(p,positions.size ? 'Right-click · Occupy trench'+
-          (own.length>1 ? ' · '+positions.size+'/'+own.length+' teams' : '') : 'Trench full',color,true,30);
+        trenchHint=positions.size ? 'Right-click · Occupy trench'+
+          (own.length>1 ? ' · '+positions.size+'/'+own.length+' teams' : '') : 'Trench full';
       }
     }
-    tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,planned,
+    tacticalPreview(ctx,state,own,this.targetingMode,preview && (trenchHint ? {...hover,trenchHint} : hover),planned,
       (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag,!this.replayMode);
     // Orders borrowed from the support bar remain visible during planning
     // even though the player kept their maneuver group selected.

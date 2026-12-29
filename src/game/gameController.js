@@ -9,7 +9,8 @@ import { fieldSave, openMission, transferMission, takeTransfer } from './campaig
 import { escortChoice } from './armorEscort.js';
 import { commandBenefits, commandStatus, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { wreckAt } from './wreckCover.js';
-import { earthworkAt, EARTHWORKS } from './earthworks.js';
+import { trenchAtPointer } from './trenchOrders.js';
+import { earthworkAt, EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
 import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
 import { createPanelRectCache } from './layoutCache.js';
 import { controlsObjective } from './objectiveDefense.js';
@@ -1220,6 +1221,9 @@ export function initPlayableGame(rootEl) {
         best = distance;
       }
     }
+    // A direct carrier hit still boards. Proximity snapping must not
+    // override the free trench bay highlighted beneath the pointer.
+    if (nearest && state.phase==='battle' && trenchAtPointer(state,{x,z})) return null;
     return nearest;
   }
 
@@ -2483,6 +2487,11 @@ export function initPlayableGame(rootEl) {
 
     let advanced = false;
     if (state && !paused && !state.done) {
+      if (state.phase==='battle' && nowMs>=nextMovementAudio && !document.hidden && !mp.waitingForPeer) {
+        // Activate the voice bus before dispatching the first events on resume.
+        audio.updateMovement(state.units,playerFaction,null,true);
+        nextMovementAudio=nowMs+65;
+      }
       const effectiveSpeed = mode === 'mp' ? 1 : simSpeed;
       const stepDt = 1 / SIM_TICK_RATE;
       const maxSteps = 3;
@@ -3597,13 +3606,17 @@ export function initPlayableGame(rootEl) {
     for (const w of EARTHWORKS) {
       if (w.kind !== 'trench') continue;
       dst.save();
-      dst.translate(sx(w.x), sy(w.z));
-      dst.rotate(w.yaw || 0);
+
       dst.strokeStyle = '#c8a76e';
       dst.lineWidth = Math.max(1.2, 2.6 * pxM);
       dst.beginPath();
-      dst.moveTo(-w.rx * pxM, 0);
-      dst.lineTo(w.rx * pxM, 0);
+      const steps=Math.ceil(w.rx*2);
+      for (let i=0;i<=steps;i++) {
+        const offset=w.rx*(2*i/steps-1);
+        const p=earthworkPoint(w,offset,traverse(w,offset));
+        if (i) dst.lineTo(sx(p.x),sy(p.z));
+        else dst.moveTo(sx(p.x),sy(p.z));
+      }
       dst.stroke();
       dst.restore();
     }

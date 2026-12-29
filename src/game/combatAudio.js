@@ -1098,6 +1098,8 @@ export class CombatAudio {
   }
 
   resetWrecks() {
+    this._speech?.resetTiming?.();
+    this._lastPlayed.delete('chatter');
     this._wreckMap.clear();
     this._stopFire();
   }
@@ -1186,15 +1188,14 @@ export class CombatAudio {
     const running = isRunning && !this.muted && ctx.state === 'running';
     if (!running && this._running) this._silence();
     this._running = running;
-    if (!running) return;
-
-    const now = ctx.currentTime;
-    if (this._detachRadio && ctx.decodeAudioData && typeof document !== 'undefined' &&
+    if (!this.muted && this._detachRadio && ctx.decodeAudioData && typeof document !== 'undefined' &&
         document.location?.protocol !== 'file:') {
       this._speech ??= new RadioVoice(ctx, this.compressor);
       this._speech.prepare(faction);
       this._speech.prepareContact?.(faction);
     }
+    if (!running) return;
+    const now = ctx.currentTime;
     this._mixEnvironment(now);
     if (now >= this._windAt) {
       this._windSide *= -1;

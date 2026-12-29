@@ -2,6 +2,7 @@ import { wreckAt } from './wreckCover.js';
 import { mapId } from './scenario.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { flagAt } from './objectiveOrders.js';
+import { trenchAtPointer } from './trenchOrders.js';
 import { EARTHWORKS, workAvailable, earthworkAt, earthworkPoint, traverse } from './earthworks.js';
 import { objectiveNames } from './commandPlan.js';
 import { garrisonSite, canEnter, WATCH_HALF_ANGLE } from './garrison.js';
@@ -132,9 +133,9 @@ function outlineWork(ctx,work,project,color,selected) {
 
 export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag,canOrder=false) {
   if (state.phase !== 'battle' || !group.length) return;
-  if (aim && (!mode || mode==='ATTACK_MOVE') && !aim.hoverUnitId && !aim.buildingId) {
+  if (aim && (!mode || mode==='ATTACK_MOVE') && (!aim.hoverUnitId || aim.trenchHint) && !aim.buildingId) {
     const flag=flagAt(state,aim.x,aim.z);
-    const work=earthworkAt(aim.x,aim.z,state);
+    const work=aim.trenchHint ? trenchAtPointer(state,aim) : earthworkAt(aim.x,aim.z,state);
     const color='#9ceaca';
     if (flag && group.some(canEnter)) {
       const orders=planObjectiveDefense(state,flag,group.filter(u=>canEnter(u)||u.isVehicle),pending);
@@ -165,7 +166,7 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag,can
     if (work && group.some(canEnter)) {
       const index=state.vls.findIndex(v=>controlsObjective(state,v,work));
       const label=(work.kind==='ditch'?'Drainage ditch · Medium cover':
-        work.kind==='trench'?'Trench · High cover':'Crater · High cover')+
+        work.kind==='trench'?(aim.trenchHint || 'Trench')+' · High cover':'Crater · High cover')+
         (index>=0 ? ' · Holds '+objectiveNames[index] : '');
       outlineWork(ctx,work,project,color,true);
       tag(project(work.x,work.z),label,color,false,33);

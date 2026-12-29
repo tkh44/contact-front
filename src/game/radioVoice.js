@@ -124,14 +124,18 @@ export class RadioVoice {
     this.active = null;
   }
 
+  resetTiming() {
+    this.stop();
+    this.recent.clear();
+    this.next = 0;
+  }
+
   dispose() {
     this.controller?.abort();
     this.contactRequested = false;
     this.contact = null;
-    this.stop();
+    this.resetTiming();
     this.loaded.clear();
-    this.recent.clear();
-    this.next = 0;
     this.side = null;
   }
 }

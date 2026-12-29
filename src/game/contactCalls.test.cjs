@@ -61,6 +61,11 @@ test('decoded sprite offsets select the correct shout, number and reply, all can
   const bank=contactClips.orelia;
   assert.deepEqual(starts.map(s=>s.slice(1)),[bank.right,bank[4],bank.ack]);
   api.stop();assert.equal(stops.length,3);
+  ctx.currentTime=2;
+  assert.equal(api.transmit(msg,{side:'orelia',speak:true}),0);
+  api.resetTiming();
+  assert.ok(api.transmit(msg,{side:'orelia',speak:true})>3);
+  assert.equal(fetches.filter(url=>url.includes('contact/')).length,2);
   await api.prepare('severia');
   assert.equal(api.contact,null);
   api.dispose();

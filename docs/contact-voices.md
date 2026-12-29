@@ -12,4 +12,8 @@ All 42 lines are original synthetic speech generated locally with Qwen/Qwen3-TTS
 
 ## Review
 
+[Orelia voice bank](../assets/audio/contact/orelia.m4a) · [Severia voice bank](../assets/audio/contact/severia.m4a)
+
+Each bank starts with left, front, right and rear warnings, then the HQ reply and numbered reports in order.
+
 Run `node --test src/game/{contactCalls,radioVoice,atmosphere,combatAudio}.test.cjs`. In a battle with sound enabled, listen for the first warning with a living command team, then test again without HQ. Check intelligibility under overlapping gunfire, whether the local voice stands apart from the reply, and whether the frequency becomes distracting over a full match.
