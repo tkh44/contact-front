@@ -365,6 +365,13 @@
 }
 .game-hud-cmdbar .fire-support .is-danger { --round: var(--signal-danger); }
 .game-hud-cmdbar .fire-support svg { color: var(--round); }
+.fire-support.has-air { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.game-hud-cmdbar .fire-support [hidden] { display: none; }
+@container commands (28rem <= inline-size < 62rem) {
+  .game-hud-cmdbar .fire-support.has-air { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .fire-support.has-air .cmd-btn { grid-column: span 2; }
+  .fire-support.has-air .cmd-btn:nth-child(-n+2) { grid-column: span 3; }
+}
 .fire-support strong { font-weight: 650; }
 .fire-support .support-status {
   font: 500 .88em/1.08 var(--readout);

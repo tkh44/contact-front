@@ -49,7 +49,7 @@ export function showOrderEditor(root,plan,state,{move,remove,name,orderName}) {
       const units=state.units.filter(u=>ids.has(u.id));
       const row=doc.createElement('li');
       row.innerHTML='<div><strong></strong><small></small></div>';
-      const action=orderName(String(cmd.orderType || cmd.strikeKind || cmd.cmd));
+      const action=cmd.flight==='strafe' ? 'Strafe' : cmd.flight==='jet' ? 'Airstrike' : orderName(String(cmd.orderType || cmd.strikeKind || cmd.cmd));
       row.querySelector('strong').textContent=(i+1)+' · '+action+(group.length>1?' + '+(group.length-1)+' linked':'');
       const pos=Number.isFinite(cmd.x) && Number.isFinite(cmd.z) ? Math.round(cmd.x)+', '+Math.round(cmd.z) : '';
       row.querySelector('small').textContent=[units.map(name).join(', '),pos,cmd.queue?'Queued':''].filter(Boolean).join(' · ');

@@ -4,6 +4,9 @@ import { getTerrainTypeAt } from './mapData.js';
 // One short transmission per observation batch. Urgent warnings take priority
 // over routine reports, and stale reports never queue behind the cooldown.
 const reports = {
+  AIR_STRIKE: { text:'Rolling in!', urgent:true, cooldown:5 },
+  AIR_GUNS: { text:'Guns, guns, guns!', urgent:true, cooldown:5 },
+  AIR_ALERT: { callsign:'ACTUAL', text:'Enemy aircraft, take cover!', urgent:true, cooldown:5 },
   CONTACT_DIRECTION: { text:'', urgent:true, cooldown:8 },
   FIRST_CONTACT_ARMOR: { callsign: 'BRAVO-2', text: 'Contact, enemy armor spotted.' },
   FIRST_CONTACT_INFANTRY: { callsign: 'ALPHA-1', text: 'Eyes on hostile infantry.' },
@@ -115,7 +118,7 @@ export class RadioChatter {
     const repeat = category === 'PINNED_SMOKE' || category === 'VEHICLE_DESTROYED_ENEMY' ? 2 : 16;
     const contact = category === 'CONTACT_DIRECTION';
     // A shout may interrupt routine traffic, even if the caller just moved.
-    if (now - this.lastTransmission < (contact ? .5 : report.urgent ? 2 : 4.5) ||
+    if (now - this.lastTransmission < (category.startsWith('AIR_') ? 0 : contact ? .5 : report.urgent ? 2 : 4.5) ||
         now - (this.categories.get(category) ?? -Infinity) < (report.cooldown ?? 22) ||
         now - (this.transmitters.get(unitId) ?? -Infinity) < (contact ? .5 : repeat)) return;
     this._pending = { category, unitId, unit, event };
@@ -140,7 +143,11 @@ export class RadioChatter {
     // Some recordings name a precise location or movement. A report
     // can still be useful as text without inventing an unseen detail.
     let speak = true;
-    if (category === 'CONTACT_DIRECTION') {
+    if (category==='AIR_STRIKE' || category==='AIR_GUNS') {
+      entry.callsign = (side==='orelia'?'FALCON':'VIPER') + (category==='AIR_GUNS'?'-2':'-1');
+      entry.tone='info';
+      if (side==='severia' && category==='AIR_STRIKE') entry.text='In hot!';
+    } else if (category === 'CONTACT_DIRECTION') {
       // Only use the reporting unit's own position and facing. Never expose
       // a hidden attacker, the incoming trajectory or the AI destination.
       const number = Number(String(unitId).match(/\d+$/)?.[0]) || 0;
@@ -251,6 +258,11 @@ export class RadioChatter {
         if (ev.faction !== playerFaction || !['left','right','front','rear'].includes(ev.direction)) continue;
         const u = units.find(unit=>unit.id===ev.unitId && unit.faction===playerFaction);
         if (u && alive(u) && !u.carrierId && !u.isVehicle && !u.isConvoy) this._offer(type,u,ev);
+      } else if (type==='OFFMAP_CALLED' && ev.flight) {
+        if (ev.faction===playerFaction) this._offer(ev.flight==='strafe'?'AIR_GUNS':'AIR_STRIKE',null,ev);
+        else if (units.some(u=>u.faction===playerFaction && alive(u) && (ev.x-u.x)**2+(ev.z-u.z)**2<60**2)) {
+          this._offer('AIR_ALERT',null,ev);
+        }
       } else if (type === 'OFFMAP_INCOMING' ||
           (type === 'OFFMAP_CALLED' && ev.strikeKind === 'he' && ev.faction !== playerFaction &&
            units.some(u => u.faction === playerFaction && alive(u) && (ev.x - u.x) ** 2 + (ev.z - u.z) ** 2 < 60 ** 2))) {

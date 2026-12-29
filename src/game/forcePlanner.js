@@ -39,7 +39,7 @@ const labels={
   atgm:'Anti-tank missiles', breach:'Breach team', engineer:'Engineers', tank:'Battle tank',
   ifv:'Tracked IFV', btr:'Wheeled carrier', cavalry:'Light cavalry', recon:'Recon vehicle', supply:'Ammo truck',
   mortar_light:'60 mm light mortar', mortar_medium:'82 mm mortar', at_gun:'100 mm anti-tank gun',
-  field_gun:'122 mm field gun', mortar_he:'Explosive barrage', mortar_smoke:'Smoke screen'
+  field_gun:'122 mm field gun', mortar_he:'Air support', mortar_smoke:'Smoke screen'
 };
 
 // Prefer the live faction's catalog. Orelia and Severia have different
@@ -47,6 +47,7 @@ const labels={
 function benefit(u,key) {
   if (u.category==='support') {
     const salvo=strikeProfile(u.faction,u.supportKind);
+    if (u.supportKind==='he') return `Airstrike or strafe · Shared calls · First impact in ${salvo.delaySec} s`;
     const effect=u.supportKind==='smoke' ? 'Screen an advance' : 'Hit a fixed area';
     return `${effect} · ${salvo.shellsCount} × ${salvo.caliberMm} mm per call · First impact in ${salvo.delaySec} s`;
   }
@@ -58,9 +59,9 @@ function benefit(u,key) {
   }
   switch (key) {
     case 'command': return commandBenefits(u.commandRadius)+
-      ` Y cuts suppression by up to ${RALLY_RELIEF} every ${RALLY_COOLDOWN_SECONDS} s. Drone guides fire.`;
+      ` Y cuts suppression by up to ${RALLY_RELIEF} every ${RALLY_COOLDOWN_SECONDS} s. Drone guides fire. Rescue specialist treats wounds within 16 m.`;
     case 'scout': return `Sniper + spotter · ${u.sniperRange} m fire · ${u.sightRange} m sight · Halt to aim`;
-    case 'rifle': return `Hold ground · Smoke and ${u.rockets} anti-tank rounds to ${u.lightAtRange} m`;
+    case 'rifle': return `Field medic within 8 m · Smoke and ${u.rockets} anti-tank rounds to ${u.lightAtRange} m`;
     case 'breach': return `Clear bunkers · ${u.breachCharges} thermobaric rounds to ${u.breachRange} m`;
     case 'support': return `Stop to brace · Pin enemy troops out to ${u.rifleRange} m`;
     case 'atgm': return `Stop to fire · ${u.atgmAmmo} missiles at 32–${u.atgmRange} m · Keep sight of armor`;
@@ -78,7 +79,7 @@ function portrait(u, key) {
   if (key==='supply') return `<span class="force-portrait force-supply" aria-hidden="true" style="background-position:0 ${u.faction==='orelia'?0:100}%"></span>`;
   if (u.category==='support') {
     const path = u.supportKind==='he'
-      ? 'M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12ZM12 1V8M12 16V23M1 12H8M16 12H23'
+      ? 'M12 1 14 8 22 14V16L14 14V18L17 21H7L10 18V14L2 16V14L10 8Z'
       : 'M2 20H22M5 16C0 16 2 10 5 10C4 6 9 4 12 8C13 1 22 4 19 9C21 14 13 14 14 10';
     return `<svg class="force-call" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="${path}"/></svg>`;
   }

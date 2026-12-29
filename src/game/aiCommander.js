@@ -1289,7 +1289,7 @@ function flankCrew(ctx) {
   for (const gun of enemies) {
     if (!gun.crewWeapon || gun.garrisonBuildingId || gun.abandoned || gun.speed > .5 ||
         enemies.some(e=>e!==gun && distance(e,gun)<32) ||
-        state.pendingStrikes.some(s=>s.faction===faction && s.strikeKind==='he' && distance(s,gun)<32) ||
+        state.pendingStrikes.some(s=>s.shellsLeft!==0 && s.faction===faction && s.strikeKind==='he' && distance(s,gun)<32) ||
         state.projectiles.some(p=>p.faction===faction && p.kind==='mortar' && !p.smoke &&
           Math.hypot(p.aimX-gun.x,p.aimZ-gun.z)<24)) continue;
     const yaw=gun.weaponYaw ?? gun.hullYaw;

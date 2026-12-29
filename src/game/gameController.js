@@ -86,7 +86,7 @@ import { unitLabel } from './unitPlates.js';
 import { equipCommands, unitInsignia } from './insignia.js';
 
 const DAMAGE_LABELS = ['Intact','Light damage','Damaged','Critical','Collapsed'];
-const HIT_SOURCES = {charge:'Demolition charge',rocket:'AT rocket',atgm:'Guided missile',
+const HIT_SOURCES = {jet:'Airstrike',strafe:'Strafing run',charge:'Demolition charge',rocket:'AT rocket',atgm:'Guided missile',
   gun_ap:'AT gun AP',gun_he:'Gun HE',tank_ap:'Tank AP',autocannon:'Autocannon'};
 
 const LOCKSTEP_DELAY_TICKS = 2;
@@ -179,6 +179,7 @@ export function initPlayableGame(rootEl) {
   let paused = false;
   let renderStyle = 'pbr'; // 'pbr' | 'cc2'
   let cutawayAll = false;
+  let airAxis = 0;
   let targetingMode = null, mapSupportAim = null;
   const isMortarCall = mode => mode==='MORTAR_HE' || mode==='MORTAR_SMOKE';
   let briefingOpen = true;
@@ -1167,6 +1168,8 @@ export function initPlayableGame(rootEl) {
     }
     mapSupportAim=null;
     if (renderer) renderer.supportAim=null;
+    if (nextMode!=='OFFMAP_STRAFE') airAxis=0;
+    if (renderer) renderer.airAxis=airAxis;
     targetingMode = nextMode;
     clearTransportHover();
     for (const button of inspectorEl.querySelectorAll('[data-tool][aria-pressed]')) {
@@ -1200,7 +1203,8 @@ export function initPlayableGame(rootEl) {
       ASSAULT: 'Assault · Infantry to close with cover fire · Building to clear · Vehicle to plant charge · Esc cancels',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'Screen · Aim off-map smoke · Esc cancels',
-      OFFMAP_HE: 'Barrage · Aim off-map HE · Esc cancels'
+      OFFMAP_STRAFE: 'Strafe · R rotates the run · Click to spend 1 air call · Esc cancels',
+      OFFMAP_HE: state?.battlefieldVersion>=3 ? 'Airstrike · Click to spend 1 air call · Esc cancels' : 'Barrage · Aim off-map HE · Esc cancels'
     };
     if (nextMode && labels[nextMode]) {
       targetingBannerEl.textContent = labels[nextMode];
@@ -1550,23 +1554,26 @@ export function initPlayableGame(rootEl) {
             return pushRadio('Waypoint moved. Later orders kept.');
           }
           if (isMortarCall(targetingMode)) return requestMortar(x,z,fromMap);
-          if (targetingMode === 'OFFMAP_HE' || targetingMode === 'OFFMAP_SMOKE') {
+          if (targetingMode?.startsWith('OFFMAP_')) {
             updateCommandBarState();
             if (cmdBarEl.querySelector(`[data-cmd="${targetingMode}"]`).disabled) {
               pushRadio('Support unavailable · Check remaining calls.');
               return setTargetingMode(null);
             }
-            const strikeKind = targetingMode === 'OFFMAP_HE' ? 'he' : 'smoke';
+            const strikeKind = targetingMode === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
+            const flight = strikeKind==='he' && state.battlefieldVersion>=3 ?
+              targetingMode==='OFFMAP_STRAFE' ? 'strafe' : 'jet' : null;
             enqueueCommand({
               cmd: 'CALL_OFFMAP',
               faction: playerFaction,
               strikeKind,
+              ...(flight ? {flight,axis:airAxis} : {}),
               x,
               z
             });
             audio.playRadioClick?.('artillery');
             pushRadio(
-              (strikeKind==='he'?'Barrage':'Smoke screen') + (paused?' planned':' called') +
+              (flight==='strafe'?'Strafe':flight?'Airstrike':strikeKind==='he'?'Barrage':'Smoke screen') + (paused?' planned':' called') +
                 ` at (${Math.round(x)}, ${Math.round(z)})`,
               strikeKind === 'he' ? 'danger' : 'info'
             );
@@ -1930,8 +1937,8 @@ export function initPlayableGame(rootEl) {
 
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
-        {...operation.options,battlefieldVersion:2} : {
-        ...(mode === 'ai' ? {battlefieldVersion:2,movementVersion:2} : {}),
+        {...operation.options,battlefieldVersion:3} : {
+        ...(mode === 'ai' ? {battlefieldVersion:3,movementVersion:2} : {}),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
@@ -2498,7 +2505,7 @@ export function initPlayableGame(rootEl) {
     if (state && !paused && !state.done) {
       if (state.phase==='battle' && nowMs>=nextMovementAudio && !document.hidden && !mp.waitingForPeer) {
         // Activate the voice bus before dispatching the first events on resume.
-        audio.updateMovement(state.units,playerFaction,null,true);
+        audio.updateMovement(state.units,playerFaction,null,true,state.pendingStrikes,state.tick);
         nextMovementAudio=nowMs+65;
       }
       const effectiveSpeed = mode === 'mp' ? 1 : simSpeed;
@@ -2535,7 +2542,7 @@ export function initPlayableGame(rootEl) {
         const cam = renderer.getCameraFocus();
         if (cam) audio.setListener(cam.x, cam.z, cam.height, cam.yaw);
         if (nowMs >= nextMovementAudio) {
-          audio.updateMovement(state.units, playerFaction, cam, !document.hidden && !paused && !mp.waitingForPeer && state.phase === 'battle');
+          audio.updateMovement(state.units, playerFaction, cam, !document.hidden && !paused && !mp.waitingForPeer && state.phase === 'battle',state.pendingStrikes,state.tick);
           nextMovementAudio = nowMs + 65;
         }
       }
@@ -3214,7 +3221,7 @@ export function initPlayableGame(rootEl) {
       btn.disabled = disabled || (!viewControl && (mode === 'replay' || (state.phase !== 'battle' && !deployOrder)));
     });
     const disabled=state.phase!=='battle' || state.done || mode==='replay';
-    updateSupportCommands({he:callStatus('he'),smoke:callStatus('smoke'),
+    updateSupportCommands({air:state.battlefieldVersion>=3,he:callStatus('he'),smoke:callStatus('smoke'),
       mortarHE:mortarSupport(state,playerFaction,orders,'MORTAR_HE'),
       mortarSmoke:mortarSupport(state,playerFaction,orders,'MORTAR_SMOKE'),
       active:targetingMode,disabled});
@@ -3361,7 +3368,7 @@ export function initPlayableGame(rootEl) {
     }
 
     // Targeting modes
-    if (isMortarCall(cmd) || cmd === 'FIRE' || cmd === 'FAST_MOVE' || cmd === 'ATTACK_MOVE' || cmd === 'ASSAULT' || cmd === 'OFFMAP_SMOKE' || cmd === 'OFFMAP_HE') {
+    if (isMortarCall(cmd) || cmd === 'FIRE' || cmd === 'FAST_MOVE' || cmd === 'ATTACK_MOVE' || cmd === 'ASSAULT' || cmd.startsWith('OFFMAP_')) {
       setTargetingMode(targetingMode === cmd ? null : cmd);
     }
   }
@@ -3449,7 +3456,7 @@ export function initPlayableGame(rootEl) {
       mapHelp.textContent=(targetingMode==='MORTAR_HE'?'Mortar HE':'Mortar smoke')+' · Click ground to call one crew · Esc cancels';
       return;
     }
-    if (targetingMode === 'OFFMAP_HE' || targetingMode === 'OFFMAP_SMOKE') {
+    if (targetingMode?.startsWith('OFFMAP_')) {
       mapHelp.textContent = targetingBannerEl.textContent;
       return;
     }
@@ -3804,7 +3811,7 @@ export function initPlayableGame(rootEl) {
     if (mapOpen) mapContacts = drawOperations(ctx,state,{
       side:playerFaction, selected:selectedUnitIds, pending:pendingLocalCmds, proposal,
       supportOrders:supportOrders(),onSupportAim:aim=>{mapSupportAim=aim;},
-      suggestion:renderer?.screenSuggestion, pointer:mapPointer, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
+      suggestion:renderer?.screenSuggestion, pointer:mapPointer, airAxis, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
     },worldToMini);
     drawPassengerBadges(ctx);
   }
@@ -4780,7 +4787,16 @@ export function initPlayableGame(rootEl) {
 
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (k === 'n' && e.shiftKey) return; // North-up belongs to the camera, never to passengers.
-    const shifted = e.shiftKey && { b: 'MORTAR_SMOKE', e: 'MORTAR_HE', f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
+    if (k==='r' && targetingMode==='OFFMAP_STRAFE') {
+      if (!e.repeat) {
+        airAxis=(airAxis+1)%8;
+        renderer.airAxis=airAxis;
+        renderer._redraw=true;
+      }
+      e.preventDefault();
+      return;
+    }
+    const shifted = e.shiftKey && { j: 'OFFMAP_STRAFE', b: 'MORTAR_SMOKE', e: 'MORTAR_HE', f: 'HOLD_FIRE', a: 'ATTACK_MOVE', d: 'ASSAULT', s: 'POP_SMOKE', w: 'OFFMAP_SMOKE' }[k];
     if (shifted || actions[k]) executeCommandAction(shifted || actions[k]);
   }
 

@@ -8,6 +8,7 @@ import { drawGarrison } from './garrisonView.js';
 import { garrisonSites } from './garrison.js';
 import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
 import { vehicleAssaultPreview, drawEngagements, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
+import { airPlan, drawRun } from './airSupport.js';
 import { strikeProfile } from './strikeProfile.js';
 import { contactAssaultBlocked, contactAssaultPlan, getUnitDefinition, isInsideBuilding, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
@@ -278,7 +279,14 @@ export function drawOperations(ctx, state, controls, project) {
     const id = u.isConvoy ? 'T'+u.truckNumber : u.id.split('_').pop().padStart(2,'0');
     ctx.fillText(id,xi-ctx.measureText(id).width/2,yi);
   }
-  const strike = (x,z,kind,caption) => {
+  const strike = (x,z,kind,caption,run) => {
+    if (run?.flight==='strafe') {
+      const plan=airPlan(side,x,z,true,run.axis);
+      const danger=drawRun(ctx,state,side,plan,(x,z)=>{const [a,b]=project(x,z);return {x:a,y:b};});
+      const [a,b]=project(plan.x,plan.z);
+      tag(a,b+(b<90?1:-1)*(32*m+17*scale),danger?'Friendlies at risk':'Strafe · '+caption,'#ffca6a');
+      return;
+    }
     const { radius, scatter } = strikeProfile(side,kind);
     const [cx,cy] = project(x,z);
     const danger = kind === 'he' && friendlyBlastRisk(state,side,x,z,radius+scatter);
@@ -292,17 +300,17 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.stroke();
     tag(cx,cy+(cy < 90 ? 1 : -1)*((radius+scatter)*m+17*scale),danger?'Friendlies at risk':caption,color);
   };
-  for (const s of state.pendingStrikes) if (s.faction === side) {
-    strike(s.x,s.z,s.strikeKind,Math.max(0,(s.nextShellTick-state.tick)/controls.tickRate).toFixed(1)+' s');
+  for (const s of state.pendingStrikes) if (s.shellsLeft!==0 && s.faction === side) {
+    strike(s.x,s.z,s.strikeKind,Math.max(0,(s.nextShellTick-state.tick)/controls.tickRate).toFixed(1)+' s',s);
   }
   for (const cmd of [...pending, ...proposedOrders]) if (cmd.cmd === 'CALL_OFFMAP') {
     const eta = strikeProfile(side,cmd.strikeKind).delaySec + (cmd.delayTicks || 0) / controls.tickRate;
     const caption = cmd.delayTicks ? 'Smoke in ' + Math.round(eta) + ' s' : 'Planned';
-    strike(cmd.x,cmd.z,cmd.strikeKind,caption);
+    strike(cmd.x,cmd.z,cmd.strikeKind,caption,cmd);
   }
   if (pointer && targeting?.startsWith('OFFMAP_')) {
-    const kind = targeting === 'OFFMAP_HE' ? 'he' : 'smoke';
-    strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s');
+    const kind = targeting === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
+    strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s',targeting==='OFFMAP_STRAFE'?{flight:'strafe',axis:controls.airAxis}:null);
   }
   const aiming = targeting === 'FIRE' && pointer;
   const aim = targeting === 'SMOKE_FIRE' && pointer ? {...pointer,smoke:true} : aiming && (mapFireTarget(state,side,pointer.x,pointer.z) || pointer);

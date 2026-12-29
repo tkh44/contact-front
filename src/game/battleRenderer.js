@@ -40,6 +40,8 @@ import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { fireProblem, fireDelay } from './fireFeedback.js';
+import { airPlan, drawRun } from './airSupport.js';
+import { syncAircraft, disposeAircraft } from './aircraft.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
 import { vehicleAssaultPreview, combatContacts, drawEngagements, drawFieldMap, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
@@ -56,6 +58,7 @@ import { AssetPriorityLoader, classifyAssetTier, createPriorityGltfFetcher } fro
 import { convoyLocation } from './convoyPanel.js';
 import { mapId, isOrchard, isAxle, isLaurelGate } from './scenario.js';
 import { fuelTruck, churchExterior } from './axleModels.js';
+import { parkLorry } from './motorPool.js';
 import { addAxleLandscape, drawConvoyRoad, blastMask } from './axleLandscape.js';
 import { refineEarthworks, dressEarthworks } from './earthworkModels.js';
 import { buildGristmill } from './laurelGristmill.js';
@@ -2860,6 +2863,7 @@ export class BattleRenderer {
       for (const screen of this._woodlandScreens || []) {
         prepareCanopyMeshes(screen.canopyMeshes);
       }
+      this.worldGroup.add(parkLorry(mapId, getSurfaceY));
       // Dressing is built once. Replay seeks and simulation ticks reuse it.
       freezeStaticMatrices(this.worldGroup, { exclude: [this.waterMesh, this.bridgeGroup] });
     }
@@ -4381,6 +4385,10 @@ export class BattleRenderer {
   }
 
   _syncBuildingsAndForests(state) {
+    if (state.battlefieldVersion>=3 || this._hadFlight) {
+      syncAircraft(this,state);
+      this._hadFlight=state.pendingStrikes?.some(s=>s.flight);
+    }
     const units = state.units || [];
 
     // Dynamic Building Roof Cutaways & Destruction
@@ -6977,6 +6985,10 @@ export class BattleRenderer {
 
       switch (type) {
         case 'EXPLOSION': {
+          if (ev.kind==='strafe') {
+            this.spawnExplosion(x,z,.31,{y:ev.y,shell:true});
+            break;
+          }
           const rad = ev.radius || ev.scale || 9;
           // Only simulated ground strikes leave a crater. An event may be
           // delivered before the state, or be a hit on a roof or bridge.
@@ -7244,13 +7256,21 @@ export class BattleRenderer {
   }
 
   _drawStrike(ctx, strike, tag, status) {
-    const { x, z } = MapData.clampToMap(strike.x, strike.z);
+    const plan=strike.flight==='strafe' ? airPlan(this.playerFaction,strike.x,strike.z,true,strike.axis) : null;
+    const { x, z } = plan || MapData.clampToMap(strike.x, strike.z,8);
     const profile = strikeProfile(this.playerFaction, strike.strikeKind);
     const center = this.worldToScreen(x, getSurfaceY(x,z), z);
     const smoke = strike.strikeKind === 'smoke';
     const reach = profile.radius + profile.scatter;
     const color = smoke ? '#d9f2ff' : '#ff9677';
     const state = this._latestState;
+    if (plan) {
+      const risk=drawRun(ctx,state,this.playerFaction,plan,(x,z)=>this.worldToScreen(x,getSurfaceY(x,z),z));
+      const eta=status==='incoming' ? Math.max(0,(strike.impactTick-state.tick)/SIM_TICK_RATE) : profile.delaySec;
+      const statusText=status==='planned'?'QUEUED':eta>0?eta.toFixed(1)+'s':'GUNS';
+      if (center.visible) tag(center,'STRAFE  ·  '+statusText+(risk?'  ·  FRIENDLIES':''),color,risk,42);
+      return;
+    }
     const risk = !smoke && friendlyBlastRisk(state,this.playerFaction,x,z,reach);
     // The dashed perimeter includes scatter. A solid line shows a single
     // shell's effect if it lands on the aim point. Follow bank/deck heights.
@@ -7296,7 +7316,7 @@ export class BattleRenderer {
     const eta = status === 'incoming' ? Math.max(0,(strike.nextShellTick-state.tick)/SIM_TICK_RATE) : profile.delaySec;
     const count = strike.shellsLeft ?? profile.shellsCount;
     const label = (status === 'planned' ? 'QUEUED  ' : '') + count + '× ' +
-      (smoke ? 'SMOKE' : 'HE') + '  ·  ' + eta.toFixed(1) + 's  ·  ' +
+      (smoke ? 'SMOKE' : state?.battlefieldVersion>=3?'BOMBS':'HE') + '  ·  ' + eta.toFixed(1) + 's  ·  ' +
       reach + ' m ' + (smoke ? 'MAX' : 'DANGER') + (risk ? '  ·  FRIENDLIES' : '');
     const gap = center.y-top < 128 ? center.y-top+6 : 20;
     tag(center,label,color,risk,gap);
@@ -7508,13 +7528,13 @@ export class BattleRenderer {
     }
     if (preview && this.targetingMode?.startsWith('OFFMAP_')) {
       const strikeKind = this.targetingMode === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
-      this._drawStrike(ctx,{x:hover.x,z:hover.z,strikeKind},tag,'preview');
+      this._drawStrike(ctx,{x:hover.x,z:hover.z,strikeKind,flight:this.targetingMode==='OFFMAP_STRAFE'?'strafe':null,axis:this.airAxis},tag,'preview');
     }
     for (const cmd of planned) {
       if (cmd.cmd === 'CALL_OFFMAP' && cmd.faction === this.playerFaction) this._drawStrike(ctx,cmd,tag,'planned');
     }
     for (const strike of state.pendingStrikes) {
-      if (strike.faction === this.playerFaction) this._drawStrike(ctx,strike,tag,'incoming');
+      if (strike.shellsLeft!==0 && strike.faction === this.playerFaction) this._drawStrike(ctx,strike,tag,'incoming');
     }
     ctx.restore();
   }
@@ -9437,6 +9457,7 @@ export class BattleRenderer {
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
+    disposeAircraft(this);
     this._modelQuality?.dispose();
 
     if (this._raf) {

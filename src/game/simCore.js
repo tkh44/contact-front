@@ -5019,12 +5019,12 @@ function damageHull(state,target,attacker,damage,source,arc,seconds) {
   target.stunnedTicks=Math.max(target.stunnedTicks,seconds*SIM_TICK_RATE);
   target.suppression=Math.min(100,target.suppression+(seconds?12:0));
   const component=state.missileVersion>=2 && damageComponent(target,source,arc,amount,state.tick,state.battlefieldVersion>=1);
-  if (state.missileVersion>=2) target.lastHullHit={tick:state.tick,source,arc,amount,
+  if (state.missileVersion>=2) target.lastHullHit={tick:state.tick,source:attacker?.flight || source,arc,amount,
     component:component || null,x:target.x,z:target.z};
   state.events.push({type:'HULL_DAMAGE',unitId:target.id,faction:target.faction,
     ...(component ? {component} : {}),
     hp:target.hp,maxHp:target.maxHp,condition,immobilized:target.immobilized,
-    attackerId:attacker?.id,source,arc,amount,seconds,x:target.x,y:target.y,z:target.z});
+    attackerId:attacker?.id,source:attacker?.flight || source,arc,amount,seconds,x:target.x,y:target.y,z:target.z});
   if (target.hp<=0) destroyUnit(state,target,attacker);
 }
 

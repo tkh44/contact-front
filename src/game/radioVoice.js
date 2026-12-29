@@ -1,3 +1,4 @@
+import { flightClips } from './flightCalls.js';
 import { contactClips } from './contactCalls.js';
 // Nine short local recordings. Fetch the player's side once, never the
 // trailer. The mixer keeps its synthesized radio key when decoding is
@@ -46,18 +47,21 @@ export class RadioVoice {
   }
 
   // One compact audio sprite per side. Fetch it only once per active bank.
-  async prepareContact(side) {
-    if (!this.controller || this.side !== side || this.contactRequested) return;
-    this.contactRequested = true;
+  prepareContact(side) { return this.prepareBank(side,'contact'); }
+  prepareFlight(side) { return this.prepareBank(side,'flight'); }
+
+  async prepareBank(side,name) {
+    if (!this.controller || this.side !== side || this[name+'Requested']) return;
+    this[name+'Requested'] = true;
     const {signal} = this.controller;
     const opus = document.createElement('audio').canPlayType('audio/ogg; codecs="opus"');
     for (const ext of opus ? ['ogg','m4a'] : ['m4a','ogg']) {
       if (signal.aborted) return;
       try {
-        const response = await this.fetchFile('./assets/audio/contact/'+side+'.'+ext,{signal});
+        const response = await this.fetchFile('./assets/audio/'+name+'/'+side+'.'+ext,{signal});
         if (!response.ok) continue;
         const bank = await this.ctx.decodeAudioData(await response.arrayBuffer());
-        if (!signal.aborted) this.contact = bank;
+        if (!signal.aborted) this[name] = bank;
         return;
       } catch { /* The visual call remains available on a silent client. */ }
     }
@@ -67,8 +71,9 @@ export class RadioVoice {
     const now = this.ctx.currentTime;
     const contact = message.category === 'CONTACT_DIRECTION';
     const bank = contact && contactClips[this.side];
-    const clip = bank && bank[message.direction];
-    const buffer = contact ? clip && this.contact : this.loaded.get(message.category);
+    const flight = flightClips[this.side]?.[message.category];
+    const clip = flight || (bank && bank[message.direction]);
+    const buffer = flight ? this.flight : contact ? clip && this.contact : this.loaded.get(message.category);
     if (!buffer || !context?.speak || context.side !== this.side ||
         now < (this.recent.get(message.category) ?? 0)) return 0;
     const urgent = message.urgency === 'urgent';
@@ -95,7 +100,7 @@ export class RadioVoice {
       source.start(start,...clip);
       // The team shouts immediately. A quieter narrowband exchange follows
       // on occasional reports. Higher-priority warnings can cut the exchange.
-      const report = bank[message.checkIn];
+      const report = contact && bank[message.checkIn];
       if (report) {
         for (const part of [report,bank.ack]) {
           const radio = this.ctx.createBufferSource();
@@ -110,7 +115,7 @@ export class RadioVoice {
       }
     } else source.start(start);
     this.next = end + 3;
-    this.recent.set(message.category,now + (contact ? 7 : 32));
+    this.recent.set(message.category,now + (flight ? 5 : contact ? 7 : 32));
     return end - now;
   }
 
@@ -134,6 +139,8 @@ export class RadioVoice {
     this.controller?.abort();
     this.contactRequested = false;
     this.contact = null;
+    this.flightRequested = false;
+    this.flight = null;
     this.resetTiming();
     this.loaded.clear();
     this.side = null;

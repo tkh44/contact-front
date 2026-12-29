@@ -41,7 +41,13 @@ Click a roster entry to find a unit. The inspector shows its ammunition, orders 
 
 “Left” means the squad’s left. Turn the camera and the direction stays the same. Stationary teams use their ordered facing, moving teams use their direction of travel, and a garrison uses its watch direction. A contact warning can come from unseen fire. Click the radio report to find the team under fire. With a surviving Command team, you may hear a numbered Kestrel or Rook call to Actual followed by a reply. [Listen to the voice banks and read the design notes](contact-voices.md).
 
-Watch the two ends of a squad under fire. Exposed soldiers can duck or scramble to nearby cover while others stay on watch. A burst across the flank or rear can pin the squad faster. Halt wounded infantry clear of contact. A fit teammate within **5 m** needs **8 uninterrupted seconds** to dress a wound. Each soldier can receive one dressing, gaining up to 22 health with a ceiling of 60.
+Watch the two ends of a squad under fire. Exposed soldiers can duck or scramble to nearby cover while others stay on watch. A burst across the flank or rear can pin the squad faster. Halt wounded infantry clear of contact. Look for **✚** in the squad panel. A fit medic automatically approaches nearby casualties, starting with the worst wounds. Keep both teams still and out of fire. Treatment time starts after the approach. A soldier can receive one dressing. Dead soldiers stay dead.
+
+| Helper | Reach | Treatment time | Health restored | Health cap |
+| --- | ---: | ---: | ---: | ---: |
+| Command rescue medic | 16 m | 3 s | Up to 44 | 80 |
+| Rifle squad field medic | 8 m | 5 s | Up to 32 | 70 |
+| Fit squadmate | 5 m | 8 s | Up to 22 | 60 |
 
 Get Command within **28 m** of routed infantry and use **Y** to try to stop their withdrawal. If the last one or two survivors are routed, cut off and outnumbered at least two to one at close range, they can surrender. The report counts prisoners separately.
 
@@ -67,14 +73,17 @@ The drone scouts automatically. A command drone or recon vehicle can also help r
 
 ## Fire support
 
-You can call all four missions from the main command bar while keeping your squad selected. Click a button, check the preview, then click the ground or the command map. **Esc** cancels aiming. Rounds already in flight still land.
+You can call all five missions from the main command bar while keeping your squad selected. Click a button, check the preview, then click the ground or the command map. **Esc** cancels aiming. Rounds already in flight still land.
 
 | Command | Shortcut | Resource | Best use |
 | --- | --- | --- | --- |
 | Mortar HE | Shift+E | Up to two explosive rounds from an available crew | Pin a gun crew or break up a concentration of infantry. |
 | Mortar smoke | Shift+B | One crew smoke round | Cut a single sight line while crossing a gap. |
-| Barrage | E | Off-map explosive call | Hit a position that will still be occupied when the shells arrive. |
+| Airstrike | E | One air call | Bomb a fixed area. The dashed ring includes scatter. |
+| Strafe | Shift+J | One air call | Sweep a 48 m line of exposed troops. Press **R** to rotate the arrow in 45° steps before clicking. |
 | Screen | B | Off-map smoke call | Hide a wider approach. Leave a clear lane for your own supporting fire. |
+
+**Airstrike and Strafe share one pool** and a six-second cooldown. Take Air support in the force planner if your roster has no calls. Orelia gets three runs per purchase with first impact after 3.4 seconds. Severia gets two with heavier bombs and a 4.2-second delay. Keep friendlies out of the marked area. Screen and crew mortars use separate supplies. Battles saved under earlier rules retain the original barrage.
 
 **No crew available?** Check that a mortar is in the force, deployed, idle, supplied and within range. The inner circle matters as much as the outer one. If you need a particular crew, select it and use **F** for HE or **G** for smoke.
 
@@ -195,7 +204,7 @@ Use **West** or **East** to dispatch each truck. **Hold** and **Go** stagger dep
 | Fire, assault, seek cover | F, X, K then click |
 | Hold fire, halt, withdraw | Shift+F, H, R |
 | Board or dismount, smoke, rally | N, G, Y |
-| Mortar HE, mortar smoke, barrage, screen | Shift+E, Shift+B, E, B |
+| Mortar HE, mortar smoke, airstrike, strafe, screen | Shift+E, Shift+B, E, Shift+J, B |
 | Pause, undo a planned order, preview opening | Space, Backspace while paused, P |
 | Command map, last alert, fewer labels | O, L, Shift+L |
 | Pan, zoom, rotate, north up | WASD or arrows, wheel, brackets, Shift+N |

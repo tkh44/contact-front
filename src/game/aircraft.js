@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getElevationAt } from './mapData.js';
+import { GUN_PASS } from './airSupport.js';
 import { SIM_TICK_RATE } from './simCore.js';
 
 // Local +Z is forward. Build the entire painted airframe as a single mesh.
@@ -175,8 +176,8 @@ function createPass(renderer,strike) {
 
 // Smoothly blend from descent to climb. During the burst the nose tracks
 // the same 48 m line as the impacts, then pitches up on the last tracer.
-const burstSeconds=1.2;
-const burstOffset=t=>48*(t/burstSeconds-.5);
+const burstSeconds=(GUN_PASS.count-1)*GUN_PASS.stepTicks/SIM_TICK_RATE;
+const burstOffset=t=>GUN_PASS.length*(t/burstSeconds-.5);
 
 function pose(target,hog,t) {
   const speed=hog ? 72 : 130;

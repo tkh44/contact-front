@@ -375,7 +375,7 @@ async function run(game) {
     const support=el('.fire-support');
     const mortarHE=el('[data-cmd="MORTAR_HE"]');
     assert.deepEqual(Array.from(support.querySelectorAll('button'), b=>b.dataset.cmd),
-      ['MORTAR_HE','MORTAR_SMOKE','OFFMAP_HE','OFFMAP_SMOKE']);
+      ['MORTAR_HE','MORTAR_SMOKE','OFFMAP_HE','OFFMAP_STRAFE','OFFMAP_SMOKE']);
     assert.ok(!support.closest('[hidden]'));
     const inventory={...state().factions.orelia.offmap};
     key('B',{shiftKey:true});
@@ -899,6 +899,14 @@ async function run(game) {
   const guideStep = n => assert.ok(el('#coach-step').textContent.startsWith(n + ' / 4'), el('#coach-step').textContent);
   guideStep(1);
   assert.ok(el('[data-cmd="MORTAR_HE"]').disabled);
+  key('J',{shiftKey:true});
+  assert.equal(renderer.targetingMode,'OFFMAP_STRAFE');
+  key('r');
+  renderer.callbacks.onWorldClick({x:20,z:-40});
+  assert.equal(renderer.plannedOrders[0].flight,'strafe');
+  assert.equal(renderer.plannedOrders[0].axis,1);
+  assert.ok(el('[data-cmd="OFFMAP_HE"]').disabled);
+  key('Backspace');
   click('[data-cmd="OFFMAP_HE"]');
   renderer.callbacks.onWorldClick({x:20,z:-40});
   assert.equal(renderer.plannedOrders[0].strikeKind,'he');

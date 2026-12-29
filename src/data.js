@@ -18,8 +18,8 @@ export const GAME_CONCEPT = {
     {
       code: 'CONTACT',
       title: 'Break the sightline',
-      summary: 'Press F on ground for 12 seconds of suppression. Use Mortar HE or Mortar smoke on the command bar to aim an idle mortar without changing selection. Barrage and Screen use off-map calls. With a mortar selected, F fires HE and G lays smoke. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
-      specs: ['Shift+E · Mortar HE', 'Shift+B · Mortar smoke', 'G · Unit or selected mortar smoke', 'B · Screen', 'E · Barrage', 'F · Fire', 'Shift+F · Hold fire']
+      summary: 'Press F on ground for 12 seconds of suppression. Use Mortar HE or Mortar smoke on the command bar to aim an idle mortar without changing selection. Airstrike and Strafe share air calls. Press R while aiming Strafe to rotate the pass. Screen uses separate smoke calls. With a mortar selected, F fires HE and G lays smoke. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
+      specs: ['Shift+E · Mortar HE', 'Shift+B · Mortar smoke', 'G · Unit or selected mortar smoke', 'B · Screen', 'E · Airstrike', 'Shift+J · Strafe', 'F · Fire', 'Shift+F · Hold fire']
     },
     {
       code: 'COMMAND',
@@ -137,7 +137,7 @@ export const FACTIONS = [
         role: 'Indirect Fire & Smoke',
         cost: 140,
         morale: 'N/A (Support)',
-        weapons: 'HE Barrage (3 salvos) + Smoke Screen (3 salvos)',
+        weapons: 'Air support (3 calls) + Smoke Screen (3 salvos)',
         armor: 'Off-Map Battery',
         ammo: '6 Missions Total',
         notes: 'Essential for blinding bridge killzones before infantry push across.'
@@ -211,7 +211,7 @@ export const FACTIONS = [
         role: 'Heavy Suppression & Rubble',
         cost: 165,
         morale: 'N/A (Support)',
-        weapons: 'Heavy HE (2 salvos) + Wide Smoke Barrage (2 salvos)',
+        weapons: 'Air support (2 calls) + Wide Smoke Barrage (2 salvos)',
         armor: 'Off-Map Battery',
         ammo: '4 Missions Total',
         notes: 'Can collapse intact apartment floors into rubble, crushing defenders or creating cover.'

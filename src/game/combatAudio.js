@@ -6,6 +6,7 @@ import { blastRecovery } from './blastRecovery.js';
 import { isInsideBuilding } from './buildingFootprint.js';
 import { getGroundElevationAt, getTerrainTypeAt, getRiverZCenter, INITIAL_BUILDINGS } from './mapData.js';
 import { isAxle, isOrchard } from './scenario.js';
+import { syncJets, stopJets } from './jetAudio.js';
 import { RadioVoice } from './radioVoice.js';
 import { subscribeRadioChatter } from './radioChatter.js';
 
@@ -583,6 +584,7 @@ export class CombatAudio {
   }
 
   _silence() {
+    stopJets(this);
     const now = this.ctx?.currentTime;
     // Pause also cancels reports and reflections scheduled in the future.
     for (const voice of this._active) voice.source.stop(now);
@@ -855,7 +857,7 @@ export class CombatAudio {
     const duration = message && this._speech?.transmit(message,context);
     if (duration) this._duckField(urgent ? .56 : .72, duration);
     else if (urgent) this._duckField(.68, .18);
-    if (message?.category !== 'CONTACT_DIRECTION' || !duration)
+    if (!duration || (message?.category !== 'CONTACT_DIRECTION' && !message?.category?.startsWith('AIR_')))
       this._play('radio_squelch', urgent ? .19 : .145, 0, 0, .98 + Math.random() * .04);
     // Confirmation of arrival or resupply is separate from the dry click
     // on order issue. Keep these short replies off an active voice line.
@@ -1034,7 +1036,11 @@ export class CombatAudio {
             this._report('grenade',pos,.67,297);
             break;
           }
-          if (ev.kind === 'mortar_he') {
+          if (ev.kind==='strafe') {
+            this._impact(pos,30,0);
+            break;
+          }
+          if (ev.kind === 'mortar_he' && !ev.flight) {
             // Use the resolved hit. A launch-time wall clock would drift
             // when the player changes simulation speed or pauses.
             this._report('incoming', pos, .24, 260);
@@ -1098,6 +1104,7 @@ export class CombatAudio {
   }
 
   resetWrecks() {
+    stopJets(this);
     this._speech?.resetTiming?.();
     this._lastPlayed.delete('chatter');
     this._wreckMap.clear();
@@ -1181,7 +1188,7 @@ export class CombatAudio {
     }
   }
 
-  updateMovement(units, faction, camera, isRunning) {
+  updateMovement(units, faction, camera, isRunning, strikes=[], tick=0) {
     if (camera) this.setListener(camera.x, camera.z, camera.height, camera.yaw);
     const ctx = this.ctx;
     if (!ctx || this._disposed) return;
@@ -1193,9 +1200,11 @@ export class CombatAudio {
       this._speech ??= new RadioVoice(ctx, this.compressor);
       this._speech.prepare(faction);
       this._speech.prepareContact?.(faction);
+      this._speech.prepareFlight?.(faction);
     }
     if (!running) return;
     const now = ctx.currentTime;
+    syncJets(this,strikes,tick);
     this._mixEnvironment(now);
     if (now >= this._windAt) {
       this._windSide *= -1;
