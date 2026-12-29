@@ -35,6 +35,14 @@ async function exercise({map,cfg,player:{run,errors}}) {
     await run('wait 400');
     return pixels(await run('shot'),cfg.viewport);
   }
+  // The mission return link stays on screen even with the tap controls closed.
+  const restingControls=async()=>{
+    const labels=(await run('controls')).map(c=>c.label);
+    assert.equal(labels.length,1);
+    assert.match(labels[0],/^(Missions|Briefing)$/);
+    return labels[0];
+  };
+  const back=await restingControls();
   const start=await frame();
   await run(`pinch ${x} ${y} 40 100`);
   const zoom=await frame();
@@ -42,7 +50,7 @@ async function exercise({map,cfg,player:{run,errors}}) {
   const rotate=await frame();
   await run(`pan ${x} ${y} ${x+95} ${y-72}`);
   const pan=await frame();
-  assert.equal((await run('controls')).length,0);
+  assert.equal(await restingControls(),back);
   await run(`tap ${x} ${y}`);
   await run('expect Reset');
   const controls=await run('controls');
@@ -51,7 +59,7 @@ async function exercise({map,cfg,player:{run,errors}}) {
   await run('shot');
   await run('tap '+reset.at.join(' '));
   const end=await frame();
-  assert.equal((await run('controls')).length,0);
+  assert.equal(await restingControls(),back);
   const diff={zoom:changed(start,zoom),turn:changed(zoom,rotate),pan:changed(rotate,pan),reset:changed(start,end)};
   console.log(map,cfg.size,cfg.out,'changed %',diff);
   for(const action of ['zoom','turn','pan']) {
