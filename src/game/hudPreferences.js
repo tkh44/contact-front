@@ -21,7 +21,7 @@ export function createHudPreferences(hud) {
   let settings=validDisplay(stored);
   function apply(renderer) {
     hud.dataset.scale=settings.scale;
-    hud.dataset.roster=settings.roster;
+    hud.dataset.rosterWidth=settings.roster;
     if (renderer) {
       renderer.compactLabels=settings.labels==='compact';
       renderer.quietLabels=settings.labels==='focus';

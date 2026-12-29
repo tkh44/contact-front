@@ -64,7 +64,7 @@ async function test(browser,width,height,map) {
     await p.reload();
     await p.waitForSelector('#place-battle');
     assert.equal(await hud.getAttribute('data-scale'),'110');
-    assert.equal(await hud.getAttribute('data-roster'),'narrow');
+    assert.equal(await hud.getAttribute('data-roster-width'),'narrow');
     assert.equal(await quiet(),true);
     assert.deepEqual(errors,[]);
     console.log('PASS',map,width,height);

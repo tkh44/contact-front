@@ -1354,12 +1354,12 @@
 .game-hud-layer[data-scale="90"] { zoom: .9; }
 .game-hud-layer[data-scale="110"] { zoom: 1.1; }
 @container (inline-size >= 60rem) {
-  .game-hud-layer[data-roster="narrow"] #platoon { inline-size: 8.3rem; }
-  .game-hud-layer[data-roster="narrow"] #platoon .squad {
+  .game-hud-layer[data-roster-width="narrow"] #platoon { inline-size: 8.3rem; }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .squad {
     grid-template-columns: 1.22rem minmax(0,1fr);
     column-gap: .38rem;
   }
-  .game-hud-layer[data-roster="narrow"] #platoon .unit-mark { display: none; }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .unit-mark { display: none; }
 }
 .pause-card .hud-preferences {
   border-block-start: 1px solid var(--rule);
