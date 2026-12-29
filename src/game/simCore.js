@@ -79,6 +79,7 @@ import { terrainObstruction } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
   crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
 import { recordShellCrater } from './shellCraters.js';
+import { airPlan, gunPoint, GUN_PASS } from './airSupport.js';
 import { strikeProfile } from './strikeProfile.js';
 import { riverMargin, riverZoneHint, getTraversabilityMask, traversabilityHint } from './laurelGateData.js';
 
@@ -346,10 +347,10 @@ export const UNIT_CATALOG = Object.freeze({
     Object.freeze({
       id: 'otf_mortar_he',
       faction: 'orelia',
-      name: '82mm Off-Map HE Mortar (+3)',
-      shortName: '82mm HE (+3)',
-      role: 'Off-Map Indirect HE Fire',
-      weapons: '3× 82mm HE Mortar Barrages',
+      name: 'Tactical air support (+3)',
+      shortName: 'Air support (+3)',
+      role: 'Fast jet or strafing pass',
+      weapons: '3× air support',
       category: 'support',
       supportKind: 'he',
       charges: 3,
@@ -562,10 +563,10 @@ export const UNIT_CATALOG = Object.freeze({
     Object.freeze({
       id: 'sga_mortar_he',
       faction: 'severia',
-      name: '120mm Heavy HE Mortar (+2)',
-      shortName: '120mm HE (+2)',
-      role: 'Building-Rubbling Heavy HE',
-      weapons: '2× 120mm Heavy HE Salvos',
+      name: 'Heavy air support (+2)',
+      shortName: 'Air support (+2)',
+      role: 'Heavy strike or strafing pass',
+      weapons: '2× air support',
       category: 'support',
       supportKind: 'he',
       charges: 2,
@@ -1387,7 +1388,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
-    ...([1,2].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...([1,2,3].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
       opts.supportVersion===1 || opts.scoutVersion===1 || opts.mortarVersion===1 ? 1 : 2),
@@ -3059,6 +3060,11 @@ function processCommands(state, commands, onlyUnitId = null) {
       // accepted. Its delay travels with the ordinary recorded command.
       const delayTicks = isLaurelGate && strikeKind === 'smoke' && Number.isSafeInteger(cmdObj.delayTicks)
         ? Math.max(0, Math.min(cmdObj.delayTicks, 60 * SIM_TICK_RATE)) : 0;
+      const arrival=state.tick+delayTicks+Math.round(delaySec*SIM_TICK_RATE);
+      const run=state.battlefieldVersion>=3 && strikeKind==='he'
+        ? airPlan(faction,pos.x,pos.z,cmdObj.flight==='strafe',cmdObj.axis) : null;
+      if (run) Object.assign(pos,run);
+      const guns=run?.flight==='strafe';
       state.pendingStrikes.push({
         id: `strike_${state.nextEntityId++}`,
         faction,
@@ -3067,8 +3073,10 @@ function processCommands(state, commands, onlyUnitId = null) {
         x: pos.x,
         z: pos.z,
         radius, scatter,
-        shellsLeft: shellsCount,
-        nextShellTick: state.tick + delayTicks + Math.round(delaySec * SIM_TICK_RATE)
+        ...(run ? {...run,impactTick:arrival} : {}),
+        ...(guns ? {radius:GUN_PASS.radius,scatter:GUN_PASS.scatter,caliberMm:30} : {}),
+        shellsLeft: guns ? GUN_PASS.count : shellsCount,
+        nextShellTick: arrival
       });
 
       state.events.push({
@@ -3079,6 +3087,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         x: pos.x,
         y: getElevationAt(pos.x, pos.z,state),
         z: pos.z,
+        ...(run ? {...run,caliberMm:guns?30:caliberMm} : {}),
         impactDelaySec: delaySec + delayTicks / SIM_TICK_RATE
       });
       if (cmdObj.aiTag) recordFactionTactic(state, cmdObj);
@@ -5160,6 +5169,7 @@ function bunkerBlastDamage(kind,mm) {
 }
 
 function civilianBlastDamage(kind,mm,b) {
+  if (kind==='strafe') return 3;
   // Successive direct-fire shells tear through previously fractured masonry.
   if (kind==='tank_he') return 70+36*(1-buildingCondition(b));
   if (kind==='thermobaric') return 105;
@@ -5321,11 +5331,12 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     y,
     z,
     radius,
-    intensity: caliberMm >= 120 ? 1.3 : 0.95,
+    ...(attacker?.flight ? {flight:attacker.flight} : {}),
+    intensity: kind==='strafe' ? .28 : caliberMm >= 120 ? 1.3 : 0.95,
     caliberMm
   });
 
-  if (!hullImpact) recordShellCrater(state,x,z,caliberMm,kind);
+  if (!hullImpact && kind!=='strafe') recordShellCrater(state,x,z,caliberMm,kind);
 
   const garrisons=new Map();
   for (const b of state.buildings) {
@@ -5389,6 +5400,10 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     } else {
       u.suppression = Math.min(100, u.suppression + suppressionPower * 0.45 * falloff);
       const impact=blastEffect(u,x,z,caliberMm,kind);
+      if (kind==='strafe' && impact) {
+        impact.damage=Math.round(impact.damage*(u.modelKey==='tank'?.24:.55));
+        impact.stun=0;
+      }
       if (impact) damageHull(state,u,attacker,impact.damage,kind,impact.direct?'direct':'splash',impact.stun);
     }
   }
@@ -6600,14 +6615,23 @@ function stepOffmapStrikesAndSmokes(state) {
 
   for (let i = state.pendingStrikes.length - 1; i >= 0; i--) {
     const st = state.pendingStrikes[i];
+    // Keep the departing aircraft on its recorded path after the last hit.
+    if (st.flight && st.shellsLeft===0) {
+      if (state.tick>=st.impactTick+2.5*SIM_TICK_RATE) state.pendingStrikes.splice(i,1);
+      continue;
+    }
     if (state.tick < st.nextShellTick) continue;
 
     const angle = nextRand(state) * Math.PI * 2;
     const rad = nextRand(state) * st.scatter;
-    const ix = clampToMap(st.x + Math.cos(angle) * rad, st.z + Math.sin(angle) * rad, 6);
+    const guns=st.flight==='strafe';
+    const center=guns ? gunPoint(st,GUN_PASS.count-st.shellsLeft) : st;
+    const ix = clampToMap(center.x + Math.cos(angle) * rad, center.z + Math.sin(angle) * rad, 6);
 
     if (st.strikeKind === 'smoke') {
       spawnSmokeCloud(state, st.faction, ix.x, ix.z, st.radius, 28);
+    } else if (guns) {
+      triggerAreaExplosion(state,st.faction,ix.x,ix.z,st.radius,51,25,30,'strafe',{faction:st.faction});
     } else {
       const dmg = st.caliberMm >= 120 ? 105 : 74;
       const supp = st.caliberMm >= 120 ? 44 : 32;
@@ -6621,12 +6645,14 @@ function stepOffmapStrikesAndSmokes(state) {
         supp,
         st.caliberMm,
         'mortar_he',
-        {faction:st.faction}
+        {faction:st.faction,flight:st.flight}
       );
     }
 
     st.shellsLeft -= 1;
-    if (st.shellsLeft <= 0) {
+    if (st.flight) {
+      st.nextShellTick=state.tick+(guns ? GUN_PASS.stepTicks : 10);
+    } else if (st.shellsLeft <= 0) {
       state.pendingStrikes.splice(i, 1);
     } else {
       st.nextShellTick = state.tick + Math.round((0.55 + nextRand(state) * 0.45) * SIM_TICK_RATE);
@@ -7071,6 +7097,12 @@ export function computeStateHash(state) {
     mixInt(-1);
   }
   mixInt(state.tick);
+  if (state.battlefieldVersion>=3) for (const s of state.pendingStrikes) if (s.flight) {
+    mixInt(s.flight==='strafe'?701:702);
+    mixInt(s.axis); mixInt(s.impactTick); mixInt(s.shellsLeft);
+    mixInt(Math.round(s.x*100)); mixInt(Math.round(s.z*100));
+    mixInt(s.faction==='orelia'?1:2);
+  }
   mixInt(state.rngState);
   if (state.campaign) {
     const op = state.campaign;

@@ -44,7 +44,7 @@ function hasActiveSmokeNear(state, x, z, tol = 38) {
 function hasPendingHeNear(state, x, z, tol = 36) {
   for (let i = 0; i < state.pendingStrikes.length; i++) {
     const st = state.pendingStrikes[i];
-    if (st.strikeKind === 'he' && dist2D(st.x, st.z, x, z) <= tol) return true;
+    if (st.shellsLeft!==0 && st.strikeKind === 'he' && dist2D(st.x, st.z, x, z) <= tol) return true;
   }
   return false;
 }
