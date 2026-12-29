@@ -1,11 +1,12 @@
 import { friendlyBlastRisk } from './blastRisk.js';
 import { strikeProfile } from './strikeProfile.js';
-import { PONTOON_BOUNDS, FORD_BOUNDS, clampToMap, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
+import { PONTOON_BOUNDS, FORD_BOUNDS, clampToMap, getElevationAt, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate, mapId } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
 import { campaignSites, gateCounterattack } from './campaignBattle.js';
+import { enemyCommander } from './commanderProfiles.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Only stepGameState applies orders and updates faction memory.
@@ -256,6 +257,8 @@ function assess(ctx) {
 
 function available(ctx, u) {
   const {state, t, busy, enemies, faction} = ctx;
+  // Sava holds the only tank for the junction, even if the depot is attacked.
+  if (ctx.commander && isOrchard && u.isVehicle) return false;
   if (busy.has(u.id) || u.isOfficer || (u.modelKey === 'atgm' && u.atgmAmmo) || u.moraleState !== 'Stable' || u.suppression >= 22 ||
       u.fireOrder || u.repairingId || u.breach || u.passengerId ||
       state.tick - (t.sectorAssignments[u.id]?.sinceTick ?? -Infinity) < 14 * SIM_TICK_RATE) return false;
@@ -314,6 +317,57 @@ function shift(ctx, from, to, reason, goal, candidates, limit = 2) {
     aiTag:'flank_shift', aiReason:reason});
   for (const u of group) busy.add(u.id);
   return true;
+}
+
+// A sighting on either freight road is actionable even when the other
+// road is contested. Move one local patrol onto the bend. Never read a
+// truck's route, planned stops or future escort orders.
+function interceptTruck(ctx) {
+  const {state, enemies, troops, t, busy, cmds, faction} = ctx;
+  for (const truck of enemies) {
+    if (!truck.isConvoy || Math.abs(truck.x) < 66 || truck.z < -145 ||
+        enemies.some(e => !e.isConvoy && distance(e,truck) <= 65)) continue;
+    const bend = state.vls[truck.x < 0 ? 3 : 4];
+    if (distance(bend,truck) > 115) continue;
+    const patrol = troops.find(u => (u.typeId==='sga_recon' || u.typeId==='sga_cavalry') &&
+      u.x * truck.x > 0 && !u.responseRoute && !u.waypoints.length && !u.autoTargetId &&
+      !u.targetUnitId && !u.holdFire && !t.sectorAssignments[u.id] && available(ctx,u) &&
+      distance(u,bend) > bend.radius && distance(u,bend) < 125 && u.hp >= .6*u.maxHp &&
+      !enemies.some(e => !e.isConvoy && distance(e,u) < 100));
+    if (!patrol) continue;
+    const [order] = planObjectiveDefense(state,bend,[patrol],cmds);
+    if (!order || !legalGround(state,patrol,order)) continue;
+    // Record a local response through the normal cooldown. The other road
+    // keeps its own guard and the IFV remains under the depot dispatcher's orders.
+    cmds.push({...order, aiTag:'regroup_counterattack', aiObjectiveId:bend.id});
+    busy.add(patrol.id);
+    return true;
+  }
+  return false;
+}
+
+// At the first village the reserve arrives on the same teaching schedule.
+// Under a confirmed push choose the shoulder with a clear lane to a spotted
+// team. No retargeting once the tank is committed or inside the junction.
+function coverJunction(ctx, tank, goal) {
+  if (tank.waypoints.length || tank.moraleState !== 'Stable' || tank.fireOrder ||
+      tank.targetUnitId || tank.autoTargetId || controlsObjective(ctx.state,goal,tank)) return false;
+  const nearby = ctx.enemies.filter(e => distance(e,goal) < 105 && Math.abs(e.x-goal.x) > 12);
+  const pressure = nearby.reduce((n,e) => n + Math.sign(e.x-goal.x)*(heavy(e) ? 2 : 1),0);
+  if (Math.abs(pressure) < 2) return false;
+  const side = Math.sign(pressure);
+  for (const [offset,depth] of [[17,15],[17,10],[12,20],[25,10]]) {
+    const x = goal.x + side*offset, z = goal.z-depth;
+    const post = {x,z,y:getElevationAt(x,z,ctx.state),isVehicle:true};
+    if (!legalGround(ctx.state,tank,post) ||
+        ctx.allies.some(u => u!==tank && distance(u.waypoints.at(-1) || u,post) < 7)) continue;
+    const contact = nearby.find(e => side*(e.x-goal.x)>0 && hasClearShot(ctx.state,post,e));
+    if (!contact) continue;
+    ctx.cmds.push({cmd:'ORDER_UNITS', faction:ctx.faction, unitIds:[tank.id], orderType:'ATTACK_MOVE',
+      x,z, facingYaw:Math.atan2(contact.x-x,contact.z-z)});
+    return true;
+  }
+  return false;
 }
 
 function switchRoad(ctx) {
@@ -394,7 +448,8 @@ function shiftFront(ctx, ranked) {
 
 function counterattack(ctx, ranked) {
   const {state, faction, t, troops, enemies, home, busy, cmds} = ctx;
-  if (state.timeSec < 45 || state.tick - t.lastCounterTick < 26 * SIM_TICK_RATE) return;
+  const {counterDelay=45, counterCooldown=26} = ctx.commander || {};
+  if (state.timeSec < counterDelay || state.tick - t.lastCounterTick < counterCooldown * SIM_TICK_RATE) return;
   const push = enemies.find(e => e.z * home > 65);
   const target = ranked.find(f => f.urgency && (!state.convoy || f.sector !== 'center'))?.goal;
   const goal = target || push;
@@ -429,7 +484,10 @@ function reassess(ctx) {
   const {state, t, faction, cmds} = ctx;
   const front = ctx.front = assess(ctx);
   const ranked = Object.values(front).sort((a,b) => b.score - a.score);
-  const shifted = state.tick - t.lastShiftTick >= 10 * SIM_TICK_RATE && shiftFront(ctx, ranked);
+  if (ctx.commander && state.convoy && state.tick - t.lastCounterTick >= ctx.commander.counterCooldown*SIM_TICK_RATE &&
+      interceptTruck(ctx)) return;
+  const shifted = state.tick - t.lastShiftTick >= (ctx.commander?.shiftCooldown ?? 10) * SIM_TICK_RATE &&
+    shiftFront(ctx, ranked);
   if (!shifted && state.tick - Math.max(t.lastReassessTick, t.lastShiftTick) >= 16 * SIM_TICK_RATE) {
     const main = ranked.find(f => f.enemy || f.urgency);
     if (main && main.sector !== t.mainSector && main.enemy >= 3 && main.delta >= 2.5 &&
@@ -1294,7 +1352,8 @@ function planCommands(state, faction, opts = null) {
       : planLaurelGateOrelia(state, allies, spottedEnemies, myUnits, t, offmap, busyIds, opts?.doctrine || 'double_envelopment');
     return cmds.concat(strategic);
   }
-  const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap,
+  const commander = faction==='severia' ? enemyCommander(state.campaign?.chapter) : undefined;
+  const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap, commander,
     busy:busyIds, home:isSouth ? 1 : -1, retreating:new Set()};
   if (myUnits.length && (!isOrchard || state.timeSec >= 20)) breakContact(ctx);
   for (const u of myUnits) {
@@ -1395,7 +1454,9 @@ function planCommands(state, faction, opts = null) {
       const guards = u.variant === 'scout' || u.variant === 'support';
       const delay = guards ? 12 : u.isVehicle ? 60 : 32;
       const goal = guards ? home : state.vls[0];
-      if (state.tick >= delay * SIM_TICK_RATE) defend(state,goal,u,cmds);
+      if (state.tick < delay * SIM_TICK_RATE) continue;
+      if (commander && u.isVehicle && coverJunction(ctx,u,goal)) continue;
+      defend(state,goal,u,cmds);
     }
     return cmds;
   }
