@@ -1,3 +1,4 @@
+import { trenchSpots } from './trenchOrders.js';
 import {
   clampToMap, getCrossingAt, getRiverSample,
   getRiverZCenter, getRiverHalfWidth, getTerrainTypeAt, isWaterAt
@@ -254,6 +255,8 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
 
   const work = earthworkAt(center.x, center.z,state);
   if (work) {
+    if (state?.battlefieldVersion>=2 && work.kind==='trench')
+      return trenchSpots(work,center,n).map(p=>slot(p.x,p.z,'trench',coverGrade(work.cover)));
     const positions = earthworkSpots(work,n);
     // A long line can fit several teams. Fill the bays at the clicked end.
     if (work.bays) positions.sort((a,b) => distanceSq(a,center)-distanceSq(b,center));
@@ -661,7 +664,16 @@ export function updateSquadMicroCover(state, unit, helpers = {}) {
   if (crew) {
     placeCrew(state, unit, alive, pinned, helpers);
   } else if (moving) {
-    placeMarch(unit, alive, crossing, crossing ? [] : nearbyBuildings(state, unit), pinned);
+    const cut=state.battlefieldVersion>=2 && !crossing && earthworkAt(unit.x,unit.z,state);
+    const wp=unit.waypoints?.[0];
+    if (cut?.kind==='trench' && wp && earthworkAt(wp.x,wp.z,state)===cut) {
+      const spots=trenchSpots(cut,unit,soldiers.length);
+      for (let i=0;i<soldiers.length;i++) {
+        const p=spots[i];
+        if (soldiers[i].alive) assign(soldiers[i],unit,slot(p.x,p.z,'trench',coverGrade(cut.cover)),
+          'idle',pinned ? 'pinned' : unit.order==='SNEAK' ? 'crawl' : 'walk');
+      }
+    } else placeMarch(unit, alive, crossing, crossing ? [] : nearbyBuildings(state, unit), pinned);
   } else {
     const building = unit.garrisonBuildingId && garrisonSite(state,unit.garrisonBuildingId);
     const spots = building ? windowSpots(building, unit.windowYaw ?? unit.hullYaw, alive.length, unit.id, state, unit.windowPorts) :

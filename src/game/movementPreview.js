@@ -1,3 +1,4 @@
+import { trenchAtPointer, trenchTeam } from './trenchOrders.js';
 import { flagAt, markObjective } from './objectiveOrders.js';
 import { canEnter } from './garrison.js';
 import { isLaurelGate, mapId } from './scenario.js';
@@ -13,11 +14,19 @@ import { orderProblems } from './commandPlan.js';
 // Normalize pointer input before recording the order. Existing replay and AI
 // coordinates keep their original meaning, including deliberate deck offsets.
 export function groundOrder(state, raw) {
+  // A paused order can be dragged back out of a trench.
+  if (raw.trenchId) {
+    raw={...raw};
+    delete raw.trenchId;
+  }
   const cmd=markObjective(state,raw);
   if (state.phase!=='battle' || cmd.cmd!=='ORDER_UNITS' ||
       cmd.buildingId || cmd.targetUnitId || cmd.objectiveId ||
       !['MOVE','ATTACK_MOVE','SNEAK','FAST_MOVE','ASSAULT'].includes(cmd.orderType) ||
       !Number.isFinite(cmd.x) || !Number.isFinite(cmd.z)) return cmd;
+  const trench=cmd.orderType==='MOVE' && trenchAtPointer(state,cmd);
+  if (trench && cmd.unitIds?.length && cmd.unitIds.every(id=>state.units.some(u=>
+      u.id===id && u.faction===cmd.faction && trenchTeam(u)))) return {...cmd,trenchId:trench.id};
   if (isOnFootbridge(cmd.x,cmd.z)) return {...cmd,footOnly:true};
   if (!isWaterAt(cmd.x,cmd.z)) return cmd;
   if (mapId==='siversk') {
@@ -206,7 +215,7 @@ export function movementPreview(state, group, mode, aim, pending=[], queue=false
   const destination=path.at(-1);
   const warning=stop || crossingNotice(units,aim,cmd);
   const route=destination && !stop ? routeEstimate(unit,path,mode) : null;
-  const action={MOVE:'Move',ATTACK_MOVE:'Advance',FAST_MOVE:'Fast move',SNEAK:'Sneak',ASSAULT:'Assault'}[mode];
+  const action=cmd.trenchId ? 'Occupy trench' : {MOVE:'Move',ATTACK_MOVE:'Advance',FAST_MOVE:'Fast move',SNEAK:'Sneak',ASSAULT:'Assault'}[mode];
   const who=units.length>1 ? unit.id.split('_').at(-1).padStart(2,'0')+' ' : '';
   const text=route ? (warning || action.toUpperCase())+' · '+Math.round(route.distance)+' m · '+route.detail :
     warning || orderProblems[rejected.get(unit.id)] || 'No route · Try nearer ground';

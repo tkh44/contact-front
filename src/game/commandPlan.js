@@ -83,6 +83,7 @@ export const orderProblems = {
   NO_SMOKE: 'No smoke rounds left.',
   CREW_ABANDONED: 'Weapon abandoned. Move the surviving crew to safety.',
   NO_ROUTE: 'No clear route. Choose closer ground.',
+  TRENCH_FULL: 'Trench full. Choose another section.',
   GARRISON_FULL: 'Building full. Choose another position.',
   GARRISON_UNAVAILABLE: 'Building unavailable. Choose nearby cover.',
   BROKEN: 'Squad retreating. Wait for morale to recover.'
