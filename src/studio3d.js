@@ -497,6 +497,7 @@ export class Studio3D {
     if (this.isWebGL) {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.renderer.shadowMap.autoUpdate = false;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 0.96;
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -612,6 +613,7 @@ export class Studio3D {
       };
       this._onContextRestored = () => {
         this._contextLost = false;
+        this.renderer.shadowMap.autoUpdate = false;
         this.resize();
         this._renderOnce();
       };
@@ -619,20 +621,19 @@ export class Studio3D {
       this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
     }
 
+    this._lastTime = performance.now();
+    this._elapsed = 0;
+    this._suspended = false;
+    this._raf = null;
+    this._onOrbit = () => this._scheduleDraw();
+    this.controls.addEventListener('change', this._onOrbit);
     this.rebuildAsset();
-
     this.resize();
-    this._renderOnce();
 
     this._ro = new ResizeObserver(() => this.resize());
     if (canvas.parentElement) this._ro.observe(canvas.parentElement);
     this._onWindowResize = () => this.resize();
     window.addEventListener('resize', this._onWindowResize);
-
-    this._lastTime = performance.now();
-    this._elapsed = 0;
-    this._suspended = false;
-    this._raf = requestAnimationFrame(() => this._loop());
   }
 
   _initPostProcessing() {
@@ -716,16 +717,32 @@ export class Studio3D {
     this._suspended = !active;
     if (this._suspended) {
       cancelAnimationFrame(this._raf);
+      this._raf = null;
       return;
     }
     this._lastTime = performance.now();
+    this.resize();
+    this._scheduleDraw();
+  }
+
+  // Coalesce orbit events, including the changes emitted by damped
+  // controls.update(). No callback remains queued once the camera settles.
+  _scheduleDraw() {
+    if (this._raf !== null || this._disposed || this._contextLost || this._suspended) return;
     this._raf = requestAnimationFrame(() => this._loop());
   }
 
+  _movingModel() {
+    return this.state.autoRotate || this._rigs.length > 0 || !!this._activeDrone;
+  }
+
+  // The preview exporter reads the canvas synchronously after setting a preset.
   _renderOnce() {
     if (this._disposed || this._suspended || this._contextLost) return;
     this.controls.update();
+    this.renderer.shadowMap.needsUpdate = true;
     this._renderScene();
+    if (this._movingModel()) this._scheduleDraw();
   }
 
   _bindDetonateEvents() {
@@ -1118,6 +1135,7 @@ export class Studio3D {
   }
 
   triggerArtilleryBlast(origin = null) {
+    this._scheduleDraw();
     const groundPos = origin
       ? new THREE.Vector3(origin.x || 0, Math.max(0, origin.y || 0), origin.z || 0)
       : this._pickDefaultBlastOrigin();
@@ -1663,6 +1681,7 @@ export class Studio3D {
   }
 
   triggerGunfireBurst() {
+    this._scheduleDraw();
     this._enforceVfxBudget(580);
     const lane = this._getGunfireLane();
     const targets = this._collectRaycastTargets();
@@ -2032,6 +2051,9 @@ export class Studio3D {
       this.setCameraPreset(this.state.cameraPreset);
     }
 
+    if (patch.autoRotate === false && this._activeTurret) {
+      this._activeTurret.rotation.y = this._turretBaseY;
+    }
     this._renderOnce();
   }
 
@@ -2397,7 +2419,8 @@ export class Studio3D {
     if (this._disposed) return;
     this._disposed = true;
     this._loadToken++;
-    if (this._raf) cancelAnimationFrame(this._raf);
+    if (this._raf !== null) cancelAnimationFrame(this._raf);
+    this.controls.removeEventListener('change', this._onOrbit);
     if (this._ro) this._ro.disconnect();
 
     if (this._onPointerDown) this.canvas.removeEventListener('pointerdown', this._onPointerDown);
@@ -2436,9 +2459,8 @@ export class Studio3D {
   }
 
   _loop() {
-    if (this._disposed || this._suspended) return;
-    this._raf = requestAnimationFrame(() => this._loop());
-    if (this._contextLost) return;
+    this._raf = null;
+    if (this._disposed || this._suspended || this._contextLost) return;
     const now = performance.now();
     const dt = Math.min(Math.max(0, (now - this._lastTime) * 0.001), 0.05);
     this._lastTime = now;
@@ -2707,7 +2729,15 @@ export class Studio3D {
       this.shakeIntensity = 0;
     }
 
+    // Only moving casters change the sun's depth map. Orbit, flashes and
+    // billboards reuse it, including the final frame after an effect ends.
+    const moving = this._movingModel();
+    if (moving) this.renderer.shadowMap.needsUpdate = true;
     this._renderScene();
+    if (moving || this.vfxItems.length || this._blastLightState.active ||
+        this.muzzleLight.intensity || this.impactLight.intensity || appliedShake) {
+      this._scheduleDraw();
+    }
 
     if (appliedShake) {
       this.activeCamera.position.sub(this._shakeOffset);

@@ -5,55 +5,100 @@ import * as THREE from 'three';
 import { EARTHWORKS, nearEarthwork, earthworkPoint, traverse } from './earthworks.js';
 import { getGroundElevationAt as ground } from './mapData.js';
 
-export function refineEarthworks(geo, refineCell) {
-  const {widthSegments:nx,heightSegments:nz}=geo.parameters;
-  const base=geo.attributes.position;
-  const xz=Array.from(base.array);
-  const indices=[], cache=new Map();
-  const steps=6;
+// The terrain shader uses world coordinates. Build only positions and indices,
+// with the original coarse grid first for the map surround and the original
+// triangle order for the renderer's row-based draw range.
+export function earthworkGrid({width,depth}, refineCell) {
+  const cell=4, steps=6;
+  const nx=width/cell, nz=depth/cell;
+  const x0=-width/2, z0=-depth/2;
   const fine=new Uint8Array(nx*nz);
-  for (let j=0;j<nz;j++) for(let i=0;i<nx;i++) {
-    const n=i+j*(nx+1);
-    const x=base.getX(n)+2,z=base.getZ(n)+2;
-    fine[i+j*nx]=nearEarthwork(x,z,2.9) || refineCell?.(x,z);
-  }
-  function point(x,z) {
-    if (x%steps===0 && z%steps===0) return (x+z*(nx+1))/steps;
-    const key=x+z*(nx*steps+1);
-    if(cache.has(key)) return cache.get(key);
-    const id=xz.length/3;
-    xz.push(base.getX(0)+x*4/steps,0,base.getZ(0)+z*4/steps);
-    cache.set(key,id);
-    return id;
-  }
   for(let j=0;j<nz;j++) for(let i=0;i<nx;i++) {
-    const k=i+j*nx,x=i*steps,z=j*steps;
-    if (fine[k]) {
-      for(let u=x;u<x+steps;u++) for(let v=z;v<z+steps;v++) {
-        const a=point(u,v),b=point(u,v+1),c=point(u+1,v+1),d=point(u+1,v);
-        indices.push(a,b,d,b,c,d);
-      }
-    } else if (fine[k-1] || fine[k+nx] || fine[k+1] || fine[k-nx]) {
-      const center=point(x+steps/2,z+steps/2);
-      const edge=(u,v,dx,dz,detail)=>{
-        const stride=detail ? 1 : steps;
-        for(let n=0;n<steps;n+=stride) {
-          indices.push(center,point(u+n*dx,v+n*dz),point(u+(n+stride)*dx,v+(n+stride)*dz));
-        }
-      };
-      edge(x,z,0,1,fine[k-1]);
-      edge(x,z+steps,1,0,fine[k+nx]);
-      edge(x+steps,z+steps,0,-1,fine[k+1]);
-      edge(x+steps,z,-1,0,fine[k-nx]);
+    const x=x0+(i+.5)*cell, z=z0+(j+.5)*cell;
+    fine[i+j*nx]=nearEarthwork(x,z,2.9) || refineCell?.(x,z) ? 1 : 0;
+  }
+
+  // Count indices exactly. Allow for all fine edges in the vertex budget,
+  // then trim away shared points once neighbouring cells have been joined.
+  let vertices=(nx+1)*(nz+1), count=0;
+  for(let k=0;k<fine.length;k++) {
+    if(fine[k]) {
+      vertices+=(steps+1)**2-4;
+      count+=6*steps*steps;
     } else {
-      const a=i+j*(nx+1),b=a+nx+1;
-      indices.push(a,b,a+1,b,b+1,a+1);
+      const edges=(fine[k-1]||0)+(fine[k+nx]||0)+(fine[k+1]||0)+(fine[k-nx]||0);
+      if(edges) vertices+=1+edges*(steps-1);
+      count+=edges ? 3*(4+edges*(steps-1)) : 6;
     }
   }
-  geo.setIndex(indices);
-  geo.deleteAttribute('normal');
-  geo.deleteAttribute('uv'); // The terrain shader samples world coordinates.
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(xz,3));
+  const positions=new Float32Array(vertices*3);
+  const indices=new Uint32Array(count);
+  let p=0,q=0;
+  for(let j=0;j<=nz;j++) for(let i=0;i<=nx;i++) {
+    positions[p++]=x0+i*cell;
+    positions[p++]=0; // The elevation pass grades every vertex.
+    positions[p++]=z0+j*cell;
+  }
+
+  // A strip shares vertices with the previous strip only along its top edge.
+  // Retain those IDs and reuse the other six rows rather than indexing the
+  // entire battlefield. Zero marks an unused slot (base corners already exist).
+  const stride=nx*steps+1;
+  const strip=new Uint32Array(stride*(steps+1));
+  let row=0;
+  function point(x,z) {
+    if(x%steps===0 && z%steps===0) return (x+z*(nx+1))/steps;
+    const key=x+(z-row)*stride;
+    if(strip[key]) return strip[key];
+    const id=p/3;
+    positions[p++]=x0+x*cell/steps;
+    positions[p++]=0;
+    positions[p++]=z0+z*cell/steps;
+    strip[key]=id;
+    return id;
+  }
+  function quad(a,b,c,d) {
+    indices[q++]=a; indices[q++]=b; indices[q++]=d;
+    indices[q++]=b; indices[q++]=c; indices[q++]=d;
+  }
+  function edge(center,u,v,dx,dz,detail) {
+    const step=detail ? 1 : steps;
+    for(let n=0;n<steps;n+=step) {
+      indices[q++]=center;
+      indices[q++]=point(u+n*dx,v+n*dz);
+      indices[q++]=point(u+(n+step)*dx,v+(n+step)*dz);
+    }
+  }
+  for(let j=0;j<nz;j++) {
+    row=j*steps;
+    if(j) {
+      strip.copyWithin(0,steps*stride);
+      strip.fill(0,stride);
+    }
+    for(let i=0;i<nx;i++) {
+      const k=i+j*nx,x=i*steps,z=row;
+      if(fine[k]) {
+        for(let u=x;u<x+steps;u++) for(let v=z;v<z+steps;v++) {
+          quad(point(u,v),point(u,v+1),point(u+1,v+1),point(u+1,v));
+        }
+      } else if(fine[k-1] || fine[k+nx] || fine[k+1] || fine[k-nx]) {
+        const center=point(x+steps/2,z+steps/2);
+        edge(center,x,z,0,1,fine[k-1]);
+        edge(center,x,z+steps,1,0,fine[k+nx]);
+        edge(center,x+steps,z+steps,0,-1,fine[k+1]);
+        edge(center,x+steps,z,-1,0,fine[k-nx]);
+      } else {
+        const a=i+j*(nx+1),b=a+nx+1;
+        quad(a,b,b+1,a+1);
+      }
+    }
+  }
+  if(q!==count || p>positions.length) throw new Error('Earthwork grid size mismatch');
+  const geo=new THREE.BufferGeometry();
+  geo.parameters={width,height:depth,widthSegments:nx,heightSegments:nz};
+  geo.setIndex(new THREE.BufferAttribute(p/3>65535 ? indices : new Uint16Array(indices),1));
+  geo.setAttribute('position',new THREE.BufferAttribute(positions.slice(0,p),3));
+  return geo;
 }
 
 // A small tile for each material keeps the end grain and hessian visible at

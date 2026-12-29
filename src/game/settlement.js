@@ -1,3 +1,4 @@
+import { rearGardens, brewery, nursery, barrow, busStop } from './siverskLanes.js';
 import { crossingYards, matureCrown, plantTownMargins, bridgeWings, nearTowpath, riversideGroves, cornerRails, revetment } from './siverskTown.js';
 import { nearEarthwork } from './earthworks.js';
 import { hedgeAt } from './hedges.js';
@@ -178,7 +179,7 @@ export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
   const colors = [0x813e2d,0x995947,0x9c6953,0x776951,0x636c69,0x6d8281,0x747a7c];
   const wood = [0x8d6b49,0x836043,0x73614d,0x5b4b3a,0x806043];
   const sizes = {
-    works: [9.6,5.6], burnt: [8.8,5.2], tank: [5.6,2.5], tractor: [3.3,5.5],
+    barrow: [3.5,1.8], stop: [8.4,2.7], vat: [3.8,3.9], casks: [3.3,2.4], nursery: [12.2,5.1], works: [9.6,5.6], burnt: [8.8,5.2], tank: [5.6,2.5], tractor: [3.3,5.5],
     station: [3.7,2.5], washing: [6.4,1.9], granary: [9.2,4.8], kiosk: [5.8,3.6], garden: [6,4.6], frame: [5.5,3.1],
     bench: [3.1,1.1], lumber: [4.1,2.05], rack: [3.7,1.55], drums: [2.25,1.6]
   };
@@ -212,11 +213,15 @@ export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
     const plank = pick(wood);
     const iron = pick([0x50493e,0x434447,0x474d4d]);
     const sides = [-1,1];
-    if (type === 'tractor') {
+    if (type === 'barrow') {
+      barrow(beam);
+    } else if (type === 'vat' || type === 'casks') {
+      brewery(beam,type==='vat');
+    } else if (type === 'tractor') {
       farmTractor(beam,pick([0x885039,0x526e74,0x806436]));
     } else if (['tank','washing','station'].includes(type)) {
       yardUtility({beam,pick},type);
-    } else if (['kiosk','granary','works','burnt'].includes(type)) {
+    } else if (['kiosk','granary','works','burnt','nursery','stop'].includes(type)) {
       // Open bays distinguish the tin awnings and striped market stalls from
       // garrisonable buildings. Their roofs fade when a visible unit walks in.
       const barn = type === 'granary';
@@ -231,9 +236,11 @@ export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
       group.trees.push({x,z});
       const burnt = type === 'burnt';
       slab(x,z,width+.18,depth+.14,.067,burnt ? 0x403c34 : pick([0x605c51,0x645b4d,0x58554d]),yaw);
-      if (type==='works' || burnt) {
+      if (type==='works' || burnt || type==='nursery' || type==='stop') {
         const roof = (a,h,b,w,t,d,shade,pitch,roll) => beam(a,h,b,w,t,d,shade,pitch,roll,false,group.pieces);
-        workshop({beam,roof,pick,random},burnt,width,depth);
+        if(type==='nursery') nursery(beam,roof,random);
+        else if(type==='stop') busStop(beam,roof);
+        else workshop({beam,roof,pick,random},burnt,width,depth);
         return true;
       }
       for (const sign of sides) {
@@ -522,6 +529,7 @@ export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
     plots.push({x,z,rx,rz});
     return true;
   },plant,random);
+  rearGardens(furnish,plant);
   for (const tree of orchards) matureCrown(map,footprints,kit.birch.radius,tree);
 
   function batch(name, geometry, material, entries) {
