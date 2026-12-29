@@ -1,4 +1,4 @@
-import { matureCrown, plantTownMargins, bridgeWings, nearTowpath, riversideGroves, cornerRails, revetment } from './siverskTown.js';
+import { crossingYards, matureCrown, plantTownMargins, bridgeWings, nearTowpath, riversideGroves, cornerRails, revetment } from './siverskTown.js';
 import { nearEarthwork } from './earthworks.js';
 import { hedgeAt } from './hedges.js';
 import { nearRoad, yards, workshop, yardUtility, weatheredPaint } from './yardArt.js';
@@ -517,6 +517,11 @@ export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
   cornerRails(map,part,(x,z,r)=>open(x,z,r) && !occupied(x,z,r,r,.16));
   bridgeWings(part,random);
   revetment(map,part,random);
+  crossingYards(map,part,(x,z,rx,rz)=>{
+    if(!clear(x,z,rx,rz,.18) || occupied(x,z,rx,rz,0)) return false;
+    plots.push({x,z,rx,rz});
+    return true;
+  },plant,random);
   for (const tree of orchards) matureCrown(map,footprints,kit.birch.radius,tree);
 
   function batch(name, geometry, material, entries) {
