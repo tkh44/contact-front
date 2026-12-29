@@ -82,3 +82,35 @@ test('Siversk strand vegetation and loose stone stay on the bank and away from c
     assert.equal(y,map.getGroundElevationAt(x,z));
   }
 });
+
+test('Rail signals and both continuous pump intakes survive actual placement filters',()=>{
+  const kit=createWoodlandKit(),group=new THREE.Group(),m=new THREE.Matrix4();
+  addSettlement(THREE,group,map,kit,buildWorldDressing(kit,group));
+  const positions=[];
+  for(const mesh of group.children.filter(o=>o.name.startsWith('hardware-'))){
+    for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,m);
+      positions.push(new THREE.Vector3().setFromMatrixPosition(m));
+    }
+  }
+  for(const z of [-51,51])assert.ok(positions.some(p=>p.x===-332&&p.z===z&&p.y>4));
+  for(const x of [234,236])for(let z=47;z<=71;z+=3){
+    assert.equal(positions.filter(p=>p.x===x&&p.z===z).length>=2,true);
+  }
+});
+
+test('Rail and maintenance yard hardware clears road surfaces and bridge lanes',()=>{
+  const {crossingYards}=require('./siverskTown.js'),{nearRoad}=require('./yardArt.js');
+  const obj=new THREE.Object3D();
+  let count=0;
+  crossingYards(map,(x,y,z,w,h,d,color,yaw=0,pitch=0,roll=0)=>{
+    obj.rotation.set(pitch,yaw,roll,'YXZ');
+    obj.updateMatrix();
+    const box=new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(),new THREE.Vector3(w,h,d));
+    const size=box.applyMatrix4(obj.matrix).getSize(new THREE.Vector3());
+    assert.ok(!nearRoad(map,x,z,size.x/2,size.z/2,.1));
+    assert.ok(Math.abs(x+326)>2.9+size.x/2);
+    count++;
+  },()=>true,()=>{},()=>.5);
+  assert.ok(count>400&&count<800);
+});

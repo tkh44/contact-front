@@ -1,4 +1,4 @@
-import { townPaving, towpath } from './siverskTown.js';
+import { serviceYards, townPaving, towpath } from './siverskTown.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { mapSurround } from './mapSurround.js';
@@ -1955,6 +1955,7 @@ export class BattleRenderer {
             colCobble = mix(colCobble,shoulder,.67*chips);
             colCobble *= 1.-.15*tarPatch-.2*pothole;
             ${townPaving}
+            ${serviceYards}
             // The ford access lane parallels the railway. Vary the wheel
             // paths and fill in its shoulders so it reads as a dirt road.
             float fordLane = (1.-smoothstep(7.,12.,abs(wp.x+312.))) *

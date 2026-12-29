@@ -302,3 +302,115 @@ export function strandMargins(map,bank,side,stones,reeds,open) {
     }
   }
 }
+
+// Ballast at the rail stores, cracked concrete at the bridge workshop.
+// Scuff the edges back into the meadow with the existing terrain noise.
+export const serviceYards = `
+  if (abs(wp.x)>223. && abs(wp.y)<153.) {
+    vec2 depot = wp-vec2(-299.,wp.y<0.?-117.:111.);
+    vec2 mill = wp-vec2(249.,71.);
+    float ballast = max(abs(depot.x)-24.,abs(depot.y)-22.);
+    float gravel = min(ballast, max(abs(wp.x+332.)-6.,abs(wp.y)-98.));
+    float apron = max(abs(mill.x)-17.,abs(mill.y)-13.);
+    vec2 seam = abs(fract((mill+.045*wear)/4.)-.5);
+    float joint = smoothstep(.461,.499,max(seam.x,seam.y));
+    vec3 hard = mix(texCobble,vec3(.174,.161,.123)*grain,.57)
+      *(.77+.38*midN-.44*joint-.26*crack);
+    vec3 cinder = mix(texMud*.83,vec3(.122,.111,.092)*grain,.64)
+      *(.64+.57*midN+.39*wear);
+    float fringe = 5.*wear+6.*macroN-3.;
+    float inland = smoothstep(45.,58.,abs(wp.y));
+    base = mix(base,cinder,inland*(1.-smoothstep(-7.,5.,gravel+fringe))*.84);
+    base = mix(base,hard,inland*(1.-smoothstep(-4.,3.,apron+fringe))*.91);
+  }
+`;
+
+// All hardware uses the town's existing weathered instances. Reserve the
+// whole group before placing its components, even on sloping ground.
+export function crossingYards(map,part,reserve,plant,random) {
+  const ground=map.getGroundElevationAt;
+  const iron=0x413c36, oxide=0x875439, yellow=0xdab364, green=0x63684b;
+  const box=(x,z,rx,rz,build)=>{
+    if(!reserve(x,z,rx,rz)) return;
+    const y=ground(x,z);
+    build((u,v,h,w,d,t,c,round=false,tilt=0,roll=0)=>
+      part(x+u,y+h,z+v,w,t,d,c,0,tilt,roll,round));
+  };
+  // Twin stop arms protect the two disconnected ends of line. The reverse
+  // faces, signal ladder and counterweight all read from a rotating camera.
+  for(const side of [-1,1]) {
+    box(-332,side*51,1.9,1.15,p=>{
+      p(0,0,.15,1.1,1.12,1.14,0x716755);
+      p(0,0,3.7,.31,.31,6.45,0xaea58a,true);
+      for(let i=0;i<3;i++)p(0,0,1.08+i*1.45,.324,.324,.65,iron,true);
+      for(const a of [-1,1])p(a*.23,-.49,3.32,.062,.062,5.6,iron);
+      for(let j=0;j<15;j++)p(0,-.49,.78+j*.365,.51,.062,.07,iron);
+      for(const h of [1.48,5.81]) p(0,-.24,h,.49,.65,.11,iron);
+      p(.49,.22,6.27,2.68,.11,.48,0xab351c);
+      p(1.32,.22,6.27,.36,.128,.49,0xf4e4ba);
+      p(-.54,.22,6.27,.51,.27,.62,iron);
+      p(-.54,.22,6.27,.29,.29,.31,0x961f12,true,Math.PI/2);
+    });
+    for (const [x,s] of [[-321,76],[-321,80],[-301,103],[-301,107],[-301,120],[-298,125]]) {
+      box(x,side*s,1.68,1.38,p=>{
+        for(const a of [-1,1])p(a*1.09,0,-.04,.3,2.7,.46,iron);
+        for(let i=0;i<4;i++) for(let j=0;j<7-i;j++){
+          const v=(j-3)*.36;
+          p(random()*.19-.095,v,.3+i*.235,3.02,.321,.228,
+            [0x644738,0x926543,0x705340,0x4a3726][Math.floor(random()*4)]);
+        }
+      });
+    }
+    for (const x of [-321,-301]) box(x,side*(x===-321?88:114),1.52,4.3,p=>{
+      for(const a of [-3,0,3])p(0,a,-.08,2.92,.38,.56,0x694736);
+      for(let i=-4;i<=4;i++){
+        p(i*.29,0,.24,.23,8.4,.08,iron);
+        p(i*.29,0,.35,.09,8.4,.18,oxide);
+        p(i*.29,0,.45,.147,8.4,.08,0x8e7967);
+      }
+    });
+  }
+  // Folded pontoon leaves ready for replacement, still lashed to skids.
+  for(const [x,z] of [[260,70],[264,70],[260,76],[262,63]]) box(x,z,1.8,2.36,p=>{
+    for(const a of [-1,1])p(0,a*1.6,-.1,3.5,.32,.76,0x785133);
+    p(0,0,.71,3.05,4.28,.86,green);
+    for(const a of [-1,1]){
+      p(a*1.36,0,1.17,.17,4.31,.23,iron);
+      p(0,a*1.24,.74,3.11,.19,.96,0x373a2c);
+      p(a*1.36,1.87,1.17,.18,.41,.24,yellow);
+    }
+    for(let i=-5;i<=5;i++)p(0,i*.36,1.16,2.5,.11,.041,0x818064);
+  });
+  // Paired suction pipes with flange rings, intake screens and red gate wheels.
+  for(const x of [234,236]) {
+    for(let z=47;z<74;z+=3)box(x,z,.82,1.5,p=>{
+      const a=ground(x,z-1.5),b=ground(x,z+1.5),dy=b-a;
+      const tilt=Math.atan2(3,dy),h=.61+(a+b)/2-ground(x,z);
+      p(0,0,h,.81,.81,Math.hypot(3,dy)+.02,0x526366,true,tilt);
+      p(0,0,h,.98,.98,.15,oxide,true,tilt);
+      p(0,0,(h-.74)/2,1.18,.54,h+.06,0x8d8777);
+      if(z===47){
+        p(0,-1.21,.31,1.36,.56,1.79,0x736d5e);
+        for(let i=-2;i<=2;i++)p(i*.21,-1.5,.43,.135,.05,.87,iron);
+      }
+      if(z===71)p(0,1.14,.31,1.36,.72,1.71,0x736d5e);
+      if(z===68){
+        p(0,0,h+.83,.23,.23,1.1,iron,true);
+        p(0,0,h+1.39,.87,.87,.095,0xb34225,true);
+        p(0,0,h+1.44,.53,.53,.11,iron,true);
+      }
+    });
+  }
+  // Isolated willow copses frame the outer landings. Do not plant across
+  // existing battle positions or into the full width of the railway.
+  for(const [cx,cz] of [[-346,53],[-345,-47],[-276,47],[-254,-52],[-274,111],[-269,-122],
+    [-294,-132],[-279,80],[229,63],[254,54],[297,48],[259,-48],[294,-52],[243,-81],
+    [230,81],[264,-102],[-295,-49],[-265,-77],[294,72]]){
+    for(let j=0;j<28;j++){
+      const a=2.4*j,d=2.23*Math.sqrt(j),x=cx+d*Math.cos(a),z=cz+.69*d*Math.sin(a);
+      if(Math.abs(x+326)<14 || Math.abs(z-map.getRiverZCenter(x))<map.getRiverHalfWidth(x)+3)continue;
+      const tall=j<6;
+      plant(x,z,tall ? .65+random()*.42:.13+random()*.07,tall ? .77+random()*.35:.43+random()*.19);
+    }
+  }
+}
