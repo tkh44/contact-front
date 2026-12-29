@@ -37,6 +37,13 @@ function moveToShelter(u,s,k) {
   const p=s.shelter;
   const dx=p.x-s.worldX,dz=p.z-s.worldZ;
   const step=Math.min(1,(s.injured ? .045 : .075)/Math.hypot(dx,dz));
+  // Two valid paths can intersect. Yield rather than walk through the
+  // soldier who reached the intersection first.
+  if (u.soldiers.some(o=>o!==s && o.alive &&
+    Math.hypot(o.worldX-(s.worldX+dx*step),o.worldZ-(s.worldZ+dz*step))<1.2)) {
+    s.shelter=null;
+    return false;
+  }
   s.worldX+=dx*step;
   s.worldZ+=dz*step;
   s.coverOffsetX=s.offsetX=s.worldX-u.x;
@@ -51,7 +58,7 @@ function moveToShelter(u,s,k) {
   // Carry the same live station into the next cover evaluation. No shelter
   // bonus until the man is physically behind the obstacle.
   u.microCoverCache.spots[k]={x:s.worldX,z:s.worldZ,coverKind:s.coverKind,coverQuality:s.coverQuality,
-    coverYaw:s.coverYaw,inMicroCover:s.inMicroCover};
+    coverYaw:p.coverYaw,inMicroCover:s.inMicroCover};
   return !arrived;
 }
 

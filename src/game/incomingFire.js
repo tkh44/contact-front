@@ -40,7 +40,9 @@ export function incomingFire(state,team,attacker,pressure,point=null) {
     const lateral=Math.abs(a*sz-b*sx);
     const depth=a*sx+b*sz;
     const distance=Math.hypot(lateral, Math.min(0,depth));
-    const protectedSide=s.inMicroCover && (s.coverYaw==null || Math.cos(s.coverYaw-yaw)>.25);
+    // A man looking over his shoulder does not rotate his sandbag wall.
+    const coverYaw=team.microCoverCache?.spots[active]?.coverYaw ?? s.coverYaw;
+    const protectedSide=s.inMicroCover && (coverYaw==null || Math.cos(coverYaw-yaw)>.25);
     if (protectedSide) sheltered++;
     active++;
     const weight=(protectedSide ? .5 : 1) * Math.max(0,1-distance/5);
