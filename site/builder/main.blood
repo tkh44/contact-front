@@ -83,6 +83,10 @@ priv fn build_site() -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys
     site.add_page("/guide/terrain/", terrain(atlas, atlas_css, atlas_location))
     let studio_css = site.add_asset("studio.css", "builder/studio.css")?
     site.add_page("/studio/", studio(studio_css))
+    let blog_css = site.add_asset("blog.css", "builder/blog.css")?
+    let timings = site.add_asset("timings.json", "builder/blog/timings.json")?
+    site.add_page("/blog/", blog_index(blog_css))
+    site.add_page("/blog/using-blood/", using_blood(blog_css, timings))
     site.add_page("/404.html", missing())
     site.add_raw("robots.txt", "User-agent: *\nDisallow: /\n")
     let report = site.build()?

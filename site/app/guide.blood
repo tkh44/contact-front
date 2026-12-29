@@ -118,6 +118,12 @@ priv fn heading(mut v: web.View<Msg>, m: Mission, s: State) {
             icon(mut v, "0 0 24 24", "1.7", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")
             v.text("Studio")
         }
+        v.a("/blog/") { v =>
+            v.id("blog")
+            v.class("utility")
+            v.aria_label("Development Blog")
+            v.text("Blog")
+        }
         v.a("/guide/terrain/?map=${m.slug}") { v =>
             v.id("terrain")
             v.class("utility")
@@ -226,9 +232,11 @@ priv fn manual(mut v: web.View<Msg>, m: Mission) {
             order(mut v, "Q + click", "Advance and engage")
             order(mut v, "O", "Toggle the command map")
         }
-        v.a("/overview/?map=${m.slug}") { v =>
-            v.class("full-manual")
-            v.text("Open full field manual →")
+        v.nav { v =>
+            v.class("brief-links")
+            v.aria_label("Mission resources")
+            v.a("/overview/?map=${m.slug}") { v => v.text("Full field manual →") }
+            v.a("/gallery/?field=${m.slug}") { v => v.text("Field gallery →") }
         }
         v.a("/play/?map=${m.slug}") { v =>
             v.id("launch")

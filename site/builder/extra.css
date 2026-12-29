@@ -12,12 +12,14 @@
 
 #studio { margin-inline-start:auto; color:var(--gold) }
 #terrain { margin-inline-start:var(--gap); color:var(--text) }
-.full-manual { display:inline-flex; align-items:center; min-block-size:2.75rem; color:var(--gold); font-weight:600 }
+#blog { margin-inline-start:var(--gap) }
+.brief-links { display:flex; flex-wrap:wrap; gap:0 1.3rem }
+.brief-links a { display:inline-flex; align-items:center; min-block-size:2.75rem; color:var(--gold); font-weight:600 }
 dialog { max-block-size:calc(100dvh - 2rem); overflow:auto }
 dialog form { position:sticky; inset-block-start:0; background:var(--coal); z-index:1 }
 @media (width < 49rem) {
   header { gap:.5rem; justify-content:space-between; flex-wrap:wrap; background:var(--ink); padding-inline:.55rem }
-  header :is(#studio,#terrain) { margin-inline:0 }
+  header :is(#studio,#blog,#terrain) { margin-inline:0 }
   .utility { font-size:clamp(.67rem,2.9vw,.8rem); letter-spacing:.02em }
   .utility svg { inline-size:1.3em }
   main { padding-block: .75rem 1.2rem }
@@ -31,7 +33,7 @@ dialog form { position:sticky; inset-block-start:0; background:var(--coal); z-in
   .intro [aria-live] { gap:.5rem }
   .intro [aria-live] > a { flex:1 1 auto; justify-content:center }
 }
-@media (width < 25rem) {
+@media (width < 29rem) {
   .utility svg { display:none }
   #campaign, #play { padding-inline:.6rem; font-size:clamp(.95rem, 4.6vw,1.1rem); letter-spacing:0 }
 }
