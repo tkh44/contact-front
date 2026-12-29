@@ -48,6 +48,10 @@ The gallery pairs a close view of each battlefield with a link to its full comma
 
 [Mission briefing](docs/images/battles/laurel-briefing.webp) · [Tactical Deployment](docs/images/battles/siversk-deployment.webp) · [Infantry models](docs/images/field-teams.jpg) · [Crew weapons](docs/images/crew-weapons.jpg) · [Listen to First Light](docs/field-review/first-light-mix.mp3) · [All captures, concept art and game assets](docs/media-index.md)
 
+## Browser playtesting
+
+Run `npm run playtest -- orchard --show` after installing dependencies to open a fresh solo game. [Drive it through normal player controls](docs/agent-playtest.md), inspect screenshots, or reproduce a bug from a recorded command file.
+
 ## Tactical controls
 
 | Input | Action |

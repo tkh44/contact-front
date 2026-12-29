@@ -1,0 +1,196 @@
+'use strict';
+// Each process owns one disposable browser. All game input travels through
+// Playwright mouse/keyboard actions. Observations come from the UI and pixels.
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const readline=require('node:readline');
+const {parseArgs}=require('node:util');
+const help=`npm run playtest -- [orchard|axle|siversk|laurelgate] [--base URL] [--show]
+  [--mode briefing|campaign|explore] [--size 1280x720] [--out DIR] [--trace]
+  One command per line. Pipe a file for a repeatable run.
+  look | controls | shot | errors | help | quit
+  click #id or exact label | squad N | add N | wait MS | expect visible text
+  left X Y | right X Y | queue X Y | double X Y | hover X Y
+  drag X Y X2 Y2 [left|right|middle] | wheel X Y DELTA
+  key Space | key Shift+b | hold w MS`;
+
+function settings(args) {
+  const {positionals,values:v}=parseArgs({args,allowPositionals:true,options:{
+    show:{type:'boolean'},trace:{type:'boolean'},help:{type:'boolean'},
+    out:{type:'string'},size:{type:'string',default:'1280x720'},
+    base:{type:'string',default:'https://contact-front-solo.tkh.workers.dev/play/'},
+    mode:{type:'string',default:'briefing'}
+  }});
+  if (v.help) return;
+  const [map='orchard']=positionals;
+  if (positionals.length>1 || !['orchard','axle','siversk','laurelgate'].includes(map)) throw Error('Unknown map');
+  if (!['briefing','campaign','explore'].includes(v.mode)) throw Error('Unknown mode');
+  const [width,height]=v.size.split('x').map(Number);
+  if (!/^\d+x\d+$/.test(v.size) || width<320 || height<320 || Math.max(width,height)>4096) throw Error('Invalid viewport');
+  const url=new URL(v.base);
+  if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw Error('Expected HTTP(S) game address');
+  url.searchParams.set('map',map);
+  if (v.mode==='campaign') url.searchParams.set('campaign','hq');
+  if (v.mode==='explore') url.searchParams.set('explore','1');
+  const out=v.out ? path.resolve(v.out) : fs.mkdtempSync(path.join(os.tmpdir(),'cf-player-'));
+  if (v.out) fs.mkdirSync(out,{mode:0o700});
+  return {...v,viewport:{width,height},url:url.href,out};
+}
+
+async function session(cfg) {
+  const {out,viewport}=cfg;
+  const file=name=>path.join(out,name);
+  const log=(name,row)=>fs.appendFileSync(file(name),JSON.stringify(row)+'\n');
+  const errors=[];
+  const start=Date.now();
+  function fault(kind,detail) {
+    const item={ms:Date.now()-start,kind,detail};
+    errors.push(item);
+    log('errors.jsonl',item);
+    console.error(JSON.stringify(item));
+  }
+  const executablePath=process.env.CHROME_BIN || ['/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(p=>fs.existsSync(p));
+  const browser=await chromium.launch({headless:!cfg.show,executablePath,
+    args:['--mute-audio',...(process.platform==='linux' && !process.env.CF_DEFAULT_GPU ?
+      ['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface']:[])]});
+  try {
+    const context=await browser.newContext({viewport,deviceScaleFactor:1});
+    if (cfg.trace) await context.tracing.start({screenshots:true,snapshots:true});
+    const page=await context.newPage();
+    page.setDefaultTimeout(6500);
+    page.on('pageerror',e=>fault('page',e.stack||e.message));
+    page.on('crash',()=>fault('crash',page.url()));
+    page.on('console',m=>{
+      if (m.type()==='error' || (m.type()==='warning' && /WebGL/i.test(m.text()) && !/ReadPixels/.test(m.text()))) fault(m.type(),m.text());
+    });
+    page.on('response',r=>{if(r.status()>=400) fault('http',r.status()+' '+r.url());});
+    page.on('requestfailed',r=>{if(r.failure()?.errorText!=='net::ERR_ABORTED') fault('network',r.url()+' '+r.failure()?.errorText);});
+    let seq=0;
+    async function shot(){
+      const dest=file(String(++seq).padStart(4,'0')+'.png');
+      await page.screenshot({path:dest,timeout:10000});
+      return dest;
+    }
+    async function look(){
+      const text=await page.locator('body').innerText();
+      return {url:page.url(),text:text.replace(/[ \t]+/g,' ').replace(/\n+/g,' | ').slice(0,4000),errors:errors.length};
+    }
+    const mouse=page.mouse, kb=page.keyboard;
+    async function perform(line) {
+      const [cmd,...args]=line.split(/\s+/);
+      const rest=args.join(' ');
+      const [x,y,x2,y2]=args.map(Number);
+      function check(ok){if(!ok) throw Error('Invalid arguments for '+cmd);}
+      const point=(x,y)=>check(x>=0 && y>=0 && x<viewport.width && y<viewport.height);
+      const duration=t=>check(Number.isInteger(t) && t>=0 && t<=60000);
+      async function held(key,action) {
+        await kb.down(key);
+        try {await action();} finally {await kb.up(key);}
+      }
+      switch (cmd) {
+        case 'help': return help;
+        case 'look': return look();
+        case 'errors': return errors;
+        case 'shot': return shot();
+        case 'controls': return page.locator('button:visible, a:visible, summary:visible, input:visible').evaluateAll(nodes=>nodes.map(el=>{
+          const rect=el.getBoundingClientRect();
+          return {label:(el.innerText||el.getAttribute('aria-label')||el.title||'').replace(/\s+/g,' ').trim(),
+            id:el.id||undefined,disabled:el.disabled||undefined,
+            at:[Math.round(rect.x+rect.width/2),Math.round(rect.y+rect.height/2)]};
+        }));
+        case 'click': {
+          check(rest);
+          const el=/^#[\w-]+$/.test(rest) ? page.locator(rest) :
+            page.getByText(rest,{exact:true}).filter({visible:true});
+          await el.click();
+          break;
+        }
+        case 'squad':case 'add': {
+          check(args.length===1 && Number.isInteger(x) && x>0);
+          await page.locator('#platoon .squad').nth(x-1).click({modifiers:cmd==='add'?['Shift']:[]});
+          break;
+        }
+        case 'key': check(args.length===1); await kb.press(rest); break;
+        case 'hold': check(args.length===2);duration(y);await held(args[0],()=>page.waitForTimeout(y));break;
+        case 'wait': check(args.length===1);duration(x);await page.waitForTimeout(x);break;
+        case 'expect':
+          check(rest);
+          await page.waitForFunction(t=>document.body.innerText.toLowerCase().includes(t.toLowerCase()),rest);
+          break;
+        case 'wheel':
+          point(x,y);check(args.length===3 && Number.isFinite(x2));await mouse.move(x,y);await mouse.wheel(0,x2);break;
+        case 'drag': {
+          const button=args[4]||'left';
+          point(x,y);point(x2,y2);check(args.length<=5 && ['left','middle','right'].includes(button));
+          await mouse.move(x,y);await mouse.down({button});
+          try {await mouse.move(x2,y2,{steps:14});} finally {await mouse.up({button});}
+          break;
+        }
+        case 'hover':case 'left':case 'right':case 'queue':case 'double':
+          point(x,y);check(args.length===2);
+          if(cmd==='hover') await mouse.move(x,y);
+          else if(cmd==='queue') await held('Shift',()=>mouse.click(x,y,{button:'right'}));
+          else if(cmd==='double') await mouse.dblclick(x,y);
+          else await mouse.click(x,y,{button:cmd});
+          break;
+        default: throw Error('Unknown command. Type help');
+      }
+      return 'ok';
+    }
+    async function run(line) {
+      const ms=Date.now()-start;
+      fs.appendFileSync(file('steps.txt'),line+'\n');
+      try {
+        const result=await perform(line);
+        log('events.jsonl',{ms,line,result});
+        return result;
+      } catch(e) {
+        const image=await shot().catch(()=>null);
+        log('events.jsonl',{ms,line,error:e.message,image});
+        throw Error(e.message+'\nFailure capture '+image);
+      }
+    }
+    async function close() {
+      try {if(cfg.trace) await context.tracing.stop({path:file('trace.zip')});}
+      finally {await browser.close();}
+    }
+    log('events.jsonl',{url:cfg.url,viewport,version:browser.version()});
+    console.log(JSON.stringify({out,url:cfg.url,viewport}));
+    try {
+      await page.goto(cfg.url,{waitUntil:'domcontentloaded',timeout:40000});
+      await page.waitForSelector(cfg.mode==='campaign'?'[data-launch]':cfg.mode==='explore'?'canvas[data-explorer=ready]':'#place-battle',{timeout:40000});
+      await page.evaluate(()=>document.fonts.ready);
+    } catch(e) {
+      await shot().catch(()=>{});
+      await close();
+      throw e;
+    }
+    return {run,close,errors,browser};
+  } catch(e) {await browser.close();throw e;}
+}
+
+async function main(){
+  const cfg=settings(process.argv.slice(2));
+  if(!cfg) return console.log(help);
+  const s=await session(cfg);
+  try {
+    const rl=readline.createInterface({input:process.stdin,terminal:false});
+    s.browser.once('disconnected',()=>rl.close());
+    console.log('Ready. Type help for controls.');
+    for await(const input of rl) {
+      const line=input.trim();
+      if(!line || line.startsWith('//')) continue;
+      if(line==='quit') break;
+      try {console.log(JSON.stringify(await s.run(line)));}
+      catch(e) {
+        if(!process.stdin.isTTY) throw e;
+        console.error(e.message);
+      }
+    }
+    if(s.errors.length) process.exitCode=1;
+  } finally {await s.close();}
+}
+module.exports={settings,session};
+if(require.main===module) main().catch(e=>{console.error(e.message);process.exitCode=1;});

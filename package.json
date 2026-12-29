@@ -19,7 +19,8 @@
     "test:laurel": "node scripts/laurel_balance.cjs",
     "test:controller": "node scripts/controller_smoke.cjs && node scripts/controller_smoke.cjs --orchard && node scripts/controller_smoke.cjs --axle && node scripts/controller_smoke.cjs --laurelgate",
     "test": "node --test src/game/*.test.cjs && node src/game/runSimCli.js 5",
-    "audit:art": "node scripts/art/audit.cjs"
+    "audit:art": "node scripts/art/audit.cjs",
+    "playtest": "node scripts/qa/player.cjs"
   },
   "keywords": [],
   "type": "commonjs",
@@ -34,6 +35,7 @@
     "cf": "^1.2.0",
     "esbuild": "0.28.2",
     "miniflare": "5.20261216.0",
+    "playwright": "1.62.1",
     "wrangler": "^4.176.0"
   }
 }
