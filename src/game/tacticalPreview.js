@@ -1,3 +1,4 @@
+import { wreckAt } from './wreckCover.js';
 import { mapId } from './scenario.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { flagAt } from './objectiveOrders.js';
@@ -150,6 +151,11 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
       ctx.restore();
       return;
     }
+    const wreck = wreckAt(state,aim.x,aim.z,group[0].faction);
+    if (wreck && !work && group.some(canEnter)) {
+      tag(project(wreck.x,wreck.z),'Wreck · '+(wreck.cover>=.52?'High':'Medium')+' cover · K to seek',color,false,33);
+      return;
+    }
     if (work && group.some(canEnter)) {
       const index=state.vls.findIndex(v=>controlsObjective(state,v,work));
       const label=(work.kind==='ditch'?'Drainage ditch · Medium cover':
@@ -197,6 +203,7 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     const text = !list.length ? (ford || isWaterAt(aim.x,aim.z) ? 'NO COVER IN WATER · CHOOSE BANK' : 'NO POSITION') :
       ford && protectedCount ? 'FORD · BANK COVER' : !protectedCount ? 'OPEN GROUND' :
       list.length > 1 ? protectedCount + ' / ' + list.length + ' IN COVER' :
+      wreckAt(state,list[0].x,list[0].z,group[0].faction)?.cover===list[0].cover ? 'WRECK · '+list[0].coverQuality.toUpperCase()+' COVER' :
       earthworkAt(list[0].x,list[0].z,state)?.kind==='ditch' ? 'DITCH · MEDIUM COVER' :
       (earthworkAt(list[0].x,list[0].z,state)?.kind.toUpperCase() || list[0].coverQuality.toUpperCase()) + ' COVER';
     tag(origin,text,color,!protectedCount,ford ? 18 : gap);

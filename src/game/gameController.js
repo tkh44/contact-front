@@ -6,6 +6,7 @@ import { mountCampaignHQ } from './campaignHQ.js';
 import { fieldSave, openMission, transferMission, takeTransfer } from './campaignSession.js';
 import { escortChoice } from './armorEscort.js';
 import { commandBenefits, commandStatus, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
+import { wreckAt } from './wreckCover.js';
 import { earthworkAt, EARTHWORKS } from './earthworks.js';
 import { groundOrder, crossingNotice, movementPreview } from './movementPreview.js';
 import { createPanelRectCache } from './layoutCache.js';
@@ -2970,7 +2971,9 @@ export function initPlayableGame(rootEl) {
       const members = primary.soldiers || [];
       const soldiers = members.length===12 ? members.filter(s=>!(s.index&1)).concat(members.filter(s=>s.index&1)) : members;
       const aliveCount = soldiers.filter((s) => s.alive).length;
-      const coverLabel = isPostId(primary.garrisonBuildingId) ? 'FOB' : primary.garrisonBuildingId ? 'INDOORS' : position ? position.kind.toUpperCase() : String(primary.coverQuality || 'open').toUpperCase();
+      const wreck = !primary.carrierId && wreckAt(state,primary.x,primary.z,primary.faction);
+      const grade = String(primary.coverQuality || 'open').toUpperCase();
+      const coverLabel = isPostId(primary.garrisonBuildingId) ? 'FOB' : primary.garrisonBuildingId ? 'INDOORS' : position ? position.kind.toUpperCase() : wreck ? 'WRECK · '+grade : grade;
       bodyDetail = `
         <div class="card-meta">
           <span class="muted">SQUAD (${aliveCount}/${soldiers.length}) · COVER: ${coverLabel}</span>
