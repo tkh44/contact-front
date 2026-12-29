@@ -1,3 +1,4 @@
+import { reserveVacancies, validShortfall } from './campaignAttrition.js';
 import { validHoles } from './campaignScars.js';
 import { componentInfo, COMPONENT_STEPS } from './vehicleDamage.js';
 
@@ -54,6 +55,7 @@ export function prepareCampaign(state, campaign, mapId, tickRate) {
   const {chapter, fuel = 0} = campaign;
   if (!Number.isInteger(chapter) || ![0,1,2].includes(fuel) || mission(chapter, fuel)?.map !== mapId ||
       state.playerFaction !== 'orelia') throw new Error('Campaign mission does not match this battlefield.');
+  if (!validShortfall(campaign)) throw new Error('Invalid enemy reserve strength.');
   state.campaign = {chapter, fuel, tickRate, holdTicks:0, lostTicks:0, contact:false};
   if (chapter !== 4) return;
   if (!validHoles(campaign)) throw new Error('Invalid return battlefield.');
@@ -94,14 +96,31 @@ export function applyVeteran(unit, record) {
     }
     return;
   }
+  setStrength(unit,record.soldiers);
+}
+
+function setStrength(unit,soldiers) {
   // Survivors occupy the first available stations. Do not emit casualty
   // events or subtract yesterday's casualties from today's starting strength.
-  if (Number.isInteger(record.soldiers)) unit.aliveCount = Math.max(1, Math.min(unit.maxCount, record.soldiers));
+  if (Number.isInteger(soldiers)) unit.aliveCount = Math.max(1, Math.min(unit.maxCount, soldiers));
   unit.hp = Math.min(unit.hp, unit.aliveCount * 100);
   for (const soldier of unit.soldiers) {
     soldier.alive = soldier.index < unit.aliveCount;
     soldier.hp = soldier.alive ? unit.hp/unit.aliveCount : 0;
     soldier.injured = soldier.alive && soldier.hp <= 55;
+  }
+}
+
+// Keep the authored roster order, IDs, station assignments and wave timing.
+// The second element of each type forms the returning foot reserve.
+export function applyReserveLosses(state,campaign) {
+  if (!campaign?.enemyShortfall) return;
+  for (const [role,vacancies] of Object.entries(reserveVacancies(campaign.enemyShortfall))) {
+    if (!vacancies) continue;
+    const unit=state.units.filter(u=>u.faction==='severia' && u.typeId===role)[1];
+    if (!unit || vacancies>=unit.maxCount) throw new Error('Missing return reserve.');
+    setStrength(unit,unit.maxCount-vacancies);
+    state.factions.severia.stats.soldiersInitial-=vacancies;
   }
 }
 

@@ -2,6 +2,7 @@ import {
   missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition, operationalChoice, changeOrders
 } from './campaign.js';
 import { rewindCampaign, swapCampaign } from './campaignRewind.js';
+import { attritionBrief } from './campaignAttrition.js';
 import { enemyCommander } from './commanderProfiles.js';
 import { componentInfo } from './vehicleDamage.js';
 import { attachRouteMap } from './campaignRouteMap.js';
@@ -241,7 +242,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       : `<h2>${esc(title)}</h2>
       <p>${esc(missionBrief(selected,fuel))}</p>
       <strong>${esc(campaignObjective(selected,fuel))}</strong>
-      <small><b>${esc(commander.name)} · ${esc(commander.style)}</b> · ${esc(commander.brief)}</small>
+      <small><b>${esc(commander.name)} · ${esc(commander.style)}</b> · ${esc(commander.brief)}${start.enemyShortfall ? ' '+esc(attritionBrief(start.enemyShortfall)) : ''}</small>
       <small class="hq-task"><b>Optional</b> ${esc(optionalOrder(selected))}</small>
       ${optionalResult(past) ? '<small>'+esc(optionalResult(past))+'</small>' : ''}
       ${note ? `<small>${esc(note)}</small>` : ''}`}</div>`;
