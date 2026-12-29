@@ -18,7 +18,7 @@ export const GAME_CONCEPT = {
     {
       code: 'CONTACT',
       title: 'Break the sightline',
-      summary: 'Press F on ground for 12 seconds of suppression. Use Mortar HE or Mortar smoke on the command bar to aim an idle mortar without changing selection. Airstrike and Strafe share air calls. Press R while aiming Strafe to rotate the pass. Screen uses separate smoke calls. With a mortar selected, F fires HE and G lays smoke. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
+      summary: 'Press F on ground for 12 seconds of suppression. Use Mortar HE or Mortar smoke on the command bar to aim an idle mortar without changing selection. Airstrike and Strafe share air calls. Strafe sweeps the same line twice. Drag from the target toward the exit or rotate with R and click. Screen uses separate smoke calls. With a mortar selected, F fires HE and G lays smoke. Across one smoke screen, use F on spotted infantry. Rifles and MGs need a dismounted command team or recon car within 55 m with a clear view. They suppress that spot for 4 seconds at half strength, without damage or tracking.',
       specs: ['Shift+E · Mortar HE', 'Shift+B · Mortar smoke', 'G · Unit or selected mortar smoke', 'B · Screen', 'E · Airstrike', 'Shift+J · Strafe', 'F · Fire', 'Shift+F · Hold fire']
     },
     {

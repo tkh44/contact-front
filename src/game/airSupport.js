@@ -58,3 +58,15 @@ export function drawRun(ctx,state,side,plan,project) {
   ctx.restore();
   return danger;
 }
+
+// Both aircraft share one reticle. Hand it to the wingman as soon as the
+// last impact of the first pass lands, even while that aircraft is visible.
+export function showStrike(state,run) {
+  return run.shellsLeft!==0 && (!run.leadId ||
+    !state.pendingStrikes.some(s=>s.id===run.leadId && s.shellsLeft>0));
+}
+
+export function passLabel(state,run) {
+  if (run.pass) return 'Strafe '+run.pass+'/2';
+  return state.battlefieldVersion>=4 ? 'Strafe ×2' : 'Strafe';
+}

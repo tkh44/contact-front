@@ -41,6 +41,8 @@ Click a roster entry to find a unit. The inspector shows its ammunition, orders 
 
 “Left” means the squad’s left. Turn the camera and the direction stays the same. Stationary teams use their ordered facing, moving teams use their direction of travel, and a garrison uses its watch direction. A contact warning can come from unseen fire. Click the radio report to find the team under fire. With a surviving Command team, you may hear a numbered Kestrel or Rook call to Actual followed by a reply. [Listen to the voice banks and read the design notes](contact-voices.md).
 
+**Group entry.** When several teams move into or assault a building, the first teams reserve available places. Extra teams look for nearby buildings or spaced positions around the target. Watch the radio log for redirections. A lone team will still report a full building.
+
 Watch the two ends of a squad under fire. Exposed soldiers can duck or scramble to nearby cover while others stay on watch. A burst across the flank or rear can pin the squad faster. Halt wounded infantry clear of contact. Look for **✚** in the squad panel. A fit medic automatically approaches nearby casualties, starting with the worst wounds. Keep both teams still and out of fire. Treatment time starts after the approach. A soldier can receive one dressing. Dead soldiers stay dead.
 
 | Helper | Reach | Treatment time | Health restored | Health cap |
@@ -80,8 +82,10 @@ You can call all five missions from the main command bar while keeping your squa
 | Mortar HE | Shift+E | Up to two explosive rounds from an available crew | Pin a gun crew or break up a concentration of infantry. |
 | Mortar smoke | Shift+B | One crew smoke round | Cut a single sight line while crossing a gap. |
 | Airstrike | E | One air call | Bomb a fixed area. The dashed ring includes scatter. |
-| Strafe | Shift+J | One air call | Sweep a 48 m line of exposed troops. Press **R** to rotate the arrow in 45° steps before clicking. |
+| Strafe | Shift+J | One air call | Press at the center of the target and drag toward the exit. Release to commit. You can also press **R** to rotate in 45° steps and click. |
 | Screen | B | Off-map smoke call | Hide a wider approach. Leave a clear lane for your own supporting fire. |
+
+**Strafe makes two passes** along the same 48 m line, 2.6 seconds apart. The second aircraft follows the arrow even if the target moves. Each burst can wound exposed troops within 4 m and suppress out to 6 m. Aim along a formation. The outer warning includes scatter.
 
 **Airstrike and Strafe share one pool** and a six-second cooldown. Take Air support in the force planner if your roster has no calls. Orelia gets three runs per purchase with first impact after 3.4 seconds. Severia gets two with heavier bombs and a 4.2-second delay. Keep friendlies out of the marked area. Screen and crew mortars use separate supplies. Battles saved under earlier rules retain the original barrage.
 
@@ -184,6 +188,8 @@ Use **West** or **East** to dispatch each truck. **Hold** and **Go** stagger dep
 - **Citadel.** Expect a counterattack. Leave a team watching the approach you just used. A last-minute loss of the Gate can undo a nearly complete hold.
 
 ## Replays
+
+**Menu → Resign & view report → Resign now** ends a solo battle as a defeat. The report offers **Download replay** immediately. Orders still waiting on pause are discarded. In a campaign, resignation clears the current attempt’s checkpoint and keeps completed chapters. In practice, the original replay stays intact.
 
 **Menu → Save & exit** stores one regular solo checkpoint per map in the current browser. **Load save** restores it paused. Use the same browser profile and site. Clearing site data can remove local battles. A game played on localhost has different storage from the public game.
 
