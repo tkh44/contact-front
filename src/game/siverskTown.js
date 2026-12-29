@@ -1,7 +1,8 @@
+import { yardLanes } from './siverskLanes.js';
 // Siversk's two busy town streets share the road texture. Work in metres so
 // the old stop lines, repaired gutters and swept wheel paths stay in register
 // when the camera moves. All colour comes from existing terrain samples.
-export const townPaving = `
+export const townPaving = yardLanes + `
   if (wp.y < -55. && wp.y > -224. && wp.x > -254. && wp.x < 149.) {
     vec3 originalPaving = colCobble;
     vec3 originalAsphalt = colAsphalt;
