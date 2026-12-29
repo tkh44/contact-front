@@ -36,3 +36,11 @@ Static files go through [Workers Static Assets](https://developers.cloudflare.co
 The client opens `/ws?room=CODE` directly on a hibernatable SQLite MatchRoom. Both relays check the named room against creation and join messages. Older clients can still use `/ws`. Peers send one packet each per simulation tick and compare hashes captured two ticks before the target tick. A mismatch ends the session instead of letting the players continue divergent battles.
 
 A 15-minute two-player match at 30 Hz sends 54,000 incoming gameplay messages. With the [20-to-1 Durable Objects accounting rule](https://developers.cloudflare.com/durable-objects/platform/pricing/), that is about 2,700 request equivalents plus upgrades, lobby traffic and alarms. Direct routing removes the outer forwarding step. It does not change this message count. Waiting for three ticks per packet could reduce the count by two thirds but would consume the two-tick input lead. Retain 30 Hz until testing latency, jitter and confirmed empty command ranges. Measure active room duration and the account's other usage before budgeting. No account spending limits are set by this project.
+
+## Checking paused rendering
+
+Run `node scripts/qa/render-cadence.cjs http://127.0.0.1:4173/play/` with Playwright and Chrome as in [the playtest workflow](agent-playtest.md). Use a quiet GPU. This diagnostic observes a disposable Siversk battle at 1280×720 and counts full scene submissions, HUD paints, simulation ticks and camera travel over three two-second windows. It drives pause, pan and resume with normal browser input. It wraps render methods in that page only.
+
+The paused HUD can show planned orders independently. A still battle refreshes the 3D scene once per second for late textures. Camera motion, aiming, model updates and resume should wake the scene immediately. The counts measure work submitted to the renderer. Use GPU profiling for frame cost.
+
+The design draws on [Claymation's separate handling of visual changes and playback](https://github.com/samccone/claymation/blob/5939e7923dcd41c88f7044374a3e390cf9f4d903/sketch/app.js#L107-L139). Its stop-motion cadence would be unsuitable for live unit movement or animated water.
