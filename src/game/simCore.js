@@ -5117,6 +5117,7 @@ function applyVehicleHit(state, target, fromX, fromZ, penMm, damage, isShapedCha
 function destroyUnit(state, unit, attacker) {
   if (!unit.alive) return;
   abandonWeapon(state, unit);
+  if (unit.isVehicle) unit.destroyedTick = state.tick;
   unit.alive = false;
   if (unit.boardTargetId) clearBoarding(state, unit);
   unit.hp = 0;
@@ -5221,7 +5222,10 @@ function damageBuilding(state,b,amount) {
   b.hp=Math.max(0,b.hp-amount);
   const stage=buildingDamageStage(b);
   if (stage===prevStage) return;
-  if (stage===4) b.state='rubbled';
+  if (stage===4) {
+    b.state='rubbled';
+    b.collapsedTick=state.tick;
+  }
   else if (stage>=2) b.state='cutaway2';
   state.events.push({
     type:stage===4 ? 'BUILDING_RUBBLED' : 'BUILDING_DAMAGED',

@@ -1,3 +1,4 @@
+import { fuelPockets, fireHeat } from './fieldFires.js';
 import * as THREE from 'three';
 import { createRubbleMaterial } from './rubbleSurface.js';
 import { acquireSharedFbmTexture, releaseSharedFbmTexture } from './combatVfx.js';
@@ -135,6 +136,19 @@ const smokeFragment = `
     float alpha = edge * groundFeather * fade * vParams.w;
     if (alpha < 0.004) discard;
 
+    // Negative heat identifies a short tongue of fire in this same pool.
+    // Thin, broken edges and a bright root stay visible from overhead.
+    if (vParams.z < 0.0) {
+      float taper = mix(0.62, 0.20, uvBase.y);
+      float across = abs(vP.x + (n2 - .5)*.72) / taper;
+      float body = 1.0 - smoothstep(.30, 1.08, across + .34*vP.y + .9*(.55-n));
+      float power = clamp(-vParams.z * (body + .5*(n1-.52) - .4*vP.y), 0., 1.);
+      vec3 flame = mix(vec3(1.8,.11,.008),vec3(3.7,1.05,.09),power);
+      gl_FragColor = vec4(flame, body * fade * groundFeather * vParams.w * (1.0 - smoothstep(.42,.99,r2)));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
     vec3 normal = normalize(vec3(vP + vec2(n1 - 0.5, n2 - 0.5) * 1.05, sqrt(max(0.001, 1.0 - r2))));
     float sun = max(0.0, dot(normal, normalize(vec3(0.46, 0.75, 0.47))));
     vec3 sootCol = mix(vec3(0.022, 0.020, 0.022), vColor, smoothstep(0.08, 0.55, age));
@@ -349,10 +363,11 @@ export class BattlefieldAtmosphere {
 
   registerWreck(id, pos, opts = {}) {
     if (this.wrecks.has(id)) return this.wrecks.get(id);
-    const wreck = getWreckThermalState(0, {
+    const age = opts.age ?? 0;
+    const wreck = getWreckThermalState(age, {
       id, x: pos.x, y: pos.y ?? this.getSurfaceY(pos.x, pos.z), z: pos.z,
       radius: opts.radius ?? (opts.isHeavy ? 3.2 : 2.4), intensity: opts.isHeavy ? 1.15 : .9,
-      seed: Math.random() * TAU, age: 0, puffTimer: 0, sparkTimer: 0
+      seed: Math.random() * TAU, age, puffTimer: 0, sparkTimer: 0
     });
     this.wrecks.set(id, wreck);
     this._wreckList.push(wreck);
@@ -360,12 +375,14 @@ export class BattlefieldAtmosphere {
     return wreck;
   }
 
-  registerRuinedBuilding(id, pos, w = 10, d = 10) {
+  registerRuinedBuilding(id, pos, w = 10, d = 10, age = null) {
     if (this.ruins.has(id)) return this.ruins.get(id);
     const ruin = {
       id, x: pos.x, y: pos.y ?? this.getSurfaceY(pos.x, pos.z), z: pos.z,
-      w, d, age: 0, puffTimer: 0, sparkTimer: 0
+      w, d, age: age ?? 0, puffTimer: 0, sparkTimer: 0,
+      pockets: fuelPockets(pos, w, d, age), cold: age >= 130 || (age == null && !!pos.kind)
     };
+    for (const p of ruin.pockets) p.y = this.getSurfaceY(p.x,p.z) + .48;
     this.ruins.set(id, ruin);
     this._ruinList.push(ruin);
     this._rubbleScars(pos.x, pos.z, w, d, pos.concrete);
@@ -534,6 +551,51 @@ export class BattlefieldAtmosphere {
     p.heat = heat;
   }
 
+  _lightCandidate(w,heat,focus) {
+    const dist2 = (w.x - (focus?.x ?? 0)) ** 2 + (w.z - (focus?.z ?? 0)) ** 2;
+    if (dist2 > 180 * 180) return;
+    const score = heat / (1 + dist2 / 3600);
+    // Three-place insertion avoids sorting or allocating a candidate list.
+    let slot = 3;
+    while (slot > 0 && score > this._scores[slot - 1]) slot--;
+    if (slot === 3) return;
+    for (let j = 2; j > slot; j--) {
+      this._sources[j] = this._sources[j - 1];
+      this._scores[j] = this._scores[j - 1];
+    }
+    this._sources[slot] = w;
+    this._scores[slot] = score;
+  }
+
+  _burnDebris(b,focus) {
+    const distance = (b.x-(focus?.x ?? 0))**2 + (b.z-(focus?.z ?? 0))**2;
+    // Reserve the shared impact pool for close action on busy maps.
+    const distant = distance > 170**2;
+    for (const p of b.pockets) {
+      const age = b.age;
+      if (age < p.start || age > p.end + 38) continue;
+      const heat = p.emberHeat = fireHeat(p,age);
+      if (age >= p.nextSmoke) {
+        p.nextSmoke = age + (distant ? 2.4 : .49 + .65*(1-heat));
+        const tail = Math.min(1,(p.end+38-age)/38);
+        this._puff(p.x,p.y+1.2,p.z,1.85*p.scale,7.4,oil,(.29+.27*heat)*tail,
+          .35*heat,1.4+heat,.23);
+      }
+      if (heat < .08 || distant) continue;
+      this._lightCandidate(p,heat,focus);
+      if (age >= p.nextFlame) {
+        p.nextFlame = age + .083;
+        const offset = Math.sin(age*9+p.seed)*.43;
+        this._puff(p.x+offset,p.y+.29,p.z+Math.cos(age*11)*.37,
+          (1.2+heat)*p.scale,.44,oil,.89*heat,-heat,2.3*heat,.38);
+      }
+      if (age >= p.nextSpark) {
+        p.nextSpark = age + .17 + .26*(1-heat);
+        this._spark(p,.61,.95*heat);
+      }
+    }
+  }
+
   _updateSources(dt, focus) {
     this._scores.fill(0);
     this._sources.fill(null);
@@ -556,19 +618,28 @@ export class BattlefieldAtmosphere {
         this._spark(w, w.radius * .46, heat);
       }
 
-      const dist2 = (w.x - (focus?.x ?? 0)) ** 2 + (w.z - (focus?.z ?? 0)) ** 2;
-      if (dist2 > 180 * 180) continue;
-      const score = heat / (1 + dist2 / 3600);
-      // Three-place insertion avoids sorting or allocating a candidate list.
-      let slot = 3;
-      while (slot > 0 && score > this._scores[slot - 1]) slot--;
-      if (slot === 3) continue;
-      for (let j = 2; j > slot; j--) {
-        this._sources[j] = this._sources[j - 1];
-        this._scores[j] = this._scores[j - 1];
+      this._lightCandidate(w,heat,focus);
+    }
+
+    for (let i = 0; i < this._ruinList.length; i++) {
+      const b = this._ruinList[i];
+      b.age += dt;
+      if (b.cold) continue;
+      if (b.pockets.length) {
+        this._burnDebris(b,focus);
+        continue;
       }
-      this._sources[slot] = w;
-      this._scores[slot] = score;
+      b.puffTimer -= dt;
+      if (b.puffTimer <= 0) {
+        b.puffTimer = 1.3 + Math.random() * 1.8;
+        this._puff(b.x + (Math.random() - .5) * b.w, b.y + .95, b.z + (Math.random() - .5) * b.d,
+          2.6, 11, Math.random() < .28 ? oil : dust, .14 + .19 * Math.exp(-b.age / 48), 0, .55, .21);
+      }
+      b.sparkTimer -= dt;
+      if (b.age < 24 && b.sparkTimer <= 0) {
+        b.sparkTimer = .38 + Math.random() * .53;
+        this._spark(b, Math.min(b.w, b.d) * .43, .54 * (1 - b.age / 24));
+      }
     }
 
     for (let i = 0; i < this.lights.length; i++) {
@@ -582,22 +653,6 @@ export class BattlefieldAtmosphere {
         + .22 * Math.sin(t * 3.7 + seed) ** 8;
       light.position.set(w.x, w.y + 2.35, w.z);
       light.intensity = 88 * (w.emberHeat * w.intensity) ** 2 * flicker;
-    }
-
-    for (let i = 0; i < this._ruinList.length; i++) {
-      const b = this._ruinList[i];
-      b.age += dt;
-      b.puffTimer -= dt;
-      if (b.puffTimer <= 0) {
-        b.puffTimer = 1.3 + Math.random() * 1.8;
-        this._puff(b.x + (Math.random() - .5) * b.w, b.y + .95, b.z + (Math.random() - .5) * b.d,
-          2.6, 11, Math.random() < .28 ? oil : dust, .14 + .19 * Math.exp(-b.age / 48), 0, .55, .21);
-      }
-      b.sparkTimer -= dt;
-      if (b.age < 24 && b.sparkTimer <= 0) {
-        b.sparkTimer = .38 + Math.random() * .53;
-        this._spark(b, Math.min(b.w, b.d) * .43, .54 * (1 - b.age / 24));
-      }
     }
   }
 
@@ -622,7 +677,7 @@ export class BattlefieldAtmosphere {
       p.x += (wind.x * drift + p.vx * kick) * step;
       p.z += (wind.z * drift + p.vz * kick) * step;
       p.y += p.rise * (1 - .48 * f) * step;
-      const size = p.size * (1 + 3.2 * f);
+      const size = p.size * (p.heat < 0 ? 1.18 - .64*f : 1 + 3.2 * f);
       this._matrix.makeScale(size, size * 1.14, 1).setPosition(p.x, p.y, p.z);
       smoke.mesh.setMatrixAt(i, this._matrix);
       this._params.setXYZW(i, f, p.seed, p.heat, p.opacity);

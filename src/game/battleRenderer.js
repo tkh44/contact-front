@@ -72,6 +72,7 @@ import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
 import { contactAssaultPreview } from './operationsMap.js';
+import { burnAge } from './fieldFires.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
@@ -4299,7 +4300,8 @@ export class BattleRenderer {
       if (rec.isVehicle && rec.isDead && rec.markedWreck && rec.root?.visible) {
         this._atmosphere?.registerWreck(rec.unitData?.id || rec.id, rec.root.position, {
           isHeavy: rec.variant === 'tank' || rec.modelKey === 'tank',
-          radius: rec.variant === 'tank' ? 3.2 : 2.4
+          radius: rec.variant === 'tank' ? 3.2 : 2.4,
+          age: burnAge(this._latestState?.tick,rec.unitData?.destroyedTick,SIM_TICK_RATE)
         });
       }
     }
@@ -4402,7 +4404,8 @@ export class BattleRenderer {
       let desired = 'intact';
       if (stage === 4) {
         desired = 'rubbled';
-        this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD);
+        this._atmosphere?.registerRuinedBuilding(b.id, rec, rec.localW, rec.localD,
+          burnAge(state.tick,b.collapsedTick,SIM_TICK_RATE));
       } else if (b.kind === 'gateway' || b.kind === 'trestle') {
         desired = 'intact';
       } else if (this.cutawayAll || this._hoverWorld.buildingId === b.id || this._deployPreview?.buildingId === b.id ||
@@ -5150,7 +5153,8 @@ export class BattleRenderer {
     rec.markedWreck = true;
     this._atmosphere?.registerWreck(rec.unitData?.id || rec.id, rec.root.position, {
       isHeavy: rec.variant === 'tank' || rec.modelKey === 'tank',
-      radius: rec.variant === 'tank' ? 3.2 : 2.4
+      radius: rec.variant === 'tank' ? 3.2 : 2.4,
+      age: burnAge(this._latestState?.tick,rec.unitData?.destroyedTick,SIM_TICK_RATE)
     });
     this._applyWreckChar(rec.bodyGroup);
     if (rec.turretObj) {
