@@ -139,5 +139,9 @@ test('AT gun, light rocket and sustained guided launch have distinct reports',()
   a.consumeEvents([{...event,type:'CREW_FIRE',weapon:'gun'}]);
   a.consumeEvents([{...event,type:'MUZZLE_FLASH',weaponKind:'atgm'}]);
   a.consumeEvents([{...event,type:'ATGM_LAUNCH'}]);
-  assert.deepEqual(sounds,['fieldgun','rocket','rocket','smoke']);
+  // The guided voice now contains its own exhaust tail. A separate
+  // smoke layer would play the tail twice and spend another voice.
+  assert.deepEqual(sounds,['fieldgun','rocket','guided']);
+  const {synthesizeSound}=require('./combatAudio.js');
+  assert.ok(synthesizeSound(sounds[2]).length > 1.5*synthesizeSound(sounds[1]).length);
 });
