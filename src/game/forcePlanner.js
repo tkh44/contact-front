@@ -75,7 +75,7 @@ function benefit(u,key) {
 }
 
 function portrait(u, key) {
-  if (key==='supply') return unitInsignia(u);
+  if (key==='supply') return `<span class="force-portrait force-supply" aria-hidden="true" style="background-position:0 ${u.faction==='orelia'?0:100}%"></span>`;
   if (u.category==='support') {
     const path = u.supportKind==='he'
       ? 'M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12ZM12 1V8M12 16V23M1 12H8M16 12H23'

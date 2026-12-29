@@ -441,6 +441,10 @@
   background-size: 400% 800%;
   filter: drop-shadow(0 .2rem .15rem oklch(0% 0 none / .48));
 }
+.force-supply {
+  background-image: url('../../assets/previews/supply.webp');
+  background-size: 100% 200%;
+}
 .force-call { block-size: 2.1em; color: var(--fg-muted); justify-self: center; }
 .force-info strong { font: 600 1rem/1.22 var(--ui); }
 .force-info span { display: inline-block; font-size: .79rem; color: var(--fg-muted); margin-inline-start: .3rem; }

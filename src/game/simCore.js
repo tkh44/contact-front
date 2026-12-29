@@ -6405,8 +6405,15 @@ function updateUnitCombat(state, unit) {
     unit.weaponYaw = aimYaw;
   }
   const braced = unit.variant === 'support' && unit.speed < 0.25;
-  const conserve = !unit.fireOrder && dist > 45 && lowAmmo(unit);
   const burst = def.fireteams ? rifleBurst(unit,liveSoldiers) : null;
+  // Pick a live soldier position as tracer origin for authentic squad-wide muzzle flashes!
+  const gunners = unit.variant === 'support' ? liveSoldiers.filter(s => s.role === 'mg') : [];
+  const shooters = gunners.length ? gunners : liveSoldiers;
+  const shooter = burst?.shooter ?? shooters[state.tick % shooters.length];
+  if (unit.burstStore) spendBurst(unit,shooter);
+  else unit.ammo--;
+  // Conserve immediately on the burst that crosses the low-ammo threshold.
+  const conserve = !unit.fireOrder && dist > 45 && lowAmmo(unit);
   if (burst) {
     unit.nextElement = burst.next;
     unit.sectionBursts = (unit.sectionBursts || 0)+1;
@@ -6421,12 +6428,6 @@ function updateUnitCombat(state, unit) {
   const rangeFalloff = Math.max(0.35, 1 - (dist / (def.rifleRange || 175)) * 0.55);
   const cqb = dist < 45 && def.cqbMultiplier ? def.cqbMultiplier : 1.0;
 
-  // Pick a live soldier position as tracer origin for authentic squad-wide muzzle flashes!
-  const gunners = unit.variant === 'support' ? liveSoldiers.filter(s => s.role === 'mg') : [];
-  const shooters = gunners.length ? gunners : liveSoldiers;
-  const shooter = burst?.shooter ?? shooters[state.tick % shooters.length];
-  if (unit.burstStore) spendBurst(unit,shooter);
-  else unit.ammo--;
   const sx = port?.x ?? shooter?.worldX ?? unit.x;
   const sz = port?.z ?? shooter?.worldZ ?? unit.z;
 

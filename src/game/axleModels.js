@@ -145,8 +145,8 @@ export function fuelTruck(number, cargoFaction=null) {
     // Deep cargo bed, strapped ammunition boxes and a recognition panel.
     // Keep the convoy cab, exhaust, chassis and articulated running gear.
     const stripe=cargoFaction==='orelia' ? gold : 0xc95a36;
-    box(stripe,1.14,.025,.27,0,3.092,2.58);
-    box(stripe,.27,.026,1.14,0,3.093,2.58);
+    for (const z of [2.17,2.72]) for (const side of [-1,1])
+      box(stripe,.79,.025,.176,side*.335,3.092,z,0,side*.42);
     for(const x of [-1.156,1.156]) {
       for(let i=0;i<4;i++) box(i%2 ? paint:trim,.09,.188,5.19,x,1.5+.21*i,-1.32);
       for(let i=0;i<5;i++) box(steel,.12,.93,.089,x,1.84,-3.85+1.25*i);
