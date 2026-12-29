@@ -10,7 +10,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-import { studioModel } from './studioCatalog.js';
+import { studioModel, INFANTRY_POSES, STUDIO_ASSETS } from './studioCatalog.js';
 import { modelSample } from './game/modelSamples.js';
 import { createSoldierRig, updateSoldierRig } from './game/soldierRig.js';
 import { fitSpecialistKit, fitVehicleStores } from './game/worldModels.js';
@@ -1985,6 +1985,9 @@ export class Studio3D {
     const prevMode = this.state.renderMode;
     const prevCanopy = this.state.canopyFade;
     Object.assign(this.state, patch);
+    const selected = STUDIO_ASSETS.find(card=>card.id===this.state.asset);
+    if (selected?.hasPoses && !(selected.poses || INFANTRY_POSES).some(option=>option.id===this.state.pose))
+      this.state.pose = 'standing';
 
     const onlyCanopyChanged =
       patch.canopyFade !== undefined &&
@@ -2271,7 +2274,10 @@ export class Studio3D {
     const group = new THREE.Group();
     card.roles.forEach((role,i) => {
       const rig = createSoldierRig(gltf,faction,role,card.variant);
-      const params = { stance: i===0 && card.roles.length>1 ? 'crouch_aim' : 'idle', speed:0, watchPhase:i*2.1 };
+      const pose = card.hasPoses ? this.state.pose : null;
+      const stance = ({standing:'idle', crouched:'crouch_aim', prone:'prone', walk:'walk', sprint:'sprint'})[pose]
+        || (i===0 && card.roles.length>1 ? 'crouch_aim' : 'idle');
+      const params = {stance, speed:pose==='walk' ? 1.25 : pose==='sprint' ? 3 : 0, watchPhase:i*.31};
       this._rigs.push({rig,params});
       if (card.roles.length>1) {
         rig.root.position.set(i===1 ? -1.14 : i===2 ? 1.14 : 0,0,i===0 ? .22 : -.12);
@@ -2356,6 +2362,21 @@ export class Studio3D {
       if (assetId==='forest') this._applyCanopyFade(this.state.canopyFade);
 
       const metrics = this._metrics = measureStudioModel(container);
+      // Sample one complete gait to keep a boot or weapon from leaving the
+      // frame at mid-stride. The triangle count describes one rendered frame.
+      const runner = this._rigs[0];
+      if (runner?.params.speed) {
+        const {rig,params} = runner;
+        const action = rig.actions.get(rig.currentClip);
+        const interval = action.getClip().duration / (12 * action.getEffectiveTimeScale());
+        for (let i=1; i<=12; i++) {
+          updateSoldierRig(rig,{...params,dt:interval});
+          const step = measureStudioModel(container);
+          metrics.bounds.union(step.bounds);
+          metrics.points.push(...step.points);
+        }
+        metrics.dimensions = metrics.bounds.getSize(new THREE.Vector3()).toArray();
+      }
       const center = metrics.bounds.getCenter(new THREE.Vector3());
       container.position.set(-center.x,-metrics.bounds.min.y,-center.z);
       this._bridgeDeckY = bridgeDeckY+container.position.y;

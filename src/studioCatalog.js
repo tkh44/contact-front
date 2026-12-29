@@ -8,6 +8,10 @@ export const INFANTRY_POSES = [
   { id:'atgm', label:'Launcher' }
 ];
 
+const FIELD_POSES = [
+  { id:'standing', label:'Ready' }, { id:'crouched', label:'Crouch' },
+  { id:'prone', label:'Prone' }, { id:'walk', label:'Walk' }, { id:'sprint', label:'Sprint' }
+];
 const cards = [];
 function add(id, name, category, description, options = {}) {
   cards.push({ id, name, category, description, ...options });
@@ -31,7 +35,10 @@ for (const [id,name,description,variant,roles] of [
   ['atgm','Missile gunner','A guided launcher set up on its tripod with the operator behind the sight.','atgm',['gunner']],
   ['assault','Assault specialist','The close-range equipment worn by the breach team.','breach',['breach']],
   ['command','Command detail','A leader, radio operator and drone operator with distinct equipment mounted to the field rig.','officer_drone',['officer','rto','drone_op']]
-]) add(id,name,'Infantry',description,{hasFaction:true,variant,roles});
+]) {
+  const hasPoses = roles.length===1 && variant!=='atgm';
+  add(id,name,'Infantry',description,{hasFaction:true,variant,roles,hasPoses,poses:hasPoses ? FIELD_POSES : undefined});
+}
 
 for (const [id,name,category,description] of [
   ['apartment','Panel apartment block','Buildings','Inspect two cutaway floors or compare the intact block with the original collapse study. See Collapsed masonry for the debris generated in battle.'],
@@ -103,7 +110,7 @@ export function studioModel(state) {
   const card = byId.get(state.asset);
   if (!card) throw new Error('Unknown studio model');
   let id = card.roles ? 'field' : card.vehicle || card.id;
-  if (card.hasPoses) id += '_' + state.pose;
+  if (card.hasPoses && !card.roles) id += '_' + state.pose;
   if (card.hasBuildingState) id += '_' + state.buildingState;
   if (card.hasFaction) id += '_' + state.faction;
   const source = getModel(id);
