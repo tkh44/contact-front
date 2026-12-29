@@ -671,21 +671,9 @@
 .brief-head .missions a:focus-visible { outline:2px solid var(--amber); outline-offset:-2px }
 .brief-head .missions a:active { background:color-mix(in oklch,var(--amber) 15%, transparent) }
 
-.brief-studio {
-  flex:none;
-  min-block-size:2.75rem;
-  display:inline-flex;
-  align-items:center;
-  font:600 .94rem/1 var(--ui);
-  color:var(--amber);
-  text-decoration:none;
-  white-space:nowrap;
-}
-.brief-studio:active { opacity:.7 }
 @container (inline-size < 36rem) {
   .brief-board { --gutter:clamp(.8rem,4cqi,1.45rem) }
   .brief-head { gap:.4rem; padding-block:.7rem }
-  .brief-studio { margin-inline-start:auto }
   .brief-head nav:not(.missions) { justify-content:space-between }
   .brief-head .missions { order:3; inline-size:100%; border-inline:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.2rem }
   .brief-head .missions a { padding-inline:.32rem; min-block-size:2.9rem; text-align:center; font-size:.92rem; background:var(--hair) }
@@ -775,3 +763,16 @@
 @keyframes brief-arrival {
   from { scale: 1.5; opacity: 0; }
 }
+
+.explore-return {
+  position:absolute; z-index:3; inset-block-start:calc(.8rem + env(safe-area-inset-top));
+  inset-inline-start:calc(.8rem + env(safe-area-inset-left));
+  display:inline-flex; align-items:center; gap:.65rem; min-block-size:44px;
+  padding-inline:1rem; border:1px solid #849177; background:#131812ed;
+  color:#f5f1dd; font:600 1rem/1.1 var(--ui); text-decoration:none;
+}
+.explore-return::before {
+  content:""; width:.5rem; height:.5rem;
+  border:solid #f1c458; border-width:0 0 2px 2px; rotate:45deg;
+}
+.explore-return:is(:hover,:focus-visible) { border-color:#f1c458 }

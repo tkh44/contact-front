@@ -6,8 +6,11 @@ import { INITIAL_BUILDINGS, INITIAL_FORESTS, INITIAL_PROPS } from './mapData.js'
 // The explorer owns a camera and a static world. No commander, battle clock,
 // checkpoint, preview patrol or tactical input controller is created.
 export function openExplorer(root, params) {
+  root.dataset.gameScreen='field';
+  const hosted=!!document.querySelector('base[href="/"]');
   root.innerHTML = `<div class="game-shell">
     <div class="game-canvas-host"><canvas id="game-battle-canvas" tabindex="0"></canvas></div>
+    <a class="explore-return" href="${hosted ? '/guide/#'+mapId : '?map='+mapId}">${hosted ? 'Missions' : 'Briefing'}</a>
     <nav class="explore-actions" aria-label="Map controls" hidden>
       <div class="explore-maps" hidden>
         ${Object.entries({orchard:'Orchard Vale',axle:'Broken Axle',siversk:'Siversk Crossing',laurelgate:'Laurel Gate'})

@@ -220,6 +220,8 @@ async function run(game) {
     assert.match(el('#order-summary').textContent,/Keep vehicles back/);
     key('Escape');
     click('#btn-hud-briefing');
+    assert.ok(el('#leave-check').hidden, 'Discard needs confirmation');
+    click('#leave-battle');
     click('#btn-main-menu');
     click('[data-side="orelia"]');
     frames();
@@ -246,6 +248,8 @@ async function run(game) {
     assert.equal(state().phase, 'deploy');
     startBattle(true);
     click('#btn-hud-briefing');
+    assert.ok(el('#leave-check').hidden, 'Discard needs confirmation');
+    click('#leave-battle');
     click('#btn-main-menu');
     deploy();
     assertNorthUp();
@@ -1066,6 +1070,8 @@ async function run(game) {
   frames();
   assert.ok(state().tick > backgroundTick);
   click('#btn-hud-briefing');
+  assert.ok(el('#leave-check').hidden, 'Discard needs confirmation');
+  click('#leave-battle');
   click('#btn-main-menu');
   console.log('PASS  Keyboard deployment, control groups, tab visibility and radio focus');
 
@@ -1120,6 +1126,8 @@ async function run(game) {
   frames();
   assert.ok(state().tick > savedTick);
   click('#btn-hud-briefing');
+  assert.ok(el('#leave-check').hidden, 'Discard needs confirmation');
+  click('#leave-battle');
   click('#btn-main-menu');
   console.log('PASS  Opening plan preview, undo, save and continue with pending orders and groups');
 

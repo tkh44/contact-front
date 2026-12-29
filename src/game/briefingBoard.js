@@ -118,30 +118,29 @@ export function boardMarkup(side, saveLabel, locations = null) {
     return `<small class="site-status" data-control="${control}">${site.contested ? 'Contested' : control}</small>`;
   };
   const hosted = typeof document !== 'undefined' && document.querySelector('base[href="/"]');
-  const exploreHref = `${hosted ? '/play/' : ''}?map=${mapId}&amp;explore=1`;
+  const playPath = hosted ? '/play/' : '';
+  const exploreHref = `${playPath}?map=${mapId}&amp;explore=1`;
   const brief = missionFor(side);
   const held = reviewing ? brief.tasks.filter(t => locations[t.vl].owner === side).length : 0;
   const points = brief.tasks.reduce((sum,t)=>sum + INITIAL_VLS[t.vl].points, 0);
   return `
     <section class="brief-board" data-map="${mapId}" data-faction="${side}" aria-label="Mission briefing">
       <header class="brief-head">
-        <img src="./src/game/wordmark.svg" width="112" height="45" alt="Contact Front">
-        ${!reviewing && hosted
-          ? '<a class="brief-studio" href="/studio/">Studio ↗</a>' : ''}
+        ${reviewing || !hosted ? '<img src="./src/game/wordmark.svg" width="112" height="45" alt="Contact Front">' : ''}
         ${reviewing ? '<div class="brief-operation">Mission brief</div>' : `<nav class="missions" aria-label="Choose mission">
-          <a href="?map=orchard" ${isOrchard ? 'aria-current="page"' : ''}>First Light <small>Intro</small></a>
-          <a href="?map=axle" ${isAxle ? 'aria-current="page"' : ''}>Broken Axle <small>Escort</small></a>
-          <a href="?map=siversk" ${!isOrchard && !isAxle && !isLaurelGate ? 'aria-current="page"' : ''}>The Last Span <small>Standard</small></a>
-          <a href="?map=laurelgate" ${isLaurelGate ? 'aria-current="page"' : ''}>Laurel Gate <small>Breakthrough</small></a>
+          <a href="${playPath}?map=orchard" ${isOrchard ? 'aria-current="page"' : ''}>First Light <small>Intro</small></a>
+          <a href="${playPath}?map=axle" ${isAxle ? 'aria-current="page"' : ''}>Broken Axle <small>Escort</small></a>
+          <a href="${playPath}?map=siversk" ${!isOrchard && !isAxle && !isLaurelGate ? 'aria-current="page"' : ''}>The Last Span <small>Standard</small></a>
+          <a href="${playPath}?map=laurelgate" ${isLaurelGate ? 'aria-current="page"' : ''}>Laurel Gate <small>Breakthrough</small></a>
         </nav>`}
         <nav aria-label="Game modes">
           ${reviewing ? '<button data-return>Back to menu</button>' : `
             <button id="open-campaign">Campaign</button>
-            <a class="mobile-explore" href="${exploreHref}">Explore ↗</a>
+            <a class="mobile-explore" href="${exploreHref}">Explore</a>
             ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
             ${multiplayerEnabled && !isAxle && !isOrchard && !isLaurelGate ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
             <button data-choice="replay">${icon('replay')}Replays</button>
-            <button data-jump-tab="overview">${icon('book')}Field manual</button>`}
+            ${hosted ? '' : `<button data-jump-tab="overview">${icon('book')}Field manual</button>`}`}
         </nav>
       </header>
       <div class="brief-map" aria-label="${mapName} reconnaissance map">
@@ -176,7 +175,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
           ${isLaurelGate ? '<div class="river-label">West Prong River</div>' : isOrchard || isAxle ? '' : '<div class="river-label">Siversk River</div>'}
         </div>
         <div class="recon-tip" aria-live="polite">${icon('intel')}<div><b>Field intelligence</b><p>${brief.intel}</p></div></div>
-        ${reviewing ? '' : `<a class="explore-link" href="${exploreHref}" title="Drag to pan · Scroll to zoom · Right-drag to rotate · Esc to return">Explore map <span aria-hidden="true">↗</span></a>
+        ${reviewing ? '' : `<a class="explore-link" href="${exploreHref}" title="Drag to pan · Scroll to zoom · Right-drag to rotate · Esc to return">Explore map</a>
           <button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isLaurelGate ? 'Gateway camera' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
       </div>
       <div class="brief-copy">
@@ -196,7 +195,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
         <div class="launch-orders">
           ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : `
             ${isAxle ? '' : '<label class="coach-option"><input type="checkbox" id="guided-battle"> Coach me through the opening</label>'}
-            <button class="launch" id="place-battle">Play ${icon('arrow')}</button>
+            <button class="launch" id="place-battle">${hosted ? 'Review deployment' : 'Play'} ${icon('arrow')}</button>
             <span class="launch-note">Review your ${isAxle ? 'escort' : 'force'} and positions before combat.</span>`}
         </div>
       </div>
