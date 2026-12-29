@@ -35,3 +35,12 @@
 .campaign-outcome [role=alert] { color:#ffad98 }
 .campaign-field #hud-vl-bar .mission-site { box-shadow:inset 0 2px var(--brass) }
 .campaign-field .mission-site b { color:var(--paper) }
+.campaign-outcome .pw-service { margin-block:.5rem; }
+.campaign-outcome summary { cursor:pointer; padding-block:.35rem; }
+.campaign-outcome .pw-roll { margin-inline-start:.8rem; }
+.campaign-outcome .pw-roll summary { color:var(--brass); }
+.campaign-outcome .pw-roll ul { list-style:none; padding:0; margin:0; }
+.campaign-outcome .pw-roll li { display:flex; justify-content:space-between; gap:.75rem; padding-block:.2rem; }
+.campaign-outcome .pw-roll span { text-align:end; }
+.pw-roll time { font:500 .84em/1.65 var(--mono); color:var(--brass); white-space:nowrap; }
+.pw-roll li b { margin-inline-end:auto; }
