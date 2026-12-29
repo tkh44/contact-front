@@ -1,10 +1,11 @@
-import { commandBenefits } from './commandSupport.js';
+import { commandBenefits, RALLY_RELIEF } from './commandSupport.js';
 // Each faction has four rows in the preview sheet baked from the game meshes.
 export const previewKeys = ['rifle','command','scout','breach','atgm','support','engineer','tank',
   'btr','ifv','cavalry','recon','mortar_light','mortar_medium','at_gun','field_gun'];
 
 import { unitInsignia } from './insignia.js';
-import { buildTaskForce, FORCE_BUDGET, RELAY_LINK_RANGE } from './simCore.js';
+import { strikeProfile } from './strikeProfile.js';
+import { buildTaskForce, FORCE_BUDGET, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, RALLY_COOLDOWN_SECONDS } from './simCore.js';
 
 const presets = [
   ['balanced','Balanced force','Infantry with armor'],
@@ -22,30 +23,50 @@ const sections = [
 ];
 
 const fieldNotes = {
+  infantry:`For ${RELAY_FIRE_SECONDS} s of suppression through one smoke screen, place Command or Recon within ${RELAY_LINK_RANGE} m of your rifles or machine guns. The spotter needs a clear view. Select the firing team, press F and click spotted infantry.`,
   guns:'Move a crew into position and let it set up. Guns fire at visible targets. Mortars wait for your fire order.',
   support:'These calls come from outside the map. Each purchase adds the listed number of calls. You still need a field unit to deploy.'
 };
 
 const labels={
-  rifle:['Rifle squad','Capture and hold ground'],
-  scout:['Scout patrol','Sniper + spotter · 300 m fire · 305 m sight'],
-  command:['Command team','Drone guides fire through smoke · Y to rally'],
-  support:['Machine gun team','Suppress infantry from a fixed position'],
-  atgm:['Anti-tank missiles','Ambush armor from cover'],
-  breach:['Breach team','Clear occupied buildings at close range'],
-  engineer:['Engineers','Auto-repair · 20.7 hull/s · responds within 24 m'],
-  tank:['Battle tank','Break through defenses and engage armor'],
-  ifv:['Tracked IFV','Tracked fire support'],
-  btr:['Wheeled carrier','30 mm fire support'],
-  cavalry:['Light cavalry','Fast scout transport'],
-  recon:['Recon vehicle',`295 m sight · Guides fire through smoke within ${RELAY_LINK_RANGE} m`],
-  mortar_light:['60 mm light mortar','Smoke or explosive rounds · 45–320 m'],
-  mortar_medium:['82 mm mortar','Heavy indirect fire · 65–420 m'],
-  at_gun:['100 mm anti-tank gun','Cover an approach out to 275 m'],
-  field_gun:['122 mm field gun','Destroy defended buildings out to 255 m'],
-  mortar_he:['Explosive barrage','Call in a bombardment on a fixed target'],
-  mortar_smoke:['Smoke screen','Conceal an advance or a withdrawal']
+  rifle:'Rifle squad', scout:'Scout patrol', command:'Command team', support:'Machine gun team',
+  atgm:'Anti-tank missiles', breach:'Breach team', engineer:'Engineers', tank:'Battle tank',
+  ifv:'Tracked IFV', btr:'Wheeled carrier', cavalry:'Light cavalry', recon:'Recon vehicle',
+  mortar_light:'60 mm light mortar', mortar_medium:'82 mm mortar', at_gun:'100 mm anti-tank gun',
+  field_gun:'122 mm field gun', mortar_he:'Explosive barrage', mortar_smoke:'Smoke screen'
 };
+
+// Prefer the live faction's catalog. Orelia and Severia have different
+// carrier capacities, rocket ranges, armor packages and off-map salvos.
+function benefit(u,key) {
+  if (u.category==='support') {
+    const salvo=strikeProfile(u.faction,u.supportKind);
+    const effect=u.supportKind==='smoke' ? 'Screen an advance' : 'Hit a fixed area';
+    return `${effect} · ${salvo.shellsCount} × ${salvo.caliberMm} mm per call · First impact in ${salvo.delaySec} s`;
+  }
+  if (u.crewWeapon==='mortar')
+    return `${u.minRange}–${u.mainRange} m · ${u.setupSeconds} s setup · ${u.maxAmmo} explosive rounds and ${u.maxCrewSmoke} smoke`;
+  if (u.crewWeapon==='gun') {
+    const role=key==='at_gun' ? 'Stop armor' : 'Break defended buildings';
+    return `${role} · ${u.mainRange} m direct fire · ${u.setupSeconds} s setup · ${u.maxAmmo} rounds`;
+  }
+  switch (key) {
+    case 'command': return commandBenefits(u.commandRadius)+
+      ` Y cuts suppression by up to ${RALLY_RELIEF} every ${RALLY_COOLDOWN_SECONDS} s. Drone guides fire.`;
+    case 'scout': return `Sniper + spotter · ${u.sniperRange} m fire · ${u.sightRange} m sight · Halt to aim`;
+    case 'rifle': return `Two fireteams · ${u.rockets} anti-tank rounds to ${u.lightAtRange} m · Smoke for crossings`;
+    case 'breach': return `${u.breachCharges} thermobaric rounds to ${u.breachRange} m · Fire at bunkers or troops in cover`;
+    case 'support': return `Halt to brace and fire faster · Suppress an area out to ${u.rifleRange} m`;
+    case 'atgm': return `Halt to launch · ${u.atgmAmmo} missiles at 32–${u.atgmRange} m · Keep the target in sight`;
+    case 'engineer': return `Idle within 24 m of stopped armor to fix tracks and repair hulls to 85%.`;
+    case 'tank': return `Engage armor to ${u.mainRange} m · ${u.eraBlocks} reactive armor blocks protect the front and sides`;
+    case 'ifv': return `${u.seats} seats · ${u.mobility==='amphibious'?'Amphibious':'Tracked'} · ${u.atgmAmmo} guided missiles to ${u.atgmRange} m`;
+    case 'btr': return `${u.seats} seats for a full rifle squad · 30 mm cannon · Fast on roads`;
+    case 'cavalry': return `${u.seats} seats for a scout patrol · ${u.sightRange} m sight · Heavy machine gun`;
+    case 'recon': return `${u.sightRange} m sight · Spot for rifles and machine guns within ${RELAY_LINK_RANGE} m to suppress through smoke`;
+    default: return u.role;
+  }
+}
 
 function portrait(u, key) {
   if (u.category==='support') {
@@ -59,13 +80,12 @@ function portrait(u, key) {
 }
 
 function row({u,key,qty},remaining,summary) {
-  const [label,role]=labels[key];
+  const label=labels[key];
   const calls=u.category==='support';
   const spec=calls ? '+'+u.charges+' calls' : u.isVehicle ? u.shortName : u.squadSize+' troops';
-  const description=u.seats ? u.seats+' seats · '+(u.mobility==='amphibious' ? 'Amphibious crossing' : role)
-    : u.isOfficer ? commandBenefits(u.commandRadius)+' '+role
-    : key==='rifle' ? 'Two fireteams · '+u.rockets+' anti-tank rounds' : role;
-  const title=(u.name+' · '+summary(u)).replaceAll('"','&quot;');
+  const description=benefit(u,key);
+  const extra=key==='engineer' ? ' · '+u.role+' · Track repairs need no spare parts. Escort adds smoke cover.' : '';
+  const title=(u.name+' · '+summary(u)+extra).replaceAll('"','&quot;');
   const deficit=u.cost-remaining;
   return `
     <div class="force-line ${qty?'assigned':''}" data-unit="${u.id}" title="${title}">
@@ -103,9 +123,9 @@ export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo
   const roster=groups.filter(g=>g.qty).map(g=>`
     <div class="force-group"><h4>${g.name}</h4>
       ${g.items.filter(item=>item.qty).map(({key,u,qty})=>`
-        <button type="button" data-show-unit="${u.id}" data-section="${g.id}" title="Edit ${labels[key][0]}">
+        <button type="button" data-show-unit="${u.id}" data-section="${g.id}" title="Edit ${labels[key]}">
           ${unitInsignia(u.category==='support'?{variant:'mortar_medium'}:u)}
-          <span>${labels[key][0]}</span><b>${u.category==='support'?qty*u.charges+' calls':'×'+qty}</b>
+          <span>${labels[key]}</span><b>${u.category==='support'?qty*u.charges+' calls':'×'+qty}</b>
         </button>`).join('')}
     </div>`).join('');
   const ready=size>0;
