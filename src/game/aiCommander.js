@@ -5,7 +5,7 @@ import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
 import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate, mapId } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
-import { gateCounterattack } from './campaignBattle.js';
+import { campaignSites, gateCounterattack } from './campaignBattle.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
 // Only stepGameState applies orders and updates faction memory.
@@ -218,6 +218,10 @@ function breakContact(ctx) {
 
 function assess(ctx) {
   const {state, enemies, allies, troops, t, faction, home} = ctx;
+  // Both sides know the route. A truck receipt alone cannot tell the
+  // commander where to send help. Require an actual contest or sighting.
+  const route = state.campaign?.chapter===2 && faction==='severia'
+    ? campaignSites(2,state.campaign.fuel) : [];
   const front = {};
   for (const sector of sectors) {
     front[sector] = {sector, enemy:0, friendly:0, urgency:0, losses:t.recentCasualties[sector] || 0,
@@ -235,7 +239,9 @@ function assess(ctx) {
       const lost = v.owner !== faction && state.controlHistory?.some(h => h.id === v.id && h.before === faction);
       const priority = v.id === 'vl1' || v.z * home > 40;
       const danger = v.contested || (v.attacked && v.owner === faction);
-      const urgency = danger ? (v.owner === faction ? 8 : 5) : lost ? 4 :
+      const crossingThreat = route.includes(v.id) &&
+        (danger || enemies.some(e => distance(e,v)<v.radius+40));
+      const urgency = crossingThreat ? 9 : danger ? (v.owner === faction ? 8 : 5) : lost ? 4 :
         v.owner && v.owner !== faction && priority ? 3 : 0;
       if (!f.goal || urgency > f.urgency) { f.goal = v; f.urgency = urgency; }
       if (v.owner && v.owner !== faction && v.direction !== home && f.enemy >= 4 &&
@@ -358,6 +364,7 @@ function shiftFront(ctx, ranked) {
     if (shift(ctx,'center',open.sector,'stalled_push',goal,troops)) return true;
   }
   if (!isOrchard && front.west.goal.owner === faction && !front.west.enemy &&
+      !(state.campaign?.chapter===2 && state.campaign.fuel===1) &&
       (center.delta >= 2.5 || center.flags.some(v => v.contested || v.attacked))) {
     if (shift(ctx,'west','center','main_effort',center.goal,troops)) return true;
   }
@@ -1509,8 +1516,12 @@ function planCommands(state, faction, opts = null) {
       a.modelKey === 'infantry' && !a.variant);
   const eastWing = myUnits.filter(u => u.variant === 'recon' || u === reserveTank);
   const eastTarget = state.vls[isSouth ? 4 : 3];
+  // On the foot route, keep one infantry picket near the trestle.
+  // Vehicles and any additional patrol are free to head for Birch Lane.
+  const footRoute = !isSouth && state.campaign?.chapter===2 && state.campaign.fuel===1;
   const flank = myUnits.filter(u => u.variant === 'scout' || u.mobility === 'amphibious' ||
     (u === wing && (!hasScout || (isSouth && reinforceFord && myUnits.length >= 6))));
+  const picket = footRoute && flank.find(u=>!u.isVehicle && !busyIds.has(u.id));
   const main = myUnits.filter(u => !u.isOfficer && u.modelKey !== 'atgm' && !flank.includes(u));
   const supportOnly = myUnits.every(u => u.isOfficer || u.modelKey === 'atgm');
 
@@ -1619,6 +1630,10 @@ function planCommands(state, faction, opts = null) {
         continue;
       }
       if (trestle.owner === faction && u.x < -200) {
+        if (u===picket) {
+          if (!controlsObjective(state,trestle,u)) defend(state,trestle,u,cmds);
+          continue;
+        }
         // Hold the shallow crossing under pressure until relieved. A lone
         // scout cannot both secure it and advance into the next sector.
         if (trestle.contested || (controlsObjective(state,trestle,u) &&
