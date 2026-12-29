@@ -31,6 +31,7 @@ export { isInsideBuilding };
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 export { buildingCondition, buildingDamageStage, buildingProtection };
 import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
+import { perimeter, bookings } from './garrisonOverflow.js';
 import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
@@ -3236,11 +3237,17 @@ function processCommands(state, commands, onlyUnitId = null) {
           : Math.atan2(baseX - avgX, baseZ - avgZ);
       const rightX = Math.cos(moveHeading);
       const rightZ = -Math.sin(moveHeading);
+      const spreadGroup=state.battlefieldVersion>=4 && state.phase==='battle' &&
+        (orderType==='GARRISON' || clickedBuilding && (orderType==='MOVE' || orderType==='ASSAULT')) &&
+        selected.filter(canEnter).length>1;
+      let perimeterFor;
       const file = state.battlefieldVersion && state.phase==='battle' && !focus && !clickedBuilding &&
         ['MOVE','ATTACK_MOVE','FAST_MOVE'].includes(orderType) && vehicleFile(state,selected,baseX,baseZ,cmdObj.queue);
 
       for (let i = 0; i < selected.length; i++) {
         const u = selected[i];
+        // Hovering a later team needs earlier reservations, never later ones.
+        if (spreadGroup && onlyUnitId && selected[i-1]?.id===onlyUnitId) break;
         if (onlyUnitId && u.id !== onlyUnitId && orderType !== 'GARRISON' && !clickedBuilding) continue;
 
         if (orderType === 'STOP') {
@@ -3269,6 +3276,9 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
 
         const queued = appendingRoute(u,cmdObj.queue);
+        const start = queued ? u.waypoints.at(-1) : u.garrisonBuildingId
+          ? { x: u.x, z: u.z, buildingId: u.garrisonBuildingId } : u;
+        let redirected;
         if (closeContact) {
           if (!hasContact(u.faction,targetUnit) || targetUnit.isVehicle || targetUnit.garrisonBuildingId) {
             rejectOrder(state,u,'NO_CONTACT');
@@ -3361,17 +3371,31 @@ function processCommands(state, commands, onlyUnitId = null) {
           }
           // Reserve both places as orders are accepted. STOP, death and a
           // change of orders free a place without a separate reservation list.
-          const occupants = state.units.filter(other => other !== u && other.alive && other.faction === u.faction &&
-            (other.garrisonBuildingId === bTarget.id || other.waypoints.some(w => w.buildingId === bTarget.id)));
-          if (occupants.length >= GARRISON_CAPACITY) {
-            rejectOrder(state, u, 'GARRISON_FULL', null, bTarget.id);
-            continue;
+          if (bookings(state,u,bTarget.id) >= GARRISON_CAPACITY) {
+            if (spreadGroup) {
+              perimeterFor ??= perimeter(state,bTarget,u.faction,infantryCoverAt,canTraverseRiver);
+              redirected=perimeterFor(u,start,site=>{
+                const yaw=cmdObj.facingYaw ?? Math.atan2(bTarget.x-site.x,bTarget.z-site.z);
+                return buildTacticalWaypoints(state,u,site.x,site.z,site.buildingId ? 'GARRISON' : 'SEEK_COVER',
+                  yaw,site.buildingId,start);
+              });
+            }
+            if (!redirected) {
+              rejectOrder(state,u,spreadGroup?'NO_ROUTE':'GARRISON_FULL',null,bTarget.id);
+              continue;
+            }
+            const end=redirected.at(-1);
+            bldgId=end.buildingId;
+            effectiveOrder=end.orderType;
+            state.events.push({type:'GARRISON_REDIRECT',faction:u.faction,unitId:u.id,buildingId:bTarget.id,
+              assignedBuildingId:bldgId,x:end.x,z:end.z});
+          } else {
+            // The final waypoint controls entry. Preserve MOVE so the team
+            // can bound on the approach without bounding on earlier legs.
+            bldgId = bTarget.id;
+            destX = bTarget.x;
+            destZ = bTarget.z;
           }
-          // The final waypoint controls entry. Preserve MOVE so the team
-          // can bound on the approach without bounding on earlier legs.
-          bldgId = bTarget.id;
-          destX = bTarget.x;
-          destZ = bTarget.z;
         } else if (seeking) {
           const site = sites.get(u.id);
           if (!site) {
@@ -3439,15 +3463,13 @@ function processCommands(state, commands, onlyUnitId = null) {
           rejectOrder(state, u, 'NO_ROUTE');
           continue;
         }
-        if (onlyUnitId && u.id !== onlyUnitId) {
+        if (onlyUnitId && u.id !== onlyUnitId && !spreadGroup) {
           if (bldgId) u.waypoints = [{ x: destX, z: destZ, orderType: effectiveOrder, facingYaw: null, buildingId: bldgId }];
           continue;
         }
-        const start = queued ? u.waypoints.at(-1) : u.garrisonBuildingId
-          ? { x: u.x, z: u.z, buildingId: u.garrisonBuildingId } : u;
         const facing = bldgId && !Number.isFinite(cmdObj.facingYaw)
           ? defaultWindowYaw(state,garrisonSite(state,bldgId),u) : cmdObj.facingYaw;
-        const newWps = buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, facing, bldgId, start);
+        const newWps = redirected || buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, facing, bldgId, start);
         if (!newWps.length) {
           rejectOrder(state, u, 'NO_ROUTE', enemy?.id, bldgId);
           continue;
@@ -7107,7 +7129,7 @@ export function computeStateHash(state) {
   mixInt(state.tick);
   if (state.battlefieldVersion>=3) for (const s of state.pendingStrikes) if (s.flight) {
     mixInt(s.flight==='strafe'?701:702);
-    mixInt(s.axis); mixInt(s.impactTick); mixInt(s.shellsLeft);
+    mixInt(state.battlefieldVersion>=4 ? Math.round(s.axis*45) : s.axis); mixInt(s.impactTick); mixInt(s.shellsLeft);
     mixInt(Math.round(s.x*100)); mixInt(Math.round(s.z*100));
     mixInt(s.faction==='orelia'?1:2);
   }
