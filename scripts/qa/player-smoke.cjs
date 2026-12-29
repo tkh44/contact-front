@@ -3,7 +3,8 @@
 const assert=require('node:assert/strict');
 const {session,settings}=require('./player.cjs');
 const base=process.argv[2];
-const maps=['orchard','axle','siversk','laurelgate','orchard'];
+// Both Axle widths matter. The convoy overlay once stole Start Battle at 720p.
+const maps=['orchard','axle','siversk','laurelgate','axle'];
 const sessions=[];
 
 async function phase(task) {
@@ -24,7 +25,16 @@ async function smoke(){
       const {run,errors}=sessions[i];
       const dest=i%2?'1110 510':'740 340';
       for(const line of ['click #btn-start-battle-now','wait 800','click #btn-hud-pause',
-        'expect paused','squad 1','wait 500','right '+dest,'expect 1 planned','shot',
+        'expect paused','squad 1','wait 500']) await run(line);
+      if(map==='orchard') {
+        for(const label of ['Mortar HE','Mortar smoke']) {
+          await run('click '+label);
+          await run('expect click ground');
+          await run('key Escape');
+          await run('expect command team');
+        }
+      }
+      for(const line of ['right '+dest,'expect 1 planned','shot',
         'key Space','wait 400']) await run(line);
       const {text}=await run('look');
       const image=await run('shot');
