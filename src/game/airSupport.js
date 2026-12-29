@@ -4,10 +4,11 @@ import { isLaurelGate } from './scenario.js';
 
 export const GUN_PASS = {count:13, stepTicks:3, radius:6, scatter:1.6, length:48};
 
-// The order records an eighth-turn, independent of camera orientation.
+// The order records heading in eighth-turns, independent of camera orientation.
 // Keep the entire line on the map rather than piling rounds onto an edge.
 export function airPlan(side,x,z,strafe=false,turn=0) {
-  const axis=Number.isInteger(turn) ? turn & 7 : 0;
+  // Preserve integer R steps, quantize drawn headings to a single degree.
+  const axis=Number.isFinite(turn) ? (Math.round((turn%8)*45)+360)%360/45 : 0;
   const a=(isLaurelGate?0:-Math.PI/2)+(side==='orelia'?0:Math.PI)+axis*Math.PI/4+(strafe?0:.54);
   const dx=Math.cos(a),dz=Math.sin(a);
   const point=clampToMap(x,z,strafe ? GUN_PASS.length/2+8 : 8);
