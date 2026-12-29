@@ -2,11 +2,12 @@ import { flagAt, markObjective } from './objectiveOrders.js';
 import { canEnter } from './garrison.js';
 import { isLaurelGate, mapId } from './scenario.js';
 import {
-  PONTOON_BOUNDS, BRIDGE_BOUNDS, CROSSINGS, getCrossingAt,
+  getTerrainTypeAt, getSpeedMultiplierAt, PONTOON_BOUNDS, BRIDGE_BOUNDS, CROSSINGS, getCrossingAt,
   isOnBridge, isOnFord, isWaterAt, isOnFootbridge, normalizeMobilityType
 } from './mapData.js';
 import { canAssaultVehicle } from './armor.js';
 import { projectRoutes, getUnitDefinition } from './simCore.js';
+import { componentInfo } from './vehicleDamage.js';
 import { orderProblems } from './commandPlan.js';
 
 // Normalize pointer input before recording the order. Existing replay and AI
@@ -99,6 +100,69 @@ function selectPreviewUnit(units) {
   return best;
 }
 
+const terrainLabels = {
+  field:'Field', forest:'Woods', bridge:'Bridge', ford:'Ford', footbridge:'Footbridge',
+  asphalt:'Road', trail:'Trail', cobblestone:'Paving', urban:'Town', mud_road:'Dirt road', cliff:'Cliff'
+};
+
+// Sample the routed polyline, including queued legs with different orders.
+// Estimate fatigue and vehicle acceleration. Traffic, turning and contact
+// can add delays in the field. No second path search or simulation ticks.
+export function routeEstimate(unit,path,mode) {
+  const def=getUnitDefinition(unit.typeId);
+  let condition=componentInfo(unit)?.speed ?? 1;
+  let stamina=unit.isVehicle ? 100 : unit.stamina ?? 100;
+  if (!unit.isVehicle) {
+    if (unit.permanentlyFatigued || unit.staminaState==='Fatigued') stamina=0;
+    else if (unit.staminaState==='Winded') stamina=Math.min(stamina,64);
+    const wounded=unit.soldiers.filter(s=>s.alive && s.injured).length;
+    condition*=Math.max(.62,1-wounded/Math.max(1,unit.aliveCount)*.35);
+  }
+  if (unit.moraleState==='Cowering') condition*=.65;
+  let distance=0, time=0, prev=unit;
+  for (const leg of path) {
+    const dx=leg.x-prev.x, dz=leg.z-prev.z;
+    const length=Math.hypot(dx,dz);
+    const order=leg.orderType || mode;
+    const sprint=['FAST_MOVE','ASSAULT'].includes(order) || unit.moraleState==='Berserk';
+    const speed=order==='SNEAK' ? def.moveSpeed*.32 :
+      order==='REVERSE' && unit.isVehicle ? def.reverseSpeed || 4.2 :
+      sprint ? def.sprintSpeed : def.moveSpeed;
+    const n=Math.ceil(length/7);
+    for (let i=0;i<n;i++) {
+      const f=(i+.5)/n, x=prev.x+f*dx, z=prev.z+f*dz;
+      const scale=getSpeedMultiplierAt(x,z,unit);
+      const pace=speed*condition*(scale>0 ? scale : .45);
+      const duration=length/(n*pace*(stamina<28 ? .72 : stamina<65 ? .88 : 1));
+      time+=duration;
+      if (!unit.isVehicle) {
+        const mud=sprint && ['mud_road','ford','forest'].includes(getTerrainTypeAt(x,z));
+        stamina-=duration*(sprint ? 4.2*(mud ? 1.35 : 1) : .8);
+      }
+    }
+    distance+=length;
+    prev=leg;
+  }
+  if (unit.isVehicle && time>0) {
+    const rate=unit.modelKey==='tank' ? 2.6 : 3.7;
+    const cruise=distance/time;
+    const ramp=Math.max(0,cruise-(unit.speed || 0));
+    time+=Math.min(time,ramp*ramp/(2*rate*cruise)+cruise/(2*5.6));
+  }
+  const terrain=terrainLabels[getTerrainTypeAt(prev.x,prev.z)] || 'Ground';
+  const seconds=Math.ceil(time);
+  const eta=seconds<60 ? seconds+'s' : Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  return {distance,seconds,terrain,detail:terrain+' · ~'+eta};
+}
+
+function moveProblem(u) {
+  if (u.immobilized) return 'Immobilized · Send engineers';
+  if (u.moraleState==='Routed' || u.moraleState==='Panicked') return 'Retreating · Wait for recovery';
+  if (u.carrierId) return 'Mounted · Dismount first';
+  if (u.moraleState==='Pinned') return 'Pinned · R to fall back';
+  return '';
+}
+
 const cache=new WeakMap();
 const HOVER_QUANT_M = 1.5;
 const HOVER_RING_SIZE = 16;
@@ -134,21 +198,21 @@ export function movementPreview(state, group, mode, aim, pending=[], queue=false
     x:aim.x,z:aim.z,queue,facingYaw});
   const rejected=new Map();
   const paths=projectRoutes(state,pending,rejected,cmd,{onlyUnitId:unit.id});
-  const path=rejected.has(unit.id)?[]:paths.get(unit.id)||[];
+  const stop=moveProblem(unit);
+  // The simulation ignores orders for passengers and retreating teams.
+  // Their old path must never be presented as the new order.
+  const pinned=unit.moraleState==='Pinned' && !unit.immobilized && !unit.carrierId;
+  const path=rejected.has(unit.id) || (stop && !pinned) ? [] : paths.get(unit.id)||[];
   const destination=path.at(-1);
-  const warning=crossingNotice(units,aim,cmd);
-  let distance=0, prev=unit;
-  for (const leg of path) {
-    distance+=Math.hypot(leg.x-prev.x,leg.z-prev.z);
-    prev=leg;
-  }
+  const warning=stop || crossingNotice(units,aim,cmd);
+  const route=destination && !stop ? routeEstimate(unit,path,mode) : null;
   const action={MOVE:'Move',ATTACK_MOVE:'Advance',FAST_MOVE:'Fast move',SNEAK:'Sneak',ASSAULT:'Assault'}[mode];
-  const seconds=mode==='SNEAK' ? Math.ceil(distance/(getUnitDefinition(unit.typeId).moveSpeed*.32)) : 0;
-  const time=!seconds ? '' : seconds<60 ? ' · ~'+seconds+'s' : ' · ~'+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-  const label=destination ? (warning || action.toUpperCase())+' · '+Math.round(distance)+' m'+time :
-    warning || orderProblems[rejected.get(unit.id)] || 'No route';
+  const who=units.length>1 ? unit.id.split('_').at(-1).padStart(2,'0')+' ' : '';
+  const text=route ? (warning || action.toUpperCase())+' · '+Math.round(route.distance)+' m · '+route.detail :
+    warning || orderProblems[rejected.get(unit.id)] || 'No route · Try nearer ground';
   const drag = waterDragReadout(units, aim, cmd, destination, warning);
-  const result={path,destination,warning,dragLabel:drag?.label || '',snapKind:drag?.snapKind || null,label,distance,cmd,unit};
+  const result={path,destination,warning,dragLabel:stop || drag?.label || '',snapKind:drag?.snapKind || null,
+    label:who+text,distance:route?.distance ?? 0,detail:route ? who+route.detail : '',seconds:route?.seconds ?? null,cmd,unit};
   if (entries.length>=HOVER_RING_SIZE) entries.shift();
   entries.push({x:aim.x,z:aim.z,qx,qz,water,crossing,flag,result});
   return result;

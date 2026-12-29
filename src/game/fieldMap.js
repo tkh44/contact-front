@@ -8,6 +8,7 @@ import {
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
 import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, RELAY_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
+import { fireProblem, fireDelay } from './fireFeedback.js';
 import { unitLabel } from './unitPlates.js';
 import { mortarSupport } from './fireSupport.js';
 import { isOrchard, isAxle, mapId } from './scenario.js';
@@ -739,10 +740,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     stroke([],1.8);
     if (lane !== lead && (aim || marked.size > 3)) continue;
     const focused = Boolean(point.id) && !solution.relay;
-    const problem = reason && ({
-      WOODS:'WOODS BLOCK FIRE', RIDGE:'RIDGE BLOCKS FIRE', MIN_RANGE:'TOO CLOSE',
-      BLOCKED:'LINE BLOCKED', NO_CONTACT:'CONTACT LOST', NO_WEAPON:'NO WEAPON'
-    }[reason] || reason.replaceAll('_',' '));
+    const problem = fireProblem(state,u,point,solution,blocked);
     const salvo = ordnance && (!focused || u.crewWeapon === 'mortar');
     const rounds = !aim && !planned ? u.fireOrder.roundsLeft : Math.min(u.ammo,2);
     let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : u.coaxAmmo && !u.ammo ? 'COAX MG' : focused ? 'FOCUS FIRE' : 'AREA FIRE';
@@ -775,6 +773,8 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     } else if (planned) label = 'PLANNED  ·  ' + (problem || label);
     else if (problem) label = problem;
     else if (!focused && !ordnance && !solution.breachShot) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
+    const delay = !problem && !solution.relay && lanes.length===1 && fireDelay(u);
+    if (delay) label += '  ·  ' + delay;
     if (bunker && !smoke && !problem && !solution.relay) label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
     if (risk) label += '  ·  FRIENDLIES';
     tag(end,label,color,Boolean(risk),gap > 112 ? 19 : gap);

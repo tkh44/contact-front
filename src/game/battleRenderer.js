@@ -36,7 +36,7 @@ import { impactBowl } from './impactBowl.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
-import { terrainObstruction } from './terrainSight.js';
+import { fireProblem, fireDelay } from './fireFeedback.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
 import { vehicleAssaultPreview, combatContacts, drawEngagements, drawFieldMap, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
@@ -65,7 +65,7 @@ import { addSettlement } from './settlement.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
 import { contactAssaultPreview } from './operationsMap.js';
-import { occupiedSeats, isInsideBuilding, engagementRange, getUnitDefinition, hasClearShot, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
+import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
@@ -7403,15 +7403,18 @@ export class BattleRenderer {
           else tag(this.worldToScreen(hover.x,getSurfaceY(hover.x,hover.z)+.4,hover.z),move.label,'#ff977c',true);
         }
       } else {
-        const range = engagementRange(unit,point,distance);
-        const clear = hasClearShot(state,unit,point);
-        const usable = clear && range > 0 && distance <= range;
-        const reason = !range ? 'NO WEAPON' : distance > range ? 'OUT OF RANGE' :
-          !clear ? terrainObstruction(state,unit,point) || 'BLOCKED' : enemy ? 'IN RANGE' : 'CLEAR LINE';
+        // Mortars arc over walls. Rockets and guided missiles have their
+        // own constraints. Use the same solution as an explicit fire order.
+        const solution=fireSolution(state,unit,point,this.targetingMode ? 'TRACK' : 'FIRE');
+        const {range}=solution;
+        const hit=solution.reason==='BLOCKED' && shotBlockPoint(state,unit,solution.target);
+        const problem=fireProblem(state,unit,point,solution,hit);
+        const usable=!problem;
+        const reason=problem || fireDelay(unit) || 'IN RANGE';
         const detail = range ? meters + ' / ' + range + ' m' : meters;
         // Hovering a contact offers the actual F action. Once ordered, the
         // fixed suppression ring already labels this lane on both maps.
-        const relay = !this.targetingMode && enemy && !clear && fireSolution(state,unit,point).relay;
+        const relay = usable && solution.relay;
         if (relay) {
           if (!unit.fireOrder?.relay && !planned.some(c=>c.orderType==='FIRE' && c.targetUnitId===point.id))
             drawPath(selected[0],[point],'#a1edbc',false,'F · '+relay.toUpperCase()+' · SUPPRESS ONLY · '+RELAY_FIRE_SECONDS+' s');
@@ -7639,7 +7642,7 @@ export class BattleRenderer {
         const medCount = (rd.coverSpots || []).filter((s) => (s.coverQuality || s.quality) === 'medium').length;
         const deg = Math.round(((THREE.MathUtils.radToDeg(rd.facingYaw) % 360) + 360) % 360);
         const baseWarn = rd.dragLabel || rd.warning?.toUpperCase();
-        const txt = baseWarn
+        const facing = baseWarn
           ? (rd.dragged && !rd.blocked ? `${baseWarn} · HDG ${deg}°` : baseWarn)
           : rd.buildingId
             ? (isPostId(rd.buildingId) ? 'WATCH PERIMETER · ' : 'WATCH WINDOWS · ') + deg + '°'
@@ -7648,6 +7651,7 @@ export class BattleRenderer {
               : medCount > 0
                 ? `COVER: MEDIUM (${medCount}) · HDG ${deg}°`
                 : `OPEN GROUND · HDG ${deg}°`;
+        const txt = rd.travel && !baseWarn ? facing+' · '+rd.travel : facing;
         ctx.font = roomy ? '700 13px ui-monospace, monospace' : '700 12px ui-monospace, monospace';
         const tw = Math.ceil(ctx.measureText(txt).width) + 16;
         const box = placePlate(scr,tw,tagHeight,12,screen,blocked,centers);
@@ -7830,14 +7834,15 @@ export class BattleRenderer {
           shiftKey: e.shiftKey
         };
         const rd=this._rightDrag;
-        if (!rd.deploy && !anchor && (MapData.isWaterAt(hit.x,hit.z) || MapData.isOnFord(hit.x,hit.z) || MapData.isOnFootbridge(hit.x,hit.z))) {
+        if (this._latestState?.phase==='battle' && !anchor) {
           const group=this._latestState.units.filter(u=>this.selectedUnitIds.has(u.id) && u.faction===this.playerFaction && u.alive);
           // Drag is precise even at the centre of a flag. Keep the original
           // mouse anchor for yaw and place the facing cone at the legal stop.
           const move=movementPreview(this._latestState,group,'MOVE',hit,this.plannedOrders,e.shiftKey,defaultYaw);
-          if (move?.warning) {
+          if (move && !move.warning && move.destination) rd.travel=move.detail;
+          if (move?.warning || (move && !move.destination)) {
             rd.destination=move.destination;
-            rd.warning=move.warning;
+            rd.warning=move.warning || move.label;
             rd.dragLabel=move.dragLabel;
             rd.snapKind=move.snapKind;
             rd.blocked=!move.destination;
