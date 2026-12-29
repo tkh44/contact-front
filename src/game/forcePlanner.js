@@ -23,7 +23,7 @@ const presets = [
 
 const sections = [
   ['infantry','Infantry',['rifle','scout','command','support','atgm','breach','engineer']],
-  ['vehicles','Vehicles',['tank','ifv','btr','cavalry','recon']],
+  ['vehicles','Vehicles',['tank','ifv','btr','cavalry','recon','supply']],
   ['guns','Crew weapons',['mortar_light','mortar_medium','at_gun','field_gun']],
   ['support','Fire support',['mortar_he','mortar_smoke']]
 ];
@@ -37,7 +37,7 @@ const fieldNotes = {
 const labels={
   rifle:'Rifle squad', scout:'Scout patrol', command:'Command team', support:'Machine gun team',
   atgm:'Anti-tank missiles', breach:'Breach team', engineer:'Engineers', tank:'Battle tank',
-  ifv:'Tracked IFV', btr:'Wheeled carrier', cavalry:'Light cavalry', recon:'Recon vehicle',
+  ifv:'Tracked IFV', btr:'Wheeled carrier', cavalry:'Light cavalry', recon:'Recon vehicle', supply:'Ammo truck',
   mortar_light:'60 mm light mortar', mortar_medium:'82 mm mortar', at_gun:'100 mm anti-tank gun',
   field_gun:'122 mm field gun', mortar_he:'Explosive barrage', mortar_smoke:'Smoke screen'
 };
@@ -75,6 +75,7 @@ function benefit(u,key) {
 }
 
 function portrait(u, key) {
+  if (key==='supply') return unitInsignia(u);
   if (u.category==='support') {
     const path = u.supportKind==='he'
       ? 'M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12ZM12 1V8M12 16V23M1 12H8M16 12H23'
@@ -115,7 +116,7 @@ export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo
   const groups=sections.map(([id,name,keys])=>{
     const items=keys.flatMap(key=>{
       const u=catalog.find(entry=>entry.id.slice(4)===key);
-      return u ? [{key,u,qty:counts.get(u.id)||0}] : [];
+      return u && (solo || key!=='supply') ? [{key,u,qty:counts.get(u.id)||0}] : [];
     });
     return {id,name,items,points:items.reduce((n,{u,qty})=>n+u.cost*qty,0),qty:items.reduce((n,item)=>n+item.qty,0)};
   });
@@ -135,9 +136,9 @@ export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo
           <span>${labels[key]}</span><b>${u.category==='support'?qty*u.charges+' calls':'×'+qty}</b>
         </button>`).join('')}
     </div>`).join('');
-  const ready=size>0 && remaining>=0;
+  const ready=size>(counts.get((faction==='orelia'?'otf_':'sga_')+'supply')||0) && remaining>=0;
   const tip=remaining<0 ? 'Remove units to stay within budget.' :
-    !ready ? 'Add at least one field unit. Fire support cannot deploy alone.' :
+    !ready ? 'Add at least one field unit. Trucks and fire support need a combat unit.' :
     catalog.every(u=>u.cost>remaining) ? 'Remove a unit with − to free up points.' :
     'Use + and − to adjust your force.';
   const budget=`

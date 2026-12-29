@@ -84,10 +84,10 @@ function workshop() {
 }
 
 // Front is local +Z, as on the imported armored vehicles.
-export function fuelTruck(number) {
+export function fuelTruck(number, cargoFaction=null) {
   const {box, drum, part, bake} = workshop();
   const truck = new THREE.Group(), wheels=[];
-  const paint=0x596148, trim=0x414a37, rim=0x747961, enamel=0x929578;
+  const paint=cargoFaction==='severia' ? 0x615e55 : 0x596148, trim=0x414a37, rim=0x747961, enamel=0x929578;
   const steel=0x48463e, black=0x272826, rubber=0x202120, glass=0x27404a;
   const gold=0xf7b632, reflective=0xffeac2;
   // Main rails, differential and leaf springs.
@@ -141,35 +141,70 @@ export function fuelTruck(number) {
   box(steel,2.49,.22,.16,0,.8,-3.95);
   drum(black,.087,2.07,1.02,2.21,1.382);
   drum(steel,.11,1.04,1.02,2.02,1.382);
-  // Sight-visible company ID even at the near-vertical camera angle.
-  for(let k=0;k<number;k++) box(reflective,.16,.024,1.14,(k-(number-1)*.5)*.36,3.093,2.5);
-  // Rolled elliptical tank with dished caps, retaining hoops and high-vis paint.
-  const profile = [[.002,-2.6],[.61,-2.55],[.93,-2.46],[1.04,-2.32],
-    [1.04,2.16],[.93,2.3],[.61,2.39],[.002,2.43]];
-  const shell = new THREE.LatheGeometry(profile.map(([x,y])=>new THREE.Vector2(x,y)),32);
-  shell.scale(1,1,.84);
-  part(shell,enamel,0,2.19,-1.39,pi/2);
-  for(const z of [-3.42,-2.95,-1.35,.24,.63]) {
-    const hoop = new THREE.CylinderGeometry(1.063,1.063,(z===-2.95 || z===.24) ? .24 : .088,32,1,true);
-    hoop.scale(1,1,.84);
-    part(hoop,z===-2.95||z===.24 ? gold:trim,0,2.19,z,pi/2);
+  if (cargoFaction) {
+    // Deep cargo bed, strapped ammunition boxes and a recognition panel.
+    // Keep the convoy cab, exhaust, chassis and articulated running gear.
+    const stripe=cargoFaction==='orelia' ? gold : 0xc95a36;
+    box(stripe,1.14,.025,.27,0,3.092,2.58);
+    box(stripe,.27,.026,1.14,0,3.093,2.58);
+    for(const x of [-1.156,1.156]) {
+      for(let i=0;i<4;i++) box(i%2 ? paint:trim,.09,.188,5.19,x,1.5+.21*i,-1.32);
+      for(let i=0;i<5;i++) box(steel,.12,.93,.089,x,1.84,-3.85+1.25*i);
+    }
+    for(const z of [-3.89,1.24]) {
+      for(let i=0;i<4;i++) box(paint,2.24,.188,.09,0,1.5+.21*i,z);
+      for(const x of [-.94,.94]) box(steel,.08,.97,.14,x,1.84,z);
+    }
+    for(let i=0;i<4;i++) {
+      const z=-3.2+1.24*i;
+      for(let j=0;j<3;j++) {
+        const x=(j-1)*.71, layers=(i===0&&j===1) || i===3 ? 2 : 3;
+        for(let k=0;k<layers;k++) {
+          const y=1.61+k*.425;
+          box((i+j)%2 ? 0x7b7146 : trim,.68,.379,1.16,x,y,z);
+          box((i+j)%2 ? 0xa19468 : paint,.68,.041,1.16,x,y+.187,z);
+        }
+        const top=1.399+layers*.425;
+        box(stripe,.275,.012,.088,x,top,z);
+        for(const dz of [-.35,.35]) box(steel,.687,.025,.062,x,top,z+dz);
+      }
+    }
+    for(const s of [-1,1]) {
+      box(stripe,.027,.23,.42,s*1.231,1.8,2.69);
+      box(reflective,.29,.119,.033,s*.71,1.94,-3.945);
+    }
+    truck.add(bake('Ammunition truck'));
+  } else {
+    // Sight-visible company ID even at the near-vertical camera angle.
+    for(let k=0;k<number;k++) box(reflective,.16,.024,1.14,(k-(number-1)*.5)*.36,3.093,2.5);
+    // Rolled elliptical tank with dished caps, retaining hoops and high-vis paint.
+    const profile = [[.002,-2.6],[.61,-2.55],[.93,-2.46],[1.04,-2.32],
+      [1.04,2.16],[.93,2.3],[.61,2.39],[.002,2.43]];
+    const shell = new THREE.LatheGeometry(profile.map(([x,y])=>new THREE.Vector2(x,y)),32);
+    shell.scale(1,1,.84);
+    part(shell,enamel,0,2.19,-1.39,pi/2);
+    for(const z of [-3.42,-2.95,-1.35,.24,.63]) {
+      const hoop = new THREE.CylinderGeometry(1.063,1.063,(z===-2.95 || z===.24) ? .24 : .088,32,1,true);
+      hoop.scale(1,1,.84);
+      part(hoop,z===-2.95||z===.24 ? gold:trim,0,2.19,z,pi/2);
+    }
+    for(const s of [-1,1]){
+      box(trim,.07,.095,4.36,s*.428,3.04,-1.4);
+      box(steel,.034,.044,4.46,s*.44,3.28,-1.42);
+      for(const z of [-3.56,-2.08,-.61,.72]) box(steel,.04,.31,.04,s*.44,3.15,z);
+      for(const z of [-3.25,-2.22,-1.2,-.17,.6]) box(reflective,.065,.069,.59,s*1.16,1.385,z);
+    }
+    for(const z of [-2.35,-.43]) {
+      drum(trim,.38,.145,0,3.079,z);
+      drum(steel,.31,.071,0,3.18,z);
+      box(rim,.44,.079,.06,0,3.25,z);
+    }
+    for(const x of [-.79,-.31]) box(steel,.042,2.36,.044,x,2.13,-4.024);
+    for(let i=0;i<9;i++) box(rim,.49,.04,.037,-.55,1.18+i*.254,-4.037);
+    box(black,.56,.56,.047,.36,2.15,-4.014,0,0,pi/4);
+    box(0xe88331,.48,.48,.053,.36,2.15,-4.021,0,0,pi/4);
+    truck.add(bake('Fuel tanker '+number));
   }
-  for(const s of [-1,1]){
-    box(trim,.07,.095,4.36,s*.428,3.04,-1.4);
-    box(steel,.034,.044,4.46,s*.44,3.28,-1.42);
-    for(const z of [-3.56,-2.08,-.61,.72]) box(steel,.04,.31,.04,s*.44,3.15,z);
-    for(const z of [-3.25,-2.22,-1.2,-.17,.6]) box(reflective,.065,.069,.59,s*1.16,1.385,z);
-  }
-  for(const z of [-2.35,-.43]) {
-    drum(trim,.38,.145,0,3.079,z);
-    drum(steel,.31,.071,0,3.18,z);
-    box(rim,.44,.079,.06,0,3.25,z);
-  }
-  for(const x of [-.79,-.31]) box(steel,.042,2.36,.044,x,2.13,-4.024);
-  for(let i=0;i<9;i++) box(rim,.49,.04,.037,-.55,1.18+i*.254,-4.037);
-  box(black,.56,.56,.047,.36,2.15,-4.014,0,0,pi/4);
-  box(0xe88331,.48,.48,.053,.36,2.15,-4.021,0,0,pi/4);
-  truck.add(bake('Fuel tanker '+number));
   // Share the same tire across each axle, including the tread and lug nuts.
   drum(rubber,.57,.43,0,0,0,0,pi/2,24);
   for(let i=0;i<20;i++){

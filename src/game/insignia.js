@@ -27,6 +27,7 @@ export function equipCommands(bar) {
 // Framed tactical symbols let the roster and selection read at the same scale.
 // Draw once when a roster button is created, independent of the simulation tick.
 const unitMarks = {
+  supply: 'M2 15V3H16V15ZM16 7H22L26 11V15H16M5 18H9M19 18H23M5 9H13M9 5V13',
   mortar_light: 'M2 17V3H26V17ZM14 15V5M10 9L14 5L18 9M10 14H18',
   mortar_medium: 'M2 17V3H26V17ZM14 15V5M10 9L14 5L18 9M9 12H19M9 15H19',
   at_gun: 'M2 17V3H26V17ZM5 16L14 5L23 16M7 12H21M14 5V16',

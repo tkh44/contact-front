@@ -239,7 +239,7 @@ test('custom forces with repeated specialists deploy without stacking or blockin
   for (const faction of ['orelia', 'severia']) {
     for (const def of UNIT_CATALOG[faction].filter(d => d.variant)) {
       const force = Array(Math.floor(FORCE_BUDGET / def.cost)).fill(def.id);
-      const state = createGameState({ [faction + 'Loadout']: force });
+      const state = createGameState({ [faction + 'Loadout']: force, battlefieldVersion:2 });
       const own = state.units.filter(u => u.faction === faction);
       assert.equal(own.length, force.length);
       for (const u of own) {
