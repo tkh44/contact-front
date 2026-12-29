@@ -26,6 +26,7 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
   '.m4a': 'audio/mp4',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
@@ -457,6 +458,8 @@ const server = http.createServer((req, res) => {
   try {
     const urlObj = new URL(req.url, `http://${HOST}:${PORT}`);
     pathname = decodeURIComponent(urlObj.pathname);
+    // fs.stat rejects a decoded NUL synchronously, before its callback.
+    if (pathname.includes('\0')) return sendError(res, 400, 'Bad Request');
   } catch {
     return sendError(res, 400, 'Bad Request');
   }

@@ -65,6 +65,56 @@ function formatMiB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
+// Generate Cloudflare Static Assets _headers rules.
+// Note: Cloudflare _headers matches URL pathnames only (not query strings), while
+// every runtime /assets/models/*.glb fetch appends ?v=<sha256-16> from __MODEL_VERSIONS__
+// (in assetSource.js & assetPriority.js). Changed GLBs always request a new ?v= cache key,
+// so immutable 1-year caching is safe for delivered models. Unversioned audio files and
+// manifests under /assets/audio/* use a short revalidating TTL so in-place voicebank
+// updates propagate promptly instead of staying stale for weeks.
+export function buildHeadersContent(soloBuild = false) {
+  return [
+    ...(soloBuild ? ['/*', '  X-Robots-Tag: noindex, nofollow', ''] : []),
+    '/assets/models/*.glb',
+    '  Content-Type: model/gltf-binary',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/assets/textures/*',
+    '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
+    '',
+    '/assets/audio/*',
+    '  Cache-Control: public, max-age=300, must-revalidate',
+    '',
+    '/assets/audio/radio/*.ogg',
+    '  Content-Type: audio/ogg',
+    '',
+    '/assets/audio/radio/*.m4a',
+    '  Content-Type: audio/mp4',
+    '',
+    '/assets/audio/contact/*.ogg',
+    '  Content-Type: audio/ogg',
+    '',
+    '/assets/audio/contact/*.m4a',
+    '  Content-Type: audio/mp4',
+    '',
+    '/assets/audio/radio/manifest.json',
+    '  Content-Type: application/json; charset=utf-8',
+    '',
+    '/runtime/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/assets/models/shared/*.ktx2',
+    '  Content-Type: image/ktx2',
+    '',
+    '/assets/models/shared/*',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/assets/decoders/basis/*',
+    '  Cache-Control: public, max-age=0, must-revalidate',
+    ''
+  ].join('\n');
+}
+
 async function main() {
   const t0 = Date.now();
   console.log(`[build_dist] Assembling Cloudflare Static Assets in ${DIST_DIR}...`);
@@ -193,45 +243,7 @@ async function main() {
   );
 
   // Write Cloudflare Static Assets _headers and .assetsignore.
-  // Note: Cloudflare _headers matches URL pathnames only (not query strings), while
-  // every runtime /assets/models/*.glb fetch appends ?v=<sha256-16> from __MODEL_VERSIONS__
-  // (in assetSource.js & assetPriority.js). Changed GLBs always request a new ?v= cache key,
-  // so immutable 1-year caching is safe for delivered models. Terrain textures are unversioned
-  // paths, so they use a 7-day fresh + 30-day stale-while-revalidate lifetime instead.
-  const headersContent = [
-    ...(solo ? ['/*', '  X-Robots-Tag: noindex, nofollow', ''] : []),
-    '/assets/models/*.glb',
-    '  Content-Type: model/gltf-binary',
-    '  Cache-Control: public, max-age=31536000, immutable',
-    '',
-    '/assets/textures/*',
-    '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
-    '',
-    '/assets/audio/radio/*.ogg',
-    '  Content-Type: audio/ogg',
-    '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
-    '',
-    '/assets/audio/radio/*.m4a',
-    '  Content-Type: audio/mp4',
-    '  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000',
-    '',
-    '/assets/audio/radio/manifest.json',
-    '  Content-Type: application/json; charset=utf-8',
-    '  Cache-Control: public, max-age=3600, stale-while-revalidate=86400',
-    '',
-    '/runtime/*',
-    '  Cache-Control: public, max-age=31536000, immutable',
-    '',
-    '/assets/models/shared/*.ktx2',
-    '  Content-Type: image/ktx2',
-    '',
-    '/assets/models/shared/*',
-    '  Cache-Control: public, max-age=31536000, immutable',
-    '',
-    '/assets/decoders/basis/*',
-    '  Cache-Control: public, max-age=0, must-revalidate',
-    ''
-  ].join('\n');
+  const headersContent = buildHeadersContent(solo);
   fs.writeFileSync(path.join(DIST_DIR, '_headers'), headersContent, 'utf8');
   fs.writeFileSync(path.join(DIST_DIR, '.assetsignore'), '*.tmp\n.DS_Store\n', 'utf8');
 
@@ -265,7 +277,9 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

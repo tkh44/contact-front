@@ -3,7 +3,8 @@
 import { friendlyBlastRisk } from './blastRisk.js';
 import {
   MAP_BOUNDS, setupZoneFor, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
-  INITIAL_PROPS, PONTOON_BOUNDS, BRIDGE_BOUNDS, FORD_BOUNDS, getElevationAt, getRiverZCenter, getRiverHalfWidth
+  INITIAL_PROPS, PONTOON_BOUNDS, BRIDGE_BOUNDS, FORD_BOUNDS, CROSSINGS, RIVER_POLYLINE, LANDMARKS,
+  getElevationAt, getRiverZCenter, getRiverHalfWidth
 } from './mapData.js';
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
@@ -11,11 +12,16 @@ import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, RELAY_FIRE_SECONDS, 
 import { fireProblem, fireDelay } from './fireFeedback.js';
 import { unitLabel } from './unitPlates.js';
 import { mortarSupport } from './fireSupport.js';
-import { isOrchard, isAxle, mapId } from './scenario.js';
+import { isOrchard, isAxle, isLaurelGate, mapId } from './scenario.js';
 import { EARTHWORKS, earthworkPoint, traverse } from './earthworks.js';
 import { westRoute,eastRoute } from './axleData.js';
+import { trails as laurelTrails } from './laurelGateData.js';
 import { parcels, orchardRows } from './farmland.js';
 
+// Keep service tracks visible without adding infantry trails to the vehicle network.
+const chartRoads = isLaurelGate
+  ? [...ROAD_SEGMENTS, ...laurelTrails.filter(t => t.kind === 'mud_road')]
+  : ROAD_SEGMENTS;
 const charts = new WeakMap();
 const tau = Math.PI * 2;
 let paper;
@@ -113,6 +119,24 @@ function drawTerrain(ctx, owner, project, W, H) {
       ctx.strokeStyle = '#43381b33';
       ctx.stroke();
     }
+  } else if (isLaurelGate) {
+    // Appalachian gorge floor, north/south canyon rim walls, town/citadel plazas and ridge contours.
+    ctx.fillStyle = '#697653';
+    ctx.fillRect(0, 0, W, H);
+    box(0, -289, 960, 62, '#586053', 0, '#444b41');
+    box(0, 283, 960, 74, '#586053', 0, '#444b41');
+    box(-288, 0, 280, 224, '#7d7a69', 0, '#5c5c4c');
+    box(-28, -15, 28, 22, '#8b8471', 0, '#5f5a4d');
+    box(379, -24, 94, 68, '#938a76', 0, '#625c4f');
+    for (const [x,z,rx,rz,n] of [
+      [-185, -168, 110, 36, 6],
+      [35, -192, 92, 30, 6],
+      [118, 104, 68, 56, 6],
+      [376, -20, 64, 42, 3]
+    ]) {
+      if (!visible(x,z,rx)) continue;
+      for (let i = n; i > 0; i--) ring(x,z,rx*i/n,rz*i/n,'#fff8cb08','#453e2e56',.033);
+    }
   } else {
     for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
       const x = (i + .5) * 120, z = (j + .5) * 80;
@@ -164,7 +188,38 @@ function drawTerrain(ctx, owner, project, W, H) {
     }
   }
 
-  if (!isOrchard && !isAxle) {
+  if (isLaurelGate && RIVER_POLYLINE) {
+    // Sample the downhill West Prong mountain river along its actual polyline
+    // with perpendicular offsets so narrow gorge bends never pinch or invert.
+    const samples = [];
+    for (let i = 1; i < RIVER_POLYLINE.length; i++) {
+      const a = RIVER_POLYLINE[i - 1], b = RIVER_POLYLINE[i];
+      const steps = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 24));
+      for (let s = i === 1 ? 0 : 1; s <= steps; s++) {
+        const t = s / steps;
+        samples.push({
+          x: a.x + (b.x - a.x) * t,
+          z: a.z + (b.z - a.z) * t,
+          y: a.bedY + (b.bedY - a.bedY) * t + 0.85,
+          hw: a.halfWidth + (b.halfWidth - a.halfWidth) * t
+        });
+      }
+    }
+    const normals = samples.map((pt, i) => {
+      const prev = samples[Math.max(0, i - 1)];
+      const next = samples[Math.min(samples.length - 1, i + 1)];
+      const tx = next.x - prev.x, tz = next.z - prev.z;
+      const len = Math.hypot(tx, tz) || 1;
+      return [-tz / len, tx / len];
+    });
+    const bank = (side, pad) => samples.map((pt, i) => {
+      const r = Math.max(1.2, pt.hw + pad);
+      return [pt.x + side * normals[i][0] * r, pt.z + side * normals[i][1] * r, pt.y];
+    });
+    for (const [pad, fill] of [[4.5,'#7f7a66'],[1.8,'#a99f86'],[0,'#4c7378'],[-3,'#375d68'],[-5.5,'#2d505b']]) {
+      path([...bank(1,pad), ...bank(-1,pad).reverse()], fill, '#dce1bb36');
+    }
+  } else if (!isOrchard && !isAxle) {
     function bank(side, pad) {
       const points = [];
       for (let x=-480; x<=480; x+=12) points.push([x,getRiverZCenter(x) + side*(getRiverHalfWidth(x)+pad),0]);
@@ -176,7 +231,7 @@ function drawTerrain(ctx, owner, project, W, H) {
     box(-312,0,19,88,'#77847d',0,'#b3b297',.2);
     for (let z=-32; z<=32; z+=16) box(-326,z,9,3,'#494e48',0,'#aeaa93',1);
   }
-  for (const outer of [true, false]) for (const road of ROAD_SEGMENTS) {
+  for (const outer of [true, false]) for (const road of chartRoads) {
     const {x1,z1,x2,z2,halfWidth,kind} = road;
     const length = Math.hypot(x2-x1,z2-z1);
     const angle = Math.atan2(z2-z1,x2-x1);
@@ -193,14 +248,57 @@ function drawTerrain(ctx, owner, project, W, H) {
     for (let z=-315; z<320; z+=10) {
       if (visible(0,z,10) && Math.abs(z)>13 && Math.abs(Math.abs(z)-205)>9) box(0,z,.32,4.8,'#e3d3a7bf');
     }
-  } else if (isAxle) {
+  } else if (isAxle || isLaurelGate) {
     for (const {x1,z1,x2,z2,kind} of ROAD_SEGMENTS) {
       if (kind!=='asphalt') continue;
       ctx.setLineDash([6,6]);
       path([[x1,z1],[x2,z2]],null,'#f7d18b99',1.5);
       ctx.setLineDash([]);
     }
-  } else {
+  }
+  if (isLaurelGate) {
+    // Unpaved ridge switchbacks and Mynatt Ravine infantry trail.
+    for (const {x1,z1,x2,z2,kind} of laurelTrails) {
+      if (kind === 'mud_road') continue;
+      ctx.setLineDash([7,5]);
+      path([[x1,z1],[x2,z2]], null, '#cbb98bcc', 2.4);
+      ctx.setLineDash([]);
+    }
+    // Laurel Gate's five oriented crossings over the West Prong river.
+    for (const c of CROSSINGS) {
+      if (!visible(c.x, c.z, c.length + 10)) continue;
+      if (c.kind === 'bridge') {
+        box(c.x + 2, c.z + 2, c.length + 1, c.width + 1, '#1e333b7a', c.yaw, null, Math.max(0, c.deckY - 2));
+        box(c.x, c.z, c.length, c.width, '#565954', c.yaw, '#d8ceb2', c.deckY);
+        const wallColor = c.id === 'c1_ccc_bridge' ? '#a69d86' : '#73766e';
+        for (const side of [-1, 1]) {
+          const off = side * (c.width * 0.5 - 0.85);
+          box(c.x - c.sin * off, c.z + c.cos * off, c.length, 1.5, wallColor, c.yaw, '#dfd8c0', c.deckY + 0.6);
+        }
+      } else if (c.footOnly) {
+        box(c.x + 1.5, c.z + 1.5, c.length, c.width + 0.8, '#1e333b66', c.yaw, null, Math.max(0, c.deckY - 1.5));
+        box(c.x, c.z, c.length, c.width, '#5d7372', c.yaw, '#c9e3dc', c.deckY);
+        for (let along = -c.halfLength + 5; along < c.halfLength; along += 6) {
+          box(c.x + c.cos * along, c.z + c.sin * along, 0.9, c.width, '#cfe6df', c.yaw, null, c.deckY + 0.2);
+        }
+      } else {
+        box(c.x, c.z, c.length, c.width, '#778579', c.yaw, '#c3d5c3', c.deckY);
+        for (let along = -c.halfLength + 5; along <= c.halfLength - 5; along += 7) {
+          box(c.x + c.cos * along, c.z + c.sin * along, 2.2, c.width * 0.72, '#99a39588', c.yaw, null, c.deckY + 0.1);
+        }
+      }
+    }
+    // Laurel Gate Stone Arch landmark straddling US-441 at (-28, 6).
+    const arch = LANDMARKS?.gatewayArch;
+    if (arch && visible(arch.x, arch.z, 26)) {
+      const baseY = getElevationAt(arch.x, arch.z);
+      box(arch.x + 2, arch.z + 2, 5.5, 24, '#1b241d66', 0, null, baseY);
+      for (const side of [-1, 1]) {
+        box(arch.x, arch.z + side * 9.8, 6.2, 4.6, '#8f8776', 0, '#dcd4bd', baseY + 3.2);
+      }
+      box(arch.x, arch.z, 4.6, 23.6, '#a59c87', 0, '#e8e0c9', baseY + 6.5);
+    }
+  } else if (mapId === 'siversk') {
     const {centerX, minX, maxX, minZ, maxZ, deckY} = PONTOON_BOUNDS;
     box(centerX,(minZ+maxZ)/2,maxX-minX,maxZ-minZ,'#787964',0,'#f4db9e',deckY);
     for (let z=minZ+4; z<maxZ; z+=8) box(centerX,z,maxX-minX,.72,'#3a413d',0,null,deckY);
@@ -256,7 +354,7 @@ function drawTerrain(ctx, owner, project, W, H) {
     const floor = getElevationAt(x,z), h = Math.min(5,b.height*.36);
     box(x+h*.68,z+h*.72,w+1,d+1,'#2527197d',a, null,floor);
     box(x,z,w,d,'#433e35',a,'#352e29',floor);
-    box(x,z,w,d,b.kind==='house'?'#875f4d':'#aba48f',a,'#ddd3b4',floor+h);
+    box(x,z,w,d,b.kind==='house'?'#875f4d':b.kind==='bunker'?'#8d8d81':'#aba48f',a,'#ddd3b4',floor+h);
     box(x,z,w-1.5,.6,'#443c36a0',a,null,floor+h+.04);
     if (b.kind === 'silo') for (const dx of [-9,0,9]) for (const dz of [-5,5]) {
       ring(x+dx,z+dz,4,4,'#c3bcab','#5e594e');
@@ -294,7 +392,7 @@ function drawTerrain(ctx, owner, project, W, H) {
     if (zone) {
       const tint = colorOf(owner.playerFaction);
       const forward = owner.playerFaction === 'orelia' && state.campaign?.chapter !== 4;
-      const vertical = mapId === 'laurelgate';
+      const vertical = isLaurelGate;
       const front = vertical ? (forward ? zone.maxX : zone.minX) : (forward ? zone.minZ : zone.maxZ);
       path([[zone.minX,zone.minZ],[zone.maxX,zone.minZ],[zone.maxX,zone.maxZ],[zone.minX,zone.maxZ]],tint+'22');
       ctx.setLineDash([12,6]);
@@ -340,12 +438,57 @@ function drawSiverskCrossings(ctx) {
   ctx.restore();
 }
 
+// Overprint Laurel Gate's five oriented West Prong crossings and stone arch
+// after the dark operations wash so routes remain legible at minimap scale.
+function drawLaurelCrossings(ctx) {
+  ctx.save();
+  const { minX, minZ } = MAP_BOUNDS;
+  for (const c of CROSSINGS) {
+    ctx.save();
+    ctx.translate(c.x - minX, c.z - minZ);
+    ctx.rotate(c.yaw);
+    const hl = c.halfLength, hw = c.halfWidth;
+    const ford = c.kind === 'ford' && !c.footOnly;
+    const foot = Boolean(c.footOnly);
+    const ink = foot ? '#a4dacd' : ford ? '#c1d9cf' : '#d9d1ac';
+    ctx.fillStyle = foot ? '#41605a' : ford ? '#435c5c' : '#505450';
+    ctx.fillRect(-hl, -hw, c.length, c.width);
+    ctx.fillStyle = ink;
+    if (foot) {
+      for (let dx = -hl + 5; dx < hl - 2; dx += 6) ctx.fillRect(dx, -hw, 1.4, c.width);
+    }
+    if (ford) ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = ford ? 3 : foot ? 2 : 2.5;
+    ctx.beginPath();
+    for (const edge of [-hw, hw]) {
+      ctx.moveTo(-hl, edge);
+      ctx.lineTo(hl, edge);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const end of [-hl, hl]) {
+      ctx.fillRect(end - 1.8, -hw - 3.5, 3.6, c.width + 7);
+    }
+    ctx.restore();
+  }
+  const arch = LANDMARKS?.gatewayArch;
+  if (arch) {
+    const ax = arch.x - minX, az = arch.z - minZ;
+    ctx.fillStyle = '#ddd3b4';
+    ctx.fillRect(ax - 2.5, az - 12, 5, 24);
+    ctx.fillStyle = '#5a5549';
+    ctx.fillRect(ax - 1.4, az - 7.5, 2.8, 15);
+  }
+  ctx.restore();
+}
+
 // Both sizes of the order map use the same terrain and exact setup limits as
 // the battlefield. Only cache static ground, never contacts or smoke.
 const orderCharts = new WeakMap();
 export function drawOrderTerrain(ctx, state, playerFaction) {
   const {width, height} = ctx.canvas;
-  const key = [width, height, state.phase, playerFaction, ...state.buildings.map(b => b.state)].join('|');
+  const key = [width, height, state.phase, state.campaign?.chapter, playerFaction, ...state.buildings.map(b => b.state)].join('|');
   const cached = orderCharts.get(ctx);
   if (cached?.key === key) {
     if (cached.canvas) ctx.drawImage(cached.canvas, 0, 0, width, height);
@@ -366,12 +509,16 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
   dst.fillStyle = '#101c19a1';
   dst.fillRect(0, 0, w, h);
   if (mapId === 'siversk') drawSiverskCrossings(dst);
+  else if (isLaurelGate) drawLaurelCrossings(dst);
   if (state?.phase === 'deploy') {
     const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
     if (zone) {
       const tint = colorOf(playerFaction);
       const zx = zone.minX - minX, zy = zone.minZ - minZ;
       const zw = zone.maxX - zone.minX, zh = zone.maxZ - zone.minZ;
+      const forward = playerFaction === 'orelia' && state.campaign?.chapter !== 4;
+      const vertical = isLaurelGate;
+      const frontX = (forward ? zone.maxX : zone.minX) - minX;
       const frontY = (playerFaction === 'orelia' ? zone.minZ : zone.maxZ) - minZ;
       dst.fillStyle = tint + '26';
       dst.fillRect(zx, zy, zw, zh);
@@ -383,8 +530,13 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
       dst.lineWidth = 4.2;
       dst.strokeStyle = tint;
       dst.beginPath();
-      dst.moveTo(zx, frontY);
-      dst.lineTo(zx + zw, frontY);
+      if (vertical) {
+        dst.moveTo(frontX, zy);
+        dst.lineTo(frontX, zy + zh);
+      } else {
+        dst.moveTo(zx, frontY);
+        dst.lineTo(zx + zw, frontY);
+      }
       dst.stroke();
       dst.font = '700 20px system-ui, sans-serif';
       dst.fillStyle = tint + 'dd';
@@ -937,7 +1089,7 @@ export function drawFieldMap(ctx, owner, project, W, H) {
   // Reuse the projected terrain while the camera is still. Never cache
   // contacts or smoke, which may change visibility on every simulation tick.
   const key = [W,H,x.toFixed(2),y.toFixed(2),z.toFixed(2),owner.camYaw.toFixed(4),
-    owner.camHeight.toFixed(2),owner.renderStyle,owner.playerFaction,st?.phase,
+    owner.camHeight.toFixed(2),owner.renderStyle,owner.playerFaction,st?.phase,st?.campaign?.chapter,
     st?.buildings.map(b => b.state[0]).join('')].join('/');
   if (typeof OffscreenCanvas === 'function') {
     let chart = charts.get(owner);
