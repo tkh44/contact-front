@@ -13,6 +13,7 @@ function initialMap() {
     return map === 'orchard' || map === 'axle' || map === 'laurelgate' ? map : 'siversk';
   }
   const params = new URLSearchParams(window.location.search);
+  if (params.get('stress') === '1') return 'orchard';
   const requested = params.get('map');
   const key = 'contact-front.last-map';
   if (requested === 'axle' || requested === 'orchard' || requested === 'siversk' || requested === 'laurelgate') {

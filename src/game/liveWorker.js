@@ -55,7 +55,8 @@ self.onmessage = ({data}) => {
     throw new Error('Out-of-order live simulation request');
   }
 
-  const aiCommands = computeAiCommands(state, aiFaction) || [];
+  // The stress demo supplies a deterministic command stream for both sides.
+  const aiCommands = aiFaction === null ? [] : computeAiCommands(state, aiFaction) || [];
   state = stepGameState(state, [...data.commands, ...aiCommands]);
   // Map grids stay in this realm. Forests and cover props are also fixed
   // throughout a battle except for ammunition withdrawn from supply crates.

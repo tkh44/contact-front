@@ -1,0 +1,44 @@
+// Run against the packaged site in a clean Chrome profile. Redirect stdout to
+// a file to compare repeated samples without capturing frames mid-measurement.
+'use strict';
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const url=new URL(process.argv[2]||'http://127.0.0.1:4173/play/');
+url.searchParams.set('map','orchard');
+url.searchParams.set('stress','1');
+const runs=Number(process.argv[3]||1);
+assert.ok(Number.isSafeInteger(runs) && runs>0);
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome-stable',
+    args:['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan',
+      '--enable-features=Vulkan','--disable-vulkan-surface','--mute-audio']});
+  try {
+    const page=await browser.newPage({viewport:{width:1440,height:900}});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',e=>{if(e.type()==='error') errors.push(e.text());});
+    page.on('response',r=>{if(r.status()>=400) errors.push([r.status(),r.url()]);});
+    await page.addInitScript(()=>localStorage.setItem('contact-front.last-map','axle'));
+    await page.goto(url.href);
+    for (let i=0;i<runs;i++) {
+      if (i) await page.click('[data-restart]');
+      await page.waitForSelector('.stress-result:visible',{timeout:120000});
+      const result=await page.evaluate(()=>{
+        const g=window.__ironCrossingGame;
+        return {data:g.getBenchmark(),map:localStorage.getItem('contact-front.last-map'),
+          gl:g.getRenderer().renderer.getContext().getError()};
+      });
+      const {data}=result;
+      console.log(JSON.stringify(data));
+      assert.equal(result.map,'axle');
+      assert.equal(result.gl,0);
+      assert.equal(data.interruptions,0);
+      assert.equal(data.ticks,900);
+      assert.equal(data.workerTicks,data.ticks);
+      assert.equal(data.hash,'0x73CB6390');
+      assert.equal(data.views.length,3);
+      assert.ok(data.views.every(v=>v.frames && v.calls && v.p95ms && v.triangles));
+      assert.deepEqual(errors,[]);
+    }
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

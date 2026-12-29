@@ -402,7 +402,8 @@ class SoftwareBattleRenderer {
 }
 
 export class BattleRenderer {
-  constructor(canvas, callbacks = {}, {explore=false} = {}) {
+  constructor(canvas, callbacks = {}, {explore=false, spectator=false} = {}) {
+    this.spectator = spectator;
     this.exploring = explore;
     this.canvas = canvas;
     this.callbacks = callbacks || {};
@@ -640,6 +641,13 @@ export class BattleRenderer {
       this.hudCanvas.style.visibility = 'hidden';
       this._fowData.fill(255);
     } else this._prewarmCoreModels();
+    if (spectator) {
+      this.vlsGroup.visible = false;
+      this.hudCanvas.style.visibility = 'hidden';
+      this._fowData.fill(255);
+      this._fowTexture.needsUpdate = true;
+      if (this.isWebGL) this.renderer.info.autoReset = false;
+    }
 
     if (this.isWebGL) {
       const adaptive = !this.exploring && new URLSearchParams(window.location.search).get('quality') !== 'full';
@@ -4566,7 +4574,7 @@ export class BattleRenderer {
 
   _isUnitVisibleToPlayer(u, state) {
     if (!u || u.carrierId || u.convoyStatus==='delivered') return false;
-    if (u.faction === this.playerFaction) return true;
+    if (this.spectator || u.faction === this.playerFaction) return true;
     if (state?.phase === 'ended' || state?.done) return true;
     // Knocked-out vehicle wrecks remain visible once destroyed on the battlefield
     const isDead = u.alive === false || u.destroyed || (typeof u.hp === 'number' && u.hp <= 0);
@@ -7215,7 +7223,7 @@ export class BattleRenderer {
   // ============================================================================
 
   _updateFogOfWarTexture(immediate = false) {
-    if (this.exploring) return;
+    if (this.spectator || this.exploring) return;
     const state = this._latestState;
     if (!state || !Array.isArray(state.units)) return;
 
@@ -7608,6 +7616,7 @@ export class BattleRenderer {
   }
 
   _renderHudOverlay() {
+    if (this.spectator) return;
     const ctx = this.hudCtx;
     if (!ctx || !this.hudCanvas) return;
     const W = this._viewW || 960;
@@ -9213,6 +9222,7 @@ export class BattleRenderer {
     if (useComposer) {
       this._ensurePostProcessing();
     }
+    if (this.spectator) this.renderer.info.reset();
     const monitor = this._modelQuality;
     const timing = monitor?.begin(now, delta, !document.hidden && liveScenery(this));
     try {
@@ -9232,6 +9242,7 @@ export class BattleRenderer {
       }
     } finally {
       if (timing) monitor.end();
+      if (this.spectator) this.callbacks.onFrame?.(now, this.renderer.info.render);
     }
 
     if (shook) {

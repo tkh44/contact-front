@@ -52,3 +52,19 @@ Run `node scripts/qa/render-cadence.cjs http://127.0.0.1:4173/play/` with Playwr
 The paused HUD can show planned orders independently. A still battle refreshes the 3D scene once per second for late textures. Camera motion, aiming, model updates and resume should wake the scene immediately. The counts measure work submitted to the renderer. Use GPU profiling for frame cost.
 
 The design draws on [Claymation's separate handling of visual changes and playback](https://github.com/samccone/claymation/blob/5939e7923dcd41c88f7044374a3e390cf9f4d903/sketch/app.js#L107-L139). Its stop-motion cadence would be unsuitable for live unit movement or animated water.
+
+## Orchard Vale battle benchmark
+
+[Run the benchmark](https://contact-front-solo.tkh.workers.dev/play/?map=orchard&stress=1) or open `/play/?map=orchard&stress=1` on the packaged preview. It starts after the models settle. Each army has 17 units. The two lines together include 232 soldiers and 10 vehicles. The camera spends ten simulation seconds on each of three views. **Loop** repeats after a three-second results screen. **Download JSON** saves the most recent completed run.
+
+Both sides use scripted orders and normal unit reactions. The observer sees both sides without the command HUD. No live match, campaign save or replay slot is required. This measures battle simulation and rendering under sustained fire. It leaves out commander planning, player HUD costs and audio unless enabled.
+
+For a repeatable comparison, leave the camera alone, keep the tab visible and match the viewport, build settings and sound. Run twice and compare first runs separately from warmed repeats. To isolate full scenery detail, append `&quality=full`. For automated runs with Playwright and Chrome, replace the URL with the preview server address as needed.
+
+```sh
+node scripts/qa/orchard-stress.cjs http://127.0.0.1:4173/play/ 2 > orchard.jsonl
+```
+
+Check for 900 worker ticks, no interruptions, and matching final state hashes first. At seed 2026 the baseline ends at `0x73CB6390` with 1,257 tracers and 76 explosions. Changes to gameplay can require a new baseline. Verify any difference against the headless scenario before updating the tests.
+
+FPS and 95th-percentile frame intervals measure intervals between world render submissions. Draws and triangles are average Three.js submissions including active shadow and post-processing passes. They can vary with hardware, animation and camera position. Inspect simulation ticks per active wall second separately. A smooth-looking run below 30 ticks per second has lost simulation time.

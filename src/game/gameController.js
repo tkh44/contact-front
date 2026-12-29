@@ -78,6 +78,7 @@ import {
   createReplayRecorder,
   stepReplayPlayback
 } from './simCore.js';
+import { openStressDemo } from './stressDemo.js';
 import { createLiveSimulation } from './liveSimulation.js';
 import { computeAiCommands } from './aiCommander.js';
 import { openExplorer } from './mapExplorer.js';
@@ -165,6 +166,7 @@ function getUnitCatalogEntry(faction, typeId) {
 
 export function initPlayableGame(rootEl) {
   const params = new URLSearchParams(window.location.search);
+  if (params.get('stress')==='1') return openStressDemo(rootEl);
   if (params.get('explore')==='1') return openExplorer(rootEl,params);
   if (isLaurelGate && typeof document !== 'undefined') {
     document.title = 'CONTACT FRONT: LAUREL GATE';
