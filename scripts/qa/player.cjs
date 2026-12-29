@@ -1,6 +1,6 @@
 'use strict';
 // Each process owns one disposable browser. All game input travels through
-// Playwright mouse/keyboard actions. Observations come from the UI and pixels.
+// Chromium mouse, keyboard or touch input. Observations come from the UI and pixels.
 const {chromium}=require('playwright');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -8,19 +8,21 @@ const os=require('node:os');
 const readline=require('node:readline');
 const {parseArgs}=require('node:util');
 const help=`npm run playtest -- [orchard|axle|siversk|laurelgate] [--base URL] [--show]
-  [--mode briefing|campaign|explore] [--size 1280x720] [--out DIR] [--trace]
+  [--mode briefing|campaign|explore] [--phone] [--size WIDTHxHEIGHT] [--out DIR] [--trace]
   [--replay FILE.json] (local build) | camera free|follow|director
   One command per line. Pipe a file for a repeatable run.
   look | controls | shot | errors | help | quit
   click #id or exact label | squad N | add N | wait MS | expect visible text
   left X Y | right X Y | queue X Y | double X Y | hover X Y
   drag X Y X2 Y2 [left|right|middle] | wheel X Y DELTA
-  key Space | key Shift+b | hold w MS`;
+  key Space | key Shift+b | hold w MS
+  --phone (390x844) enables tap X Y | pan X Y X2 Y2 | swipe X Y X2 Y2
+  pinch X Y START_RADIUS END_RADIUS [TWIST_DEGREES]`;
 
 function settings(args) {
   const {positionals,values:v}=parseArgs({args,allowPositionals:true,options:{
     show:{type:'boolean'},trace:{type:'boolean'},help:{type:'boolean'},
-    replay:{type:'string'},out:{type:'string'},size:{type:'string',default:'1280x720'},
+    replay:{type:'string'},out:{type:'string'},size:{type:'string'},phone:{type:'boolean'},
     base:{type:'string',default:'https://contact-front-solo.tkh.workers.dev/play/'},
     mode:{type:'string',default:'briefing'}
   }});
@@ -28,6 +30,7 @@ function settings(args) {
   const [map='orchard']=positionals;
   if (positionals.length>1 || !['orchard','axle','siversk','laurelgate'].includes(map)) throw Error('Unknown map');
   if (!['briefing','campaign','explore'].includes(v.mode)) throw Error('Unknown mode');
+  v.size ??= v.phone ? '390x844' : '1280x720';
   const [width,height]=v.size.split('x').map(Number);
   if (!/^\d+x\d+$/.test(v.size) || width<320 || height<320 || Math.max(width,height)>4096) throw Error('Invalid viewport');
   const url=new URL(v.base);
@@ -49,6 +52,24 @@ function settings(args) {
   return {...v,viewport:{width,height},url:url.href,out};
 }
 
+// Validate the entire gesture before sending a single finger down. Touch
+// IDs remain stable as the pair turns. CDP delivers actual Chromium input.
+async function gesture(cdp,frames) {
+  const send=(type,touchPoints=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  try {
+    await send('touchStart',frames[0].slice(0,1));
+    if (frames[0].length>1) await send('touchStart',frames[0]);
+    for (const points of frames.slice(1)) {
+      await new Promise(resolve=>setTimeout(resolve,16));
+      await send('touchMove',points);
+    }
+    await send('touchEnd');
+  } catch (error) {
+    await send('touchCancel').catch(()=>{});
+    throw error;
+  }
+}
+
 async function session(cfg) {
   const {out,viewport}=cfg;
   const file=name=>path.join(out,name);
@@ -66,9 +87,11 @@ async function session(cfg) {
     args:['--mute-audio',...(process.platform==='linux' && !process.env.CF_DEFAULT_GPU ?
       ['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface']:[])]});
   try {
-    const context=await browser.newContext({viewport,deviceScaleFactor:1});
+    const phone=Boolean(cfg.phone);
+    const context=await browser.newContext({viewport,deviceScaleFactor:phone?2:1,isMobile:phone,hasTouch:phone});
     if (cfg.trace) await context.tracing.start({screenshots:true,snapshots:true});
     const page=await context.newPage();
+    const touch=phone ? await context.newCDPSession(page) : null;
     page.setDefaultTimeout(6500);
     page.on('pageerror',e=>fault('page',e.stack||e.message));
     page.on('crash',()=>fault('crash',page.url()));
@@ -80,7 +103,7 @@ async function session(cfg) {
     let seq=0;
     async function shot(){
       const dest=file(String(++seq).padStart(4,'0')+'.png');
-      await page.screenshot({path:dest,timeout:10000});
+      await page.screenshot({path:dest,timeout:10000,scale:'css'});
       return dest;
     }
     async function look(){
@@ -133,6 +156,35 @@ async function session(cfg) {
           check(rest);
           await page.waitForFunction(t=>document.body.innerText.toLowerCase().includes(t.toLowerCase()),rest);
           break;
+        case 'tap':case 'swipe':case 'pan':case 'pinch': {
+          if (!touch) throw Error('Use --phone for touch commands');
+          point(x,y);
+          if (cmd==='tap') {
+            check(args.length===2);
+            await page.touchscreen.tap(x,y);
+            break;
+          }
+          const pinch=cmd==='pinch';
+          const twist=Number(args[4]??0);
+          if (pinch) {
+            check([4,5].includes(args.length) && x2>=6 && y2>=6 && Math.abs(twist)<=180);
+          } else {
+            check(args.length===4);
+            point(x2,y2);
+          }
+          const frames=Array.from({length:17},(_,i)=>{
+            const t=i/16;
+            if (!pinch) return [{id:1,x:x+t*(x2-x),y:y+t*(y2-y)}];
+            const radius=x2+t*(y2-x2),angle=t*twist*Math.PI/180;
+            return [-1,1].map((sign,j)=>{
+              const px=x+sign*radius*Math.cos(angle),py=y+sign*radius*Math.sin(angle);
+              point(px,py);
+              return {id:j+1,x:px,y:py};
+            });
+          });
+          await gesture(touch,frames);
+          break;
+        }
         case 'wheel':
           point(x,y);check(args.length===3 && Number.isFinite(x2));await mouse.move(x,y);await mouse.wheel(0,x2);break;
         case 'drag': {
@@ -170,8 +222,8 @@ async function session(cfg) {
       try {if(cfg.trace) await context.tracing.stop({path:file('trace.zip')});}
       finally {await browser.close();}
     }
-    log('events.jsonl',{url:cfg.url,viewport,version:browser.version()});
-    console.log(JSON.stringify({out,url:cfg.url,viewport}));
+    log('events.jsonl',{url:cfg.url,viewport,phone,version:browser.version()});
+    console.log(JSON.stringify({out,url:cfg.url,viewport,phone}));
     try {
       await page.goto(cfg.url,{waitUntil:'domcontentloaded',timeout:40000});
       await page.waitForSelector(cfg.mode==='campaign'?'[data-launch]':cfg.mode==='explore'?'canvas[data-explorer=ready]':'#place-battle',{timeout:40000});
