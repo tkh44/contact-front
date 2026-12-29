@@ -1,3 +1,4 @@
+import { abutmentStone } from './siverskTown.js';
 import { addRiverCraft } from './riverCraft.js';
 import { createRubbleMaterial } from './rubbleSurface.js';
 
@@ -137,6 +138,11 @@ export function addRiparianDetails(THREE, group, map, roadMask) {
         }
       }
     }
+    // Preserve the original vegetation/stone stream outside the bridge.
+    const ordinary = stones.length;
+    if (start===-160 || start===0) {
+      for (const bank of [-1,1]) abutmentStone(map,stones,start===0?1:-1,bank);
+    }
     for (const items of [stones, reeds]) {
       if (!items.length) continue;
       const rock = items === stones;
@@ -146,7 +152,9 @@ export function addRiparianDetails(THREE, group, map, roadMask) {
       mesh.name = rock ? 'bank-shingle' : 'bank-reeds';
       mesh.receiveShadow = true;
       mesh.castShadow = rock;
+      let resumeSeed;
       items.forEach(({x,y,z,scale,green,wet}, i) => {
+        if (rock && i===ordinary) resumeSeed=seed;
         dummy.position.set(x,y,z);
         dummy.rotation.set(rock ? random() * .2 : 0, rock ? random() * 1.4 - .7 : random() * Math.PI * 2, random() * .18);
         dummy.scale.set(scale, scale * (rock ? .22 + random() * .29 : .96), scale * (.45 + random() * .51));
@@ -156,6 +164,7 @@ export function addRiparianDetails(THREE, group, map, roadMask) {
         color.setHex(palette[Math.floor(random() * palette.length)]);
         mesh.setColorAt(i, wet && rock ? color.multiplyScalar(.54) : color);
       });
+      if (resumeSeed!==undefined) seed=resumeSeed;
       group.add(mesh);
     }
   }

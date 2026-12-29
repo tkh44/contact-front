@@ -1,3 +1,4 @@
+import { matureCrown, plantTownMargins, bridgeWings, nearTowpath } from './siverskTown.js';
 import { nearEarthwork } from './earthworks.js';
 import { hedgeAt } from './hedges.js';
 import { nearRoad, yards, workshop, yardUtility, weatheredPaint } from './yardArt.js';
@@ -5,7 +6,7 @@ import { farmTractor } from './farmProps.js';
 
 // Street furniture and planted yards are cosmetic. Avoid the simulation's
 // garrison footprints and leave the entrance to every road and yard open.
-export function addSettlement(THREE, worldGroup, map, kit) {
+export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
   const { INITIAL_BUILDINGS: buildings, INITIAL_PROPS: cover, getGroundElevationAt: ground } = map;
   const cube = new THREE.BoxGeometry();
   const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 10);
@@ -496,6 +497,15 @@ export function addSettlement(THREE, worldGroup, map, kit) {
       if(!nearRoad(map,x,z,3.8,3.8,.4))plant(x,z,.58+random()*.37,.76+random()*.23);
     }
   }
+  // Existing riverside copses come from a different placement pass.
+  const bankTrees = woodland.flatMap(screen=>screen.trees).filter(t=>Math.abs(t.z)<82 && Math.abs(t.x)<175);
+  plantTownMargins((x,z,h,w)=>{
+    if (Math.abs(z)<80 && bankTrees.some(t=>(t.x-x)**2+(t.z-z)**2 < (h>.21?10:1.7))) return;
+    plant(x,z,h,w);
+  },random);
+  bridgeWings(part,random);
+  for (const tree of orchards) matureCrown(map,footprints,kit.birch.radius,tree);
+
   function batch(name, geometry, material, entries) {
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     const tint = new THREE.Color();
@@ -522,6 +532,7 @@ export function addSettlement(THREE, worldGroup, map, kit) {
     const trunks = [], canopies = new Map();
     for (const tree of trees) {
       const {x,z,w,h,yaw,color} = tree;
+      if (nearTowpath(x,z,1.2)) continue;
       transform.position.set(x,ground(x,z)-.055,z);
       transform.rotation.set(0,yaw,0);
       if (h<=.21 && kit.shrub) {
