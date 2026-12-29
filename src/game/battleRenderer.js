@@ -4086,6 +4086,18 @@ export class BattleRenderer {
   // UNITS, INDEPENDENT HULL/TURRET ROTATION, INDIVIDUAL SOLDIERS & DRONES
   // ============================================================================
 
+  _syncSetupZone(state) {
+    if (this._terrainUniforms) {
+      const deploying = state.phase === 'deploy';
+      this._terrainUniforms.uDeployPhase.value = deploying ? (state.campaign?.chapter === 4 ? 2 : 1) : 0;
+      if (deploying) {
+        const zone = MapData.setupZoneFor(this.playerFaction, state.campaign?.chapter);
+        if (zone) this._terrainUniforms.uSetupRect.value.set(zone.minX,zone.minZ,zone.maxX,zone.maxZ);
+      }
+      this._terrainUniforms.uPlayerIsOrelia.value = this.playerFaction === 'orelia' ? 1.0 : 0.0;
+    }
+  }
+
   syncState(state, opts = {}) {
     if (!state || this._disposed) return;
     const prevState = this._latestState;
@@ -4119,15 +4131,7 @@ export class BattleRenderer {
       this.cutawayAll = opts.cutawayAll;
     }
 
-    if (this._terrainUniforms) {
-      const deploying = state.phase === 'deploy';
-      this._terrainUniforms.uDeployPhase.value = deploying ? (state.campaign?.chapter === 4 ? 2 : 1) : 0;
-      if (deploying) {
-        const zone = MapData.setupZoneFor(this.playerFaction, state.campaign?.chapter);
-        if (zone) this._terrainUniforms.uSetupRect.value.set(zone.minX,zone.minZ,zone.maxX,zone.maxZ);
-      }
-      this._terrainUniforms.uPlayerIsOrelia.value = this.playerFaction === 'orelia' ? 1.0 : 0.0;
-    }
+    this._syncSetupZone(state);
 
     this._ensureStaticMapEntities(state);
     this._syncBuildingsAndForests(state);

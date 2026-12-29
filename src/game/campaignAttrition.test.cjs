@@ -71,12 +71,19 @@ test('only accepted gate results affect a return or rewind, including timeline s
   assert.ok(!('enemyShortfall' in old.campaign));
   assert.ok(validCampaignSetup(old));
 });
-test('return checkpoints and JSON replays snapshot the same damaged reserve and shell cover',()=>{
+for(const legacy of [false,true]) test((legacy?'legacy ':'')+'return checkpoints and JSON replays snapshot the same damaged reserve and shell cover',()=>{
   const opts=campaignOptions(victory(assault(),30));
+  if(legacy) opts.autoStartBattle=true;
   const state=createGameState(opts);
   const recorder=createReplayRecorder(opts);
+  if(!legacy) {
+    assert.equal(state.phase,'deploy');
+    const formation=[{cmd:'APPLY_DEPLOY_PRESET',faction:'orelia',presetId:'plan_main'}];
+    recorder.record(1,formation);
+    stepGameState(state,formation);
+  }
   for(let i=0;i<1080 && !state.done;i++){
-    const orders=computeAiCommands(state,'severia');
+    const orders=state.phase==='deploy' ? [{cmd:'START_BATTLE',faction:'orelia'}] : computeAiCommands(state,'severia');
     recorder.record(state.tick+1,orders);
     stepGameState(state,orders);
   }

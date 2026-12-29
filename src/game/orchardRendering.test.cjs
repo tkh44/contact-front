@@ -52,8 +52,16 @@ test('Vale terrain has no bridge row or wet banks and follows the actual setup a
   }
   const shader = { ...ShaderLib.standard, uniforms: {} };
   renderer.terrainMesh.material.onBeforeCompile(shader);
-  assert.match(shader.fragmentShader, /180\.0 : -300\.0/);
-  assert.match(shader.fragmentShader, /300\.0 : -180\.0/);
+  assert.match(shader.fragmentShader, /wp - uSetupRect.xy/);
+  assert.match(shader.fragmentShader, /uSetupRect.zw - wp/);
+  for (const [side,z] of [['orelia',180],['severia',-300]]) {
+    renderer.playerFaction=side;
+    renderer._syncSetupZone({phase:'deploy'});
+    assert.deepEqual(shader.uniforms.uSetupRect.value.toArray(),[-456,z,456,z+120]);
+    assert.equal(shader.uniforms.uDeployPhase.value,1);
+  }
+  renderer._syncSetupZone({phase:'battle'});
+  assert.equal(shader.uniforms.uDeployPhase.value,0);
 });
 
 test('fruit rows stay inside cover and two adjacent groves never plant the same tree', async () => {
