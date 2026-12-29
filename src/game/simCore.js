@@ -22,7 +22,7 @@ import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, ha
 import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
 import { ticketRate, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
-import { applyVeteran, prepareCampaign, returnForce, returnSlot, stepCampaign } from './campaignBattle.js';
+import { applyReserveLosses, applyVeteran, prepareCampaign, returnForce, returnSlot, stepCampaign } from './campaignBattle.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
 import {
   LAUREL_GATE_BUDGET,
@@ -1504,6 +1504,7 @@ export function createGameState(opts = {}) {
     state.factions.orelia.stats.soldiersInitial = units.reduce((n,u) => n + (u.isVehicle ? 0 : u.aliveCount),0);
   }
   applyLoadoutToFaction(state, 'severia', severiaLoadout, budget);
+  applyReserveLosses(state, opts.campaign);
 
   if (autoStartBattle) {
     state.phase = 'battle';
