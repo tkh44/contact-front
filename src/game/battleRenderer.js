@@ -1,3 +1,4 @@
+import { townPaving, towpath } from './siverskTown.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { mapSurround } from './mapSurround.js';
@@ -1391,6 +1392,9 @@ export class BattleRenderer {
       // Worn entrances in the gaps left by settlement paving. These are
       // visual tracks only and never change the simulation's road network.
       const lane = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
+      // Riverside towpath, worn through the grass between the upper bank
+      // and the market. Approaches widen into gravel near the abutments.
+      for (const segment of towpath) lane(...segment);
       lane(-143,158,-143,199,2.6);
       lane(-143,199,-153,235,2.6);
       lane(-152,163,-137,163,7.3);
@@ -1855,7 +1859,10 @@ export class BattleRenderer {
                 smoothstep(.04,.35,network.a+.13*wear) * (1.-square);
               vec3 yardGrass = mix(vec3(.049,.079,.027),vec3(.155,.130,.061),pasture)*grain;
               float strawEdge = smoothstep(.37,.69,midN+.24*wear+.19*macroN);
-              colUrban = mix(colUrban,yardGrass,margin*(.61+.38*strawEdge));
+              // Grass colonises cracks first in the cool shade behind the flats.
+              float lush = smoothstep(.27,.72,macroN-.23*wear);
+              yardGrass = mix(yardGrass,vec3(.023,.047,.015)*grain,.36+.48*lush);
+              colUrban = mix(colUrban,yardGrass,margin*(.72+.28*strawEdge));
             }
           ` : ''}
           ${isAxle ? 'bank = 0.;' : ''}
@@ -1947,6 +1954,7 @@ export class BattleRenderer {
             colAsphalt = mix(colAsphalt,shoulder,.74*chips);
             colCobble = mix(colCobble,shoulder,.67*chips);
             colCobble *= 1.-.15*tarPatch-.2*pothole;
+            ${townPaving}
             // The ford access lane parallels the railway. Vary the wheel
             // paths and fill in its shoulders so it reads as a dirt road.
             float fordLane = (1.-smoothstep(7.,12.,abs(wp.x+312.))) *
@@ -2815,7 +2823,7 @@ export class BattleRenderer {
       } else {
         this._woodlandScreens = buildWorldDressing(this._woodlandKit, this.worldGroup);
         if (hasRiver) {
-          this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit));
+          this._woodlandScreens.push(...addSettlement(THREE, this.worldGroup, MapData, this._woodlandKit, this._woodlandScreens));
         }
         // Decorative copses are placed after roads, buildings and hedges.
         const field = this._terrainUniforms?.uFieldMap?.value;

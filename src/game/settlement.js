@@ -1,3 +1,4 @@
+import { matureCrown, plantTownMargins, bridgeWings, nearTowpath, riversideGroves, cornerRails, revetment } from './siverskTown.js';
 import { nearEarthwork } from './earthworks.js';
 import { hedgeAt } from './hedges.js';
 import { nearRoad, yards, workshop, yardUtility, weatheredPaint } from './yardArt.js';
@@ -5,7 +6,7 @@ import { farmTractor } from './farmProps.js';
 
 // Street furniture and planted yards are cosmetic. Avoid the simulation's
 // garrison footprints and leave the entrance to every road and yard open.
-export function addSettlement(THREE, worldGroup, map, kit) {
+export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
   const { INITIAL_BUILDINGS: buildings, INITIAL_PROPS: cover, getGroundElevationAt: ground } = map;
   const cube = new THREE.BoxGeometry();
   const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 10);
@@ -496,6 +497,28 @@ export function addSettlement(THREE, worldGroup, map, kit) {
       if(!nearRoad(map,x,z,3.8,3.8,.4))plant(x,z,.58+random()*.37,.76+random()*.23);
     }
   }
+  // Existing riverside copses come from a different placement pass.
+  const bankTrees = woodland.flatMap(screen=>screen.trees).filter(t=>Math.abs(t.z)<82 && Math.abs(t.x)<175);
+  plantTownMargins((x,z,h,w)=>{
+    if (Math.abs(z)<80 && bankTrees.some(t=>(t.x-x)**2+(t.z-z)**2 < (h>.21?10:1.7))) return;
+    plant(x,z,h,w);
+  },random);
+  const groveColours = [0x769557,0x637c49,0x879a56,0xb09150,0xb56329,0x688653];
+  riversideGroves(map,(x,z,h,w)=>{
+    if (!kit || !open(x,z,.68) || nearTowpath(x,z,1.4) ||
+        plots.some(p=>Math.abs(p.x-x)<p.rx+.61 && Math.abs(p.z-z)<p.rz+.61)) return;
+    const high=h>.21;
+    if (bankTrees.some(t=>(t.x-x)**2+(t.z-z)**2<(high?11:1.7)) ||
+        orchards.some(t=>(t.x-x)**2+(t.z-z)**2<(high && t.h>.21 ? 12:1.6))) return;
+    const tree={x,z,h,w,yaw:random()*Math.PI*2,color:pick(groveColours)};
+    section(x,z).trees.push(tree);
+    orchards.push(tree);
+  },random);
+  cornerRails(map,part,(x,z,r)=>open(x,z,r) && !occupied(x,z,r,r,.16));
+  bridgeWings(part,random);
+  revetment(map,part,random);
+  for (const tree of orchards) matureCrown(map,footprints,kit.birch.radius,tree);
+
   function batch(name, geometry, material, entries) {
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     const tint = new THREE.Color();
@@ -522,6 +545,7 @@ export function addSettlement(THREE, worldGroup, map, kit) {
     const trunks = [], canopies = new Map();
     for (const tree of trees) {
       const {x,z,w,h,yaw,color} = tree;
+      if (nearTowpath(x,z,1.2)) continue;
       transform.position.set(x,ground(x,z)-.055,z);
       transform.rotation.set(0,yaw,0);
       if (h<=.21 && kit.shrub) {
