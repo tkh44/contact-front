@@ -1,10 +1,12 @@
+import { getTerrainTypeAt } from './mapData.js';
+
 // One short transmission per observation batch. Urgent warnings take priority
 // over routine reports, and stale reports never queue behind the cooldown.
 const reports = {
   FIRST_CONTACT_ARMOR: { callsign: 'BRAVO-2', text: 'Contact, enemy armor spotted.' },
   FIRST_CONTACT_INFANTRY: { callsign: 'ALPHA-1', text: 'Eyes on hostile infantry.' },
   BOUNDING_COVER: { text: 'Bounding into cover, set!' },
-  ENTER_BUILDING: { text: 'Inside the farmhouse, covering windows.' },
+  ENTER_BUILDING: { text: 'In position. Covering the approaches.' },
   PINNED_SMOKE: { text: 'Pinned down! Requesting smoke!', urgent: true },
   ENEMY_WITHDRAW_SMOKE: { callsign: 'OVERWATCH', text: 'Enemy popping smoke, pulling back.' },
   COUNTERATTACK: { callsign: 'ACTUAL', text: 'Counterattack inbound! Hold the line.', urgent: true },
@@ -104,13 +106,16 @@ export class RadioChatter {
     const report = reports[category];
     if (this._pending && (!report.urgent || reports[this._pending.category].urgent)) return;
     const now = this.simTime, unitId = unit?.id ?? event?.unitId ?? null;
+    // A check-in mustn't silence that squad's subsequent distress call.
+    // Likewise the first armor sighting and its destruction share a unit ID.
+    const repeat = category === 'PINNED_SMOKE' || category === 'VEHICLE_DESTROYED_ENEMY' ? 2 : 16;
     if (now - this.lastTransmission < (report.urgent ? 2 : 4.5) ||
         now - (this.categories.get(category) ?? -Infinity) < (report.cooldown ?? 22) ||
-        now - (this.transmitters.get(unitId) ?? -Infinity) < 16) return;
+        now - (this.transmitters.get(unitId) ?? -Infinity) < repeat) return;
     this._pending = { category, unitId, unit, event };
   }
 
-  _dispatch() {
+  _dispatch(state, side) {
     if (!this._pending) return;
     const { category, unitId, unit, event } = this._pending;
     this._pending = null;
@@ -126,8 +131,31 @@ export class RadioChatter {
       z: event?.z ?? event?.targetZ ?? unit?.z ?? null,
       unitId, createdAt: this.simTime
     };
+    // Some recordings name a precise location or movement. A report
+    // can still be useful as text without inventing an unseen detail.
+    let speak = true;
+    if (category === 'ENTER_BUILDING') {
+      const id = event?.buildingId ?? unit?.garrisonBuildingId;
+      const building = state.buildings?.find(b=>b.id===id);
+      const name = building?.name || event?.buildingName;
+      if (name) entry.text = 'At ' + name + '. Covering approaches.';
+      speak = Boolean(name && /\bfarm(house)?\b/i.test(name) && (!building || building.kind === 'house'));
+    } else if (category === 'FIRST_CONTACT_ARMOR') {
+      const target = event ? state.units?.find(u=>u.id===event.targetId) : unit;
+      speak = Boolean(target && !target.isConvoy && spotted(target,side) &&
+        ['asphalt','mud_road','cobblestone'].includes(getTerrainTypeAt(target.x,target.z)));
+    } else if (category === 'ENEMY_WITHDRAW_SMOKE') {
+      speak = Boolean(event?.smokeUsed);
+      if (!speak) entry.text = event?.type === 'SMOKE_POP' ? 'Smoke near enemy position.' : 'Enemy pulling back.';
+    } else if (category === 'VEHICLE_LOST_FRIENDLY' && unit?.isConvoy) {
+      entry.text = 'Friendly supply truck lost.';
+      speak = false;
+    } else if (category === 'COUNTERATTACK' && event?.type === 'FLANK_SHIFT') {
+      entry.text = 'Enemy shifting flank.';
+      speak = false;
+    }
     this.entries.push({ ...entry, age: 0 });
-    if (this.emitGlobal) for (const listener of subscribers) listener(entry);
+    if (this.emitGlobal) for (const listener of subscribers) listener(entry, {side,speak});
   }
 
   update(state, playerFaction = state?.playerFaction) {
@@ -148,7 +176,7 @@ export class RadioChatter {
       const high = u.coverQuality === 'high';
       const ammo = u.maxAmmo > 0 ? u.ammo / u.maxAmmo : null;
 
-      if (vehicle && prev?.live && !live && (visible || prev.visible)) {
+      if (vehicle && prev?.live && !live && visible) {
         this._offer(own ? 'VEHICLE_LOST_FRIENDLY' : 'VEHICLE_DESTROYED_ENEMY', u);
       } else if (live && visible && !own && !u.isConvoy && !u.abandoned) {
         // Simultaneous sightings can share a tick. Report each type once,
@@ -187,7 +215,7 @@ export class RadioChatter {
     }
     if (advancing >= 2 && !this.underAttack) this._offer('COUNTERATTACK', null, lead);
     this.underAttack = advancing >= 2;
-    this._dispatch();
+    this._dispatch(state, playerFaction);
   }
 
   consumeEvents(events, state, playerFaction = state?.playerFaction) {
@@ -203,6 +231,8 @@ export class RadioChatter {
       } else if (type === 'SQUAD_CONTACT') {
         if (ev.faction === playerFaction) {
           const u = units.find(unit => unit.id === ev.unitId);
+          if (ev.targetId != null && !units.some(t=>t.id===ev.targetId && t.faction!==playerFaction &&
+              alive(t) && spotted(t,playerFaction))) continue;
           const armored = ev.targetKind === 'armor' || ev.targetKind === 'vehicle';
           this._offer(armored ? 'FIRST_CONTACT_ARMOR' : 'FIRST_CONTACT_INFANTRY', u, ev);
         }
@@ -223,16 +253,18 @@ export class RadioChatter {
             (ev.x - u.x) ** 2 + (ev.z - u.z) ** 2 <= 50 * 50);
           if (near) this._offer('ENEMY_WITHDRAW_SMOKE', near, ev);
         } else if (withdraw.has(type) || attack.has(type)) {
-          const unit = ev.unitId == null ? null : units.find(u => u.id === ev.unitId);
-          // Internal AI order tags include hidden maneuvers. Only call a
-          // maneuver out when an involved squad is actually observed.
-          if (type === 'AI_SMOKE_WITHDRAW' && (!unit || !spotted(unit, playerFaction))) continue;
-          if (ev.unitIds && !units.some(u => ev.unitIds.includes(u.id) && spotted(u, playerFaction))) continue;
-          if (unit?.faction !== playerFaction) this._offer(attack.has(type) ? 'COUNTERATTACK' : 'ENEMY_WITHDRAW_SMOKE', unit, ev);
+          // AI destinations and hidden maneuver participants are private.
+          // Anchor the cue to an observed member, never the AI waypoint.
+          const involved = ev.unitIds ?? (ev.unitId != null ? [ev.unitId] : null);
+          const witness = involved && units.find(u=>involved.includes(u.id) &&
+            u.faction !== playerFaction && alive(u) && spotted(u,playerFaction));
+          if ((involved || type === 'AI_SMOKE_WITHDRAW') && !witness) continue;
+          const observation = witness ? {type,x:witness.x,z:witness.z,smokeUsed:ev.smokeUsed} : ev;
+          this._offer(attack.has(type) ? 'COUNTERATTACK' : 'ENEMY_WITHDRAW_SMOKE', witness, observation);
         }
       }
     }
-    this._dispatch();
+    this._dispatch(state, playerFaction);
   }
 }
 
