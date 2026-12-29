@@ -120,7 +120,11 @@ function authoredLayout(state,faction,presetId) {
     const [post,right,ahead]=posts[a.roleKey];
     const [x,z]=a.route[post];
     const objective=state.vls.find(v=>v.id===a.objectiveId);
-    const p=planPoint(state,u,{x:x+fx*ahead-fz*right,z:z+fz*ahead+fx*right},taken,zone,objective);
+    // Keep Orchard's guided target within the light mortar's 320 m range
+    // even when the rest of the platoon starts on a flank.
+    const origin=isOrchard && a.roleKey==='mortar' ? {x:44*forward,z:227*forward}
+      : {x:x+fx*ahead-fz*right,z:z+fz*ahead+fx*right};
+    const p=planPoint(state,u,origin,taken,zone,objective);
     if(!p) continue;
     const dx=objective.x-p.x,dz=objective.z-p.z;
     const facingYaw=dx*fx+dz*fz>0 ? Math.atan2(dx,dz) : Math.atan2(fx,fz);
