@@ -229,7 +229,9 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} ${past.losses===1?'soldier':'soldiers'} lost · ${past.vehiclesLost} vehicle${past.vehiclesLost===1?'':'s'} lost · +${past.earned} RP`;
     else if (selected === 2 && locked) note = 'With one delivery, hold the trestle and grain silo instead.';
     else if (selected === 2) note = fuel === 2 ? 'Extra carrier attached' : campaign.history[1].alternative ? 'Spare fuel sent to Sugarlands · Scouts attached' : 'One delivery · No extra carrier';
-    else if (selected === 4) note = 'Building damage from the assault carries over.';
+    else if (selected === 4) note = start.craters?.length
+      ? 'Building damage persists · '+start.craters.length+(start.craters.length===1?' shell hole offers cover.':' shell holes offer cover.')
+      : 'Building damage from the assault carries over.';
     find('.hq-brief').innerHTML = `${survey(selected,fuel)}<div class="hq-copy">
       <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
       ${home ? `<h2>The column is home</h2>

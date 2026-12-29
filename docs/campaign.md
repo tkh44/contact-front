@@ -21,7 +21,7 @@ The field clock shows elapsed time. Tickets and the regular skirmish deadline ca
 Pick **Field orders** at the top of the roster before missions 02–04. Switch freely before departure. Only the new detachment changes, and your choice saves immediately. If two or more tankers deliver fuel, choose the Steel Span to bring an extra carrier or divert fuel to Sugarlands and follow the scouts across the trestle. The operation map and objectives update with your decision. With a single delivery, the trestle is your only route.
 
 - Team names, missions served, surviving personnel, vehicle hull health, primary ammunition and anti-armor rounds travel with the column. Time served is a record of service. Combat stats stay the same.
-- Surviving personnel recover between missions. Main ammunition is topped up to at least 40%. Scheduled attachments and relief teams give a badly depleted force a way back. Building damage carries into the return mission. Smoke, craters and wreck positions reset.
+- Surviving personnel recover between missions. Main ammunition is topped up to at least 40%. Scheduled attachments and relief teams give a badly depleted force a way back. Building damage and up to 96 surviving shell holes carry into the return mission. Both sides can use these craters as cover. Smoke and wreck positions reset.
 - Earn four requisition points per win, plus one if every team survives or two for a full convoy delivery. You can bank eight. A supply drop costs one. Four replacement personnel or a workshop visit cost two. A rifle reserve costs four. An IFV costs five, discounted to four on the return if no armor survived. Purchases save immediately. Available slots vary by chapter.
 
 ## Saves and retries

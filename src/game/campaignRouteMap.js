@@ -10,7 +10,7 @@ const bearings = [
   'Clear the junction to release the three tankers waiting behind the orchard.',
   'Two deliveries unlock a choice between the bridge and trestle. With one, take the trestle.',
   'The two routes depend on the fuel that reaches Siversk.',
-  'The damage you do to the garrison buildings stays for the return journey.',
+  'Damaged buildings and shell holes stay on the ground for the return journey.',
   'This is the return through Laurel Gate. Keep the road open for the wounded.'
 ];
 function terrain(fuel) {
