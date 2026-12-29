@@ -1405,3 +1405,24 @@
 @container (inline-size < 72rem) {
   .game-deploy-bar:not([hidden]) ~ #convoy-panel { display: none; }
 }
+
+.replay-timeline #replay-camera {
+  inline-size: 7.9rem;
+  padding-inline: .5rem;
+  margin-inline-start: .25rem;
+  font: 600 .84rem var(--body-face);
+  color: var(--paper);
+  border: 1px solid var(--rule);
+}
+.replay-timeline #replay-camera:has(option:not([value="free"]):checked) {
+  color: var(--brass);
+  border-color: currentColor;
+}
+@container commands (inline-size < 47rem) {
+  .game-hud-layer .replay-timeline { grid-template-columns: 1fr auto; row-gap: .2rem; }
+  .game-hud-layer .replay-timeline .review-track { grid-area: 1 / 1 / auto / -1; }
+}
+@container commands (inline-size < 27rem) {
+  .replay-timeline .review-transport { flex-wrap: wrap; }
+  .replay-timeline #replay-camera { min-block-size: 2rem; margin: 0; }
+}

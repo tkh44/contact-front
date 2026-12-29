@@ -1,4 +1,5 @@
 import { SIM_TICK_RATE } from './simCore.js';
+import { createReplayCamera } from './replayCamera.js';
 import { SKIP } from './replaySession.js';
 
 export function mountReplayTimeline(el, {seek, toggle, fork, cancel, clock}) {
@@ -7,6 +8,11 @@ export function mountReplayTimeline(el, {seek, toggle, fork, cancel, clock}) {
       <button type="button" data-skip="-1" aria-label="Back five seconds">−5s</button>
       <button type="button" id="replay-play" aria-label="Pause replay">Ⅱ</button>
       <button type="button" data-skip="1" aria-label="Forward five seconds">+5s</button>
+      <select id="replay-camera" aria-label="Replay camera" title="Follow your selected unit or let Director find the action. Pan to release.">
+        <option value="free">Free camera</option>
+        <option value="follow">Follow unit</option>
+        <option value="director">Director</option>
+      </select>
     </div>
     <div class="review-track">
       <div class="review-readout">
@@ -25,7 +31,13 @@ export function mountReplayTimeline(el, {seek, toggle, fork, cancel, clock}) {
   const time = el.querySelector('#replay-clock');
   const status = el.querySelector('#replay-status');
   const marks = el.querySelector('datalist');
-  const incidents = el.querySelector('select');
+  const incidents = el.querySelector('.review-readout select');
+  const camera = createReplayCamera();
+  const picker = el.querySelector('#replay-camera');
+  const follow = picker.querySelector('[value=follow]');
+  const director = picker.querySelector('[value=director]');
+  let request;
+  picker.onchange=()=>{ request=picker.value; picker.blur(); };
   let tick = 0;
   const at = t => clock(t / SIM_TICK_RATE);
   play.onclick = toggle;
@@ -47,6 +59,11 @@ export function mountReplayTimeline(el, {seek, toggle, fork, cancel, clock}) {
     incidents.selectedIndex = 0;
   };
   function bind(source, changes, flags) {
+    camera.reset();
+    request=null;
+    picker.value='free';
+    follow.textContent='Follow unit';
+    director.textContent='Director';
     range.max = source.finalTick;
     marks.replaceChildren();
     incidents.replaceChildren();
@@ -63,9 +80,25 @@ export function mountReplayTimeline(el, {seek, toggle, fork, cancel, clock}) {
     }
     incidents.hidden = !changes?.length;
   }
-  function render(state, paused, pending, error) {
+  function render(state, paused, pending, error, renderer, primary) {
     tick = pending ?? state.tick;
     const busy = pending !== null;
+    picker.disabled=busy || !renderer || state.done || Boolean(error);
+    if (!picker.disabled) {
+      const shot=camera.update(state,renderer,primary,request);
+      request=null;
+      follow.disabled=!shot.canFollow && shot.mode!=='follow';
+      if (picker.value!==shot.mode) picker.value=shot.mode;
+      const subject=shot.unit;
+      const number=subject?.isConvoy ? 'T'+subject.truckNumber : subject?.id.split('_').pop().padStart(2,'0');
+      const label=subject ? ' · '+number : '';
+      const followed=shot.mode==='follow' ? 'Follow'+label : 'Follow unit';
+      const directed=shot.mode==='director' ? 'Director'+label : 'Director';
+      if (follow.textContent!==followed) follow.textContent=followed;
+      if (director.textContent!==directed) director.textContent=directed;
+      picker.title=subject ? 'Following '+subject.shortName+' · Pan to release' :
+        'Follow your selected unit or let Director find the action. Pan to release.';
+    }
     el.setAttribute('aria-busy', String(busy));
     const position = at(tick) + ' / ' + at(Number(range.max));
     time.textContent = position;
