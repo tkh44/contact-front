@@ -45,3 +45,24 @@ test('truck plates preview queued dispatches and distinguish delivered vehicles 
   truck.convoyStatus='delivered';
   assert.equal(view._isUnitVisibleToPlayer(truck,state),false);
 });
+
+test('loaded and unloaded 6×6 share the tanker running gear but only live trucks carry recognition panels',async()=>{
+  const THREE=await import('three');
+  const tanker=fuelTruck(1);
+  for(const side of ['orelia','severia','parked']) {
+    const {truck,wheels}=fuelTruck(1,side);
+    assert.deepEqual(wheels.map(w=>w.position),tanker.wheels.map(w=>w.position));
+    const bounds=new THREE.Box3().setFromObject(truck);
+    assert.ok(bounds.min.y>=0 && bounds.min.y<.02 && bounds.max.y<3.4);
+    assert.ok(bounds.min.z>=-4.85 && bounds.max.z<=4.1);
+    const {position,color}=truck.children[0].geometry.attributes;
+    const marks=new Set();
+    for(let i=0;i<position.count;i++) {
+      if(position.getY(i)>3 && position.getZ(i)>1.5 && Math.abs(position.getX(i))<.8) {
+        marks.add(new THREE.Color().fromBufferAttribute(color,i).getHex());
+      }
+    }
+    assert.equal(marks.has(0xf7b632),side==='orelia');
+    assert.equal(marks.has(0xc95a36),side==='severia');
+  }
+});

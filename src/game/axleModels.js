@@ -83,11 +83,108 @@ function workshop() {
   return {part,box,drum,bake};
 }
 
+// Rounded pressing with a raked leading face. Keep indexed vertices so the
+// entire cab, glazing and hardware still bake into the single chassis draw.
+function cargoCab({box,drum,part}, paint, stripe) {
+  const trim=0x404334, steel=0x54544b, black=0x232626, rim=0x81816c;
+  const corner=v=>Math.abs(v)<.001 ? 0 : Math.sign(v);
+  function pressing(color, y, h, w, rear, front, radius, rake=0) {
+    const g=new THREE.CylinderGeometry(1,1,h,20);
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++) {
+      const x=p.getX(i), z=p.getZ(i);
+      const nose=front-rake*(p.getY(i)/h+.5);
+      // Expand a circular ring into four rounded corners and flat panels.
+      p.setX(i,corner(x)*(w/2-radius)+x*radius);
+      p.setZ(i,(nose+rear)/2+corner(z)*((nose-rear)/2-radius)+z*radius);
+    }
+    g.computeVertexNormals();
+    part(g,color,0,y,0);
+  }
+  pressing(paint,1.72,1.04,2.38,1.58,3.78,.27,.07);
+  pressing(black,2.24,.09,2.37,1.59,3.72,.26);
+  pressing(0x2a4653,2.595,.66,2.32,1.61,3.7,.24,.27);
+  pressing(trim,2.955,.13,2.45,1.54,3.54,.22);
+  pressing(0x737763,3.054,.105,2.34,1.59,3.43,.28,.11);
+  box(trim,.075,.76,.06,0,2.57,3.596,-.39);
+  box(black,1.54,.77,.13,0,1.78,3.75);
+  for(let i=0;i<7;i++) box(steel,1.54,.039,.07,0,1.46+i*.104,3.806);
+  box(rim,.29,.09,.09,0,2.03,3.82);
+  pressing(steel,1.04,.29,2.54,3.43,4.01,.19);
+  for(const s of [-1,1]) {
+    box(paint,.095,.74,.36,s*1.145,2.58,1.85);
+    box(paint,.064,.71,.08,s*1.16,2.58,2.78);
+    box(paint,.118,.77,.115,s*1.119,2.59,3.392,-.39);
+    box(black,.83,.029,.038,s*.55,2.425,3.658,0,0,.08*s);
+    box(black,.037,.24,.045,s*.62,2.33,3.699,-.39,0,s*.48);
+    box(trim,.05,.86,1.38,s*1.185,1.76,2.72);
+    box(paint,.06,.81,1.33,s*1.19,1.76,2.72);
+    box(black,.067,.068,.23,s*1.23,2.036,2.25);
+    box(steel,.37,.077,.5,s*1.063,.79,1.77);
+    box(steel,.37,.077,.5,s*1.063,1.04,1.77);
+    box(trim,.43,.093,1.02,s*1.082,1.275,2.76);
+    for(const d of [-1,1]) box(trim,.43,.088,.42,s*1.082,1.147,2.76+d*.65,d*.72);
+    box(black,.4,.05,.05,s*1.35,2.81,3.27);
+    box(black,.125,.396,.22,s*1.515,2.66,3.27);
+    box(rim,.107,.34,.03,s*1.515,2.66,3.157);
+    drum(black,.187,.195,s*.979,1.53,3.726,pi/2);
+    drum(rim,.154,.075,s*.979,1.53,3.806,pi/2);
+    drum(0xffeac2,.126,.08,s*.979,1.53,3.818,pi/2);
+    box(0xf28b27,.2,.095,.124,s*.969,1.87,3.74);
+    box(black,.119,.57,.17,s*.706,1.196,3.982);
+    drum(steel,.31,1.39,s*.918,.843,.18,pi/2);
+    for(const dz of [-.42,.42]) drum(black,.324,.09,s*.918,.843,.18+dz,pi/2);
+    if(stripe) {
+      box(stripe,.027,.23,.42,s*1.231,1.8,2.69);
+      for(const z of [2.18,2.75]) box(stripe,.84,.025,.193,s*.354,3.114,z,0,s*.42);
+      drum(0xfe8e26,.07,.132,s*.94,3.154,2.96);
+    }
+  }
+}
+
+// A tied-down canvas over the forward load. Sag the cloth between bows,
+// pinch at the two cargo straps and let the skirt fall past the top rails.
+function cargoCanvas({part,box}) {
+  const section=[[-1.266,2.04],[-1.24,2.39],[-1.16,2.674],[-1,2.78],[-.61,2.88],
+    [0,2.942],[.61,2.88],[1,2.78],[1.16,2.674],[1.24,2.39],[1.266,2.04]];
+  function cloth(start,length,rows,lift,color) {
+    const g=new THREE.PlaneGeometry(1,1,section.length-1,rows);
+    for(let i=0;i<=rows;i++) {
+      const z=start-length*(1-i/rows);
+      const fold=Math.abs(Math.sin((z-.57)*pi/1.24));
+      for(const [j,[x,y]] of section.entries()) {
+        const ripple=Math.sin(z*22+y*6)*.026;
+        const sag=fold*(.1+ripple);
+        g.attributes.position.setXYZ(i*section.length+j,
+          x*(1+lift+fold*ripple),y+lift-sag,z);
+      }
+    }
+    g.computeVertexNormals();
+    part(g,color,0,0,0);
+  }
+  cloth(1.23,2.55,40,0,0x85805e);
+  // Tuck the ends inside the boards. No extra crate geometry under canvas.
+  for(const z of [1.21,-1.30]) {
+    const flap=new THREE.PlaneGeometry(1,1,section.length-1,1);
+    for(const [j,[x,y]] of section.entries()) {
+      const side=z<0 ? -x : x;
+      flap.attributes.position.setXYZ(j,side,y-.106,z);
+      flap.attributes.position.setXYZ(j+section.length,side,1.92,z);
+    }
+    flap.computeVertexNormals();
+    part(flap,0x69694e,0,0,0);
+  }
+  box(0x514d3d,2.19,.78,2.45,0,1.79,-.04);
+  for(const z of [.57,-.67]) cloth(z+.058,.116,4,.023,0x373729);
+}
+
 // Front is local +Z, as on the imported armored vehicles.
+// Pass a faction for a loaded lorry or "parked" for empty scenery.
 export function fuelTruck(number, cargoFaction=null) {
   const {box, drum, part, bake} = workshop();
   const truck = new THREE.Group(), wheels=[];
-  const paint=cargoFaction==='severia' ? 0x615e55 : 0x596148, trim=0x414a37, rim=0x747961, enamel=0x929578;
+  const parked=cargoFaction==='parked';
+  const paint=parked ? 0x897f69 : cargoFaction==='severia' ? 0x615e55 : 0x596148, trim=0x414a37, rim=0x747961, enamel=0x929578;
   const steel=0x48463e, black=0x272826, rubber=0x202120, glass=0x27404a;
   const gold=0xf7b632, reflective=0xffeac2;
   // Main rails, differential and leaf springs.
@@ -98,40 +195,47 @@ export function fuelTruck(number, cargoFaction=null) {
     for(const s of [-1,1]) box(steel,.1,.17,1.3,s*.81,.8,z);
   }
   box(trim,2.37,.21,5.3,0,1.29,-1.33);
-  // Flat-front cab, clearly separated engine grille and inset split windscreen.
-  box(paint,2.38,1.08,2.06,0,1.78,2.65);
-  box(trim,2.37,.79,1.94,0,2.51,2.6);
-  box(rim,2.48,.14,2.09,0,2.97,2.58);
-  box(black,1.69,.73,.09,0,1.76,3.71);
-  for(let k=-3;k<=3;k++) {
-    box(trim,.055,.054,1.64,k*.33,3.045,2.56);
-    box(steel,.03,.69,.06,k*.214,1.78,3.774);
+  const stripe=parked ? null : cargoFaction==='orelia' ? gold : 0xc95a36;
+  if(cargoFaction) {
+    cargoCab({box,drum,part},paint,stripe);
+  } else {
+    // Flat-front cab, clearly separated engine grille and inset split windscreen.
+    box(paint,2.38,1.08,2.06,0,1.78,2.65);
+    box(trim,2.37,.79,1.94,0,2.51,2.6);
+    box(rim,2.48,.14,2.09,0,2.97,2.58);
+    box(black,1.69,.73,.09,0,1.76,3.71);
+    for(let k=-3;k<=3;k++) {
+      box(trim,.055,.054,1.64,k*.33,3.045,2.56);
+      box(steel,.03,.69,.06,k*.214,1.78,3.774);
+    }
+    for(let i=0;i<6;i++) box(steel,1.69,.042,.124,0,1.47+i*.11,3.73);
+    box(steel,2.55,.28,.29,0,1,3.69);
+    for (const s of [-1,1]) {
+      box(glass,1.06,.745,.095,s*.555,2.545,3.595,-.105);
+      box(black,.59,.03,.055,s*.53,2.34,3.68,0,0,s*.22);
+      box(black,.038,.35,.052,s*.62,2.3,3.685,0,0,s*.48);
+      box(rim,.048,.97,1.48,s*1.19,1.78,2.71);
+      box(paint,.062,.91,1.425,s*1.19,1.78,2.71);
+      box(glass,.035,.68,1.34,s*1.194,2.57,2.71);
+      box(paint,.042,.76,.066,s*1.2,2.56,3.01);
+      box(steel,.082,.072,.26,s*1.23,2.05,2.25);
+      box(trim,.31,.14,1.48,s*1.12,1.28,2.76);
+      box(black,.41,.044,.055,s*1.36,2.8,3.46);
+      box(black,.125,.396,.22,s*1.515,2.66,3.45);
+      box(steel,.38,.084,.48,s*1.07,.96,1.78);
+      box(steel,.38,.084,.48,s*1.07,.68,1.78);
+      drum(black,.17,.07,s,1.43,3.715,pi/2);
+      drum(reflective,.122,.078,s,1.43,3.72,pi/2);
+      box(gold,.21,.093,.08,s,1.73,3.72);
+      drum(steel,.098,.05,s*.97,3.07,2.98);
+      drum(0xfe8e26,.074,.14,s*.97,3.16,2.98);
+      box(black,1.02,.054,.31,s*.54,1.14,3.62);
+      box(trim,.62,.65,1.37,s*.87,.88,.22);
+      for(const dz of [-.31,.45]) box(steel,.66,.72,.06,s*.87,.88,.22+dz);
+    }
   }
-  for(let i=0;i<6;i++) box(steel,1.69,.042,.124,0,1.47+i*.11,3.73);
-  box(steel,2.55,.28,.29,0,1,3.69);
   for (const s of [-1,1]) {
-    box(glass,1.06,.745,.095,s*.555,2.545,3.595,-.105);
-    box(black,.59,.03,.055,s*.53,2.34,3.68,0,0,s*.22);
-    box(black,.038,.35,.052,s*.62,2.3,3.685,0,0,s*.48);
-    box(rim,.048,.97,1.48,s*1.19,1.78,2.71);
-    box(paint,.062,.91,1.425,s*1.19,1.78,2.71);
-    box(glass,.035,.68,1.34,s*1.194,2.57,2.71);
-    box(paint,.042,.76,.066,s*1.2,2.56,3.01);
-    box(steel,.082,.072,.26,s*1.23,2.05,2.25);
-    box(trim,.31,.14,1.48,s*1.12,1.28,2.76);
-    box(black,.41,.044,.055,s*1.36,2.8,3.46);
-    box(black,.125,.396,.22,s*1.515,2.66,3.45);
-    box(steel,.38,.084,.48,s*1.07,.96,1.78);
-    box(steel,.38,.084,.48,s*1.07,.68,1.78);
-    drum(black,.17,.07,s,1.43,3.715,pi/2);
-    drum(reflective,.122,.078,s,1.43,3.72,pi/2);
-    box(gold,.21,.093,.08,s,1.73,3.72);
-    drum(steel,.098,.05,s*.97,3.07,2.98);
-    drum(0xfe8e26,.074,.14,s*.97,3.16,2.98);
-    box(black,1.02,.054,.31,s*.54,1.14,3.62);
-    box(trim,.62,.65,1.37,s*.87,.88,.22);
-    for(const dz of [-.31,.45]) box(steel,.66,.72,.06,s*.87,.88,.22+dz);
-    // Mud guards, pump cabinets, side underride bars.
+    // Mud guards and side underride bars.
     box(trim,.49,.097,2.86,s*1.055,1.28,-2.14);
     box(rubber,.52,.68,.065,s*1.07,.89,-3.54);
     box(rim,.11,.1,1.65,s*1.235,.61,.22);
@@ -142,23 +246,24 @@ export function fuelTruck(number, cargoFaction=null) {
   drum(black,.087,2.07,1.02,2.21,1.382);
   drum(steel,.11,1.04,1.02,2.02,1.382);
   if (cargoFaction) {
-    // Deep cargo bed, strapped ammunition boxes and a recognition panel.
-    // Keep the convoy cab, exhaust, chassis and articulated running gear.
-    const stripe=cargoFaction==='orelia' ? gold : 0xc95a36;
-    for (const z of [2.17,2.72]) for (const side of [-1,1])
-      box(stripe,.79,.025,.176,side*.335,3.092,z,0,side*.42);
+    if(!parked) cargoCanvas({part,box});
+    else for(let i=-4;i<=4;i++) box(i%2 ? 0x715942 : 0x81674f,.228,.06,5,i*.241,1.419,-1.32);
     for(const x of [-1.156,1.156]) {
       for(let i=0;i<4;i++) box(i%2 ? paint:trim,.09,.188,5.19,x,1.5+.21*i,-1.32);
       for(let i=0;i<5;i++) box(steel,.12,.93,.089,x,1.84,-3.85+1.25*i);
     }
-    for(const z of [-3.89,1.24]) {
+    for(const z of parked ? [1.24] : [-3.89,1.24]) {
       for(let i=0;i<4;i++) box(paint,2.24,.188,.09,0,1.5+.21*i,z);
       for(const x of [-.94,.94]) box(steel,.08,.97,.14,x,1.84,z);
     }
-    for(let i=0;i<4;i++) {
+    if(parked) {
+      // Lowered tailgate and an empty deck identify scenery at a glance.
+      for(let i=0;i<4;i++) box(paint,2.24,.09,.188,0,1.39,-4.05-.21*i);
+      for(const x of [-.94,.94]) box(steel,.08,.12,.9,x,1.38,-4.35);
+    } else for(let i=0;i<2;i++) {
       const z=-3.2+1.24*i;
       for(let j=0;j<3;j++) {
-        const x=(j-1)*.71, layers=(i===0&&j===1) || i===3 ? 2 : 3;
+        const x=(j-1)*.71, layers=(i===0&&j===1) ? 2 : 3;
         for(let k=0;k<layers;k++) {
           const y=1.61+k*.425;
           box((i+j)%2 ? 0x7b7146 : trim,.68,.379,1.16,x,y,z);
@@ -169,11 +274,8 @@ export function fuelTruck(number, cargoFaction=null) {
         for(const dz of [-.35,.35]) box(steel,.687,.025,.062,x,top,z+dz);
       }
     }
-    for(const s of [-1,1]) {
-      box(stripe,.027,.23,.42,s*1.231,1.8,2.69);
-      box(reflective,.29,.119,.033,s*.71,1.94,-3.945);
-    }
-    truck.add(bake('Ammunition truck'));
+    if(!parked) for(const s of [-1,1]) box(reflective,.29,.119,.033,s*.71,1.94,-3.945);
+    truck.add(bake(parked ? 'Unloaded lorry' : 'Ammunition truck'));
   } else {
     // Sight-visible company ID even at the near-vertical camera angle.
     for(let k=0;k<number;k++) box(reflective,.16,.024,1.14,(k-(number-1)*.5)*.36,3.093,2.5);
