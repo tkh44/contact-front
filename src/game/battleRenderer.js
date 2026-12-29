@@ -4073,7 +4073,12 @@ export class BattleRenderer {
   syncState(state, opts = {}) {
     if (!state || this._disposed) return;
     const prevState = this._latestState;
-    const newMatch = state !== prevState;
+    // A practice fork starts paused on this exact replay frame. Keep the
+    // displayed stride, cover transition and fire intact until time moves.
+    const takeover = this.replayMode && opts.replayMode === false && prevState &&
+      opts.takeoverFrom === prevState && state.tick === prevState.tick &&
+      this._canResyncInPlace(prevState, state);
+    const newMatch = state !== prevState && !takeover;
     const canInPlaceSeek = Boolean(
       newMatch &&
       prevState &&

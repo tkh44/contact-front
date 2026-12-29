@@ -414,6 +414,22 @@ test('seekReplay in-place resync preserves unit rigs, un-chars rewound wrecks, r
   r.vfxGroup.add(tmpMesh);
   r.vfxItems.push({ mesh: tmpMesh, mat: tmpMat, sharedGeo: true, sharedMat: false });
 
+  // A mid-stride player takeover retains the displayed positions and VFX
+  // while subsequent orders use the practice clone, never the original.
+  r.timeScale=0;
+  const moving=rifleRec.motion[0];
+  moving.x-=1.8;
+  moving.wx-=1.8;
+  const expectedX=moving.x;
+  const practice=structuredClone(baseState);
+  r.syncState(practice,{replayMode:false,takeoverFrom:baseState});
+  assert.equal(resetCalls,0);
+  assert.equal(r._unitRecords.get(rifleUnit.id),rifleRec);
+  assert.equal(rifleRec.motion[0],moving);
+  assert.equal(rifleRec.soldierSlots[0].position.x,expectedX);
+  assert.equal(rifleRec.unitData,practice.units.find(u=>u.id===rifleUnit.id));
+  assert.ok(r.vfxItems.some(item=>item.mesh===tmpMesh));
+
   // Tick 2700: scrub FORWARD — tank destroyed (wreck), 2 riflemen dead, building rubbled, 2nd crater added, VL captured
   const lateState = structuredClone(baseState);
   lateState.tick = 2700;

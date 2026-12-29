@@ -1991,7 +1991,9 @@ export function initPlayableGame(rootEl) {
         renderer?.framePosition(x,z,height,yaw);
       } else frameSelection();
     }
-    syncRendererFull();
+    // Playing from a viewed tick clones the simulation, not the battlefield.
+    // Pass the exact previous object so an unrelated checkpoint never inherits it.
+    syncRendererFull(checkpoint && recovered && bookmark ? {takeoverFrom:bookmark.state} : null);
     resetFieldPreviews();
     if (renderer) renderer.plannedOrders = paused ? pendingLocalCmds : null;
     updateAllHud();
