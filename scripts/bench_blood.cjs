@@ -10,22 +10,35 @@ const game = join(__dirname, '../src/game');
 const kernel = fs.readFileSync(join(__dirname, '../blood/sight.wasm'));
 const ticks = 1500, seed = 2026, warmup = 5, pairs = 12;
 
-async function load(map, blood) {
+async function load(map, blood, {capture=false,wasm=kernel}={}) {
   const bundle = await build({
     stdin: {resolveDir: game, contents: `
       export {mapId} from './scenario.js';
       export {INITIAL_VLS, getElevationAt} from './mapData.js';
-      export {terrainObstruction, usingBlood} from './terrainSight.js';
+      export {terrainObstruction, usingBlood${capture ? ',trace' : ''}} from './terrainSight.js';
       export {createReplayRecorder, stepReplayPlayback, computeStateHash} from './simCore.js';
     `},
     banner: {js: `const self={location:{search:'?map=${map}'}};`},
-    define: { __SIGHT_WASM__: JSON.stringify(blood ? kernel.toString('base64') : null) },
+    define: { __SIGHT_WASM__: JSON.stringify(blood ? wasm.toString('base64') : null) },
     plugins: [{
       name: 'verify-sight-backend',
       setup(b) {
-        b.onLoad({filter:/terrainSight\.js$/}, ({path}) => ({
-          contents: fs.readFileSync(path,'utf8') + '\nexport const usingBlood = typeof cast === "function";'
-        }));
+        b.onLoad({filter:/terrainSight\.js$/}, ({path}) => {
+          let source = fs.readFileSync(path,'utf8');
+          if (capture) {
+            source = source.replace('export function terrainObstruction', 'function originalCast') + `
+              export const trace = [];
+              const point = p => ({x:p.x,z:p.z,y:p.y});
+              export function terrainObstruction(state,viewer,target,hit) {
+                const sample = hit ?? {};
+                const result = originalCast(state,viewer,target,sample);
+                trace.push({from:point(viewer),to:point(target),result,t:sample.t});
+                return result;
+              }
+            `;
+          }
+          return {contents:source + '\nexport const usingBlood = typeof cast === "function";'};
+        });
       }
     }],
     format:'esm', bundle:true, write:false
@@ -36,10 +49,11 @@ async function load(map, blood) {
   return sim;
 }
 
-function compare(run, validate) {
-  const times = {js:[], blood:[]};
+function compare(run, validate, keys=['js','blood']) {
+  const times = Object.fromEntries(keys.map(key => [key,[]]));
   for (let n = -warmup; n < pairs; n++) {
-    for (const key of n % 2 ? ['blood','js'] : ['js','blood']) {
+    for (let j=0; j<keys.length; j++) {
+      const key = keys[(n + keys.length * warmup + j) % keys.length];
       const t = performance.now();
       const result = run(key);
       const elapsed = performance.now() - t;
@@ -85,15 +99,54 @@ async function measure(map) {
   return {map, objective:v.name, plotMs, replayMs, finalHash};
 }
 
+// node scripts/bench_blood.cjs --rays [previous.wasm]
+// Capture once in a disposable JS bundle, then time only the uninstrumented
+// sight calls. Both sides advance so the opening minutes include contact.
+async function battleRays(map, previous) {
+  const capture = await load(map, false, {capture:true});
+  const tape = capture.createReplayRecorder({seed,autoStartBattle:true});
+  const units = capture.stepReplayPlayback(tape,1).units;
+  tape.record(20, ['orelia','severia'].map(faction => ({
+    cmd:'ORDER_UNITS', faction, orderType:'ATTACK_MOVE', x:15, z:10,
+    unitIds:units.filter(u => u.faction === faction).map(u => u.id)
+  })));
+  capture.trace.length = 0;
+  const end = 1800;
+  const finalHash = capture.computeStateHash(capture.stepReplayPlayback(tape,end));
+  const rays = capture.trace;
+  assert.ok(rays.length > 0);
+  const sims = {js:await load(map,false), blood:await load(map,true)};
+  if (previous) sims.previous = await load(map,true,{wasm:previous});
+  const hit = {};
+  for (const sim of Object.values(sims)) {
+    assert.equal(sim.computeStateHash(sim.stepReplayPlayback(tape,end)),finalHash);
+    const cast = sim.terrainObstruction;
+    for (const {from,to,result,t} of rays) {
+      assert.equal(cast(null,from,to,hit),result);
+      if (result) assert.equal(hit.t,t);
+    }
+  }
+  const blocked = rays.filter(r => r.result).length;
+  const rayMs = compare(key => {
+    const cast = sims[key].terrainObstruction;
+    let count = 0;
+    for (const ray of rays) if (cast(null,ray.from,ray.to,hit)) count++;
+    return count;
+  }, (_, count) => assert.equal(count,blocked),Object.keys(sims));
+  return {map,finalHash,ticks:end,rays:rays.length,blocked,rayMs};
+}
+
 (async () => {
+  const trace = process.argv[2] === '--rays';
+  const previous = trace && process.argv[3] ? fs.readFileSync(process.argv[3]) : null;
   const results = [];
   for (const map of ['orchard','axle','siversk','laurelgate']) {
-    results.push(await measure(map));
+    results.push(trace ? await battleRays(map,previous) : await measure(map));
     console.error(map, 'verified');
   }
   console.log(JSON.stringify({
     revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
     node:process.version, cpu:os.cpus()[0].model, platform:os.platform(), arch:os.arch(),
-    kernelBytes:kernel.length, rays:240*160, ticks, seed, warmup, pairs, results
+    kernelBytes:kernel.length, ...(trace ? {previousBytes:previous?.length} : {rays:240*160,ticks}), seed, warmup, pairs, results
   },null,2));
 })().catch(e => { console.error(e.message, e.stack?.split('\n').slice(1,3).join('\n').slice(0,250)); process.exitCode=1; });

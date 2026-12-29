@@ -1,30 +1,52 @@
 namespace sight
 
-/// Map coordinates in grid indices are nonnegative here.
-/// Match JS Math.round including numbers just below a half.
-priv fn nearest(x: f64) -> u64 {
-    let lower = x.floor()
-    lower.to_u64() + if x - lower >= 0.5 { 1 } else { 0 }
+/// Halfway between two-meter cells is an odd whole meter. Truncate
+/// nonnegative distances before rounding up odd meters. This preserves
+/// the last representable value below a tie, unlike adding 0.5 first.
+priv fn nearest(meters: f64) -> u32 {
+    meters.to_i32().wrapping_add(1).to_u32() >> 1
 }
 
 /// A positive midpoint fraction indicates a ridge, a negative one woods.
 /// The host supplies Contact Front's standard 481 x 321 two-meter grid.
 @export("cast")
 pub fn cast(heights: [f32], woods: [u8], x: f64, z: f64, dx: f64, dz: f64, from_y: f64, to_y: f64, steps: u32, spacing: f64) -> f64 {
+    // Divide two exact half-integers together. Incrementing fractional
+    // positions or multiplying by a reciprocal would drift at cell ties.
+    let x0 = std.simd.f64x2.splat(x)
+    let z0 = std.simd.f64x2.splat(z)
+    let y0 = std.simd.f64x2.splat(from_y)
+    let vx = std.simd.f64x2.splat(dx)
+    let vz = std.simd.f64x2.splat(dz)
+    let vy = std.simd.f64x2.splat(to_y - from_y)
+    let divisor = std.simd.f64x2.splat(steps.to_f64())
+    let mid = std.simd.f64x2.from_array([0.5, 1.5])
     let wooded: u32 = 0
-    for i in 0..steps.to_u64() {
-        let t = (i.to_f64() + 0.5) / steps.to_f64()
-        let col = nearest((x + dx * t + 480.0) / 2.0)
-        let row = nearest((z + dz * t + 320.0) / 2.0)
-        let index = row * 481 + col
-        let clearance = from_y + t * (to_y - from_y) - heights[index].to_f64()
-        if clearance <= 0.0 { return t }
-        if woods.len() > 0 && woods[index] != 0 && clearance <= 8.0 {
-            wooded += 1
-            if wooded.to_f64() * spacing >= 22.0 { return -t }
-        } else {
-            wooded = 0
+    for _ in 0..((steps.to_u64() + 1) >> 1) {
+        let ts = mid / divisor
+        let cols = x0 + ts * vx + std.simd.f64x2.splat(480.0)
+        let rows = z0 + ts * vz + std.simd.f64x2.splat(320.0)
+        let ys = y0 + ts * vy
+        // Only coordinates are speculative. Read the rasters in order and
+        // stop before the extra lane of an odd ray or after a first hit.
+        for j in 0..2 {
+            let t = std.simd.f64x2.lane(ts, j)
+            if t >= 1.0 { return 0.0 }
+            let col = nearest(std.simd.f64x2.lane(cols, j))
+            let row = nearest(std.simd.f64x2.lane(rows, j))
+            // The host bounds both endpoints, so the largest index is
+            // 320 * 481 + 480. Keep address arithmetic in 32-bit lanes.
+            let index = row.wrapping_mul(481).wrapping_add(col).to_u64()
+            let clearance = std.simd.f64x2.lane(ys, j) - heights[index].to_f64()
+            if clearance <= 0.0 { return t }
+            if woods.len() > 0 && woods[index] != 0 && clearance <= 8.0 {
+                wooded += 1
+                if wooded.to_f64() * spacing >= 22.0 { return -t }
+            } else {
+                wooded = 0
+            }
         }
+        mid = mid + std.simd.f64x2.splat(2.0)
     }
     0.0
 }
@@ -43,7 +65,14 @@ test "woodland needs 22 uninterrupted meters" {
 }
 
 test "half-grid ties match JavaScript" {
-    assert nearest(0.49999999999999994) == 0
-    assert nearest(0.5) == 1
-    assert nearest(2.5) == 3
+    assert nearest(0.9999999999999999) == 0
+    assert nearest(1.0) == 1
+    assert nearest(5.0) == 3
+}
+
+test "second lane and odd tail stop before the next raster access" {
+    let h: [f32; 3] = [0.0, 0.0, 2.0]
+    let w: [u8; 3] = [0, 0, 0]
+    assert cast(h, w, -480.0, -320.0, 6.0, 0.0, 2.0, 2.0, 3, 2.0) == 0.5
+    assert cast(h, w, -480.0, -320.0, 4.8, 0.0, 3.0, 3.0, 3, 1.6) == 0.0
 }

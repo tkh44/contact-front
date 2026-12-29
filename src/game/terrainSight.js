@@ -42,8 +42,8 @@ function rasterize(groves) {
 }
 
 const mapWoods = rasterize(INITIAL_FORESTS);
-// Only the hosted replay worker receives the kernel. Live simulation and
-// multiplayer always use the same JS rules, including on machines without Wasm.
+// Hosted solo workers can receive this kernel. Unbundled modules and
+// browsers without Wasm SIMD retain the same JS midpoint rules.
 const cast = typeof __SIGHT_WASM__ === 'string' &&
   cols === 481 && rows === 321 && minX === -480 && minZ === -320 && CELL === 2 && WOOD_DEPTH === 22
   ? createBloodSight(__SIGHT_WASM__, currentHeights, mapWoods) : null;

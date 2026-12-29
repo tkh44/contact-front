@@ -1,4 +1,4 @@
-// The replay worker owns one immutable map. Copy both rasters once, beyond
+// Each battle or replay worker owns one immutable map. Copy both rasters once, beyond
 // the module's static data and stack. The freestanding cast export allocates
 // nothing and borrows the two slices (byte offset, element count) per ray.
 export function createBloodSight(encoded, heights, woods) {

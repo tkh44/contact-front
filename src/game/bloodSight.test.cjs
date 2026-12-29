@@ -33,6 +33,33 @@ test('the shipped module runs with no host imports and can fall back when blocke
   assert.equal(createBloodSight('broken',h,w),null);
 });
 
+test('paired samples respect exact grid ties, first obstruction and an odd final lane', async () => {
+  const { createBloodSight } = await loadSight('siversk', null);
+  const h = new Float32Array(14);
+  const w = new Uint8Array(14).fill(1);
+  const kernel = () => createBloodSight(encoded,h,w);
+  // Sample centers land on odd meter ties. The second sample goes to
+  // column two, just below that tie it must still use column one.
+  h[2] = 2;
+  const cast = kernel();
+  assert.equal(cast(-480,-320,6,0,2,2,3,2,false), .5);
+  assert.equal(cast(-480,-320,6-1e-12,0,2,2,3,2,false), 2.5/3);
+  h.fill(0);
+  h[12] = 2;
+  // First lane of the sixth pair completes the woods run, before the ridge.
+  assert.equal(kernel()(-480,-320,24,0,2,2,12,2,true), -10.5/12);
+  w[2] = 0;
+  assert.equal(kernel()(-480,-320,24,0,2,2,12,2,true), 11.5/12);
+  h.fill(0);
+  assert.equal(kernel()(-480,-320,26,0,8,8,13,2,true), -12.5/13);
+  assert.equal(kernel()(-480,-320,26,0,8.000001,8.000001,13,2,true), 0);
+  // Deliberately short slices catch speculative height loads after a
+  // first hit, and reads beyond the last valid sample on a clear ray.
+  const short = createBloodSight(encoded,new Float32Array([0,2]),new Uint8Array(2));
+  assert.equal(short(-480,-320,4,0,2,2,2,2,false), .25);
+  assert.equal(short(-480,-320,3,0,3,3,3,1,false), 0);
+});
+
 for (const map of ['orchard','axle','siversk','laurelgate']) {
   test(map + ' Blood rays match JS obstruction and exact impact fraction', async () => {
     const js = await loadSight(map, null);
