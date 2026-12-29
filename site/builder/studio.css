@@ -1,72 +1,162 @@
-:root {
-  --gold: oklch(84% .14 83);
-  --paper: oklch(96% .016 90);
-  --ink: oklch(16% .013 190);
-  --line: color-mix(in oklch,var(--paper) 24%,transparent);
-  --gap: clamp(.65rem, 1.6vw, 1.5rem);
-  color:var(--paper);
-  background:var(--ink);
-  font: 100%/1.4 var(--ui);
+body { margin:0; color:#f5f1dd; background:#131812; font:100%/1.45 var(--ui) }
+.studio-page {
+  --gold:#f1c458;
+  --ink:#131812;
+  --paper:#f5f1dd;
+  --line:#3c4737;
+  width:min(90%,95rem);
+  margin-inline:auto;
+  padding-bottom:4rem;
+  text-wrap:pretty;
 }
-* { box-sizing:border-box }
-body { margin:auto; inline-size:min(76rem, 100% - 2rem); padding-block-end:3rem }
-header { display:flex; align-items:center; gap:var(--gap); border-block-end:1px solid var(--line); padding-block:.75rem }
-header a { min-block-size:2.75rem; display:grid; align-items:center; font:600 clamp(.9rem,2vw,1.1rem)/1 var(--display); text-transform:uppercase; letter-spacing:.045em }
-header a:first-child { margin-inline-end:auto }
-header a:last-child { color:var(--gold) }
-a { color:inherit; text-decoration:none; touch-action:manipulation }
-a:active { opacity:.75 }
-a:focus-visible,video:focus-visible { outline:3px solid var(--gold); outline-offset:3px }
-h1,h2 { font:700 clamp(2.7rem,6vw,5rem)/1 var(--display); text-transform:uppercase; margin-block:.5em .36em }
-h2 { font-size:clamp(1.65rem,3.4vw,2.6rem); margin-block:1.35em .6em; display:flex; align-items:center; gap:var(--gap) }
-h2::after { content:""; block-size:1px; background:var(--line); flex:1 }
-nav,section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap) }
-nav a { display:grid; isolation:isolate; position:relative; border:1px solid var(--line); background:oklch(22% .01 190) }
-nav img,nav span { grid-area:1 / 1 }
-nav img, video { display:block; inline-size:100%; aspect-ratio:16/9; object-fit:cover }
-nav span { display:flex; justify-content:space-between; align-items:end; padding:clamp(.6rem,1.4vw,1.25rem); font:600 clamp(1.1rem,2.15vw,1.8rem)/1.1 var(--display); background:linear-gradient(transparent 20%,color-mix(in oklch,var(--ink) 98%,transparent)); text-transform:uppercase }
-nav span::after { content:"↗"; color:var(--gold); font:1em/1 var(--ui) }
-nav small { display:block; padding:clamp(.55rem,1.15vw,.8rem) clamp(.65rem,1.4vw,1rem); font:500 clamp(.72rem,1.45vw,.8rem)/1.4 var(--ui); color:color-mix(in oklch,var(--paper) 72%,transparent) }
-figure { margin:0 }
-figcaption a { display:flex; align-items:center; min-block-size:2.75rem; color:var(--gold); font-weight:600 }
-@media (hover:hover) and (pointer:fine) {
-  a:hover { color:var(--gold); border-color:var(--gold); text-decoration:underline; text-underline-offset:.2em }
+.studio-page * { box-sizing:border-box; min-width:0 }
+.studio-page :is(h1,h2,p,figure) { margin:0 }
+.studio-page [id] { scroll-margin-top:1rem }
+.studio-page :is(a,button) {
+  color:inherit;
+  font:inherit;
+  text-decoration:none;
+  cursor:pointer;
+  touch-action:manipulation;
 }
-@media (width < 44rem) {
-  nav { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  nav img { aspect-ratio: 1.35 }
-  section { grid-template-columns:1fr }
+.studio-page :focus-visible { outline:3px solid var(--paper); outline-offset:3px }
+.studio-page img { width:100%; object-fit:cover; display:block }
+.studio-page :where(h1,h2,strong,nav span) {
+  font:700 clamp(1.8rem,2.5vw,2.8rem)/.98 var(--display);
+  text-transform:uppercase;
+  letter-spacing:-.01em;
 }
-.showcase { grid-template-columns:minmax(0, 2.25fr) minmax(0, 1fr) }
-.showcase a { background:#08090d; overflow:hidden; align-items:center }
-.showcase img { aspect-ratio:auto; block-size:100%; object-fit:contain }
-.showcase a:first-child { grid-row:span 2; grid-template-columns: 34% 66% }
-.showcase a:first-child img { grid-area:1 / 2; mask-image:linear-gradient(90deg, transparent, black 16%) }
-.showcase a:first-child div { grid-area:1 / 1 / 2 / 3; z-index:1; max-inline-size:42%; padding:clamp(1rem,2.6vw,2.2rem); background:linear-gradient(90deg,#08090d,transparent) }
-.showcase a:first-child span { display:block; font:700 clamp(2rem,4.25vw,4.5rem)/1 var(--display); background:none; padding:0 }
-.showcase a:first-child span::after { content:none }
-.showcase small { color:var(--gold); font:500 .75rem/1.4 var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:0 0 .85rem }
-.showcase p { color:var(--paper); font-size:clamp(.9rem,1.25vw,1.06rem); margin:1rem 0 1.5rem }
-.showcase strong { display:inline-block; font:600 1.1rem/1.2 var(--display); text-transform:uppercase; color:var(--ink); background:var(--gold); padding:.8rem 1rem }
-.showcase a:not(:first-child) { grid-template-columns:55% 45%; align-items:center }
-.showcase a:not(:first-child) span { grid-area:1 / 2; display:block; background:none; padding:0 .6rem; font-size:clamp(1.05rem,1.7vw,1.5rem); text-wrap:balance }
-.showcase a:not(:first-child) span::after { display:block; margin-block-start:.4rem }
-.showcase a:hover { text-decoration:none }
-.showcase a:hover strong { background:var(--paper) }
-@media (width < 55rem) {
-  .showcase { grid-template-columns:1fr 1fr }
-  .showcase a:first-child { grid-area:1 / 1 / 2 / -1 }
-  .showcase a:first-child div { max-inline-size:48% }
+.studio-page :is(.feature small,.feature span,.collections small) {
+  color:var(--gold);
+  font:500 .76rem/1.45 var(--mono);
+  text-transform:uppercase;
+  letter-spacing:.09em;
 }
-@media (width < 36rem) {
-  .showcase a:first-child { grid-template-columns:48% 52% }
-  .showcase a:first-child div { max-inline-size:56% }
-  .showcase a:first-child img { transform:scale(1.08); transform-origin:right }
-  .showcase small { font-size:.64rem }
-  .showcase strong { font-size:.95rem; padding:.7rem; margin-block-start:1rem }
-  .showcase p { display:none }
-  .showcase a:not(:first-child) { display:flex; flex-direction:column; justify-content:space-between }
-  .showcase a:not(:first-child) img { block-size:auto }
-  .showcase a:not(:first-child) span { display:flex; inline-size:100%; align-items:center; min-block-size:3.25rem }
-  .showcase a:not(:first-child) span::after { margin:0 }
+.studio-page .feature {
+  position:relative;
+  isolation:isolate;
+  overflow:clip;
+  min-height:clamp(24rem,31vw,31rem);
+  display:grid;
+  align-items:center;
+  background:#222c21;
+}
+.studio-page .feature img, .studio-page .feature::before, .studio-page .feature::after,
+.studio-page .collections img {
+  position:absolute;
+  inset:0;
+  height:100%;
+  z-index:-2;
+}
+.studio-page .feature img { width:77%; left:auto; object-position:50% 54% }
+.studio-page .feature::before {
+  content:"";
+  z-index:-1;
+  background:linear-gradient(90deg,#212b20 23%,#202b20e0 35%,#1d281f35 65%,transparent 86%),linear-gradient(0deg,#0d110c77,transparent 32%);
+}
+.studio-page .feature::after {
+  content:"";
+  z-index:-1;
+  background:url(/studio/images/terrain.svg) center/cover;
+  opacity:.11;
+  mask-image:linear-gradient(90deg,black,transparent 60%);
+}
+.studio-page .feature div { padding:clamp(2.3rem,4.5vw,5rem) }
+.studio-page .feature small { display:flex; align-items:center; gap:.7rem }
+.studio-page .feature small::before { content:""; width:2rem; height:2px; background:currentColor }
+.studio-page h1 { font-size:clamp(4rem,7.4vw,8.2rem); margin-block:.16em .18em }
+.studio-page .feature p { font-size:clamp(1rem,1.2vw,1.24rem); line-height:1.55; max-width:39ch }
+.studio-page .feature span {
+  position:absolute; right:1.45rem; bottom:1.3rem; color:var(--paper); text-shadow:0 1px 4px black; font-size:.65rem;
+}
+.studio-page .feature a, .studio-page .start-film {
+  display:inline-flex;
+  align-items:center;
+  gap:.65rem;
+  background:var(--gold);
+  color:var(--ink);
+  border:0;
+  font:600 1.22rem/1 var(--display);
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  min-height:3.25rem;
+  padding:.85rem 1.45rem;
+  margin-top:1.4rem;
+}
+.studio-page .feature a::before, .studio-page .start-film::before, .studio-page .playlist button::before {
+  content:""; border-block:.36em solid transparent; border-left:.62em solid;
+}
+.studio-page .studio-heading, .studio-page > h2 {
+  display:flex; align-items:center; gap:1.25rem; margin-block:1.7rem 1rem;
+}
+.studio-page .studio-heading::before, .studio-page > h2::after {
+  content:""; order:1; flex:auto; height:1px; background:var(--line);
+}
+.studio-page .studio-heading a, .studio-page figcaption a {
+  order:2; color:var(--gold); font-weight:600; display:inline-flex; align-items:center; min-height:44px;
+}
+.studio-page nav, .studio-page > section:last-child, .studio-page .reels {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem;
+}
+.studio-page nav a { display:block; background:#222c21; overflow:clip }
+.studio-page nav span { display:block; font-size:1.6rem; margin:1rem 1rem .5rem }
+.studio-page nav:not(.collections) img { aspect-ratio:2/1 }
+.studio-page nav:not(.collections) small { display:block; margin:0 1rem 1rem; color:#d5dacd; font-size:.95rem }
+.studio-page .collections { grid-template-columns:repeat(3,1fr) }
+.studio-page .collections a {
+  display:grid; align-content:end; isolation:isolate; position:relative;
+  min-height:clamp(13rem,16vw,18rem); padding:1.5rem;
+}
+.studio-page .collections a::after {
+  content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(0deg,#0b110ef7,transparent 95%);
+}
+.studio-page .collections small { margin-bottom:.35rem }
+.studio-page .collections a:last-child img { opacity:.58; object-position:center 25% }
+.studio-page .collections a:last-child::before {
+  content:""; position:absolute; inset:25% 0 auto; height:32%; background:url(/studio/images/armor.svg) center/100% 100%;
+}
+.studio-page video { display:block; width:100%; aspect-ratio:16/9; background:black; object-fit:contain }
+.studio-page .reels:has(.playlist) { grid-template-columns:minmax(0,2fr) minmax(16rem,1fr) }
+.studio-page .reels figure { position:relative }
+.studio-page .reels figcaption a::before { content:"Download · "; white-space:pre }
+.studio-page .reels p { color:#d5dacd }
+.studio-page .playlist { display:grid; align-content:start; gap:.5rem }
+.studio-page .playlist button {
+  background:#222c21; border:0; padding:1rem; display:flex; gap:.8rem; align-items:center; font-weight:600; text-align:left;
+}
+.studio-page .playlist button span { margin-left:auto; font:500 .875rem var(--mono) }
+.studio-page .playlist [aria-pressed=true] { background:var(--gold); color:var(--ink) }
+.studio-page .start-film { position:absolute; top:0; left:0; margin:.85rem; font-size:1rem; min-height:44px }
+.studio-page video[controls] + .start-film { display:none }
+@media (hover:hover) {
+  .studio-page nav a:hover { outline:2px solid var(--gold) }
+  .studio-page .feature a:hover, .studio-page button:hover { color:var(--ink); background:var(--paper) }
+  .studio-page figcaption a:hover, .studio-page .studio-heading a:hover { text-decoration:underline }
+}
+@media (width < 58rem) {
+  .studio-page .feature div { padding:1.65rem }
+  .studio-page .feature p { max-width:30ch }
+  .studio-page .feature span { display:none }
+  .studio-page .feature::before { background:linear-gradient(90deg,#192417f5,#1b24188b 65%,#14211233) }
+  .studio-page .collections a { padding:.75rem; min-height:10rem }
+  .studio-page .collections small { font-size:.65rem; letter-spacing:.02em }
+  .studio-page .collections strong { font-size:1.55rem }
+  .studio-page .reels:has(.playlist) { grid-template-columns:1fr }
+}
+@media (width < 40rem) {
+  .studio-page .feature { display:flex; align-items:end; min-height:24rem; padding-top:9rem }
+  .studio-page .feature img { width:100%; height:69%; object-position:center }
+  .studio-page .feature::before { background:linear-gradient(0deg,#202a1f 31%,#202a1fd9 50%,transparent 90%) }
+  .studio-page .feature div { padding:1.3rem }
+  .studio-page h1 { font-size:clamp(2.7rem,12vw,4.1rem) }
+  .studio-page .feature small { font-size:.63rem; letter-spacing:.05em }
+  .studio-page .feature p { font-size:.98rem }
+  .studio-page .studio-heading, .studio-page > h2 { gap:.5rem; margin-block:1rem .5rem }
+  .studio-page h2 { font-size:1.45rem }
+  .studio-page .studio-heading a { font-size:.85rem }
+  .studio-page .collections { gap:.4rem }
+  .studio-page .collections a { min-height:8rem; padding:.45rem }
+  .studio-page .collections strong { font-size:clamp(1.08rem,4.3vw,1.35rem) }
+  .studio-page .collections small { display:none }
+  .studio-page .collections a:last-child::before { height:24% }
 }
