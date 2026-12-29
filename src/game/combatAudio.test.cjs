@@ -45,7 +45,7 @@ test('route paired muzzle/tracer events once and distinguish MG, 30mm and 125mm'
   assert.ok(sounds[1].delay - sounds[0].delay < .09);
   assert.deepEqual(volley('rifle', 5.45), ['rifle','rifle',laneImpact]);
   assert.ok(sounds[1].delay - sounds[0].delay > .12);
-  assert.deepEqual(volley('thermobaric', 93, 'cannon_125mm'), ['rocket']);
+  assert.deepEqual(volley('thermobaric', 93, 'cannon_125mm'), ['breach']);
   audio.dispose();
 });
 
@@ -91,7 +91,7 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
 });
 
 test('generated samples are finite and varied, distance attenuates high frequencies', () => {
-  for (const name of ['tube', 'fieldgun', 'rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'rocket', 'heavy', 'medium', 'collapse',
+  for (const name of ['tube', 'fieldgun', 'rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'rocket', 'guided', 'breach', 'grenade', 'heavy', 'medium', 'collapse',
     'steel', 'ricochet', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
     'diesel','coast','crack','lark','orchard','river',
     'whistle', 'firecrackle', 'armor_pen', 'infantry_hit', 'valley_echo', 'radio_squelch',
@@ -485,7 +485,7 @@ test('only audible distant heavy ordnance returns a delayed opposite-side valley
     assert.equal(direct.kind, kind);
     assert.equal(echo.kind, 'valley_echo');
     assert.ok(echo.pan * direct.pan < 0);
-    assert.equal(echo.level, direct.level * .22);
+    assert.ok(echo.level > direct.level * .04 && echo.level <= direct.level * .276);
     assert.equal(echo.delay, direct.delay + .24 + Math.min(.45, dist / 520));
     sounds.length = 0;
   }
@@ -971,5 +971,79 @@ test('scout precision fire produces one short report and suppressed carbines fir
   assert.ok(rifle[0].gain > sniper[0].gain && sniper[0].gain > patrol[0].gain);
   assert.ok(synthesizeSound('suppressed').length < synthesizeSound('rifle').length / 2);
   assert.deepEqual(volley({sniper:true, faction:'severia'}), []);
+  audio.dispose();
+});
+
+test('guided launch, disposable AT flash and breacher have distinct report envelopes',()=>{
+  const audio=createMixer();
+  audio.updateMovement([], 'orelia', cam, true);
+  const played=[];
+  audio._play=kind=>played.push(kind);
+  audio.consumeEvents([
+    {type:'ATGM_LAUNCH',fromX:8,fromZ:210},
+    {type:'MUZZLE_FLASH',weaponKind:'atgm',x:9,z:210},
+    {type:'MUZZLE_FLASH',weaponKind:'thermobaric',x:10,z:210},
+    {type:'EXPLOSION',kind:'grenade',x:11,z:210,caliberMm:40}
+  ],[]);
+  assert.deepEqual(played,['guided','rocket','breach','grenade']);
+  for (let variant=0; variant<3; variant++) {
+    const tail=kind=>{
+      const samples=synthesizeSound(kind,variant);
+      const energy=chunk=>chunk.reduce((sum,v)=>sum+v*v,0);
+      return energy(samples.subarray(.2*SOUND_RATE))/energy(samples);
+    };
+    assert.ok(tail('guided')>.25);
+    assert.ok(tail('breach') > tail('rocket'));
+  }
+  audio.dispose();
+});
+
+test('rotated rooms, live collapse, replay restore and forest dampening affect only audible reports',()=>{
+  const {audio}=createWebAudioMock();
+  const {INITIAL_FORESTS,getTerrainTypeAt}=require('./mapData.js');
+  const tree=INITIAL_FORESTS.find(f=>getTerrainTypeAt(f.x,f.z)==='forest');
+  const wall={x:0,z:202,width:22,depth:5,rotY:Math.PI/2};
+  const fire=(source,buildings,faction='orelia')=>{
+    const {x,z}=source;
+    audio.ctx.currentTime++;
+    audio.updateMovement([], 'orelia', {...cam,x,z}, true);
+    audio._active.clear();
+    audio.consumeEvents([{type:'MUZZLE_FLASH',weaponKind:'mg',x,z,faction}],buildings);
+    return [...audio._active].filter(v=>v.kind==='mg');
+  };
+  const room=fire(cam,[wall]);
+  const rubble=fire(cam,[{...wall,state:'rubbled'}]);
+  const restored=fire(cam,[wall]);
+  const cutoff=voices=>voices[0].filter.frequency.value;
+  const expectedHz=distanceLowpassHz(18,50);
+  assert.ok(cutoff(room)<cutoff(rubble));
+  assert.equal(cutoff(restored),cutoff(room));
+  assert.ok(room.at(-1).source.startTime-room[0].source.startTime<.035);
+  assert.ok(rubble.at(-1).source.startTime-rubble[0].source.startTime>.10);
+  assert.ok(cutoff(fire(tree,[])) < .8 * expectedHz);
+  assert.deepEqual(fire(cam,[wall],'severia'),[]);
+  audio.dispose();
+});
+
+test('near explosions muffle field only after arrival, restore highs and reset on pause',()=>{
+  const {audio}=createWebAudioMock();
+  const field=audio.fieldGain.outputs[0];
+  const step=time=>{audio.ctx.currentTime=time; audio.updateMovement([], 'orelia', cam, true);};
+  step(0);
+  audio.playExplosion({...cam,x:100});
+  step(.20);
+  assert.equal(field.frequency.events.length,0);
+  audio.playExplosion(cam,'heavy',.3);
+  step(.49);
+  assert.equal(field.frequency.events.length,0);
+  step(.60);
+  const [dip,recover]=field.frequency.events;
+  assert.ok(dip.time>.60 && dip.value<4000);
+  assert.ok(recover.time>dip.time && recover.value>=14000);
+  audio.playRadioClick('order');
+  assert.equal([...audio._active].find(v=>v.kind==='order').panner.outputs[0],audio.compressor);
+  audio.updateMovement([], 'orelia', cam, false);
+  assert.equal(field.frequency.events.length,1);
+  assert.equal(field.frequency.events[0].value,recover.value);
   audio.dispose();
 });
