@@ -2275,9 +2275,9 @@ export class Studio3D {
     card.roles.forEach((role,i) => {
       const rig = createSoldierRig(gltf,faction,role,card.variant);
       const pose = card.hasPoses ? this.state.pose : null;
-      const stance = ({standing:'idle', crouched:'crouch_aim', prone:'prone', walk:'walk', sprint:'sprint'})[pose]
+      const stance = ({standing:'idle', crouched:'crouch_aim', aim:'idle', walk:'walk', sprint:'sprint'})[pose]
         || (i===0 && card.roles.length>1 ? 'crouch_aim' : 'idle');
-      const params = {stance, speed:pose==='walk' ? 1.25 : pose==='sprint' ? 3 : 0, watchPhase:i*.31};
+      const params = {stance, speed:pose==='walk' ? 1.25 : pose==='sprint' ? 3 : 0, braced:pose==='aim', watchPhase:i*.31};
       this._rigs.push({rig,params});
       if (card.roles.length>1) {
         rig.root.position.set(i===1 ? -1.14 : i===2 ? 1.14 : 0,0,i===0 ? .22 : -.12);

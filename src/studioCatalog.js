@@ -10,7 +10,7 @@ export const INFANTRY_POSES = [
 
 const FIELD_POSES = [
   { id:'standing', label:'Ready' }, { id:'crouched', label:'Crouch' },
-  { id:'prone', label:'Prone' }, { id:'walk', label:'Walk' }, { id:'sprint', label:'Sprint' }
+  { id:'aim', label:'Aim' }, { id:'walk', label:'Walk' }, { id:'sprint', label:'Sprint' }
 ];
 const cards = [];
 function add(id, name, category, description, options = {}) {
