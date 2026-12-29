@@ -1,3 +1,5 @@
+import { AID_SECONDS } from './casualtyAid.js';
+import { ROUT_RALLY_RANGE } from './rally.js';
 import { missionDefs, missionBrief } from './campaign.js';
 import { optionalOrder, optionalResult, optionalSite, optionalStatus } from './campaignGoals.js';
 import { campaignObjective, campaignProgress, campaignSites } from './campaignBattle.js';
@@ -950,13 +952,14 @@ export function initPlayableGame(rootEl) {
       btn.dataset.boarding = String(!!target && u.alive);
       const threat = missileThreat(state.projectiles,u,playerFaction);
       const sniperStatus = scoutSniper(state, u, playerFaction) && scoutAction(u, sniperAimRequiredTicks(u));
-      const status = !u.alive ? 'Lost' : threat && !threat.lost ? 'Missile '+threat.bearing+' '+threat.time
+      const status = u.surrendered ? 'Surrendered' : !u.alive ? 'Lost' : threat && !threat.lost ? 'Missile '+threat.bearing+' '+threat.time
         : carrier ? 'Aboard ' + formatCallsign(carrier)
         : riders?.reserved ? `${riders.occupied}/${u.seats} · +${riders.reserved}`
         : riders?.occupied ? `${riders.occupied}/${u.seats} · ${riders.passengerIds.length>1 ? riders.passengerIds.length+' teams' : riders.passengerLabel}`
         : target ? loadingStatus(u,target)
         : paused && future.order ? 'Plan · ' + orderName(future.order)
         : u.stunnedTicks || u.immobilized || u.waypoints[0]?.vehicleId ? weaponStatus(u)
+        : u.isolatedTicks ? 'Overrun' : u.aid ? 'Aid · '+Math.ceil(AID_SECONDS-u.aid.ticks/SIM_TICK_RATE)+'s'
         : u.repairingId ? 'Repairing' : u.moraleState !== 'Stable' ? u.moraleState
         : u.escortId ? 'Escort '+u.escortId.split('_').pop().padStart(2,'0')
         : u.fireOrder?.relay ? assistedStatus(u,true)
@@ -2410,9 +2413,18 @@ export function initPlayableGame(rootEl) {
           playerFaction === 'orelia' ? 'danger' : 'good',
           ev
         );
+      } else if (t === 'WOUND_DRESSED' && ev.faction===playerFaction) {
+        const u=state.units.find(u=>u.id===ev.unitId);
+        pushRadio(unitLabel(u)+(ev.injured ? ' · Stabilized, still wounded' : ' · Treated, back on duty'),'good',ev,u.id);
+      } else if (t === 'UNIT_SURRENDERED') {
+        const u=state.units.find(u=>u.id===ev.unitId);
+        if (ev.faction===playerFaction) pushRadio(unitLabel(u)+' surrendered · '+ev.count+' captured','danger',ev);
+        else if (playerFaction==='orelia' ? u.spottedByOrelia : u.spottedBySeveria)
+          pushRadio('Enemy surrendered · '+ev.count+' captured','info',ev);
       } else if (t === 'UNIT_ROUTED') {
         if (ev.faction === playerFaction) {
-          pushRadio(`${ev.unitName || 'Squad'} morale shattered — ROUTED!`, 'danger', ev);
+          pushRadio((ev.unitName || 'Squad')+' routed'+(state.battlefieldVersion>=2 && !state.units.find(u=>u.id===ev.unitId)?.isVehicle
+            ? ' · Rally with Y from Command within '+ROUT_RALLY_RANGE+' m' : ''), 'danger', ev);
         }
       }
     }
@@ -2793,7 +2805,7 @@ export function initPlayableGame(rootEl) {
         info.reason === 'BROKEN' ? 'Broken' : info.targets.length ? String(info.targets.length) : info.radius + ' m';
       const status = queued ? 'Rally on resume' : info.reason ? orderProblems[info.reason] :
         'Rally within ' + info.radius + ' m · ' + info.targets.map(unitLabel).join(', ');
-      const tip = `${status} · Up to −${RALLY_RELIEF} suppression and +${RALLY_MORALE} morale for shaken infantry · Shared ${RALLY_COOLDOWN_SECONDS} s cooldown`;
+      const tip = `${status} · Up to −${RALLY_RELIEF} suppression and +${RALLY_MORALE} morale for shaken infantry${state.battlefieldVersion>=2?' · Routed within '+ROUT_RALLY_RANGE+' m':''} · Shared ${RALLY_COOLDOWN_SECONDS} s cooldown`;
       rally = `<button data-tool="RALLY" title="${tip}" ${queued || info.reason ? 'disabled':''}><kbd>Y</kbd> Rally ${label}</button>`;
     }
     const choice = transportChoice(units);
@@ -3013,9 +3025,11 @@ export function initPlayableGame(rootEl) {
           ${soldiers
             .map((s) => {
               const cls = !s.alive ? 'is-kia' : s.embarking ? 'is-boarding' : s.injured ? 'is-injured' : '';
-              const ch = !s.alive ? '×' : s.embarking ? '✓' : s.injured ? '!' : s.role==='mg' ? 'M' : s.role==='at' ? 'A' : s.role==='leader' ? 'L' : '●';
+              const ch = !s.alive ? '×' : primary.aid?.patient===s.index ? '+' : s.embarking ? '✓' : s.injured ? '!' : s.role==='mg' ? 'M' : s.role==='at' ? 'A' : s.role==='leader' ? 'L' : '●';
               const role = scout && ({sniper:'Sniper', spotter:'Spotter', rifle:'Rifle'}[s.role]);
-              const condition = !s.alive ? 'KIA' : s.embarking ? 'Boarding' : s.injured ? 'Injured' : 'Healthy';
+              const condition = !s.alive ? 'KIA' : s.embarking ? 'Boarding' : primary.aid?.patient===s.index ? 'Receiving first aid' :
+                primary.aid?.helper===s.index ? 'Giving first aid' : s.dressed ? s.injured ? 'Dressed, still wounded' : 'Treated' :
+                s.injured ? state.battlefieldVersion>=2 ? 'Wounded · Halt out of contact for 8 s with a fit squadmate nearby' : 'Injured' : 'Healthy';
               return `<span class="soldier-pip ${cls}" title="${role || s.role || 'Rifleman'}: ${condition}">${ch}</span>${role ? `<small>${role}</small>` : ''}`;
             })
             .join('')}
@@ -4452,6 +4466,8 @@ export function initPlayableGame(rootEl) {
           <span class="badge">${duration}</span>
         </div>
         <h2>${winnerTitle}</h2>
+        ${state.units.some(u=>u.faction===playerFaction && u.surrendered)
+          ? '<p>Troops captured · '+state.units.reduce((n,u)=>n+(u.faction===playerFaction ? u.surrendered||0 : 0),0)+'</p>' : ''}
         <p class="dispatch">${state.campaign ? missionDefs[state.campaign.chapter].title : dispatchFor(winner)}</p>
         <p class="muted" id="end-reason"></p>
         ${campaignResult()}

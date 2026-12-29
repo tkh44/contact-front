@@ -15,6 +15,8 @@ import { isDeploymentPlan } from './deploymentPlans.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
+import { stepAid, aidHash } from './casualtyAid.js';
+import { canRecoverRout, recoverRout, stepSurrender } from './rally.js';
 import { incomingFire } from './incomingFire.js';
 import { updateIndividualReactions, reactionHash } from './individualReaction.js';
 import { computeMicroCoverSpots, coverGrade, markSoldierDead, updateSquadMicroCover } from './microCover.js';
@@ -947,7 +949,7 @@ export function rallyInfo(state, officer) {
   const next = state.factions[officer.faction].rallyReadyTick || 0;
   const cooldown = Math.max(0, Math.ceil((next - state.tick) / SIM_TICK_RATE));
   const targets = state.units.filter(u => u.alive && !u.carrierId && !u.isVehicle && u.faction === officer.faction &&
-    u.moraleState !== 'Routed' && (u.suppression >= 25 || u.morale <= 42) &&
+    (u.moraleState !== 'Routed' || canRecoverRout(state,officer,u)) && (u.suppression >= 25 || u.morale <= 42) &&
     dist2D(officer.x, officer.z, u.x, u.z) <= radius);
   const reason = officer.moraleState === 'Panicked' || officer.moraleState === 'Routed' ? 'BROKEN'
     : cooldown ? 'RALLY_COOLDOWN' : !targets.length ? 'NO_RALLY_TARGETS' : null;
@@ -964,6 +966,7 @@ function rally(state, officer) {
   // while paused. The simulation clock controls readiness, even on replay.
   state.factions[officer.faction].rallyReadyTick = state.tick + RALLY_COOLDOWN_SECONDS * SIM_TICK_RATE;
   for (const u of targets) {
+    if (state.battlefieldVersion>=2 && u.moraleState==='Routed') recoverRout(u);
     u.suppression = Math.max(0, u.suppression - RALLY_RELIEF);
     u.morale = Math.max(u.morale, Math.min(u.baseMorale, u.morale + RALLY_MORALE));
   }
@@ -6995,6 +6998,11 @@ export function stepGameState(state, commands = []) {
   }
 
   stepProjectiles(state);
+  if (state.battlefieldVersion>=2) for (const u of state.units) {
+    if (!u.alive || u.isVehicle || u.isConvoy) continue;
+    stepAid(state,u,SIM_TICK_RATE);
+    if (u.moraleState==='Routed' || u.isolatedTicks) stepSurrender(state,u,SIM_TICK_RATE,hasClearShot);
+  }
   updateFences(state);
   if (state.tick % SIM_TICK_RATE === 0) stepFactionTactics(state);
   stepVictoryLocationsAndWinConditions(state);
@@ -7083,6 +7091,12 @@ export function computeStateHash(state) {
     mixInt(Math.round(u.morale * 10));
     mixInt(Math.round(u.suppression * 10));
     if (state.battlefieldVersion >= 1 && u.incomingFire) reactionHash(u,mixInt);
+    if (state.battlefieldVersion>=2 && !u.isVehicle && !u.isConvoy) {
+      aidHash(u,mixInt);
+      if (u.isolatedTicks || u.surrendered) {
+        mixInt(7493); mixInt(u.isolatedTicks); mixInt(u.surrendered || 0);
+      }
+    }
     mixInt(u.ammo);
     mixInt(u.coaxAmmo);
     if (state.battlefieldVersion>=1 && u.isVehicle) {
