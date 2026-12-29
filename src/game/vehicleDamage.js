@@ -1,4 +1,5 @@
-// A hull carries at most one repairable fault. Every entry changes one
+// A legacy hull carries one fault. New battles keep independently
+// damaged systems in repair order. Every entry changes one
 // handling parameter. Keep the code stable for replay hashes and the text
 // shared by the live inspector and the after-action report.
 const components = {
@@ -14,7 +15,18 @@ for (const info of Object.values(components)) Object.freeze(info);
 
 export function componentInfo(unit) {
   const key = unit?.damagedComponent;
-  return key && Object.hasOwn(components,key) ? components[key] : null;
+  if (!key || !Object.hasOwn(components,key)) return null;
+  if (!unit.otherFaults?.length) return components[key];
+  const info={...components[key]};
+  for (const next of unit.otherFaults) {
+    const fault=components[next];
+    info.label+=' + '+fault.label;
+    info.effect+=' · '+fault.effect;
+    for (const name of ['sight','traverse','speed','secondary','reload','smoke']) {
+      if (fault[name]) info[name]=name==='speed' ? Math.min(info.speed ?? 1,fault.speed) : fault[name];
+    }
+  }
+  return info;
 }
 
 // Vulnerability by aspect. Multiple entries weight exposed equipment.
@@ -27,20 +39,21 @@ const vulnerable = {
 };
 
 function clearComponent(unit) {
-  unit.damagedComponent = null;
+  unit.damagedComponent = unit.otherFaults?.shift() ?? null;
   unit.componentService = 0;
 }
 
 // Called once after hull damage and the existing critical mobility check.
 // Use the hit itself for variation: no draw from the shared combat RNG and
 // no extra damage, ammunition loss, stun, or roll on a ricochet.
-export function damageComponent(unit,source,arc,amount,tick) {
+export function damageComponent(unit,source,arc,amount,tick,independent=false) {
   if (!unit.isVehicle || unit.isConvoy) return null;
-  if (unit.hp<=0 || unit.immobilized) {
+  if (unit.hp<=0 || (!independent && unit.immobilized)) {
+    delete unit.otherFaults;
     if (unit.damagedComponent) clearComponent(unit);
     return null;
   }
-  if (componentInfo(unit)) return unit.damagedComponent;
+  if (!independent && componentInfo(unit)) return unit.damagedComponent;
   const fraction = amount/unit.maxHp;
   if (amount<16 || fraction<.08 || arc==='splash' || source==='charge') return null;
 
@@ -60,6 +73,11 @@ export function damageComponent(unit,source,arc,amount,tick) {
   if (key==='secondary' && (unit.modelKey!=='tank' || !unit.coaxAmmo)) return null;
   // With only one canister left there is no second launch to delay.
   if (key==='smoke' && !(unit.smokeCharges>1)) return null;
+  if (unit.damagedComponent) {
+    if (key===unit.damagedComponent || unit.otherFaults?.includes(key)) return null;
+    (unit.otherFaults ??= []).push(key);
+    return key;
+  }
   unit.damagedComponent = key;
   unit.componentService = 0;
   return key;
@@ -69,7 +87,7 @@ export function damageComponent(unit,source,arc,amount,tick) {
 // the existing limit, range and suppression rules with thrown-track work.
 export const COMPONENT_STEPS = 3;
 export function componentSteps(unit) {
-  return componentInfo(unit) ? COMPONENT_STEPS-(unit.componentService || 0) : 0;
+  return componentInfo(unit) ? COMPONENT_STEPS*(1+(unit.otherFaults?.length || 0))-(unit.componentService || 0) : 0;
 }
 
 export function serviceComponent(unit) {
@@ -79,4 +97,8 @@ export function serviceComponent(unit) {
   const key = unit.damagedComponent;
   clearComponent(unit);
   return key;
+}
+
+export function hashFaults(unit,mixInt) {
+  for(const key of unit.otherFaults || []) mixInt(16300+components[key].code);
 }
