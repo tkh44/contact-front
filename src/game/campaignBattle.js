@@ -55,8 +55,10 @@ export function prepareCampaign(state, campaign, mapId, tickRate) {
   const {chapter, fuel = 0} = campaign;
   if (!Number.isInteger(chapter) || ![0,1,2].includes(fuel) || mission(chapter, fuel)?.map !== mapId ||
       state.playerFaction !== 'orelia') throw new Error('Campaign mission does not match this battlefield.');
+  if (campaign.slowOrders!==undefined && campaign.slowOrders!==true) throw new Error('Invalid command pace.');
   if (!validShortfall(campaign)) throw new Error('Invalid enemy reserve strength.');
   state.campaign = {chapter, fuel, tickRate, holdTicks:0, lostTicks:0, contact:false};
+  if (campaign.slowOrders) state.campaign.slowOrders=true;
   if (chapter !== 4) return;
   if (!validHoles(campaign)) throw new Error('Invalid return battlefield.');
   for (const {x,z,radius} of campaign.craters || []) {

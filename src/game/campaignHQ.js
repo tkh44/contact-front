@@ -152,7 +152,8 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
         <section class="hq-brief" aria-live="polite"></section>
         <section class="hq-company" aria-label="Company"></section>
       </div>
-      <footer class="hq-actions"><span role="status"></span><div></div></footer>
+      <footer class="hq-actions"><span role="status"></span>
+        <section class="hq-pace" aria-label="Enemy command pace"></section><div></div></footer>
       <dialog aria-labelledby="hq-confirm-title"><h2 id="hq-confirm-title"></h2><p></p>
         <label hidden class="hq-priority">Fill first<select data-priority></select></label>
         <output data-receipt aria-live="polite"></output><div>
@@ -264,6 +265,12 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       locked ? 'Clear ' + missionDefs[selected-1].title + ' to unlock.' :
       past ? 'Retry with the original force. Decide after victory whether to replace this result.' :
       campaign.revision ? 'Saved in this browser' : 'Your campaign saves in this browser.';
+    const pace=find('.hq-pace');
+    pace.hidden=locked || home;
+    pace.innerHTML = allowPurchase ? `<small>Enemy orders after 25s</small>
+      <button type="button" data-pace="standard" aria-pressed="${!start.slowOrders}">Standard · 1.2s</button>
+      <button type="button" data-pace="slow" aria-pressed="${!!start.slowOrders}">Slower · 3.5s</button>`
+      : `<small>Enemy orders · ${start.slowOrders?'Slower':'Standard'}</small>`;
     find('.hq-actions div').innerHTML =
       (campaign.alternate && !checkpoint ? button('swap','Switch timeline') : '') +
       (past && !checkpoint && !home ? button('rewind','Rewind here') : '') +
@@ -307,6 +314,16 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
         shopping = 'supply' in d;
         render();
         find(shopping?'[data-supply]':'[data-roster]').focus({preventScroll:true});
+      } else if ('pace' in d && selected===campaign.chapter && !checkpoint && !complete) {
+        const slow=d.pace==='slow';
+        if (!!campaign.slowOrders===slow) return;
+        const next={...campaign};
+        if (slow) next.slowOrders=true;
+        else delete next.slowOrders;
+        commitOrders(next);
+        find('[data-pace="'+d.pace+'"]').focus({preventScroll:true});
+        feedback.textContent=slow ? 'Slower orders saved. More time between enemy decisions. Weapons fire normally.'
+          : 'Standard orders saved. Enemy commanders react at their usual pace.';
       } else if ('order' in d && !checkpoint && selected===campaign.chapter) {
         if (operationalChoice(campaign)?.active===+d.order) return;
         commitOrders(changeOrders(campaign));

@@ -1322,6 +1322,12 @@ function planCommands(state, faction, opts = null) {
     return [];
   }
 
+  // Preserve authored opening orders (transport pickup, first screens and
+  // Gate contact). Later decisions use every third normal planning slot.
+  // The simulation still advances every tick, including individual fire.
+  const slow = faction==='severia' && state.campaign?.slowOrders && state.tick>=25*SIM_TICK_RATE;
+  if (slow && (state.tick+tickOffset)%105!==0) return [];
+
   if ((isOrchard && state.timeSec < 12) || (state.convoy && faction !== 'severia')) return [];
   // Give all planners (including objective placement and screening) the
   // same contact picture. Never read a hidden unit's position or orders.
@@ -1335,7 +1341,9 @@ function planCommands(state, faction, opts = null) {
   const isSouth = faction === 'orelia';
   const busyIds = new Set(myUnits.filter(u => u.escortId || u.order === 'ASSAULT' || u.boardTargetId || u.pickupTeamId || u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
     t.withdrawing[u.id] || ['Routed','Panicked'].includes(u.moraleState)).map(u => u.id));
-  const commander = faction==='severia' ? enemyCommander(state.campaign?.chapter) : undefined;
+  const profile = faction==='severia' ? enemyCommander(state.campaign?.chapter) : undefined;
+  const commander = profile && slow ? {...profile, counterCooldown:profile.counterCooldown*1.5,
+    shiftCooldown:profile.shiftCooldown*1.5} : profile;
   const cmds = [];
   if (commander && (!isOrchard || state.timeSec>=20)) {
     campaignFallback({state, troops:myUnits, enemies:spottedEnemies, busy:busyIds, cmds, commander,
