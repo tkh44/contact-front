@@ -1902,7 +1902,10 @@ export function initPlayableGame(rootEl) {
         return loadouts[faction];
       }
 
-      const initOpts = checkpoint?.history.initialOpts || operation?.options || {
+      // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
+      const initOpts = checkpoint?.history.initialOpts || (operation ?
+        {...operation.options,battlefieldVersion:1} : {
+        ...(mode === 'ai' ? {battlefieldVersion:1,movementVersion:2} : {}),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
@@ -1910,7 +1913,7 @@ export function initPlayableGame(rootEl) {
         // Keep the preset identity until the scenario picks its reserve.
         severiaLoadout: matchLoadout('severia'),
         autoStartBattle
-      };
+      });
       state = recovered || createGameState(initOpts);
       guideSmoke = state.factions[playerFaction].offmap.smoke;
       replayRecorder = typeof createReplayRecorder === 'function' ? createReplayRecorder(initOpts) : null;
