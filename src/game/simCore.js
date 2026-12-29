@@ -4775,8 +4775,8 @@ function updateUnitMovement(state, unit) {
   // Crossing guardrails: keep units strictly on bridge deck / ford while crossing river!
   if (isLaurelGate) {
     const curCrossing = getCrossingAt(unit.x, unit.z);
-    const rNext = getRiverSample(nx, nz);
-    if (curCrossing && rNext && rNext.dist <= rNext.halfWidth + 2.0) {
+    const rNext = curCrossing && getRiverSample(nx, nz);
+    if (rNext && rNext.dist <= rNext.halfWidth + 2.0) {
       const pad = curCrossing.footOnly ? 0.6 : unit.isVehicle ? 2.0 : 1.2;
       const maxAcross = Math.max(0.8, curCrossing.halfWidth - pad);
       const dxC = nx - curCrossing.x, dzC = nz - curCrossing.z;
