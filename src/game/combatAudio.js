@@ -855,7 +855,8 @@ export class CombatAudio {
     const duration = message && this._speech?.transmit(message,context);
     if (duration) this._duckField(urgent ? .56 : .72, duration);
     else if (urgent) this._duckField(.68, .18);
-    this._play('radio_squelch', urgent ? .19 : .145, 0, 0, .98 + Math.random() * .04);
+    if (message?.category !== 'CONTACT_DIRECTION' || !duration)
+      this._play('radio_squelch', urgent ? .19 : .145, 0, 0, .98 + Math.random() * .04);
     // Confirmation of arrival or resupply is separate from the dry click
     // on order issue. Keep these short replies off an active voice line.
     if (!this._speech?.active && ['BOUNDING_COVER','ENTER_BUILDING','AMMO_RESUPPLY'].includes(message?.category)) {
@@ -1192,6 +1193,7 @@ export class CombatAudio {
         document.location?.protocol !== 'file:') {
       this._speech ??= new RadioVoice(ctx, this.compressor);
       this._speech.prepare(faction);
+      this._speech.prepareContact?.(faction);
     }
     this._mixEnvironment(now);
     if (now >= this._windAt) {

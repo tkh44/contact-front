@@ -1,5 +1,6 @@
 import { rememberWreck, wreckAt } from './wreckCover.js';
 import { blastDistanceToBuilding, friendlyBlastRisk, unitInBlast } from './blastRisk.js';
+import { followingLimit, vehicleFile } from './fieldCommand.js';
 import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screenPoint } from './armorEscort.js';
 import { stepMissile } from './missileGuidance.js';
 import { componentInfo, componentSteps, damageComponent, serviceComponent } from './vehicleDamage.js';
@@ -3200,6 +3201,8 @@ function processCommands(state, commands, onlyUnitId = null) {
           : Math.atan2(baseX - avgX, baseZ - avgZ);
       const rightX = Math.cos(moveHeading);
       const rightZ = -Math.sin(moveHeading);
+      const file = state.battlefieldVersion && state.phase==='battle' && !focus && !clickedBuilding &&
+        ['MOVE','ATTACK_MOVE','FAST_MOVE'].includes(orderType) && vehicleFile(state,selected,baseX,baseZ,cmdObj.queue);
 
       for (let i = 0; i < selected.length; i++) {
         const u = selected[i];
@@ -3342,6 +3345,10 @@ function processCommands(state, commands, onlyUnitId = null) {
           }
           destX = site.x;
           destZ = site.z;
+        } else if (file && !localRetreat) {
+          const slot=file.get(u.id);
+          destX=slot.x;
+          destZ=slot.z;
         } else if (!localRetreat) {
           // Alternate short ranks around the requested point. The old
           // single line placed a ten-unit force more than 100 m apart.
@@ -4645,7 +4652,9 @@ function updateUnitMovement(state, unit) {
     exitSpeed = cruiseSpeed * straight ** (unit.isVehicle ? (smoothSteering ? 2.5 : 5) : 2);
   }
   const stoppingSpeed = Math.sqrt(exitSpeed ** 2 + 2 * braking * Math.max(0.01, dist - arriveRadius));
-  const desiredSpeed = Math.min(cruiseSpeed * alignment ** 2, stoppingSpeed);
+  let desiredSpeed = Math.min(cruiseSpeed * alignment ** 2, stoppingSpeed);
+  if (state.battlefieldVersion && unit.isVehicle && !isReverse)
+    desiredSpeed=followingLimit(state,unit,dirX,dirZ,desiredSpeed);
   const moveSpeed = Math.max(unit.speed - braking * SIM_DT,
     Math.min(desiredSpeed, unit.speed + acceleration * SIM_DT));
 
