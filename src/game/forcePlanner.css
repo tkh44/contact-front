@@ -1,0 +1,132 @@
+/* The solo editor shares the briefing's typography and the roster's
+   tactical marks. Keep the room controls and replay library independent. */
+.force-planner.force-choice {
+  --pad: clamp(1.2rem, 2cqi, 2.1rem);
+  --space: clamp(.55rem, 1.4cqb, 1.1rem);
+  inline-size: min(100%, 82rem);
+  background: var(--surface);
+}
+.force-planner.force-choice:has(.force-workspace) { block-size: min(100%, 57rem); }
+.choice-head {
+  display: flex;
+  align-items: center;
+  padding: var(--space) var(--pad) 0;
+  gap: .95rem;
+}
+.choice-head .branch-mark {
+  color: var(--brass);
+  inline-size: clamp(2.5rem, 6.5cqb, 3.65rem);
+}
+.choice-head .eyebrow {
+  text-transform: uppercase;
+  letter-spacing: .11em;
+  color: var(--fg-muted);
+}
+.choice-head h2 { font-size: clamp(2rem, 4.75cqb, 3.3rem); }
+.choice-head .force-total {
+  margin-inline-start: auto;
+  max-inline-size: clamp(19.5rem, 27cqi, 23rem);
+}
+.choice-head .force-total strong {
+  font-size: clamp(1.3rem, 2.7cqb, 1.7rem);
+  font-variant-numeric: tabular-nums;
+}
+.choice-head .force-budget { block-size: .38rem; }
+.force-choice .force-presets {
+  gap: 0;
+  background: var(--surface-deep);
+}
+.force-choice .force-presets button {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: .12rem .75rem;
+  border: 0;
+  border-block: 2px solid transparent;
+  box-shadow: inset -1px 0 var(--hair);
+  background: transparent;
+}
+.force-choice .force-presets button[aria-pressed="true"] {
+  background: var(--mark);
+  border-block-end-color: var(--brass);
+  color: var(--brass);
+}
+.force-choice .force-presets strong::after { content: none; }
+.force-choice .force-presets .unit-mark {
+  grid-row: span 2;
+  inline-size: clamp(1.5rem,2.3cqi,2rem);
+}
+.force-choice .force-editor { gap: var(--pad); }
+.force-choice .force-roster {
+  flex-basis: clamp(19.5rem, 27cqi, 23rem);
+  border: 1px solid var(--hair);
+}
+.force-choice .force-group h4 { display:flex; justify-content:space-between; }
+.force-choice .force-group h4 span { letter-spacing: 0; text-transform: none; }
+.force-choice .force-group button { padding-inline: .16rem; }
+.force-choice .force-group button:hover { color: var(--brass); }
+.force-choice .force-group b { color: var(--fg-muted); }
+.force-choice .force-line { padding-inline: .35rem; }
+.force-choice .unit-price {
+  text-align: end;
+  font: 500 .88rem/1.35 var(--mono);
+  color: var(--paper);
+  white-space: nowrap;
+}
+.force-choice .unit-price em {
+  display: block;
+  color: var(--fg-muted);
+  font: 400 .73rem/1.2 var(--ui);
+}
+.force-choice .quantity button:enabled { border-color: var(--fg-muted); }
+.force-choice .quantity [data-req-add]:enabled { color: var(--brass); border-color: var(--brass); }
+.force-choice .quantity button:enabled:hover { color: var(--ink); background: var(--brass); }
+.force-choice .quantity output { font-weight: 600; }
+.force-choice .force-actions { border: 0; }
+.force-choice .force-actions p { display: block; }
+.force-choice .force-actions .btn-primary { min-inline-size: 10rem; }
+.force-choice .force-strength { font-size: .92rem; }
+@container (inline-size >= 63rem) and (block-size >= 37rem) {
+  .force-choice .force-line {
+    grid-template-columns: clamp(5rem,11cqb,7.75rem) minmax(0,1fr) 4.25rem auto;
+    min-block-size: clamp(3.4rem, 7.7cqb, 4.85rem);
+    padding-block: .17rem;
+  }
+  .force-choice :is([data-catalog="vehicles"],[data-catalog="guns"]) .force-line {
+    grid-template-columns: clamp(6.5rem,17cqb,10.4rem) minmax(0,1fr) 4.25rem auto;
+  }
+  .force-choice .force-presets button { padding-inline: clamp(.7rem,1cqi,1.2rem); }
+  .force-choice .force-filters button { padding-block: clamp(.48rem,1.15cqb,.9rem); }
+}
+@container (block-size < 48rem) {
+  .force-choice .force-group h4 { padding-block: .4rem .1rem; }
+  .force-choice .force-heading h3 { font-size: 1.35rem; }
+  .force-choice .force-strength { padding-block-end: .35rem; }
+  .force-choice .force-group button { padding-block: .16rem; }
+}
+@container (inline-size < 63rem) {
+  .force-choice .force-presets button { gap: .4rem; padding-inline: .5rem; }
+  .force-choice .force-presets .unit-mark { inline-size:1.12rem; }
+  .force-choice .force-roster { flex-basis: 15rem; }
+}
+@container (inline-size < 54rem) or (block-size < 37rem) {
+  .force-planner.force-choice:has(.force-workspace) { block-size: auto; }
+  .force-choice .force-roster { flex-basis: auto; }
+  .force-choice .force-actions { border-block-start: 1px solid var(--rule); }
+  .force-choice .choice-help { max-inline-size: 45%; }
+}
+@container (inline-size < 40rem) {
+  .force-choice { --pad: .7rem; }
+  .choice-head { flex-wrap:wrap; gap:.4rem; }
+  .choice-head .force-total { flex-basis:100%; max-inline-size:none; }
+  .force-choice .force-presets { grid-template-columns: repeat(2,1fr); }
+  .force-choice .force-presets button { min-block-size: 2.5rem; }
+  .force-choice .choice-help { max-inline-size:100%; }
+  .force-choice .force-filters { column-gap:.6rem; }
+  .force-choice .unit-price em { font-size:.66rem; }
+}
+.force-choice .force-note {
+  max-inline-size: none;
+  padding-block: .4rem;
+  font-size: .8rem;
+  line-height: 1.3;
+}
