@@ -16,17 +16,19 @@ async function simulate(browser, failures, blockStorage = false) {
     get() { throw new Error('storage disabled'); }
   }));
   let requests = 0;
+  const resources = [];
   await p.route('**/*', async route => {
     const request = route.request();
     if (request.isNavigationRequest()) return route.fulfill({contentType:'text/html', body:html});
-    if (request.resourceType() === 'script' && /\/runtime\/app-.*\.js$/.test(request.url())) {
+    if (request.resourceType() === 'script' && /\/runtime\/app-.*\.js$/.test(new URL(request.url()).pathname)) {
+      resources.push(request.url());
       if (++requests <= failures) return route.fulfill({status:404,body:'Unavailable'});
       return route.fulfill({contentType:'text/javascript',body:'document.body.dataset.ready = "true"'});
     }
     return route.fulfill({status:204});
   });
   await p.goto(url);
-  if (failures > 1 || blockStorage) {
+  if (failures > 2 || blockStorage) {
     const retry = p.getByRole('button',{name:'Try again'});
     await retry.waitFor();
     assert.equal(requests, failures);
@@ -38,6 +40,11 @@ async function simulate(browser, failures, blockStorage = false) {
   await p.waitForSelector('#launch-failure',{state:'detached'});
   assert.equal(p.url(),url);
   assert.equal(requests,failures + 1);
+  if (failures>=2) {
+    assert.equal(resources[0],resources[1]);
+    assert.equal(new URL(resources[2]).pathname,new URL(resources[1]).pathname);
+    assert.ok(new URL(resources[2]).searchParams.has('retry'));
+  }
   if (!blockStorage) assert.equal(await p.evaluate(()=>sessionStorage.getItem('contact-front.launch-retry')),null);
   assert.deepEqual(faults,[]);
   await p.close();
@@ -45,8 +52,8 @@ async function simulate(browser, failures, blockStorage = false) {
 (async()=>{
   const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome-stable'});
   try {
-    for (const failures of [0,1,2]) await simulate(browser,failures);
+    for (const failures of [0,1,2,3]) await simulate(browser,failures);
     await simulate(browser,1,true);
-    console.log('PASS clean launch, interrupted release, bounded retry, storage unavailable');
+    console.log('PASS clean launch, interrupted release, cached 404, bounded retry, storage unavailable');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e); process.exitCode=1;});

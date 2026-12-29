@@ -11,20 +11,45 @@
   const retryKey = 'contact-front.launch-retry';
   const listeners = new AbortController();
   const entry = event => event.target.id === 'game-entry';
-  // Stop after a single automatic reload, even if the next release is also
-  // unavailable. Without session storage, only the player can retry.
+  let refreshedModule = false;
+  function waiting() {
+    card.querySelector('[role=status]').textContent = 'Reconnecting to the game…';
+    card.querySelector('button').hidden = true;
+    card.showModal();
+  }
+  // A new document can fix an obsolete entry URL. During rollout the new
+  // URL itself can also have a cached 404. In that case make ONE fresh
+  // module request without changing the player's map or camera URL.
   document.addEventListener('error', event => {
     if (!entry(event)) return;
-    listeners.abort();
     try {
-      if (!sessionStorage.getItem(retryKey) && navigator.onLine) {
-        sessionStorage.setItem(retryKey, '1');
-        card.querySelector('[role=status]').textContent = 'Reconnecting to the game…';
-        card.querySelector('button').hidden = true;
-        setTimeout(() => location.reload(), 1000);
+      if (!refreshedModule && navigator.onLine) {
+        if (!sessionStorage.getItem(retryKey)) {
+          sessionStorage.setItem(retryKey, '1');
+          waiting();
+          setTimeout(() => location.reload(), 1000);
+          return;
+        }
+        refreshedModule = true;
+        const failed = event.target;
+        const src = new URL(failed.src);
+        src.searchParams.set('retry', Date.now());
+        waiting();
+        setTimeout(() => {
+          const next = document.createElement('script');
+          next.type = 'module';
+          next.id = failed.id;
+          next.src = src.href;
+          failed.replaceWith(next);
+        }, 1500);
+        return;
       }
     } catch { /* Storage blocked. Keep the manual retry. */ }
-    card.showModal();
+    listeners.abort();
+    card.querySelector('[role=status]').textContent = 'Check your connection and try again. Retrying leaves local saves intact.';
+    card.querySelector('button').hidden = false;
+    if (!card.open) card.showModal();
+    card.querySelector('button').focus();
   }, {capture:true, signal:listeners.signal});
   document.addEventListener('load', event => {
     if (!entry(event)) return;
