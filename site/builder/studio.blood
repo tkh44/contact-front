@@ -31,63 +31,117 @@ priv fn film(mut v: web.View<web.NoMsg>, title: str, file: str, still: str) {
     }
 }
 
+priv fn featured_link(mut v: web.View<web.NoMsg>, item: Section) {
+    v.a(item.href) { v =>
+        v.img(item.image, "") { v => v.attr("decoding", "async") }
+        v.small { v => v.text(item.blurb) }
+        v.strong { v => v.text(item.title) }
+    }
+}
+
+priv struct Reel {
+    file: str
+    title: str
+    description: str
+    duration: str
+}
+
+priv fn reel(mut v: web.View<web.NoMsg>, item: Reel) {
+    let file = item.file
+    v.el("figure") { v =>
+        v.attr("data-duration", item.duration)
+        v.el("video") { v =>
+            v.attr("controls", "")
+            v.attr("playsinline", "")
+            v.attr("preload", "none")
+            v.attr("poster", "/studio/images/${file}.jpg")
+            v.aria_label(item.title)
+            v.attr("src", "/studio/clips/${file}.mp4")
+        }
+        v.el("figcaption") { v =>
+            v.a("/studio/clips/${file}.mp4") { v =>
+                v.attr("download", "")
+                v.text(item.title)
+            }
+            v.p { v => v.text(item.description) }
+        }
+    }
+}
+
 priv fn studio(css: str) -> web.Document {
-    let h = head("Studio · Contact Front", "Explore the field manual, 3D models, maps, radio calls, game art and battle footage.")
+    let h = head("Studio · Contact Front", "Watch battlefield footage, inspect 3D models, listen to field radio and explore the tactical maps.")
     h.stylesheet("/src/game/type.css")
     h.stylesheet(css)
+    h.module_script("/studio/films.js")
     let v = web.View.new<web.NoMsg>()
-    v.header { v =>
-        v.a("/") { v => v.img("/src/game/wordmark.svg", "Contact Front home") { v => v.width_attr("96") } }
-        v.a("/guide/") { v => v.text("Missions") }
-        v.a("/play/?map=orchard&campaign=hq") { v => v.text("Campaign HQ") }
-    }
     v.main_el { v =>
-        v.h1 { v => v.text("Studio") }
+        v.class("studio-page")
+        v.section { v =>
+            v.class("feature")
+            v.img("/studio/images/steel-span.jpg", "") { v => v.attr("fetchpriority", "high") }
+            v.div { v =>
+                v.small { v => v.text("Studio / Featured film / 0:14") }
+                v.h1 { v => v.text("In the field") }
+                v.p { v => v.text("Watch an armored column push across the steel bridge under fire.") }
+                v.a("#footage") { v => v.text("Watch footage") }
+            }
+            v.span { v => v.text("Siversk / In engine") }
+        }
+        v.div { v =>
+            v.class("studio-heading")
+            v.h2 { v => v.text("Explore the studio") }
+            v.a("#studies") { v => v.text("Map studies") }
+        }
         v.nav { v =>
-            v.class("showcase")
+            v.class("collections")
+            v.aria_label("Studio collections")
+            featured_link(mut v, Section {title:"3D models", blurb:"Model viewer", href:"/studio3d/", image:"/assets/model-previews/tank-cover.webp"})
+            featured_link(mut v, Section {title:"Gallery", blurb:"Field photography", href:"/gallery/", image:"/docs/images/field/thumb/laurelgate-wide.webp"})
+            featured_link(mut v, Section {title:"Radio & Audio", blurb:"Listening room", href:"/audio/", image:"/studio/images/wire.webp"})
+        }
+        v.div { v =>
+            v.class("studio-heading")
+            v.attr("id", "footage")
+            v.h2 { v => v.text("Battle footage") }
+            v.a("#archive") { v => v.text("Archive") }
+        }
+        v.section { v =>
+            v.class("reels")
+            v.aria_label("Battle films")
+            reel(mut v, Reel {file:"steel-span", title:"The Last Span", description:"Siversk · Silent · 1080p. Follow the column onto the steel bridge.", duration:"0:14"})
+            reel(mut v, Reel {file:"west-prong", title:"Down the West Prong", description:"Laurel Gate · Silent · 1080p. Trace the river from the stone bridge to the gristmill.", duration:"0:14"})
+            reel(mut v, Reel {file:"air-support", title:"Air support", description:"Siversk · Stereo · 720p. Listen for the two pilot calls as a gun run sweeps the trees and a fast jet follows.", duration:"0:13"})
+        }
+        v.h2 { v => v.text("From the workshop") }
+        v.nav { v =>
             v.aria_label("Featured models")
-            v.a("/studio3d/") { v =>
-                v.img("/assets/model-previews/tank-cover.webp", "") { v => v.attr("fetchpriority", "high") }
-                v.div { v =>
-                    v.small { v => v.text("Interactive collection") }
-                    v.span { v => v.text("3D models") }
-                    v.p { v => v.text("Rotate a tank, compare infantry kits or inspect a building floor by floor.") }
-                    v.strong { v => v.text("Browse models →") }
-                }
-            }
-            v.a("/aircraft/") { v =>
-                v.img("/aircraft/cover.webp", "") { v => v.attr("decoding", "async") }
-                v.span { v => v.text("Aircraft & flyovers") }
-            }
-            v.a("/studio3d/?model=scout") { v =>
-                v.img("/assets/model-previews/scout-cover.webp", "") { v => v.attr("decoding", "async") }
-                v.span { v => v.text("Scout sniper patrol") }
-            }
+            section_link(mut v, Section {title:"Aircraft & flyovers", blurb:"Inspect a jet or watch a low strafing pass over Siversk.", href:"/aircraft/", image:"/aircraft/cover.webp"})
+            section_link(mut v, Section {title:"Scout sniper patrol", blurb:"Inspect the scout’s field kit from every angle.", href:"/studio3d/?model=scout", image:"/assets/model-previews/scout-cover.webp"})
+            section_link(mut v, Section {title:"West Prong mill", blurb:"Inspect the waterwheel and timberwork at Laurel Gate.", href:"/studio3d/?model=gristmill", image:"/assets/model-previews/gristmill-cover.webp"})
         }
         v.h2 { v => v.text("Battlefields") }
         v.nav { v =>
             v.aria_label("Studio sections")
-            section_link(mut v, Section {title:"Gallery", blurb:"Explore all four maps in game or compare them with early concept art.", href:"/gallery/", image:"/docs/images/field/thumb/laurelgate-wide.webp"})
             section_link(mut v, Section {title:"Field manual", blurb:"Guides, controls and the command reference for each map.", href:"/overview/", image:"/docs/images/field/thumb/orchard-detail.webp"})
-            section_link(mut v, Section {title:"Radio & Audio", blurb:"Listen to nine battlefield transmissions and the trailer voiceover.", href:"/audio/", image:"/docs/images/field/thumb/axle-action.webp"})
             section_link(mut v, Section {title:"Terrain", blurb:"Ground materials, tiling and how terrain shapes movement.", href:"/textures/", image:"/docs/images/field/thumb/orchard-wide.webp"})
             section_link(mut v, Section {title:"Tactical map", blurb:"Routes, sight lines and overlays for each battlefield.", href:"/maps/", image:"/docs/images/field/thumb/axle-wide.webp"})
             section_link(mut v, Section {title:"Simulation", blurb:"A live headless model of smoke and armor at the crossing.", href:"/engine/", image:"/docs/images/field/thumb/siversk-action.webp"})
         }
-        v.h2 { v => v.text("Map room") }
+        v.h2 { v =>
+            v.attr("id", "studies")
+            v.text("Map studies")
+        }
         v.nav { v =>
             v.aria_label("Map studies")
-            section_link(mut v, Section {title:"West Prong mill", blurb:"Inspect the waterwheel and timberwork at Laurel Gate.", href:"/studio3d/?model=gristmill", image:"/assets/model-previews/gristmill-cover.webp"})
             section_link(mut v, Section {title:"Regional atlas", blurb:"Four battlefield concepts, two plans through first contact.", href:"/map-room/", image:"/studio/images/regional-atlas.jpg"})
             section_link(mut v, Section {title:"Original studies", blurb:"Four ways to change the battle: routes, opening moves and terrain.", href:"/map-room/first-look", image:"/studio/images/map-room.jpg"})
             section_link(mut v, Section {title:"Terrain sight", blurb:"Clear sight lines, ridges and woods from twenty objectives.", href:"/guide/terrain/", image:"/guide/terrain/siversk-0.png"})
-        }
-        v.h2 { v => v.text("Campaign") }
-        v.nav { v =>
-            v.aria_label("Campaign studies")
             section_link(mut v, Section {title:"Where the battle ends", blurb:"The three verified recordings judged by the shipped campaign objectives.", href:"/campaign-endings/", image:"/studio/images/campaign-endings.webp"})
         }
-        v.h2 { v => v.text("Battle footage") }
+        v.h2 { v =>
+            v.attr("id", "archive")
+            v.text("Archive · Trailer excerpts")
+        }
         v.section { v =>
             v.aria_label("Silent gameplay clips")
             film(mut v, "Siversk flyover", "01_map_siversk_flyover", "siversk-column.webp")
