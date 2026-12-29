@@ -9,6 +9,7 @@ const readline=require('node:readline');
 const {parseArgs}=require('node:util');
 const help=`npm run playtest -- [orchard|axle|siversk|laurelgate] [--base URL] [--show]
   [--mode briefing|campaign|explore] [--size 1280x720] [--out DIR] [--trace]
+  [--replay FILE.json] (local build) | camera free|follow|director
   One command per line. Pipe a file for a repeatable run.
   look | controls | shot | errors | help | quit
   click #id or exact label | squad N | add N | wait MS | expect visible text
@@ -19,7 +20,7 @@ const help=`npm run playtest -- [orchard|axle|siversk|laurelgate] [--base URL] [
 function settings(args) {
   const {positionals,values:v}=parseArgs({args,allowPositionals:true,options:{
     show:{type:'boolean'},trace:{type:'boolean'},help:{type:'boolean'},
-    out:{type:'string'},size:{type:'string',default:'1280x720'},
+    replay:{type:'string'},out:{type:'string'},size:{type:'string',default:'1280x720'},
     base:{type:'string',default:'https://contact-front-solo.tkh.workers.dev/play/'},
     mode:{type:'string',default:'briefing'}
   }});
@@ -31,6 +32,15 @@ function settings(args) {
   if (!/^\d+x\d+$/.test(v.size) || width<320 || height<320 || Math.max(width,height)>4096) throw Error('Invalid viewport');
   const url=new URL(v.base);
   if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw Error('Expected HTTP(S) game address');
+  if(v.replay) {
+    if(v.mode!=='briefing' || !['127.0.0.1','localhost','[::1]'].includes(url.hostname))
+      throw Error('Use a local --base game page in briefing mode for file imports');
+    if(!/\.json$/i.test(v.replay) || !fs.statSync(v.replay).isFile() || fs.statSync(v.replay).size>8*1024*1024)
+      throw Error('Expected a Contact Front replay JSON file up to 8 MiB');
+    const source=JSON.parse(fs.readFileSync(v.replay,'utf8'));
+    if(source?.format!=='contact-front-replay-v1' || (source.initialOpts?.mapId??'siversk')!==map)
+      throw Error('Choose the map of the recorded battle');
+  }
   url.searchParams.set('map',map);
   if (v.mode==='campaign') url.searchParams.set('campaign','hq');
   if (v.mode==='explore') url.searchParams.set('explore','1');
@@ -94,7 +104,11 @@ async function session(cfg) {
         case 'look': return look();
         case 'errors': return errors;
         case 'shot': return shot();
-        case 'controls': return page.locator('button:visible, a:visible, summary:visible, input:visible').evaluateAll(nodes=>nodes.map(el=>{
+        case 'camera':
+          check(['free','follow','director'].includes(rest));
+          await page.locator('#replay-camera').selectOption(rest);
+          break;
+        case 'controls': return page.locator('select:visible, button:visible, a:visible, summary:visible, input:visible').evaluateAll(nodes=>nodes.map(el=>{
           const rect=el.getBoundingClientRect();
           return {label:(el.innerText||el.getAttribute('aria-label')||el.title||'').replace(/\s+/g,' ').trim(),
             id:el.id||undefined,disabled:el.disabled||undefined,
@@ -162,6 +176,15 @@ async function session(cfg) {
       await page.goto(cfg.url,{waitUntil:'domcontentloaded',timeout:40000});
       await page.waitForSelector(cfg.mode==='campaign'?'[data-launch]':cfg.mode==='explore'?'canvas[data-explorer=ready]':'#place-battle',{timeout:40000});
       await page.evaluate(()=>document.fonts.ready);
+      if (cfg.replay) {
+        await page.locator('[data-choice=replay]').click();
+        const input=page.locator('#replay-file-input');
+        await input.waitFor();
+        if(new URL(page.url()).origin!==new URL(cfg.url).origin) throw Error('Unexpected origin for replay input');
+        await input.setInputFiles(cfg.replay);
+        try { await page.waitForSelector('#replay-play',{timeout:40000}); }
+        catch(e) { throw Error(await page.locator('#replay-message').textContent().catch(()=>'') || e.message); }
+      }
     } catch(e) {
       await shot().catch(()=>{});
       await close();

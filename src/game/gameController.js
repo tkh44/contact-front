@@ -2498,7 +2498,7 @@ export function initPlayableGame(rootEl) {
     openingToggle.hidden = !availableReserves(openings[0].id).length;
     timelineEl.hidden = !viewer;
     cmdBarEl.hidden = Boolean(viewer);
-    if (viewer) timeline.render(state, paused, pendingSeek, seekError);
+    if (viewer) timeline.render(state, paused, pendingSeek, seekError, renderer, primarySelectedId);
     const phaseLabel = practice && mode === 'ai' ? (paused ? 'PRACTICE · PAUSED' : 'PRACTICE') :
       mode === 'replay'
         ? 'REPLAY'

@@ -64,3 +64,13 @@ node scripts/qa/player-smoke.cjs https://contact-front-solo.tkh.workers.dev/play
 The first command repeats inputs. Record waits and use the same build, map and viewport. Timing, random skirmish seeds and manual input can change results. Use an in-game replay for exact simulation history. The second command opens five games together and checks the visible order transition on all four maps.
 
 Add `--trace` to collect a Playwright trace and finish with `quit`. Open it locally with `npx playwright show-trace /path/to/trace.zip`. Keep raw traces private because they can contain network and storage details. For the board, share a cropped or reviewed capture, build, map, viewport, steps, expected result and observation. Keep scores and screenshots grounded in what a player can see.
+
+## Inspect an existing replay
+
+Use a trusted local build and a recording made with compatible game rules. This example opens Siversk through the normal Replays file picker. The player accepts local loopback origins only for file imports. Omit tracing when testing personal recordings.
+
+```sh
+npm run playtest -- siversk --base http://127.0.0.1:4173/play/ --replay /path/to/recording.json
+```
+
+Enter `camera director` to follow the action, `camera free` for a detached camera, or select a friendly roster row and enter `camera follow`. Use `click #replay-play` to pause, `click +5s` to advance, and `shot` to save the current frame. The recording path stays out of the command file. Supply it again when replaying the commands.
