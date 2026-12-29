@@ -93,3 +93,9 @@ Seek to the end, then backward to tick 900. Independently clone a tick-750 state
 | Laurel Gate | `0xBFAEC55C` | 27,000 / `0x3FF489A2` | 27,000 / `0x1AC96EF9` |
 
 Rebuilding from zero to the actual end took 263–3,250 ms in these runs. Cloning and advancing 150 ticks took 8–28 ms across per-map medians of five trials. Tick-750 snapshots occupied 53–115 kB under V8 serialization. These are headless, lightly commanded samples. Browser heap, renderer cost, sustained combat and mobile latency still need measurement. A different order can also converge on the same outcome. The decisive check is whether each branch reproduces its own result.
+
+## Replay camera
+
+Use the camera selector beside the playback buttons. **Free camera** keeps the opening view under your control. **Follow unit** tracks your selected friendly unit and frames visible opponents. **Director** chooses a friendly unit engaged in an assault or exchange of fire, then moving troops or vehicles when fighting subsides. It holds shots for at least six seconds of replay time unless the subject is lost or you seek to another moment. The number beside the camera mode identifies the unit in frame. Tracking leaves your roster selection intact. A manual pan releases tracking. Wheel zoom adjusts the current shot.
+
+Every recording opens in Free camera. Seeking in Director chooses a shot for the new moment. Practice keeps the displayed camera position and returns control to you.
