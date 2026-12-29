@@ -349,3 +349,23 @@ button.radio-line:is(:hover, :focus-visible) { background: var(--ink); text-deco
 @container (inline-size < 80rem) {
   .game-hud-minimap.planning { --map-clearance: 21rem; inset-block-end: 8.2rem; }
 }
+
+#edit-orders, .order-editor button {
+  padding:.5em .9em; color:var(--brass); background:var(--panel);
+  border:1px solid var(--rule); font:600 .86rem/1.3 var(--ui);
+}
+#edit-orders { pointer-events:auto; border-color:var(--brass); }
+.order-editor {
+  margin:auto; padding:1.25rem; max-block-size:80dvh; overflow:auto;
+  inline-size:min(94%,34rem); background:var(--ink); color:var(--paper);
+  border:1px solid var(--rule); border-block-start:2px solid var(--brass);
+  font:400 1rem/1.4 var(--ui); pointer-events:auto;
+}
+.order-editor::backdrop { background:#08101699; }
+.order-editor :is(header,li) { display:flex; gap:.5rem; align-items:center; }
+.order-editor li { padding-block:.75rem; border-block-start:1px solid var(--rule); }
+.order-editor h2 { margin:0; font:700 1.75rem/1 var(--display); text-transform:uppercase; }
+.order-editor :is(div,h2) { margin-inline-end:auto; }
+.order-editor ol { padding:0; margin:0; }
+.order-editor :is(small,p) { color:#bdc9c6; font-size:.88rem; display:block; }
+.order-editor button:hover, #edit-orders:hover { background:var(--brass); color:var(--ink); }

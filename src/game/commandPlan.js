@@ -13,6 +13,19 @@ export class CommandPlan {
     this.commands.push(command);
   }
 
+  group(index) {
+    if (!Number.isInteger(index) || index<0 || index>=this.starts.length) return [];
+    return this.commands.slice(this.starts[index],this.starts[index+1]);
+  }
+
+  remove(index) {
+    const count=this.group(index).length;
+    if (!count) return;
+    this.commands.splice(this.starts[index],count);
+    this.starts.splice(index,1);
+    for (let i=index;i<this.starts.length;i++) this.starts[i]-=count;
+  }
+
   undo() {
     if (!this.starts.length) return;
     this.commands.length = this.starts.pop();
