@@ -728,3 +728,37 @@ test('switching to Studio frees shadow depth and returning to play rebakes once'
   h.cache.dispose();
   assert.equal(h.glCalls.filter(c => c[0] === 'deleteRenderbuffer').length, 2);
 });
+
+test('overview can reuse complete shadows but close, paused and changed scenes always refresh', () => {
+  const h=makeMockHarness({camHeight:400});
+  const camera=h.cache.getCameraState;
+  let now=100;
+  h.cache.getCameraState=()=>({...camera(),frameTime:now});
+  h.renderFrame();
+  now+=16;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().reused,1);
+  assert.equal(h.cache.getStats().blits,1);
+  assert.equal(h.shadowPassLogs.length,2);
+  now+=53;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().blits,2);
+  now+=8;
+  h.buildingRecords.get('b1').damageStage++;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().misses,2);
+  now+=8;
+  h.renderer.shadowMap.needsUpdate=true;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().blits,4);
+  now=undefined;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().blits,5);
+  now=200;
+  h.setCamHeight(95);
+  h.renderFrame();
+  now+=4;
+  h.renderFrame();
+  assert.equal(h.cache.getStats().blits,7);
+  assert.equal(h.cache.getStats().reused,1);
+});

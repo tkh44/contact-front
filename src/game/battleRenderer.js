@@ -55,6 +55,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { worldVisibility } from './worldVisibility.js';
 import { StaticShadowCache } from './shadowCache.js';
 import { AssetPriorityLoader, classifyAssetTier, createPriorityGltfFetcher } from './assetPriority.js';
 import { convoyLocation } from './convoyPanel.js';
@@ -635,6 +636,16 @@ export class BattleRenderer {
       props: MapData.INITIAL_PROPS || []
     });
 
+    if (this.isWebGL) {
+      const cullDressing = worldVisibility(this.worldGroup);
+      const beforeRender = this.scene.onBeforeRender;
+      this.scene.onBeforeRender = (renderer, scene, camera, target) => {
+        beforeRender.call(scene, renderer, scene, camera, target);
+        cullDressing(camera);
+        this._cullProps?.(camera);
+      };
+    }
+
     // Pre-warm core unit & apartment cutaway GLBs in background
     if (this.exploring) {
       this.vlsGroup.visible = this.previewGroup.visible = false;
@@ -896,6 +907,7 @@ export class BattleRenderer {
           getDynamicSubtrees: () => [this._millRotor, this._waterWheel],
           getCameraState: () => ({
             target: this.camTarget,
+            frameTime: this.timeScale > 0 && !this.inMenu ? this._lastTime : undefined,
             height: this.camHeight,
             sunDir: this._sunDir,
             mapSize: this._shadowMapSize
@@ -3943,6 +3955,7 @@ export class BattleRenderer {
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
+      this._cullProps = null;
     }
     if (!this._propRecords.size) return;
     this._propBatchHandle = batchStaticProps(this.propsGroup, {
@@ -3951,6 +3964,7 @@ export class BattleRenderer {
       camHeight: sceneryHeight(this)
     });
     freezeStaticMatrices(this.propsGroup);
+    this._cullProps = worldVisibility(this._propBatchHandle.container);
     this._shadowCache?.invalidate?.();
     this._redraw = true;
   }
@@ -9603,6 +9617,7 @@ export class BattleRenderer {
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
+      this._cullProps = null;
     }
     if (this._treeImpostors) {
       this._treeImpostors.dispose();
