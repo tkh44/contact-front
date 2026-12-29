@@ -1084,7 +1084,8 @@ export function initPlayableGame(rootEl) {
       }
     }
     if (acknowledge && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
-      const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
+      const action = cmd.flight==='strafe' ? 'Strafe' : cmd.flight==='jet' ? 'Airstrike' :
+        cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
       const flag=cmd.objectiveId && state.vls.find(v=>v.id===cmd.objectiveId);
       const label = cmd.trenchId ? 'OCCUPY TRENCH' : flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
         : action.replaceAll('_', ' ').toUpperCase();
@@ -1941,8 +1942,8 @@ export function initPlayableGame(rootEl) {
 
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
-        {...operation.options,battlefieldVersion:3} : {
-        ...(mode === 'ai' ? {battlefieldVersion:3,movementVersion:2} : {}),
+        {...operation.options,battlefieldVersion:4} : {
+        ...(mode === 'ai' ? {battlefieldVersion:4,movementVersion:2} : {}),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
