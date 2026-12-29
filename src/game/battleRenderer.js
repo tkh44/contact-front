@@ -497,7 +497,7 @@ export class BattleRenderer {
     this._atmosphere = new BattlefieldAtmosphere(this.vfxGroup, this.destructibleGroup, this.scene, {
       getSurfaceY, isWebGL: this.isWebGL
     });
-    this._radioChatter = new RadioChatter({ emitGlobal: true });
+    this._radioChatter = new RadioChatter({emitGlobal:true,onContact:callbacks.onContact});
     this.scene.add(
       this.worldGroup,
       this.destructibleGroup,

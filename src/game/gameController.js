@@ -1467,6 +1467,7 @@ export function initPlayableGame(rootEl) {
     errorBannerEl.hidden = true;
     try {
       renderer = new BattleRenderer(canvasEl, {
+        onContact: report => pushRadio(report.callsign+' · '+report.text,'danger',report,report.unitId),
         getCoverSpots: (x, z, facingYaw, count) => {
           if (!state) return [];
           return getCoverPreviewSpots(state, x, z, facingYaw, count);

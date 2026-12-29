@@ -14,6 +14,12 @@ for (const side of ['orelia','severia']) test(side+' shout is squad-relative, al
   const state={units:[officer,team],phase:'battle',playerFaction:side};
   const call={type:'CONTACT_DIRECTION',direction:'left',unitId:team.id,faction:side,x:888,z:999};
   const send=()=>radio.consumeEvents([call],state);
+  const reports=[];
+  const feed=new RadioChatter({emitGlobal:false,onContact:r=>reports.push(r)});
+  feed.consumeEvents([call],state);
+  feed.consumeEvents([call],state);
+  assert.deepEqual(reports.map(r=>[r.unitId,r.x,r.z]),[[team.id,12,13]]);
+  assert.equal(feed.entries.length,0);
   radio.consumeEvents([{...call,direction:'bogus'},{...call,faction:'other'}],state);
   radio.consumeEvents([call],state,'other');
   for(const bad of [{carrierId:'v'},{isVehicle:true},{alive:false},{faction:'other'}]){

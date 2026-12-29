@@ -72,7 +72,8 @@ function approaching(u, prev, units, side) {
 }
 
 export class RadioChatter {
-  constructor({ emitGlobal = true } = {}) {
+  constructor({ emitGlobal = true, onContact } = {}) {
+    this.onContact=onContact;
     this.emitGlobal = emitGlobal;
     this.units = new Map();
     this.categories = new Map();
@@ -175,7 +176,8 @@ export class RadioChatter {
       entry.text = 'Enemy shifting flank.';
       speak = false;
     }
-    this.entries.push({ ...entry, age: 0 });
+    if (category==='CONTACT_DIRECTION' && this.onContact) this.onContact(entry);
+    else this.entries.push({ ...entry, age: 0 });
     if (this.emitGlobal) for (const listener of subscribers) listener(entry, {side,speak});
   }
 
