@@ -210,6 +210,17 @@ async function run(game) {
     click('[data-side="severia"]');
     frames();
     assert.match(el('.brief-story').textContent, /Sugarlands|kill-box|Motor Pool/i);
+    deploy();
+    assert.equal(el('[data-deploy-preset="plan_main"]').textContent, 'Gate guard');
+    click('[data-deploy-preset="plan_west"]');
+    frames();
+    startBattle();
+    click('#opening-toggle');
+    assert.equal(el('[data-opening="screen"]').getAttribute('aria-pressed'),'true');
+    assert.match(el('#order-summary').textContent,/Keep vehicles back/);
+    key('Escape');
+    click('#btn-hud-briefing');
+    click('#btn-main-menu');
     click('[data-side="orelia"]');
     frames();
     const assertNorthUp = () => {
