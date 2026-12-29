@@ -1,0 +1,272 @@
+namespace front_site
+
+priv fn blog_head(title: str, description: str, css: str) -> web.Head {
+    let h = head(title, description)
+    h.stylesheet("/src/game/type.css")
+    h.stylesheet(css)
+    h
+}
+
+priv fn masthead(mut v: web.View<web.NoMsg>) {
+    v.header { v =>
+        v.a("/") { v => v.img("/src/game/wordmark.svg", "Contact Front home") { v => v.width_attr("100") } }
+        v.a("/blog/") { v => v.text("Development Blog") }
+        v.a("/studio/") { v => v.text("Studio ↗") }
+    }
+}
+
+priv fn cover(mut v: web.View<web.NoMsg>, listing: bool) {
+    v.img("/guide/siversk.webp", "An armored column approaches the steel bridge at Siversk.") { v =>
+        v.attr("fetchpriority", "high")
+    }
+    v.div { v =>
+        v.p { v =>
+            v.class("meta")
+            v.text("Engineering")
+            v.time_el { v => v.attr("datetime", "2026-12-28"); v.text("28 Dec 2026") }
+        }
+        if listing { v.h2 { v => v.text("Using Blood") } }
+        else { v.h1 { v => v.text("Using Blood") } }
+        v.p { v => v.text("We saved 16 milliseconds plotting the view from a bridge. Did it make replays faster?") }
+        if listing { v.strong { v => v.text("Read the post →") } }
+    }
+}
+
+priv fn blog_index(css: str) -> web.Document {
+    let h = blog_head("Development Blog · Contact Front", "Notes from the team building Contact Front, with playable examples and performance measurements.", css)
+    let v = web.View.new<web.NoMsg>()
+    masthead(mut v)
+    v.main_el { v =>
+        v.class("listing")
+        v.h1 { v => v.text("Development Blog") }
+        v.a("/blog/using-blood/") { v =>
+            v.class("cover")
+            cover(mut v, true)
+        }
+    }
+    web.Document.from_view(move h, v)
+}
+
+priv fn subhead(mut v: web.View<web.NoMsg>, id: str, title: str) {
+    v.h2 { v => v.id(id); v.text(title) }
+}
+
+priv fn example(mut v: web.View<web.NoMsg>, file: str, snippet: str) {
+    v.figure { v =>
+        v.class("example")
+        v.figcaption { v =>
+            v.a("https://github.com/tkh44/contact-front/blob/e10ecd10eb5799a8277f049d6596f416c2cd9907/${file}") { v => v.text("${file} ↗") }
+        }
+        v.pre { v => v.code { v => v.text(snippet) } }
+    }
+}
+
+priv fn viewpoint(mut v: web.View<web.NoMsg>, id: str, name: str, first: bool) {
+    v.input { v =>
+        v.type_attr("radio")
+        v.id(id)
+        v.name_attr("viewpoint")
+        v.bool_attr("checked", first)
+    }
+    v.label { v => v.attr("for", id); v.text(name) }
+}
+
+priv fn vista(mut v: web.View<web.NoMsg>, file: str, alt: str, clear: str, ridge: str, woods: str) {
+    v.div { v =>
+        v.class("vista")
+        v.div { v =>
+            v.class("raster")
+            v.img("/guide/terrain/${file}", alt) { v => v.attr("loading", "lazy") }
+        }
+        v.div { v =>
+            v.span { v => v.text("Clear ${clear}%") }
+            v.span { v => v.text("Ridge ${ridge}%") }
+            v.span { v => v.text("Woods ${woods}%") }
+        }
+    }
+}
+
+priv fn sight_demo(mut v: web.View<web.NoMsg>) {
+    v.fieldset { v =>
+        v.legend { v => v.text("Move the observer") }
+        viewpoint(mut v, "span", "Steel span", true)
+        viewpoint(mut v, "north", "North bridgehead", false)
+        vista(mut v, "siversk-0.png", "Terrain visible from the center of the steel span", "68.5", "5.7", "25.8")
+        vista(mut v, "siversk-1.png", "Terrain visible from the north end of the bridge", "56.5", "18.3", "25.2")
+    }
+}
+
+priv fn bar(mut v: web.View<web.NoMsg>, name: str, ms: str) {
+    v.div { v =>
+        v.class("bar")
+        v.span { v => v.text(name) }
+        v.div { v =>
+            v.aria_hidden()
+            v.el("i") { v => v.style_attr("--ms:${ms}") }
+        }
+        v.strong { v => v.text("${ms} ms") }
+    }
+}
+
+priv fn pair(mut v: web.View<web.NoMsg>, name: str, js: str, blood: str) {
+    v.div { v =>
+        v.class("pair")
+        v.h3 { v => v.text(name) }
+        bar(mut v, "JS", js)
+        bar(mut v, "Blood", blood)
+    }
+}
+
+priv fn benchmark(mut v: web.View<web.NoMsg>, plot: bool) {
+    v.figure { v =>
+        v.class("plot")
+        v.figcaption { v =>
+            if plot { v.text("One visibility plot") }
+            else { v.text("One 50-second replay") }
+        }
+        v.small { v => v.text("Median time · 12 runs per version · Lower is faster") }
+        if plot {
+            v.div { v =>
+                v.style_attr("--max:45")
+                pair(mut v, "Orchard Vale", "33.62", "20.06")
+                pair(mut v, "Saint Anne", "33.01", "19.26")
+                pair(mut v, "Siversk", "41.76", "25.67")
+                pair(mut v, "Laurel Gate", "39.81", "22.97")
+            }
+        } else {
+            v.div { v =>
+                v.style_attr("--max:180")
+                pair(mut v, "Orchard Vale", "27.61", "27.14")
+                pair(mut v, "Saint Anne", "103.59", "88.59")
+                pair(mut v, "Siversk", "33.21", "33.64")
+                pair(mut v, "Laurel Gate", "165.79", "141.97")
+            }
+        }
+    }
+}
+
+priv fn website_story(mut v: web.View<web.NoMsg>) {
+    v.p { v =>
+        v.class("lead")
+        v.text("Stand in the middle of the steel bridge at Siversk and you can see across most of the map. Walk 78 metres north, towards the fighting, and you lose sight of a lot of it. Why?")
+    }
+    v.p { v => v.text("We use Blood, a programming language from Anomaly, to build this website and to answer questions like that one inside Contact Front. The bridge gave us a way to test both jobs with the same piece of terrain.") }
+    subhead(mut v, "site", "A mission before the game loads")
+    v.p { v =>
+        v.text("We wanted someone on a phone to be able to pick a battlefield and read the briefing without downloading a tank. We borrowed the approach behind ")
+        v.a("https://github.com/anomalyco/blood/tree/dev/site") { v => v.text("Anomaly’s Blood site") }
+        v.text(". A native program written in Blood runs during the build. It uses blood-web, the web framework, to turn our page descriptions into HTML.")
+    }
+    example(mut v, "site/builder/main.blood", "site.add_page(\"/\", guide(page, css, location))\nsite.add_page(\"/guide/\", guide(page, css, location))")
+    v.p { v =>
+        v.text("Those two URLs start with the same HTML. Try ")
+        v.a("/guide/#orchard") { v => v.text("First Light") }
+        v.text(", then tap Broken Axle. The browser runs the mission selector as WebAssembly compiled from Blood. It changes the artwork, briefing and Play link in place. Your browser can fetch the new picture without starting Three.js.")
+    }
+    v.p { v =>
+        v.text("For this post, Blood finishes its work when it writes the article. The graphs are HTML and CSS, and even the map switch below works with JavaScript turned off.")
+    }
+    v.p { v =>
+        v.text("Cloudflare serves those files directly. Our Cloudflare Worker runs a separate Blood module on selected routes. It keeps old bookmarks working by forwarding links like ")
+        v.code { v => v.text("/?map=axle") }
+        v.text(" to ")
+        v.code { v => v.text("/play/?map=axle") }
+        v.text(". ")
+        v.a("https://github.com/tkh44/contact-front/blob/e10ecd10eb5799a8277f049d6596f416c2cd9907/site/thermite.js") { v => v.text("Thermite") }
+        v.text(" tracks changes to the build and asks Wrangler to upload it. We made that split after the direct upload plugin timed out on the game assets.")
+    }
+}
+
+priv fn bridge_story(mut v: web.View<web.NoMsg>) {
+    subhead(mut v, "bridge", "What the bridge can see")
+    v.p { v =>
+        v.text("Back to Siversk. For each objective we draw 38,400 lines, one to the centre of every four-metre square. Both ends sit 2.1 metres above the ground. Switch between the two positions and watch the grey wedge appear south of the bridge.")
+    }
+    sight_demo(mut v)
+    v.p { v =>
+        v.text("The clear area drops from 68.5% to 56.5%. Trees hide about a quarter of the map from either spot. It’s the ground that makes the difference. You can try all twenty positions in ")
+        v.a("/guide/terrain/?map=siversk") { v => v.text("Terrain sight") }
+        v.text(". These plots leave out buildings, smoke and individual spotting limits.")
+    }
+    v.p { v => v.text("Blood walks each line in steps of at most two metres. The game needs to know both what stopped the line and how far it got. We can send both answers back to JavaScript in one number.") }
+    example(mut v, "blood/sight.blood", "if clearance <= 0.0 { return t }\nif woods.len() > 0 && woods[index] != 0 && clearance <= 8.0 {\n    wooded += 1\n    if wooded.to_f64() * spacing >= 22.0 { return -t }\n} else {\n    wooded = 0\n}")
+    v.p { v =>
+        v.text("A ridge a quarter of the way across returns ")
+        v.code { v => v.text("0.25") }
+        v.text(". If the line instead reaches 22 uninterrupted metres of woods at that point, we get ")
+        v.code { v => v.text("−0.25") }
+        v.text(". Zero means the line made it all the way through.")
+    }
+}
+
+priv fn results_story(mut v: web.View<web.NoMsg>, timings: str) {
+    subhead(mut v, "plots", "How fast is one plot?")
+    v.p { v => v.text("We drew the view from the first objective on each map with the game’s JavaScript code and again with the Blood WebAssembly module. Both started with the same heights and tree cover in memory. The timer covered the visibility checks and writing the result for each square. We stopped it before encoding the image.") }
+    benchmark(mut v, true)
+    v.p { v =>
+        v.text("At the steel span, the median fell from 41.76 to 25.67 milliseconds. Across all four maps the Blood version took ")
+        v.strong { v => v.text("39–42% less time") }
+        v.text(". We also rebuilt all twenty plots. The two versions agreed on every one of the 768,000 samples.")
+    }
+    subhead(mut v, "replays", "Did the replay notice?")
+    v.figure { v =>
+        v.class("battle")
+        v.img("/studio/images/siversk-crossing.webp", "A tank on the steel span at Siversk, with smoke covering the far end of the bridge.") { v =>
+            v.attr("loading", "lazy")
+            v.width_attr("1920")
+            v.attr("height", "1080")
+        }
+        v.figcaption { v => v.text("Siversk in play. Smoke on the bridge is one more thing a battle has to account for.") }
+    }
+    v.p { v => v.text("When you jump forward in a hosted replay, a background worker reconstructs the battle from orders. We issued the same attack-move order at tick 20 on each map and rebuilt the first 1,500 ticks from scratch. At 30 ticks a second, that’s 50 seconds of game time. Only the terrain check changed.") }
+    benchmark(mut v, false)
+    v.p { v =>
+        v.text("Saint Anne and Laurel Gate took about 14% less time with Blood. Orchard Vale changed by less than half a millisecond. So did Siversk, in the other direction. The ranges of individual runs overlapped on both of those maps.")
+    }
+    v.p { v => v.text("The bridge is the result we keep coming back to. We saved 16 milliseconds drawing its plot, yet the replay came out almost level. A replay never asks for a picture of every possible view. It checks the lines it needs while it moves units, processes orders and resolves combat.") }
+    v.p { v => v.text("Today the hosted replay worker includes the 3,394-byte Blood module. It copies the terrain into WebAssembly memory once and reuses it for each line. Live battles and multiplayer still use JavaScript. Before moving more of the game, we want to count the lines a real battle checks and see where a player actually waits.") }
+    subhead(mut v, "method", "Run it yourself")
+    v.p { v => v.text("We used Node.js 26.15.1 on Linux, pinned to one logical CPU on a Ryzen 9 9950X3D. Each test used five warm-up pairs and twelve measured pairs, alternating which version ran first. Every replay used seed 2026 and both versions produced the same final state hash on each map.") }
+    v.p { v => v.text("These are local simulation timings. They exclude module startup, browser worker messaging, rendering and network time. They can’t tell us how many frames a phone will draw.") }
+    v.div { v =>
+        v.class("sources")
+        v.a(timings) { v => v.text("Raw timings · JSON ↓"); v.attr("download", "using-blood.json") }
+        v.a("https://github.com/tkh44/contact-front/blob/1526bfb6334a668a319e7c56daf49ae54e19c83a/scripts/bench_blood.cjs") { v => v.text("Benchmark source ↗") }
+    }
+    v.details { v =>
+        v.summary { v => v.text("Reproduce the run on Linux") }
+        v.p { v => v.text("From a checkout of Contact Front at revision 1526bfb, run these commands. Choose a different CPU number if core 3 is unavailable. The compiled Blood module is in the repository. The measurement file records e10ecd1, the game revision we tested. The next commit adds the benchmark and results without changing the game.") }
+        v.pre { v => v.code { v => v.text("npm ci\ntaskset -c 3 node scripts/bench_blood.cjs > run.json") } }
+    }
+}
+
+priv fn using_blood(css: str, timings: str) -> web.Document {
+    let h = blog_head("Using Blood · Contact Front", "How we built the Contact Front site and measured Blood against JavaScript on four battlefields.", css)
+    let v = web.View.new<web.NoMsg>()
+    masthead(mut v)
+    v.main_el { v =>
+        v.div { v => v.class("cover"); cover(mut v, false) }
+        v.div { v =>
+            v.class("columns")
+            v.nav { v =>
+                v.aria_label("On this page")
+                v.small { v => v.text("In this post") }
+                v.a("#site") { v => v.text("The website") }
+                v.a("#bridge") { v => v.text("Terrain sight") }
+                v.a("#plots") { v => v.text("Plot benchmark") }
+                v.a("#replays") { v => v.text("Replay benchmark") }
+                v.a("#method") { v => v.text("Test setup") }
+            }
+            v.article { v =>
+                website_story(mut v)
+                bridge_story(mut v)
+                results_story(mut v, timings)
+            }
+        }
+    }
+    v.footer { v =>
+        v.a("/blog/") { v => v.text("← Development Blog") }
+        v.a("/guide/terrain/?map=siversk") { v => v.text("Explore terrain sight →") }
+    }
+    web.Document.from_view(move h, v)
+}

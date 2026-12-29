@@ -9,7 +9,7 @@
     "build:offline": "node scripts/build_offline.mjs",
     "build:dist": "node ./scripts/build_dist.mjs",
     "build:solo": "node scripts/build_dist.mjs --solo",
-    "build:site": "bash site/build.sh && node --test site/test.cjs",
+    "build:site": "bash site/build.sh && node --test site/test.cjs site/blog.test.cjs",
     "preview:solo": "npm run build:site && wrangler dev --config site/wrangler.jsonc --local",
     "check:solo": "npm run build:site && wrangler deploy --config site/wrangler.jsonc --dry-run",
     "deploy:solo": "npm run build:site && cd site && thermite apply --stage production --yes",
