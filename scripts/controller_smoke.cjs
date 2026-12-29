@@ -162,6 +162,36 @@ async function run(game) {
   assert.equal(state().phase, 'preview');
   assert.ok(el('#game-battle-canvas').getContext('2d').getImageData(682, 384, 1, 1).data[3],
     'Field map should paint the center of the canvas');
+  function deploy({guided=false,keyboard=false}={}) {
+    assert.equal(state().phase, 'preview');
+    assert.equal(document.querySelector('#quick-battle, #custom-battle'), null);
+    if (axle) assert.equal(document.querySelector('#guided-battle'), null);
+    else {
+      const coach = el('#guided-battle');
+      assert.equal(coach.type, 'checkbox');
+      if (coach.checked !== guided) click('#guided-battle');
+    }
+    if (keyboard) key('Enter');
+    else click('#place-battle');
+    frames();
+    assert.equal(state().phase, 'deploy');
+    assert.equal(state().tick, 0);
+    assert.ok(!el('#game-deploy-bar').hidden);
+    assert.equal(el('#btn-open-req-shop').hidden, axle);
+    assert.ok(el('#field-coach').hidden, 'Coaching waits until the battle starts');
+  }
+  function startBattle(guided=false) {
+    click('#btn-start-battle-now');
+    assert.equal(state().phase, 'battle');
+    assert.equal(state().tick, 1, 'Start battle commits synchronously');
+    assert.ok(el('#game-deploy-bar').hidden);
+    frames(6);
+    if (guided) {
+      assert.equal(state().tick, 1, 'Coaching starts paused');
+      assert.ok(!el('#coach-close').closest('[hidden]'));
+    } else assert.ok(state().tick > 1, 'Unguided battles start running');
+  }
+  const positions = () => state().units.filter(u => u.faction === renderer.playerFaction).map(u => [u.id,u.x,u.z]);
   if (laurelgate) {
     assert.equal(state().mapId, 'laurelgate');
     assert.equal(renderer.liveCamera, true, 'open the briefing on the playable gate');
@@ -191,21 +221,33 @@ async function run(game) {
       assert.ok(east.x > center.x && Math.abs(east.y - center.y) < .01);
       assert.ok(north.y < center.y && Math.abs(north.x - center.x) < .01);
     };
-    // Tactical Deployment panel & Highline Hook / Gorge Breach / Double Envelopment presets
-    click('#place-battle');
+    deploy({guided:true});
+    const originalSeed = state().seed;
+    click('[data-deploy-preset="plan_west"]');
     frames();
+    click('#btn-open-req-shop');
+    assert.match(el('.force-total').textContent, /2,600 spent/);
+    click('[data-force="armor"]');
+    click('#btn-deploy-arrange');
+    frames();
+    assert.equal(state().seed, originalSeed, 'Editing a force must not reroll the battle');
+    assert.equal(el('[data-deploy-preset="plan_west"]').getAttribute('aria-pressed'), 'true');
     assert.equal(state().phase, 'deploy');
-    assert.ok(!el('#game-deploy-bar').hidden);
+    startBattle(true);
+    click('#btn-hud-briefing');
+    click('#btn-main-menu');
+    deploy();
     assertNorthUp();
-    assert.match(el('#deploy-presets').textContent, /Highline Hook/);
-    assert.match(el('#deploy-presets').textContent, /Gorge Breach/);
-    assert.match(el('#deploy-presets').textContent, /Double Envelopment/);
-    click('[data-deploy-preset="left_flank"]');
-    frames();
-    click('[data-deploy-preset="center"]');
-    frames();
-    click('[data-deploy-preset="default"]');
-    frames();
+    assert.deepEqual([...document.querySelectorAll('[data-deploy-preset]')].map(b => [b.dataset.deployPreset,b.textContent]),
+      [['plan_main','Riverfront'],['plan_west','Highline'],['plan_east','Mynatt Ravine']]);
+    for (const plan of ['plan_west','plan_east','plan_main']) {
+      const previous = positions();
+      const selector = '[data-deploy-preset="' + plan + '"]';
+      click(selector);
+      frames();
+      assert.equal(el(selector).getAttribute('aria-pressed'), 'true');
+      assert.notDeepEqual(positions(), previous, 'Formation should reposition the force');
+    }
     assertNorthUp();
     // Verify raymarched screenToWorld accuracy on +22 m Highline Overlook ridge
     const { getElevationAt } = require('../src/game/mapData.js');
@@ -218,15 +260,12 @@ async function run(game) {
     assert.ok(Math.hypot(ridgeHit.x - 35, ridgeHit.z - (-192)) < .5,
       `Raymarched ridge pick drifted: (${ridgeHit.x.toFixed(1)}, ${ridgeHit.z.toFixed(1)})`);
     // Verify battle launch, opening plans, expanded minimap, and save/resume
-    click('#btn-start-battle-now');
-    frames(6);
-    assert.equal(state().phase, 'battle');
-    assert.ok(el('#game-deploy-bar').hidden);
+    startBattle();
     assert.match(el('#territory').textContent, /Riverfront/);
     assert.doesNotMatch(el('#territory').textContent, /out ~/);
     key(' ');
     click('#opening-toggle');
-    assert.equal(el('[data-opening="double_envelopment"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(el('[data-opening="gorge_breach"]').getAttribute('aria-pressed'), 'true');
     click('[data-opening="highline_hook"]');
     click('#orders-apply');
     assert.ok(renderer.plannedOrders.length >= 1, 'Highline Hook opening plan should stage orders');
@@ -255,12 +294,11 @@ async function run(game) {
   if (axle) {
     assert.equal(state().mapId,'axle');
     assert.equal(el('.missions a[aria-current]').getAttribute('href'),'?map=axle');
-    assert.equal(document.querySelector('#custom-battle'),null);
     click('[data-site="1"]');
     assert.match(el('.recon-tip').textContent,/west road/i);
-    click('#quick-battle');
-    frames();
-    assert.equal(state().tick,0);
+    deploy();
+    startBattle();
+    click('#btn-hud-pause');
     assert.equal(document.querySelectorAll('#platoon .squad').length,6);
     assert.equal(document.querySelectorAll('.driver').length,3);
     const first = '[data-number="1"] ';
@@ -302,8 +340,8 @@ async function run(game) {
     return;
   }
   if (orchard) {
-    click('#guided-battle');
-    frames();
+    deploy({guided:true});
+    startBattle(true);
     key('6');
     key('o');
     frames();
@@ -361,6 +399,7 @@ async function run(game) {
     map.dispatchEvent(new window.MouseEvent('pointermove',aimPoint));
     frames();
     map.dispatchEvent(new window.MouseEvent('pointerdown',aimPoint));
+    assert.equal(renderer.plannedOrders.length,1,'Guided smoke target rejected · ' + el('#game-radio-feed').textContent);
     assert.equal(renderer.plannedOrders[0].orderType,'SMOKE_FIRE');
     assert.deepEqual(renderer.plannedOrders[0].unitIds,[tube.id]);
     assert.equal(renderer.selectedUnitIds.size,0);
@@ -555,7 +594,18 @@ async function run(game) {
   assert.equal(state().tick, 0);
   click('[data-side="orelia"]');
   console.log('PASS  Two-sided mission, map links, objective values and bridge camera');
-  click('#custom-battle');
+  deploy();
+  click('[data-deploy-preset="plan_west"]');
+  frames();
+  const formation = positions();
+  renderer.callbacks.onRightClickOrder({ x:-250, z:248 });
+  frames();
+  const previous = positions();
+  assert.notDeepEqual(previous, formation, 'Manual placement should adjust the selected formation');
+  const deployed = state();
+  click('#btn-open-req-shop');
+  assert.match(el('.choice-head').textContent, /Orelia/);
+  assert.equal(document.querySelector('[data-set-faction], #btn-deploy-launch'), null);
   assert.match(el('.force-strength').textContent, /10 field units/);
   assert.match(el('.force-total').textContent, /30 pts left/);
   assert.equal(el('[data-req-add="otf_rifle"]').disabled, true);
@@ -569,19 +619,34 @@ async function run(game) {
   assert.equal(el('[data-req-remove="otf_rifle"]').disabled, true);
   click('[data-req-add="otf_rifle"]');
   assert.equal(el('[data-req-remove="otf_rifle"]').disabled, false);
-  const volume = el('#mix-volume');
-  volume.value = '37';
-  volume.dispatchEvent(new window.Event('input'));
-  click('[data-set-faction="severia"]');
-  assert.equal(el('#mix-volume').value, '37', 'Volume survives a planner refresh');
   click('#btn-req-clear');
-  assert.ok(el('#btn-deploy-launch').disabled);
+  click('#btn-close-briefing');
+  assert.ok(state() === deployed);
+  assert.deepEqual(positions(), previous, 'Cancel must preserve a custom deployment');
+  click('#btn-open-req-shop');
+  assert.match(el('.force-total').textContent, /30 pts left/);
+  click('#btn-req-clear');
+  key('Escape');
+  click('#btn-open-req-shop');
+  assert.match(el('.force-total').textContent, /30 pts left/, 'Escape also discards draft edits');
+  click('#btn-deploy-arrange');
+  assert.ok(state() === deployed);
+  assert.deepEqual(positions(), previous, 'Applying unchanged force preserves positions');
+  click('#deploy-back');
+  click('[data-side="severia"]');
+  deploy();
+  assert.equal(renderer.playerFaction, 'severia');
+  click('#btn-open-req-shop');
+  assert.match(el('.choice-head').textContent, /Severia/);
+  click('#btn-req-clear');
+  assert.ok(el('#btn-deploy-arrange').disabled);
   click('[data-unit-group="support"]');
   click('[data-req-add="sga_mortar_smoke"]');
   assert.match(el('.force-strength').textContent, /0 field units · 3 off-map calls/);
   assert.ok(el('#btn-deploy-arrange').disabled, 'Support alone cannot deploy');
   click('[data-unit-group="vehicles"]');
   click('[data-req-add="sga_tank"]');
+  assert.match(el('.choice-help').textContent, /reposition/);
   click('#btn-deploy-arrange');
   frames();
   const own = state().units.filter(u => u.faction === 'severia');
@@ -599,13 +664,10 @@ async function run(game) {
   renderer.callbacks.onRightClickOrder({ x: 0, z: 0 });
   frames();
   assert.deepEqual([Math.round(tank.x), Math.round(tank.z)], [33, -230], 'Reject invalid placement without moving unit');
-  click('#btn-start-battle-now');
-  frames();
-  assert.equal(state().phase, 'battle');
-  assert.ok(el('#game-deploy-bar').hidden);
+  startBattle();
   assert.match(el('#game-radio-feed').textContent, /Battle started/);
   assert.doesNotMatch(el('#game-radio-feed').textContent, /click Start battle|inside your deployment zone/i, 'Deployment prompt was retired on battle start');
-  console.log('PASS  Force builder, placement, battle start');
+  console.log('PASS  Draft, cancel, unchanged and changed forces, side selection, manual placement, battle start');
 
   key('q');
   pointer('pointerdown', 603, 410, 2);
@@ -633,6 +695,9 @@ async function run(game) {
   key('q');
   click('#btn-hud-briefing');
   assert.equal(document.querySelector('#btn-deploy-launch'), null, 'Battle menu keeps restart separate');
+  const volume = el('#mix-volume');
+  volume.value = '37';
+  volume.dispatchEvent(new window.Event('input'));
   click('#review-mission');
   frames();
   assert.match(el('.brief-story').textContent, /Force the crossing/);
@@ -642,9 +707,9 @@ async function run(game) {
   assert.equal(state().tick, pausedAt);
   key('Escape');
   assert.ok(el('#review-mission'));
+  assert.equal(el('#mix-volume').value, '37', 'Volume survives mission review');
   click('#btn-change-battle');
-  click('[data-set-faction="orelia"]');
-  click('[data-set-mode="replay"]');
+  click('#btn-req-clear');
   key('Escape');
   frames();
   assert.equal(renderer.targetingMode, null);
@@ -785,10 +850,9 @@ async function run(game) {
   assert.ok(el('.brief-board'));
   console.log('PASS  Import checks, rewind, practice, save, resume, finish and Watch Again');
 
-  click('#guided-battle');
-  frames();
-  assert.equal(state().tick, 0, 'Guided battle should start paused');
-  assert.ok(!el('#coach-close').closest('[hidden]'));
+  click('[data-side="orelia"]');
+  deploy({guided:true});
+  startBattle(true);
   key('o');
   assert.equal(el('#map-toggle').getAttribute('aria-expanded'), 'true');
   el('#game-minimap-canvas').dispatchEvent(new window.MouseEvent('contextmenu', {
@@ -851,7 +915,7 @@ async function run(game) {
   guideStep(4);
   click('#coach-close');
   assert.ok(el('#field-coach').hidden);
-  assert.ok(state().tick > 0);
+  assert.ok(state().tick > 1);
   key(' ');
   key('z');
   const selected = state().units.filter(u => renderer.selectedUnitIds.has(u.id));
@@ -875,11 +939,10 @@ async function run(game) {
   console.log('PASS  Guided battle, mixed garrison undo and rush command');
 
   click('[data-side="severia"]');
-  key('Enter');
-  frames();
-  assert.equal(state().phase, 'battle');
+  deploy({keyboard:true});
+  startBattle();
   assert.equal(renderer.playerFaction, 'severia');
-  assert.ok(state().units.filter(u => u.faction === 'severia').length > 1, 'Quick battle must restore starting force');
+  assert.ok(state().units.filter(u => u.faction === 'severia').length > 1, 'Play must restore starting force');
   key('1');
   key('@', { code: 'Digit2', shiftKey: true });
   assert.equal(renderer.selectedUnitIds.size, 2, 'Shift+digit should extend the selection');
@@ -917,11 +980,11 @@ async function run(game) {
   assert.ok(state().tick > backgroundTick);
   click('#btn-hud-briefing');
   click('#btn-main-menu');
-  console.log('PASS  Quick battle, control groups, tab visibility and radio focus');
+  console.log('PASS  Keyboard deployment, control groups, tab visibility and radio focus');
 
   // A click on an opening is a preview until the player accepts it.
-  click('#quick-battle');
-  frames(8);
+  deploy();
+  startBattle();
   key(' ');
   key('6');
   key('q');
