@@ -1,4 +1,4 @@
-import { abutmentStone } from './siverskTown.js';
+import { abutmentStone, strandMargins } from './siverskTown.js';
 import { addRiverCraft } from './riverCraft.js';
 import { createRubbleMaterial } from './rubbleSurface.js';
 
@@ -139,9 +139,12 @@ export function addRiparianDetails(THREE, group, map, roadMask) {
       }
     }
     // Preserve the original vegetation/stone stream outside the bridge.
-    const ordinary = stones.length;
+    const ordinary = stones.length, originalReeds=reeds.length;
     if (start===-160 || start===0) {
-      for (const bank of [-1,1]) abutmentStone(map,stones,start===0?1:-1,bank);
+      for (const bank of [-1,1]) {
+        abutmentStone(map,stones,start===0?1:-1,bank);
+        strandMargins(map,bank,start===0?1:-1,stones,reeds,open);
+      }
     }
     for (const items of [stones, reeds]) {
       if (!items.length) continue;
@@ -154,7 +157,7 @@ export function addRiparianDetails(THREE, group, map, roadMask) {
       mesh.castShadow = rock;
       let resumeSeed;
       items.forEach(({x,y,z,scale,green,wet}, i) => {
-        if (rock && i===ordinary) resumeSeed=seed;
+        if (i===(rock?ordinary:originalReeds)) resumeSeed=seed;
         dummy.position.set(x,y,z);
         dummy.rotation.set(rock ? random() * .2 : 0, rock ? random() * 1.4 - .7 : random() * Math.PI * 2, random() * .18);
         dummy.scale.set(scale, scale * (rock ? .22 + random() * .29 : .96), scale * (.45 + random() * .51));

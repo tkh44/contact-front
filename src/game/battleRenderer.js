@@ -1859,7 +1859,10 @@ export class BattleRenderer {
                 smoothstep(.04,.35,network.a+.13*wear) * (1.-square);
               vec3 yardGrass = mix(vec3(.049,.079,.027),vec3(.155,.130,.061),pasture)*grain;
               float strawEdge = smoothstep(.37,.69,midN+.24*wear+.19*macroN);
-              colUrban = mix(colUrban,yardGrass,margin*(.61+.38*strawEdge));
+              // Grass colonises cracks first in the cool shade behind the flats.
+              float lush = smoothstep(.27,.72,macroN-.23*wear);
+              yardGrass = mix(yardGrass,vec3(.023,.047,.015)*grain,.36+.48*lush);
+              colUrban = mix(colUrban,yardGrass,margin*(.72+.28*strawEdge));
             }
           ` : ''}
           ${isAxle ? 'bank = 0.;' : ''}

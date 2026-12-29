@@ -49,3 +49,36 @@ test('Siversk riverfront trees leave road surfaces clear and register with canop
     assert.ok(Math.hypot(x-x1-t*dx,z-z1-t*dz)>halfWidth+w*kit.birch.radius);
   }
 });
+
+test('Siversk corner rails leave the whole paved route free of raised geometry', () => {
+  const { cornerRails } = require('./siverskTown.js');
+  const { nearRoad } = require('./yardArt.js');
+  const transform = new THREE.Object3D();
+  let count=0;
+  cornerRails(map,(x,y,z,w,h,d,color,yaw=0,pitch=0,roll=0)=>{
+    transform.rotation.set(pitch,yaw,roll,'YXZ');
+    transform.position.set(x,y,z);
+    transform.updateMatrix();
+    const bounds=new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(),new THREE.Vector3(w,h,d));
+    bounds.applyMatrix4(transform.matrix);
+    const size=bounds.getSize(new THREE.Vector3());
+    assert.equal(nearRoad(map,x,z,size.x/2,size.z/2,.1),false);
+    count++;
+  },()=>true);
+  assert.ok(count>100 && count<300);
+});
+
+test('Siversk strand vegetation and loose stone stay on the bank and away from crossing points', () => {
+  const { strandMargins } = require('./siverskTown.js');
+  const stones=[], reeds=[];
+  for (const bank of [-1,1]) for (const side of [-1,1]) {
+    strandMargins(map,bank,side,stones,reeds,()=>true);
+  }
+  assert.ok(reeds.length>100 && stones.length>100);
+  assert.ok(stones.length+reeds.length<2000);
+  for (const {x,y,z,scale} of [...stones,...reeds]) {
+    assert.ok(Math.abs(x)>22 && Math.abs(x)<160);
+    assert.ok(y+scale*.27>=.06);
+    assert.equal(y,map.getGroundElevationAt(x,z));
+  }
+});

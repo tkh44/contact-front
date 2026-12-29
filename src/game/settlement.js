@@ -1,4 +1,4 @@
-import { matureCrown, plantTownMargins, bridgeWings, nearTowpath } from './siverskTown.js';
+import { matureCrown, plantTownMargins, bridgeWings, nearTowpath, riversideGroves, cornerRails, revetment } from './siverskTown.js';
 import { nearEarthwork } from './earthworks.js';
 import { hedgeAt } from './hedges.js';
 import { nearRoad, yards, workshop, yardUtility, weatheredPaint } from './yardArt.js';
@@ -503,7 +503,20 @@ export function addSettlement(THREE, worldGroup, map, kit, woodland=[]) {
     if (Math.abs(z)<80 && bankTrees.some(t=>(t.x-x)**2+(t.z-z)**2 < (h>.21?10:1.7))) return;
     plant(x,z,h,w);
   },random);
+  const groveColours = [0x769557,0x637c49,0x879a56,0xb09150,0xb56329,0x688653];
+  riversideGroves(map,(x,z,h,w)=>{
+    if (!kit || !open(x,z,.68) || nearTowpath(x,z,1.4) ||
+        plots.some(p=>Math.abs(p.x-x)<p.rx+.61 && Math.abs(p.z-z)<p.rz+.61)) return;
+    const high=h>.21;
+    if (bankTrees.some(t=>(t.x-x)**2+(t.z-z)**2<(high?11:1.7)) ||
+        orchards.some(t=>(t.x-x)**2+(t.z-z)**2<(high && t.h>.21 ? 12:1.6))) return;
+    const tree={x,z,h,w,yaw:random()*Math.PI*2,color:pick(groveColours)};
+    section(x,z).trees.push(tree);
+    orchards.push(tree);
+  },random);
+  cornerRails(map,part,(x,z,r)=>open(x,z,r) && !occupied(x,z,r,r,.16));
   bridgeWings(part,random);
+  revetment(map,part,random);
   for (const tree of orchards) matureCrown(map,footprints,kit.birch.radius,tree);
 
   function batch(name, geometry, material, entries) {
