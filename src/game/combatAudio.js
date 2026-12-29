@@ -1,11 +1,12 @@
 // Combat audio uses the same generated PCM on the web, in the disk build and
-// in scripts/render_audio.cjs. No fetched samples or continuously running loops.
+// in scripts/render_audio.cjs. Battle speech adds short local recordings.
 import { chassisBeat, driveLoad, runningGear, mechanicalSeconds, mechanicalSound } from './vehicleAudio.js';
 import { launchSeconds, launchReport } from './weaponReports.js';
 import { blastRecovery } from './blastRecovery.js';
 import { isInsideBuilding } from './buildingFootprint.js';
 import { getGroundElevationAt, getTerrainTypeAt, getRiverZCenter, INITIAL_BUILDINGS } from './mapData.js';
 import { isAxle, isOrchard } from './scenario.js';
+import { RadioVoice } from './radioVoice.js';
 import { subscribeRadioChatter } from './radioChatter.js';
 
 export const SOUND_RATE = 32000;
@@ -586,6 +587,7 @@ export class CombatAudio {
     // Pause also cancels reports and reflections scheduled in the future.
     for (const voice of this._active) voice.source.stop(now);
     this._active.clear();
+    this._speech?.stop();
     this._stopFire();
     this._movement.clear();
     this._units.clear();
@@ -839,24 +841,34 @@ export class CombatAudio {
   _duckField(level, duration) {
     const bus = this.fieldGain.gain;
     const now = this.ctx.currentTime;
+    // Orders can briefly dip combat, but never undo a current spoken call.
+    const hold = (this._speech?.active?.end ?? 0) - now;
+    if (hold > 0) duration = Math.max(duration,hold);
     bus.cancelScheduledValues(now);
     bus.setTargetAtTime(level, now, .007);
     bus.setTargetAtTime(1, now + duration, .069);
   }
 
-  playRadioChatter(tone = 'info') {
+  playRadioChatter(tone = 'info', message, context) {
     if (!this._running || !this._allow('chatter', .35)) return;
     const urgent = tone === 'danger' || tone === 'urgent';
-    if (urgent) this._duckField(.68, .18);
+    const duration = message && this._speech?.transmit(message,context);
+    if (duration) this._duckField(urgent ? .56 : .72, duration);
+    else if (urgent) this._duckField(.68, .18);
     this._play('radio_squelch', urgent ? .19 : .145, 0, 0, .98 + Math.random() * .04);
+    // Confirmation of arrival or resupply is separate from the dry click
+    // on order issue. Keep these short replies off an active voice line.
+    if (!this._speech?.active && ['BOUNDING_COVER','ENTER_BUILDING','AMMO_RESUPPLY'].includes(message?.category)) {
+      this._play('order', .13, 0, .09, 1.21);
+    }
   }
 
   // Accept a subscriber that emits either a tone or a message with a tone.
   attachRadioChatter(subscribeFn) {
     this._detachRadio?.();
     if (this._disposed || typeof subscribeFn !== 'function') return;
-    const unsubscribe = subscribeFn(message =>
-      this.playRadioChatter(typeof message === 'string' ? message : message?.tone));
+    const unsubscribe = subscribeFn((message,context) =>
+      this.playRadioChatter(typeof message === 'string' ? message : message?.tone, message, context));
     const detach = () => {
       if (this._detachRadio !== detach) return;
       this._detachRadio = null;
@@ -1176,6 +1188,11 @@ export class CombatAudio {
     if (!running) return;
 
     const now = ctx.currentTime;
+    if (this._detachRadio && ctx.decodeAudioData && typeof document !== 'undefined' &&
+        document.location?.protocol !== 'file:') {
+      this._speech ??= new RadioVoice(ctx, this.compressor);
+      this._speech.prepare(faction);
+    }
     this._mixEnvironment(now);
     if (now >= this._windAt) {
       this._windSide *= -1;
@@ -1274,6 +1291,7 @@ export class CombatAudio {
     this._silence();
     this.resetWrecks();
     this._disposed = true;
+    this._speech?.dispose();
     this._detachRadio?.();
     this._detach();
     this._buffers.clear();
