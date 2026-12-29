@@ -323,7 +323,7 @@ export function initPlayableGame(rootEl) {
           <div class="field-hint" id="field-hint"></div>
           <div class="targeting-banner" id="hud-targeting-banner" hidden></div>
           <div class="game-hud-cmdbar hud-interactive" id="game-hud-cmdbar" role="group" aria-label="Tactical Commands">
-            <button type="button" class="cmd-btn" data-cmd="ATTACK_MOVE" title="Attack-Move [Q]">
+            <button type="button" class="cmd-btn" data-cmd="ATTACK_MOVE" title="Advance [Q] · A stationary rifle or MG team within 65 m can cover your advance if it can engage the shooter. Keep fire enabled.">
               <span class="cmd-key">Q</span><span>Advance</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="FAST_MOVE" title="Rush [J] · Sprint to ground, trading stamina for speed">
@@ -914,6 +914,9 @@ export function initPlayableGame(rootEl) {
     if (!unit.ammo && unit.coaxAmmo) return 'Coax MG only';
     if (!unit.ammo && unit.crewSmoke) return 'Smoke only';
     if (unit.ammo && lowAmmo(unit)) return 'Low ammo';
+    if (unit.coveredAdvance) return 'Moving under cover';
+    if (unit.coveringTargetId && unit.coveringTargetId===unit.autoTargetId &&
+        unit.coveringBurstId===unit.coveringTargetId) return 'Covering fire';
     if (unit.crewWeapon && unit.crewActivity && !unit.waypoints.length) return unit.crewActivity;
     if (unit.ammo <= 0 && !unit.atgmAmmo && !unit.breachCharges) return 'Out of ammo';
     if (unit.modelKey === 'tank' && unit.weaponCooldown > 0) return 'Reload ' + Math.ceil(unit.weaponCooldown) + 's';
@@ -2717,7 +2720,7 @@ export function initPlayableGame(rootEl) {
       const label=linked ? 'Release '+formatCallsign(units[0]===vehicle ? crew : vehicle)
         : units.length===1 && units[0]===vehicle ? 'Call '+formatCallsign(crew) : 'Escort '+formatCallsign(vehicle);
       const tip=linked ? 'End escort. Engineers remain on foot and repair nearby armor.'
-        : 'Keep engineers alongside this vehicle for repairs, close defense and automatic missile smoke. Rush or reverse to move at full speed.';
+        : 'Engineers follow and repair this vehicle. They can screen a disabled hull from a visible attacker and reserve their last smoke for missiles. Rush or reverse for full speed.';
       escort=`<button data-escort="${crew.id}" data-hull="${linked ? '' : vehicle.id}" title="${tip}" ${pending || (!linked && crew.moraleState!=='Stable') ? 'disabled' : ''}>${pending ? (pending.vehicleId ? 'Escort planned' : 'Release planned') : label}</button>`;
     }
     if (!infantry.length) return transport || escort ? `<div class="squad-tools">${escort}${transport}</div>` : '';
