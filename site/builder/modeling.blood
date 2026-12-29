@@ -1,0 +1,227 @@
+namespace front_site
+
+priv struct ModelPlates {
+    original: str
+    sheet: str
+    sculpt: str
+    field: str
+    wire: str
+    skin: str
+    finished: str
+    boot1: str
+    boot3: str
+    boot5: str
+}
+
+priv fn modeling_cover(mut v: web.View<web.NoMsg>, portrait: str, listing: bool) {
+    v.img(portrait, "The Orelian rifleman in field kit, rendered from the game’s character rig.") { v =>
+        v.attr("fetchpriority", "high")
+        v.width_attr("1450")
+        v.attr("height", "1110")
+    }
+    v.div { v =>
+        v.p { v =>
+            v.class("meta")
+            v.text("Character art")
+            v.time_el { v => v.attr("datetime", "2026-12-28"); v.text("28 Dec 2026") }
+        }
+        if listing { v.h2 { v => v.text("Building a rifleman") } }
+        else { v.h1 { v => v.text("Building a rifleman") } }
+        v.p { v => v.text("How we gave a soldier his uniform, his rifle and a convincing first step across the road.") }
+        if listing { v.strong { v => v.text("Read the post →") } }
+    }
+}
+
+priv fn model_plate(mut v: web.View<web.NoMsg>, src: str, width: str, alt: str, label: str) {
+    v.figure { v =>
+        v.a(src) { v =>
+            v.img(src, alt) { v =>
+                v.width_attr(width)
+                v.attr("height", "1024")
+                v.attr("loading", "lazy")
+            }
+        }
+        v.figcaption { v => v.text(label) }
+    }
+}
+
+priv fn model_option(mut v: web.View<web.NoMsg>, group: str, id: str, label: str, selected: bool) {
+    v.input { v =>
+        v.type_attr("radio")
+        v.id(id)
+        v.name_attr(group)
+        v.bool_attr("checked", selected)
+    }
+    v.label { v => v.attr("for", id); v.text(label) }
+}
+
+priv fn model_frame(mut v: web.View<web.NoMsg>, src: str, alt: str, caption: str) {
+    v.figure { v =>
+        v.div { v => v.img(src, alt) { v => v.attr("loading", "lazy") } }
+        v.figcaption { v => v.text(caption) }
+    }
+}
+
+priv fn sculpt_story(mut v: web.View<web.NoMsg>, plates: ModelPlates) {
+    v.p { v =>
+        v.class("lead")
+        v.text("Our first rifleman could spend the entire battle aiming down his sights. We’d built his elbows that way.")
+    }
+    v.p { v =>
+        v.text("In the first build of Contact Front, a Blender script picked a height for the hips, tilted the torso and built the arms between the shoulders and the rifle. A crouching soldier was a separate mesh. We could change his pose by swapping models, but there was no way to ask that elbow to bend a little further.")
+    }
+    v.div { v =>
+        v.class("lineup")
+        model_plate(mut v, plates.original, "784", "The first rifleman, with a raised rifle and angular knee pads.", "First build")
+        model_plate(mut v, plates.sculpt, "824", "The generated body stands with empty hands away from the vest.", "Sculpt")
+        model_plate(mut v, plates.field, "784", "The current rifleman, holding a separate weapon at the ready.", "In game")
+    }
+    v.p { v => v.class("plate-note"); v.text("Three stages of the Orelian rifleman, shown at similar heights. Open any figure for a closer look.") }
+    subhead(mut v, "sculpt", "Why we took the rifle away")
+    v.p { v =>
+        v.text("We wanted the folds at the elbows and the way a loaded vest sits against a jacket. We generated two reference images for the new body. One was a square, 1,024-pixel front view. The other showed the same uniform from three angles. In both we left the soldier’s hands empty.")
+    }
+    v.p { v =>
+        v.text("Look at the gap between each sleeve and the vest in the middle image. That’s the point of the A-pose. When a rifle crosses the chest, an image-to-3D model can join the stock to the vest or a glove to a pouch. Separating those surfaces in the reference saved us from having to cut them apart in Blender.")
+    }
+    v.figure { v =>
+        v.class("battle")
+        v.a(plates.sheet) { v =>
+            v.img(plates.sheet, "Three views of the Orelian uniform with empty hands, a yellow armband and a row of magazine pouches.") { v =>
+                v.attr("loading", "lazy")
+                v.width_attr("1344")
+                v.attr("height", "756")
+            }
+        }
+        v.figcaption { v => v.text("Our generated reference sheet. The pouches on the front give way to horizontal rows of webbing on the back.") }
+    }
+    v.p { v =>
+        v.text("We ran Hunyuan3D 2.1 locally on a Radeon RX 9070 XT using ROCm. The square front view gave us the shape, but it left the software guessing about the back of the vest. For the second paint pass we lined up front and rear references with the sculpt’s outline, matched the brightness of the side views and dialed down reflections on the cloth.")
+    }
+}
+
+priv fn kit_story(mut v: web.View<web.NoMsg>, plates: ModelPlates) {
+    subhead(mut v, "kit", "What survived the cut")
+    v.p { v =>
+        v.text("The painted sculpt had 60,000 triangles. The body that bends in the browser has ")
+        v.strong { v => v.text("4,400") }
+        v.text(". In Blender we simplified the surface and laid it out flat as a texture map. For each point on that map, Blender’s Cycles renderer sampled the surface of the dense sculpt. That let us keep the shadows under the pouches and the way light rolls across a fold in the sleeve, even where the new geometry was nearly flat.")
+    }
+    v.fieldset { v =>
+        v.class("inspection")
+        v.legend { v => v.text("Inspect the layers") }
+        model_option(mut v, "finish", "mesh", "Wireframe", true)
+        model_option(mut v, "finish", "uniform", "Uniform", false)
+        model_option(mut v, "finish", "kit-on", "Field kit", false)
+        model_frame(mut v, plates.wire, "Triangle edges across the helmet, sleeves and chest.", "The mesh sets the silhouette. Follow the outer edge of the sleeve.")
+        model_frame(mut v, plates.skin, "The same body with the baked camouflage and vest textures.", "The sleeve keeps its outline. A normal map changes how light catches the creases inside it.")
+        model_frame(mut v, plates.finished, "A separate rifle fits between the hands of the textured soldier.", "The rifle follows its own mount. Its geometry is extra, outside the 4,400 triangles in the body.")
+    }
+    v.p { v =>
+        v.text("We gave the body 19 joints and nine animation clips. In Three.js each soldier gets a skeleton and a clock of his own. A squad can share the same body geometry and uniform material while one man ducks and the next keeps walking.")
+    }
+    v.p { v =>
+        v.text("That gap we left between the hands and the chest now has a job. The rifle follows an attachment point called ")
+        v.code { v => v.text("weapon_mount") }
+        v.text(". The sniper gets a long optic and a different barrel. The spotter carries observation gear. Both start with the same body.")
+    }
+    v.figure { v =>
+        v.class("battle")
+        v.a("/studio3d/?model=scout") { v =>
+            v.img("/assets/model-previews/scout-cover.webp", "A crouched sniper and two supporting soldiers with different equipment.") { v =>
+                v.attr("loading", "lazy")
+                v.width_attr("1200")
+                v.attr("height", "800")
+            }
+        }
+        v.figcaption { v =>
+            v.a("/studio3d/?model=scout") { v => v.text("Rotate the patrol in 3D ↗") }
+            v.text("   Look for the long optic, then turn the group around to compare their packs.")
+        }
+    }
+}
+
+priv fn stride_story(mut v: web.View<web.NoMsg>, plates: ModelPlates) {
+    subhead(mut v, "stride", "Why the boots slid")
+    v.p { v =>
+        v.text("The walk looked fine on a turntable. Out on the road we could see boots sliding through the dirt. The animation moved a foot backward while the game carried the soldier forward. Whenever those distances differed, the sole slipped.")
+    }
+    v.p { v =>
+        v.text("We split one walk cycle into twelve equal intervals and measured the position of the left ankle. While the foot was planted it moved back 64 millimeters per interval. If the soldier advances the same 64 millimeters, the ankle stays in the same place over the ground.")
+    }
+    v.fieldset { v =>
+        v.class("inspection footfall")
+        v.legend { v => v.text("Follow the near boot") }
+        model_option(mut v, "step", "plant", "Plant", true)
+        model_option(mut v, "step", "pass", "Pass", false)
+        model_option(mut v, "step", "lift", "Push off", false)
+        model_frame(mut v, plates.boot1, "The near ankle is over a fixed gold tick, with the rear heel raised.", "Start here. The gold tick marks the left ankle’s position on the road.")
+        model_frame(mut v, plates.boot3, "The far boot passes the planted foot.", "Two intervals later. The body has moved forward 128 mm and the ankle has moved back 128 mm relative to the body.")
+        model_frame(mut v, plates.boot5, "The far boot reaches ahead while the near ankle stays above the tick.", "Four intervals later. The body is 256 mm farther down the road. The near foot is about to lift.")
+    }
+    v.p { v => v.class("plate-note"); v.text("A side view reconstructed from three samples of the shipped walk clip at the model’s original scale. The camera stays fixed to the road.") }
+    v.p { v =>
+        v.text("At the model’s original scale, twelve intervals of 64 millimeters give us 768 millimeters of travel per cycle. Each frame the renderer measures how far this particular soldier moved across the map and advances the walk by that fraction of a cycle. A soldier who covers half the distance plays half as much of the walk.")
+    }
+    v.p { v =>
+        v.text("This check catches straight-line sliding. A sudden turn or a transition into cover can still pull a boot off its mark. Then we pull the camera back to the height where we play. Can you still pick out the guy bringing up the rear? Does he look like he’s taking his own step, or does the whole squad move like a single piece?")
+    }
+    v.figure { v =>
+        v.class("battle")
+        v.img("/docs/images/field/orchard-action.webp", "Twelve Orelian riflemen pass a shell crater near the Old Post Office.") { v =>
+            v.attr("loading", "lazy")
+            v.width_attr("1920")
+            v.attr("height", "1080")
+        }
+        v.figcaption { v => v.text("Orchard Vale, captured in the game with the interface hidden. Look at the different strides in the back row.") }
+    }
+    v.p { v =>
+        v.text("The first time we wanted our rifleman to crouch, we built another rifleman. Now you can open the same soldier in the viewer, switch from Walk to Crouch and watch what happens to his elbows.")
+    }
+    v.div { v =>
+        v.class("sources")
+        v.a("/studio3d/?model=field&pose=walk") { v => v.text("Watch the walk in 3D ↗") }
+        v.a("/play/?map=orchard") { v => v.text("Play Orchard Vale →") }
+    }
+}
+
+priv fn modeling_post(css: str, extra: str, portrait: str, plates: ModelPlates) -> web.Document {
+    let h = blog_head("Building a rifleman · Contact Front", "Follow an Orelian soldier through image generation, Blender and the walk cycle in Contact Front.", css)
+    h.stylesheet(extra)
+    let v = web.View.new<web.NoMsg>()
+    masthead(mut v)
+    v.main_el { v =>
+        v.class("model-story")
+        v.div { v => v.class("model-cover"); modeling_cover(mut v, portrait, false) }
+        v.div { v =>
+            v.class("columns")
+            v.nav { v =>
+                v.aria_label("On this page")
+                v.small { v => v.text("In this post") }
+                v.a("#sculpt") { v => v.text("The sculpt") }
+                v.a("#kit") { v => v.text("The field kit") }
+                v.a("#stride") { v => v.text("The walk") }
+                v.a("#workbench") { v => v.text("Source files") }
+            }
+            v.article { v =>
+                sculpt_story(mut v, plates)
+                kit_story(mut v, plates)
+                stride_story(mut v, plates)
+                subhead(mut v, "workbench", "On the workbench")
+                v.p { v => v.text("The first figure comes from our opening commit. The two comparisons use the current Orelian field model. You can follow each stage in the source.") }
+                v.div { v =>
+                    v.class("sources")
+                    v.a("https://github.com/tkh44/contact-front/blob/6554fb2c97a96907a63902c850830b05ea4775de/tools/gen_infantry.py") { v => v.text("Original generator ↗") }
+                    v.a("https://github.com/tkh44/contact-front/blob/7d9499c1c0dd3905fe672fe0139aef847dc72647/docs/MODEL_PIPELINE.md") { v => v.text("Image workflow ↗") }
+                    v.a("https://github.com/tkh44/contact-front/blob/7d9499c1c0dd3905fe672fe0139aef847dc72647/tools/build_sculpted_troops.py#L387") { v => v.text("Blender bake ↗") }
+                    v.a("https://github.com/tkh44/contact-front/blob/7d9499c1c0dd3905fe672fe0139aef847dc72647/src/game/soldierRig.js#L897") { v => v.text("Stride calculation ↗") }
+                }
+            }
+        }
+    }
+    v.footer { v =>
+        v.a("/blog/") { v => v.text("← Development Blog") }
+        v.a("/studio3d/") { v => v.text("Model library →") }
+    }
+    web.Document.from_view(move h, v)
+}

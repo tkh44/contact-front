@@ -1,0 +1,44 @@
+.model-cover {
+  position:relative; isolation:isolate; display:grid; align-items:center;
+  padding:clamp(2rem,4.4vw,4rem); min-block-size:clamp(22rem,38vw,32rem);
+  color:var(--paper); text-decoration:none; border-block:1px solid var(--line);
+  background:linear-gradient(90deg,#0b1413 4%,transparent 85%),
+    repeating-linear-gradient(90deg,#e0eac90a 0 1px,transparent 1px 3rem),
+    repeating-linear-gradient(#e0eac90a 0 1px,transparent 1px 3rem),
+    radial-gradient(ellipse at 73% 60%,#617264,#273632 46%,#0c1413 88%);
+}
+.listing .model-cover { margin-block-end:2rem }
+.model-cover img { position:absolute; inset:0 0 0 auto; block-size:100%; inline-size:55%; object-fit:contain; object-position:center bottom; z-index:-1 }
+.model-cover > div { max-inline-size:50% }
+.model-cover :is(h1,h2) { font-size:clamp(4rem,7.9vw,7rem); letter-spacing:-.016em; line-height:.91; margin-block:.18em .22em }
+.model-cover p:last-of-type { font-size:clamp(1.08rem,1.7vw,1.4rem); line-height:1.42; max-inline-size:35ch; text-wrap:pretty }
+.model-story .columns { grid-template-columns:12rem minmax(0,46rem) }
+.lineup { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; border:1px solid var(--line); background:var(--line) }
+.lineup figure { background:var(--panel) }
+.lineup img { aspect-ratio:784/1024; object-fit:cover }
+.lineup a,.inspection figure div { display:block; position:relative; background:radial-gradient(ellipse at 50% 45%,#465751,#1c2927 75%); }
+.lineup figcaption { text-align:center; font:600 clamp(1rem,2vw,1.25rem)/2.2 var(--display); text-transform:uppercase; color:var(--paper) }
+.lineup a:is(:hover,:focus-visible) { outline:2px solid var(--gold); outline-offset:-2px }
+.plate-note { margin-block-start:.65rem; font-size:.91rem; color:var(--muted) }
+.inspection { margin-block-end:.5rem }
+.inspection label { inline-size:calc(100% / 3) }
+.inspection figure { display:none; margin-block-start:.85rem }
+#mesh:checked ~ figure:first-of-type,#plant:checked ~ figure:first-of-type,
+#uniform:checked ~ figure:nth-of-type(2),#pass:checked ~ figure:nth-of-type(2),
+#kit-on:checked ~ figure:last-of-type,#lift:checked ~ figure:last-of-type { display:block }
+.inspection img { aspect-ratio:1360/764 }
+.inspection figcaption { padding-block-start:.8rem; font-size:1rem; line-height:1.45; min-block-size:3.7rem }
+.footfall img { aspect-ratio:1280/620 }
+.footfall figure div::before,.footfall figure div::after { content:""; position:absolute }
+.footfall figure div::before { inset:89% 4% auto; border-block-start:1px solid #f7c35870 }
+.footfall figure div::after { inset:83% auto 3% 50%; border-inline-start:2px solid var(--gold); translate:-1px 0; box-shadow:0 0 3px #0008 }
+@media (width < 42rem) {
+  .listing h1 { font-size:min(2.8rem,10vw); overflow-wrap:anywhere }
+  .model-cover :is(h1,h2) { overflow-wrap:anywhere }
+  .model-cover { margin-inline:calc(-1 * var(--gutter)); padding:0 var(--gutter) 1.65rem; background:radial-gradient(ellipse at 54% 25%,#526657,#101b18 72%) }
+  .model-cover img { position:relative; inline-size:100%; block-size:min(71vw,21rem); mask-image:linear-gradient(#000 65%,transparent) }
+  .model-cover > div { margin-block-start:-1rem; max-inline-size:none }
+  .model-cover :is(h1,h2) { font-size:min(12vw,4rem) }
+  .model-cover p:last-of-type { max-inline-size:none }
+  .inspection figcaption { font-size:.94rem; min-block-size:5rem }
+}

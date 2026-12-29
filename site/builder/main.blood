@@ -85,7 +85,22 @@ priv fn build_site() -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys
     site.add_page("/studio/", studio(studio_css))
     let blog_css = site.add_asset("blog.css", "builder/blog.css")?
     let timings = site.add_asset("timings.json", "builder/blog/timings.json")?
-    site.add_page("/blog/", blog_index(blog_css))
+    let modeling_css = site.add_asset("modeling.css", "builder/modeling.css")?
+    let portrait = site.add_asset("rifleman.webp", "builder/modeling/rifleman.webp")?
+    let plates = ModelPlates {
+        original: site.add_asset("model-original.webp", "builder/modeling/original.webp")?,
+        sheet: site.add_asset("model-turnaround.webp", "builder/modeling/turnaround.webp")?,
+        sculpt: site.add_asset("model-sculpt.webp", "builder/modeling/sculpt.webp")?,
+        field: site.add_asset("model-field.webp", "builder/modeling/field.webp")?,
+        wire: site.add_asset("model-wire.webp", "builder/modeling/wire.webp")?,
+        skin: site.add_asset("model-skin.webp", "builder/modeling/skin.webp")?,
+        finished: site.add_asset("model-finished.webp", "builder/modeling/finished.webp")?,
+        boot1: site.add_asset("model-boot1.webp", "builder/modeling/boot1.webp")?,
+        boot3: site.add_asset("model-boot3.webp", "builder/modeling/boot3.webp")?,
+        boot5: site.add_asset("model-boot5.webp", "builder/modeling/boot5.webp")?,
+    }
+    site.add_page("/blog/", blog_index(blog_css, modeling_css, portrait))
+    site.add_page("/blog/building-a-rifleman/", modeling_post(blog_css, modeling_css, portrait, plates))
     site.add_page("/blog/using-blood/", using_blood(blog_css, timings))
     site.add_page("/404.html", missing())
     site.add_raw("robots.txt", "User-agent: *\nDisallow: /\n")

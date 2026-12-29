@@ -44,3 +44,34 @@ test('the plotted widths and text are medians of the published measurement file'
     assert.deepEqual(Array.from(chart.matchAll(/<strong>([\d.]+) ms<\/strong>/g), m => m[1]),expected);
   }
 });
+
+const rifleman = asset('blog/building-a-rifleman/index.html').toString();
+
+test('the modeling post ships both comparisons without loading the game', () => {
+  assert.match(asset('blog/index.html').toString(), /href="\/blog\/building-a-rifleman\/"/);
+  assert.doesNotMatch(rifleman, /<script\b|\.glb\b/);
+  assert.match(rifleman, /href="\/studio3d\/\?model=field&amp;pose=walk"/);
+  for (const [,src] of rifleman.matchAll(/<img [^>]*src="([^"]+)"/g)) {
+    assert.ok(asset(src).length,src);
+  }
+  for (const [,id] of rifleman.matchAll(/(?:href="#|for=")([^"]+)"/g)) {
+    assert.equal(rifleman.split('id="' + id + '"').length, 2, id);
+  }
+  const groups = [...rifleman.matchAll(/<fieldset\b[\s\S]*?<\/fieldset>/g)];
+  assert.equal(groups.length,2);
+  for (const [group] of groups) {
+    assert.equal(group.match(/type="radio"/g).length,3);
+    assert.equal(group.match(/ checked/g).length,1);
+    assert.equal(group.match(/<figure>/g).length,3);
+  }
+});
+
+test('the published body count excludes the rifle and other attachments', () => {
+  const glb = readFileSync(path.join(__dirname,'../assets/models/field_orelia.glb'));
+  const model = JSON.parse(glb.subarray(20,20 + glb.readUInt32LE(12)));
+  const body = model.nodes.find(node => node.name === 'Rig_Body');
+  const tris = model.meshes[body.mesh].primitives.reduce((n,p) => n + model.accessors[p.indices].count / 3,0);
+  assert.ok(rifleman.includes('<strong>' + tris.toLocaleString('en-US') + '</strong>'));
+  assert.ok(rifleman.includes(model.skins[body.skin].joints.length + ' joints'));
+  assert.ok(model.animations.some(clip => clip.name === 'walk'));
+});

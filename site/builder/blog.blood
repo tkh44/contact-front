@@ -32,13 +32,18 @@ priv fn cover(mut v: web.View<web.NoMsg>, listing: bool) {
     }
 }
 
-priv fn blog_index(css: str) -> web.Document {
+priv fn blog_index(css: str, modeling_css: str, portrait: str) -> web.Document {
     let h = blog_head("Development Blog · Contact Front", "Notes from the team building Contact Front, with playable examples and performance measurements.", css)
+    h.stylesheet(modeling_css)
     let v = web.View.new<web.NoMsg>()
     masthead(mut v)
     v.main_el { v =>
         v.class("listing")
         v.h1 { v => v.text("Development Blog") }
+        v.a("/blog/building-a-rifleman/") { v =>
+            v.class("model-cover")
+            modeling_cover(mut v, portrait, true)
+        }
         v.a("/blog/using-blood/") { v =>
             v.class("cover")
             cover(mut v, true)
