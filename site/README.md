@@ -49,3 +49,9 @@ The deployed Worker runs first on four document routes. File requests normally u
 Use the [art review setup](../docs/art-watch.md) and run the local source server with `npm start`. From the repository root, run `node scripts/model-previews.cjs` in another terminal to render the catalog from the actual viewer. To refresh only specific cards, append their IDs, for example `node scripts/model-previews.cjs tank scout`. Inspect the resulting WebPs at thumbnail size, including the larger Studio covers, before committing them. Keep older pose studies in Reference.
 
 For battlefield photography, add live captures under `docs/images/field/` and describe each in `src/fieldPhotos.js`. The manual and gallery share these records. Link to a specific map with `/gallery/?field=laurelgate`. Keep the separate concept art collection for illustrations. The site build checks for missing previews and broken featured model links.
+
+### Rolling game releases
+
+Use `npm run deploy:solo` in the release checkout. After the first verified release, the command keeps a local snapshot in `site/target/last-solo`. When the game bundle changes, Thermite first publishes the previous site with the two incoming runtime files. The script checks the public bytes before changing the page and keeps the preceding game and replay bundles through the switch. This checks the releasing machine's network path. Other regions may converge later.
+
+Use one publisher at a time. An initial deployment without a snapshot uses one apply. To establish or repair the snapshot on an existing release, restore the matching local build and run `node scripts/releaseSolo.mjs --remember`. This command checks the live play page and both runtime files before recording the local copy. It never uploads files.

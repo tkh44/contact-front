@@ -14,6 +14,16 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const solo = process.argv.includes('--solo');
 const DIST_DIR = path.join(ROOT_DIR, solo ? 'dist-solo' : 'dist');
 
+// esbuild output names can differ between a worktree using symlinked
+// dependencies and the release checkout even for byte-identical bundles.
+function fingerprint(output, name) {
+  const source = path.resolve(ROOT_DIR, output);
+  const id = createHash('sha256').update(fs.readFileSync(source)).digest('hex').slice(0, 16);
+  const dest = path.join(DIST_DIR, 'runtime', name+'-'+id+'.js');
+  fs.renameSync(source, dest);
+  return 'runtime/'+path.basename(dest);
+}
+
 const MAX_ASSET_BYTES = 24 * 1024 * 1024; // 24 MiB strict ceiling (< 25 MiB Cloudflare limit)
 
 function ensureDir(dirPath) {
@@ -97,7 +107,7 @@ async function main() {
     metafile: true
   });
   const workerPath = Object.keys(replay.metafile.outputs).find(file => file.endsWith('.js'));
-  const workerUrl = '/' + path.relative(DIST_DIR, path.resolve(ROOT_DIR, workerPath)).split(path.sep).join('/');
+  const workerUrl = '/' + fingerprint(workerPath, 'replayWorker');
   console.log('[build_dist] Replay worker ' + workerUrl);
 
   // A single module avoids chained requests for Three, its addons and the
@@ -119,7 +129,7 @@ async function main() {
     metafile: true
   });
   const entry = Object.entries(result.metafile.outputs).find(([, meta]) => meta.entryPoint === 'src/app.js');
-  const script = './' + path.relative(DIST_DIR, path.resolve(ROOT_DIR, entry[0])).split(path.sep).join('/');
+  const script = './' + fingerprint(entry[0], 'app');
   const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8')
     .replace(/<script type="importmap">[\s\S]*?<\/script>/, '')
     .replace('<script type="module" src="./src/app.js"></script>', () =>
