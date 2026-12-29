@@ -1137,3 +1137,36 @@ test('facing fill and outline both point along the order on land and after a pon
     }
   }
 });
+
+test('adaptive labels distinguish recent combat from quiet units at intermediate zoom',async()=>{
+  const view=await projectedView(190);
+  const ally=addPlateRecord(view,{...rifles,carrierId:null});
+  const u=ally.unitData;
+  view._latestState={tick:48,units:[u]};
+  const label=()=>{
+    paintPlates(view);
+    return view._plateHits[0]?.label;
+  };
+  assert.equal(label(),'RFL');
+  u.firingRevealTicks=1;
+  assert.equal(label(),'Rifles');
+  view.quietLabels=true;
+  assert.equal(label(),'Rifles');
+  Object.assign(u,{firingRevealTicks:0,recentAttackerId:'severia_1',returnUntilTick:49});
+  assert.equal(label(),'Rifles');
+  view._latestState.tick=49;
+  assert.equal(label(),undefined);
+  u.moraleState='Pinned';
+  assert.equal(label(),'Rifles · Pinned');
+  view.compactLabels=true;
+  assert.equal(label(),'RFL · Pinned');
+  ally.selected=true;
+  assert.equal(label(),'Rifles · Pinned');
+});
+
+test('display preferences ignore unknown or malformed saved fields',()=>{
+  const {validDisplay}=require('./hudPreferences.js');
+  assert.deepEqual(validDisplay(null),{scale:'100',roster:'full',labels:'auto'});
+  assert.deepEqual(validDisplay({scale:900,roster:'narrow',labels:'x',simSpeed:2}),
+    {scale:'100',roster:'narrow',labels:'auto'});
+});

@@ -387,8 +387,11 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     }
     const warning = u.immobilized || u.stunnedTicks || u.assaultTicks || pressureNames[u.moraleState] ||
       (own && (u.breach || u.boardTargetId || u.abandoned || u.suppression>55 || transportBadge?.reserved));
-    const quiet = view.quietLabels && own && !rec.selected && !u.isConvoy && !warning && u.moraleState==='Stable';
-    const priority = rec.selected ? 5 : tracked ? 4 : threat ? 3 : warning || u.isConvoy ? 2 : quiet ? 0 : 1;
+    // Only friendly contacts may use private fire orders or recent damage.
+    // Keep their marker through short gaps between bursts, even in Focus.
+    const engaged = own && (u.firingRevealTicks>0 || (u.recentAttackerId && state?.tick<u.returnUntilTick));
+    const quiet = view.quietLabels && own && !rec.selected && !u.isConvoy && !warning && !engaged && u.moraleState==='Stable';
+    const priority = rec.selected ? 5 : tracked ? 4 : threat ? 3 : warning || u.isConvoy || engaged ? 2 : quiet ? 0 : 1;
     entries.push({rec,u,point,radius,own,tracked,threat,transportBadge,priority});
   }
   // Keep draw order stable across mouse movement. A hover must never move
@@ -403,7 +406,10 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     if (!priority && u.id!==hovered) continue;
     const color = own && u.isConvoy ? '#94f4d1' : u.faction === 'orelia' ? '#ffce4a' : '#ff7769';
     const callsign = !own ? 'EN' : u.isConvoy ? 'T'+u.truckNumber : u.id.split('_').pop().padStart(2,'0');
-    const compact = !rec.selected && (view.camHeight >= 175 || crowded(point,entries,size));
+    // At mid zoom, shrink routine cards before units in contact. Preserve
+    // crowded hit targets and always expand the player's selection.
+    const threshold=priority>=2 ? 245 : 140;
+    const compact = !rec.selected && (view.compactLabels || view.camHeight >= threshold || crowded(point,entries,size));
     // The useful moment to move is when the opposing squad is pinned.
     // Keep that visible at tactical zoom, without revealing hidden orders.
     const pressure = pressureNames[u.moraleState];
