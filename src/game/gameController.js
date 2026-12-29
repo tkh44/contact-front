@@ -2084,7 +2084,7 @@ export function initPlayableGame(rootEl) {
     if (events.length > 0) {
       operation?.observeLosses(state);
       renderer?.consumeEvents?.(events);
-      if (!document.hidden) audio.consumeEvents?.(events);
+      if (!document.hidden) audio.consumeEvents?.(events, state.buildings);
       handleGameplayEvents(events);
     }
 
