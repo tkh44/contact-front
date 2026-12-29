@@ -3941,7 +3941,7 @@ export function initPlayableGame(rootEl) {
     renderer._redraw=true;
   }
   window.addEventListener('pointermove',aimStrafe,uiSignal);
-  window.addEventListener('pointerup',e=>{
+  function releaseStrafe(e) {
     if (!strafeDrag || e.pointerId!==strafeDrag.pointerId) return;
     const {surface,anchor,fromMap}=strafeDrag;
     const rect=surface.getBoundingClientRect();
@@ -3955,7 +3955,8 @@ export function initPlayableGame(rootEl) {
     aimStrafe(e);
     renderer.callbacks.onWorldClick({...anchor,fromMap});
     clearStrafeDrag();
-  },uiSignal);
+  }
+  window.addEventListener('pointerup',releaseStrafe,uiSignal);
   window.addEventListener('pointercancel',clearStrafeDrag,uiSignal);
   window.addEventListener('blur',clearStrafeDrag,uiSignal);
   minimapCanvas.addEventListener('pointerdown', (e) => {
@@ -4627,8 +4628,9 @@ export function initPlayableGame(rootEl) {
         <h2>${winnerTitle}</h2>
         ${state.units.some(u=>u.faction===playerFaction && u.surrendered)
           ? '<p>Troops captured · '+state.units.reduce((n,u)=>n+(u.faction===playerFaction ? u.surrendered||0 : 0),0)+'</p>' : ''}
-        <p class="dispatch">${state.campaign ? missionDefs[state.campaign.chapter].title : state.winReason==='resigned' ? 'Battle ended by resignation' : dispatchFor(winner)}</p>
+        <p class="dispatch">${state.campaign ? missionDefs[state.campaign.chapter].title : state.winReason==='resigned' ? missionFor(playerFaction).heading : dispatchFor(winner)}</p>
         <p class="muted" id="end-reason"></p>
+        ${state.winReason==='resigned' && reportReplay ? '<button type="button" class="btn btn-primary" id="btn-aar-download">Download replay</button>' : ''}
         ${campaignResult()}
         ${practice?.unsaved ? '<p role="alert">Storage full. Download this attempt before leaving.</p>' : ''}
         ${mismatch ? '<p role="alert">This playback differs from the recording. Use the original game build to reproduce the result.</p>' : ''}
@@ -4651,7 +4653,7 @@ export function initPlayableGame(rootEl) {
           <button type="button" class="btn" id="btn-aar-watch" ${canReplay ? '' : 'disabled'}>Watch replay</button>
           ${canReplay ? '<button type="button" class="btn" id="btn-aar-rewind">Back 5 s</button>' : ''}
           ${practice ? '<button type="button" class="btn" id="btn-aar-original">Return to original</button>' : ''}
-          <button type="button" class="btn" id="btn-aar-download" ${reportReplay ? '' : 'disabled'}>Download replay</button>
+          ${state.winReason==='resigned' && reportReplay ? '' : `<button type="button" class="btn" id="btn-aar-download" ${reportReplay ? '' : 'disabled'}>Download replay</button>`}
           <button type="button" class="btn" id="btn-aar-again" ${operation ? 'hidden' : ''}>Mission board</button>
           ${mode === 'ai' && reportReplay && !state.campaign ? '<button type="button" class="btn btn-primary" id="btn-aar-rematch">Rematch</button>' : ''}
         </div>
@@ -4674,7 +4676,9 @@ export function initPlayableGame(rootEl) {
       }
       leaveCampaign();
     });
-    aarModalEl.querySelector(operation ? '#campaign-onward' : '#btn-aar-inspect').focus({ preventScroll: true });
+    const firstAction=state.winReason==='resigned' && reportReplay ? '#btn-aar-download'
+      : operation ? '#campaign-onward' : '#btn-aar-inspect';
+    aarModalEl.querySelector(firstAction).focus({ preventScroll: true });
 
     bindCasualtyReview(aarModalEl);
     for (const button of aarModalEl.querySelectorAll('[data-inspect]')) {
@@ -5089,6 +5093,11 @@ export function initPlayableGame(rootEl) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pagehide', autoSave);
+      clearStrafeDrag();
+      window.removeEventListener('pointermove',aimStrafe);
+      window.removeEventListener('pointerup',releaseStrafe);
+      window.removeEventListener('pointercancel',clearStrafeDrag);
+      window.removeEventListener('blur',clearStrafeDrag);
       window.removeEventListener('pointermove', dragMap);
       window.removeEventListener('pointerup', releaseMap);
       window.removeEventListener('pointercancel', releaseMap);
