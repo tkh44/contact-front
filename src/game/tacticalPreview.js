@@ -130,7 +130,7 @@ function outlineWork(ctx,work,project,color,selected) {
   ctx.restore();
 }
 
-export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
+export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag,canOrder=false) {
   if (state.phase !== 'battle' || !group.length) return;
   if (aim && (!mode || mode==='ATTACK_MOVE') && !aim.hoverUnitId && !aim.buildingId) {
     const flag=flagAt(state,aim.x,aim.z);
@@ -153,7 +153,13 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag) {
     }
     const wreck = wreckAt(state,aim.x,aim.z,group[0].faction);
     if (wreck && !work && group.some(canEnter)) {
-      tag(project(wreck.x,wreck.z),'Wreck · '+(wreck.cover>=.52?'High':'Medium')+' cover · K to seek',color,false,33);
+      const occupant = group.find(u=>canEnter(u) && !u.garrisonBuildingId && !u.carrierId &&
+        wreckAt(state,u.x,u.z,u.faction)===wreck);
+      const grade = wreck.cover>=.52 ? 'High' : 'Medium';
+      const detail = occupant?.coverQuality==='high' && grade==='Medium'
+        ? 'Medium base · Squad high' : grade+' cover';
+      const hint = canOrder && !occupant ? ' · K to seek' : '';
+      tag(project(wreck.x,wreck.z),'Wreck · '+detail+hint,color,false,33);
       return;
     }
     if (work && group.some(canEnter)) {
