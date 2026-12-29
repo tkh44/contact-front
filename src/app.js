@@ -190,6 +190,7 @@ function switchTab(tabId, { updateHash = true } = {}) {
   if (!valid) return;
   activeTab = tabId;
   if (tabId !== 'studio3d') {
+    document.querySelector('.studio-dialog[open]')?.close();
     releaseStudio3D();
   } else {
     studioInstance?.setActive(true);
@@ -763,158 +764,278 @@ function initOverviewTab() {
 // TAB 2: 3D MODELS & VFX STUDIO
 // ============================================================================
 const studioUiState = {
-  asset: 'infantry',
-  faction: 'orelia',
-  pose: 'standing',
-  buildingState: 'cutaway2',
-  canopyFade: false,
-  renderMode: 'studio',
-  cameraPreset: 'cc2',
-  autoRotate: false
+  asset: 'tank', faction: 'orelia', pose: 'standing', buildingState: 'intact',
+  canopyFade: false, renderMode: 'studio', cameraPreset: 'iso', autoRotate: false
 };
+
+function studioSelection() {
+  return STUDIO_ASSETS.find(a => a.id === studioUiState.asset);
+}
+
+// Use validated catalog values only. Shared links are independent of any active battle URL.
+function studioVariants(asset) {
+  const variants = [];
+  if (asset.hasFaction) variants.push(['faction', 'Faction', [['orelia', 'Orelia'], ['severia', 'Severia']]]);
+  if (asset.hasPoses) variants.push(['pose', 'Pose', INFANTRY_POSES.map(p => [p.id, p.label])]);
+  if (asset.hasBuildingState) variants.push(['buildingState', 'Structure', BUILDING_STATES.map(b => [b.id, b.label])]);
+  if (asset.hasCanopyFade) variants.push(['canopyFade', 'Canopy', [[false, 'Full'], [true, 'Reveal ambush']]]);
+  return variants;
+}
+
+function studioLink() {
+  const url = new URL(hostedSite ? '/studio3d/' : location.pathname, location.href);
+  if (!hostedSite) url.hash = 'studio3d';
+  url.searchParams.set('model', studioUiState.asset);
+  for (const [key] of studioVariants(studioSelection())) url.searchParams.set(key, studioUiState[key]);
+  return url.href;
+}
 
 function initStudioTabMarkup() {
   const root = document.getElementById('panel-studio3d');
+  const params = new URLSearchParams(window.location.search);
+  const requested = STUDIO_ASSETS.find(a => a.id === params.get('model'));
+  if (requested) {
+    studioUiState.asset = requested.id;
+    for (const [key, , options] of studioVariants(requested)) {
+      const match = options.find(([value]) => String(value) === params.get(key));
+      if (match) studioUiState[key] = match[0];
+    }
+  }
+
+  const icon = path => `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`;
+  const expand = icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+  const categories = [...new Set(STUDIO_ASSETS.map(a => a.category))];
+  const presets = ['iso', 'front', 'side', 'rear', 'top', 'cc2'];
   root.innerHTML = `
-    <div class="section-header">
-      <div>
-        <p class="eyebrow">Field manual &nbsp; / &nbsp; 02</p>
-        <h2>3D models</h2>
-      </div>
-      <span class="muted">Drag to rotate · Pinch or scroll to zoom · Use Fire artillery to test effects</span>
-    </div>
-
     <div class="studio-layout">
-      <div class="studio-viewport-col">
-        <div class="viewport-frame">
-          <canvas id="studio-canvas" aria-label="Interactive 3D asset and WebGL shader viewport"></canvas>
-          <div class="viewport-hud-top">
-            <div class="hud-pill" id="studio-hud-asset"></div>
-            <div class="hud-pill" id="studio-hud-mode"></div>
+      <div class="studio-stage">
+        <header class="studio-heading">
+          <div aria-live="polite">
+            <p class="studio-label" id="studio-category"></p>
+            <h2 id="studio-hud-asset"></h2>
           </div>
-          <div id="studio-error-banner" class="viewport-error-banner" role="alert" hidden>
-            <div class="viewport-error-card">
-              <span class="badge" style="border-color: var(--signal-danger); color: var(--signal-danger);">
-                WEBGL VIEWPORT DIAGNOSTIC
-              </span>
-              <h3 id="studio-error-title">3D Viewport Unavailable</h3>
-              <p id="studio-error-detail" class="muted" style="font-size: var(--text-sm);"></p>
-              <button type="button" class="btn btn-primary" id="btn-retry-studio">
-                Retry 3D Initialization
+          <div class="studio-nav">
+            <button type="button" id="studio-copy" aria-label="Copy model link" title="Copy model link" ${location.protocol === 'file:' ? 'hidden' : ''}>
+              ${icon('M10 14l4-4M10 8l3-3a4.25 4.25 0 016 6l-3 3M14 16l-3 3a4.25 4.25 0 01-6-6l3-3')}<span>Copy link</span>
+            </button>
+            <button type="button" id="studio-browse">Browse</button>
+            <button type="button" data-step="-1" aria-label="Previous model" title="Previous model">${icon('M15 5l-7 7 7 7')}</button>
+            <button type="button" data-step="1" aria-label="Next model" title="Next model">${icon('M9 5l7 7-7 7')}</button>
+          </div>
+        </header>
+        <div class="studio-frame-slot">
+          <div class="viewport-frame">
+            <canvas id="studio-canvas" aria-label="3D model"></canvas>
+            <div class="viewport-hud-top">
+              <select id="studio-angle" aria-label="Camera angle">
+                <option value="" disabled hidden>Custom</option>
+                ${presets.map(key => `<option value="${key}">${key === 'iso' ? 'Angled' : CAMERA_PRESETS[key].label}</option>`).join('')}
+              </select>
+              <button type="button" id="btn-auto-rotate" title="Rotate automatically" aria-label="Rotate automatically">
+                ${icon('M16 5l4 4-4 4M20 9H9a5 5 0 000 10h7')}<span>Spin</span>
               </button>
+              <button type="button" id="studio-reset" title="Reset view" aria-label="Reset view">
+                ${icon('M4 5v6h6M4 11a8 8 0 111 6')}
+              </button>
+              <button type="button" id="studio-expand" aria-label="Expand view" title="Expand view">${expand}</button>
+            </div>
+            <div class="viewport-hud-bottom">
+              <span id="studio-status" role="status"></span>
+              <span class="studio-tip">Drag to orbit · Scroll or pinch to zoom</span>
+            </div>
+            <div id="studio-error-banner" class="viewport-error-banner" role="alert" hidden>
+              <div class="viewport-error-card">
+                <h3 id="studio-error-title"></h3>
+                <p id="studio-error-detail"></p>
+                <button type="button" id="btn-retry-studio">Try again</button>
+              </div>
             </div>
           </div>
         </div>
-
-        <div class="vfx-bar" role="group" aria-label="WebGL Shader VFX Triggers">
-          <span class="vfx-bar-label">Effects</span>
-          <button type="button" class="btn btn-danger" id="btn-artillery-blast">
-            Fire artillery
-          </button>
-          <button type="button" class="btn btn-primary" id="btn-gunfire-burst">
-            Fire autocannon
-          </button>
-          <button type="button" class="chip" id="btn-auto-rotate">
-            Auto-Rotate: OFF
-          </button>
-        </div>
-
-        <div class="panel-card">
-          <div class="card-meta">
-            <div>
-              <p class="eyebrow">Camera</p>
-            </div>
-            <div class="chip-row" role="group" aria-label="Render mode toggle">
-              <button type="button" class="chip is-active" data-render-mode="studio">Full detail</button>
-              <button type="button" class="chip" data-render-mode="cc2">Classic</button>
-            </div>
-          </div>
-
-          <div class="chip-row" role="group" aria-label="Camera angle presets" id="camera-preset-chips">
-            ${Object.entries(CAMERA_PRESETS)
-              .map(
-                ([key, cfg]) => `
-              <button type="button" class="chip ${key === studioUiState.cameraPreset ? 'is-active' : ''}" data-cam-preset="${key}">
-                ${cfg.label}
-              </button>`
-              )
-              .join('')}
+        <dialog class="studio-dialog" aria-label="Expanded model view"></dialog>
+        <div class="studio-options">
+          <div id="studio-context-controls"></div>
+          <div class="studio-effects" role="group" aria-label="Preview impacts">
+            <button type="button" id="btn-gunfire-burst">Gunfire</button>
+            <button type="button" id="btn-artillery-blast">Artillery</button>
           </div>
         </div>
+        <p id="studio-description"></p>
       </div>
-
-      <aside class="studio-controls-col">
-        <div class="panel-card">
-          <p class="eyebrow">Model index · ${STUDIO_ASSETS.length}</p>
-          <div class="asset-picker-grid" id="asset-picker-grid">
-            ${STUDIO_ASSETS.map(
-              (a) => `
-              <button type="button" class="asset-btn ${a.id === studioUiState.asset ? 'is-active' : ''}" data-studio-asset="${a.id}">
-                <strong>${a.name}</strong>
-              </button>`
-            ).join('')}
+      <aside class="studio-library" aria-label="Model library">
+        <div class="studio-filter">
+          <div class="studio-index">
+            <h3>Model library</h3>
+            <span id="studio-count" role="status"></span>
+          </div>
+          <label>
+            ${icon('M10 3a7 7 0 110 14 7 7 0 010-14M15 15l6 6')}
+            <input type="search" id="studio-search" aria-label="Search models" placeholder="Search models" autocomplete="off">
+          </label>
+          <select id="studio-filter" aria-label="Model category">
+            <option value="">All categories</option>
+            ${categories.map(category => `<option>${category}</option>`).join('')}
+          </select>
+        </div>
+        <div class="asset-picker-grid" id="asset-picker-grid">
+          ${STUDIO_ASSETS.map(a => `
+            <button type="button" class="asset-btn" data-studio-asset="${a.id}">
+              <img src="./assets/model-previews/${a.id}.webp" alt="" width="90" height="60" loading="lazy">
+              <span><small>${a.category}</small>${a.name}</span>
+            </button>`).join('')}
+          <div id="studio-empty" hidden>
+            <p>No matching models</p>
+            <button type="button">Clear filters</button>
           </div>
         </div>
-
-        <div class="panel-card" id="studio-context-controls"></div>
       </aside>
-    </div>
+    </div>`;
 
-  `;
+  const get = selector => root.querySelector(selector);
+  const search = get('#studio-search');
+  const filter = get('#studio-filter');
+  const list = get('#asset-picker-grid');
+  const choices = [...list.querySelectorAll('[data-studio-asset]')];
+  const matched = () => choices.filter(button => !button.hidden);
 
-  // Wire asset picker
-  root.querySelectorAll('[data-studio-asset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.asset = btn.dataset.studioAsset;
-      applyStudioPatch({ asset: studioUiState.asset });
-      syncStudioControls();
+  function filterModels() {
+    const terms = search.value.toLowerCase().trim().split(/\s+/);
+    choices.forEach((button, i) => {
+      const { name, category, id, description } = STUDIO_ASSETS[i];
+      const text = [name, category, id, description].join(' ').toLowerCase();
+      button.hidden = !!(filter.value && category !== filter.value) || !terms.every(term => text.includes(term));
     });
-  });
+    list.scrollTop = 0;
+    const results = matched();
+    const count = results.length;
+    get('#studio-count').textContent = count === choices.length ? `${count} models` : `${count} of ${choices.length}`;
+    get('#studio-empty').hidden = !!count;
+    for (const button of root.querySelectorAll('[data-step]')) {
+      button.disabled = !count || (count === 1 && results[0].dataset.studioAsset === studioUiState.asset);
+    }
+  }
 
-  // Wire render mode
-  root.querySelectorAll('[data-render-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.renderMode = btn.dataset.renderMode;
-      applyStudioPatch({ renderMode: studioUiState.renderMode });
-      syncStudioControls();
-    });
-  });
+  function showSelection() {
+    const item = list.querySelector('.is-active');
+    if (!item || item.hidden) return;
+    const { top, bottom } = item.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (top < bounds.top) list.scrollTop += top - bounds.top;
+    else if (bottom > bounds.bottom) list.scrollTop += bottom - bounds.bottom;
+  }
 
-  // Wire camera presets
-  root.querySelectorAll('[data-cam-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.cameraPreset = btn.dataset.camPreset;
-      ensureStudio3D();
-      if (studioInstance) studioInstance.setCameraPreset(studioUiState.cameraPreset);
-      syncStudioControls();
-    });
-  });
+  function select(button) {
+    if (!button) return;
+    if (button.dataset.studioAsset !== studioUiState.asset || studioInstance?.status?.status === 'error') {
+      applyStudioPatch({ asset: button.dataset.studioAsset });
+      const results = matched();
+      root.querySelectorAll('[data-step]').forEach(b => { b.disabled = results.length < 2; });
+    }
+    showSelection();
+    if (matchMedia('(width < 56rem)').matches) {
+      get('#studio-angle').focus({ preventScroll: true });
+      get('.studio-stage').scrollIntoView({ block: 'start' });
+    }
+  }
 
-  // Wire Auto-Rotate
-  root.querySelector('#btn-auto-rotate').addEventListener('click', () => {
-    studioUiState.autoRotate = !studioUiState.autoRotate;
-    applyStudioPatch({ autoRotate: studioUiState.autoRotate });
-    syncStudioControls();
+  search.addEventListener('input', filterModels);
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Enter') select(matched()[0]);
   });
+  filter.addEventListener('change', filterModels);
+  get('#studio-empty button').onclick = () => {
+    search.value = filter.value = '';
+    filterModels();
+    search.focus();
+  };
+  list.addEventListener('click', event => select(event.target.closest('[data-studio-asset]')));
+  get('#studio-browse').onclick = () => {
+    get('.studio-library').scrollIntoView({ block: 'start' });
+    filter.focus({ preventScroll: true });
+  };
+  root.querySelectorAll('[data-step]').forEach(btn => {
+    btn.onclick = () => {
+      const results = matched();
+      const index = results.findIndex(b => b.dataset.studioAsset === studioUiState.asset);
+      const step = Number(btn.dataset.step);
+      const from = index === -1 && step === -1 ? 0 : index;
+      select(results[(from + step + results.length) % results.length]);
+    };
+  });
+  let feedbackTimer;
+  get('#studio-copy').onclick = async () => {
+    const link = studioLink();
+    try {
+      await navigator.clipboard.writeText(link);
+      const button = get('#studio-copy');
+      clearTimeout(feedbackTimer);
+      button.classList.add('copied');
+      button.querySelector('span').textContent = 'Copied';
+      feedbackTimer = setTimeout(() => {
+        button.classList.remove('copied');
+        button.querySelector('span').textContent = 'Copy link';
+      }, 1800);
+    } catch {
+      window.prompt('Copy this model link', link);
+    }
+  };
 
-  // Wire VFX triggers
-  root.querySelector('#btn-artillery-blast').addEventListener('click', () => {
-    ensureStudio3D();
-    studioInstance?.triggerArtilleryBlast();
-  });
-  root.querySelector('#btn-gunfire-burst').addEventListener('click', () => {
-    ensureStudio3D();
-    studioInstance?.triggerGunfireBurst();
-  });
-
-  // Wire Retry button inside error banner
-  root.querySelector('#btn-retry-studio').addEventListener('click', () => {
+  get('#studio-angle').onchange = event => applyStudioPatch({ cameraPreset: event.target.value, autoRotate: false });
+  get('#studio-reset').onclick = () => applyStudioPatch({ cameraPreset: 'iso', autoRotate: false });
+  get('#btn-auto-rotate').onclick = () => applyStudioPatch({ autoRotate: !studioUiState.autoRotate });
+  get('#btn-artillery-blast').onclick = () => studioInstance?.triggerArtilleryBlast();
+  get('#btn-gunfire-burst').onclick = () => studioInstance?.triggerGunfireBurst();
+  get('#btn-retry-studio').onclick = () => {
     releaseStudio3D(true);
-    clearStudioError();
     ensureStudio3D();
-  });
+  };
+  get('#studio-context-controls').onchange = event => {
+    const { name, value } = event.target;
+    applyStudioPatch({ [name]: name === 'canopyFade' ? value === 'true' : value });
+  };
 
+  const frame = get('.viewport-frame');
+  const dialog = get('.studio-dialog');
+  const toggle = get('#studio-expand');
+  toggle.onclick = () => {
+    if (dialog.open) return dialog.close();
+    dialog.append(frame);
+    toggle.innerHTML = icon('M6 6l12 12M6 18L18 6');
+    toggle.title = 'Exit expanded view';
+    toggle.setAttribute('aria-label', toggle.title);
+    dialog.showModal();
+    toggle.focus();
+  };
+  dialog.onclose = () => {
+    get('.studio-frame-slot').append(frame);
+    toggle.innerHTML = expand;
+    toggle.title = 'Expand view';
+    toggle.setAttribute('aria-label', toggle.title);
+    if (activeTab === 'studio3d') toggle.focus({ preventScroll: true });
+  };
   syncStudioControls();
+  filterModels();
+  requestAnimationFrame(showSelection);
+}
+
+function studioStatus({ detail }, canvas) {
+  if (canvas !== document.getElementById('studio-canvas')) return;
+  const { status, message, triangles, dimensions } = detail;
+  const output = document.getElementById('studio-status');
+  output.textContent = '';
+  if (status === 'error') {
+    showStudioError('Model unavailable', message || 'Try loading the model again.');
+    return;
+  }
+  clearStudioError();
+  if (status === 'loading') output.textContent = 'Loading model…';
+  else if (status === 'ready') {
+    const stats = [];
+    if (triangles != null) stats.push(`${triangles.toLocaleString('en-US')} triangles`);
+    if (dimensions) stats.push(dimensions.map(n => n.toFixed(1)).join(' × ') + ' m');
+    output.textContent = stats.join('   /   ');
+    output.title = 'Geometry and bounds (width × height × depth)';
+  }
 }
 
 function showStudioError(title, detail) {
@@ -933,9 +1054,10 @@ function clearStudioError() {
 }
 
 function applyStudioPatch(patch) {
-  if (!studioInstance && activeTab === 'studio3d') {
-    ensureStudio3D();
-  }
+  Object.assign(studioUiState, patch);
+  syncStudioControls();
+  if ('autoRotate' in patch && !patch.cameraPreset) document.getElementById('studio-angle').value = '';
+  if (!studioInstance && activeTab === 'studio3d') return ensureStudio3D();
   if (studioInstance) {
     try {
       studioInstance.setState(patch);
@@ -957,6 +1079,12 @@ function ensureStudio3D() {
 
   if (!canvas.dataset.glEventsBound) {
     canvas.dataset.glEventsBound = '1';
+    canvas.setAttribute('aria-label', studioSelection().name);
+    canvas.addEventListener('studio-status', event => studioStatus(event, canvas));
+    // A dragged camera can return to the last preset by choosing it again.
+    canvas.addEventListener('pointermove', event => {
+      if (event.buttons) panel.querySelector('#studio-angle').value = '';
+    });
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       showStudioError(
@@ -1006,148 +1134,29 @@ function ensureStudio3D() {
 
 function syncStudioControls() {
   const root = document.getElementById('panel-studio3d');
-  if (!root) return;
-
-  const assetMeta = STUDIO_ASSETS.find((a) => a.id === studioUiState.asset) || STUDIO_ASSETS[0];
-
-  root.querySelector('#studio-hud-asset').textContent = `${assetMeta.name}`;
-  root.querySelector('#studio-hud-mode').textContent =
-    studioUiState.renderMode === 'cc2' ? 'Classic' : 'Full detail';
-
-  root.querySelectorAll('[data-studio-asset]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.studioAsset === studioUiState.asset);
-  });
-  root.querySelectorAll('[data-render-mode]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.renderMode === studioUiState.renderMode);
-  });
-  root.querySelectorAll('[data-cam-preset]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.camPreset === studioUiState.cameraPreset);
+  const asset = studioSelection();
+  root.querySelector('#studio-hud-asset').textContent = asset.name;
+  root.querySelector('#studio-category').textContent = asset.category;
+  root.querySelector('#studio-description').textContent = asset.description;
+  root.querySelector('#studio-angle').value = studioUiState.cameraPreset;
+  root.querySelector('#btn-auto-rotate').setAttribute('aria-pressed', String(studioUiState.autoRotate));
+  root.querySelector('#studio-canvas').setAttribute('aria-label', asset.name);
+  root.querySelectorAll('[data-studio-asset]').forEach(button => {
+    const active = button.dataset.studioAsset === asset.id;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
   });
 
-  const autoBtn = root.querySelector('#btn-auto-rotate');
-  autoBtn.classList.toggle('is-active', studioUiState.autoRotate);
-  autoBtn.textContent = `Auto-Rotate: ${studioUiState.autoRotate ? 'ON' : 'OFF'}`;
-
-  const ctxPanel = root.querySelector('#studio-context-controls');
-  const keepDetails = ctxPanel.querySelector('details')?.open;
-  const current = ctxPanel.contains(document.activeElement) ? document.activeElement : null;
-  ctxPanel.innerHTML = `
-    ${
-      assetMeta.hasFaction
-        ? `
-      <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">Faction</p>
-        <div class="chip-row" role="group" aria-label="Asset faction palette">
-          <button type="button" class="chip ${studioUiState.faction === 'orelia' ? 'is-active' : ''}" data-studio-faction="orelia">
-            Orelia
-          </button>
-          <button type="button" class="chip ${studioUiState.faction === 'severia' ? 'is-active' : ''}" data-studio-faction="severia">
-            Severia
-          </button>
-        </div>
-      </div>`
-        : ''
-    }
-
-    ${
-      assetMeta.hasPoses
-        ? `
-      <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">Pose</p>
-        <div class="chip-row" role="group" aria-label="Infantry pose">
-          ${INFANTRY_POSES.map(
-            (p) => `
-            <button type="button" class="chip ${studioUiState.pose === p.id ? 'is-active' : ''}" data-studio-pose="${p.id}">
-              ${p.label}
-            </button>`
-          ).join('')}
-        </div>
-      </div>`
-        : ''
-    }
-
-    ${
-      assetMeta.hasBuildingState
-        ? `
-      <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">Floor view</p>
-        <div class="chip-row" role="group" aria-label="Building cutaway state">
-          ${BUILDING_STATES.map(
-            (b) => `
-            <button type="button" class="chip ${studioUiState.buildingState === b.id ? 'is-active' : ''}" data-building-state="${b.id}">
-              ${b.label}
-            </button>`
-          ).join('')}
-        </div>
-      </div>`
-        : ''
-    }
-
-    ${
-      assetMeta.hasCanopyFade
-        ? `
-      <div>
-        <p class="eyebrow" style="margin-block-end: 0.4rem;">Canopy</p>
-        <div class="chip-row" role="group" aria-label="Forest canopy fade">
-          <button type="button" class="chip ${!studioUiState.canopyFade ? 'is-active' : ''}" data-canopy-fade="false">
-            Full
-          </button>
-          <button type="button" class="chip ${studioUiState.canopyFade ? 'is-active' : ''}" data-canopy-fade="true">
-            Reveal ambush
-          </button>
-        </div>
-      </div>`
-        : ''
-    }
-    <details ${keepDetails ? 'open' : ''}>
-      <summary>Model details</summary>
-      <p class="muted">${assetMeta.description}</p>
-      <dl class="stat-list">
-        <div><dt>Category</dt><dd>${assetMeta.category}</dd></div>
-        <div><dt>Geometry</dt><dd>${assetMeta.polyBudget}</dd></div>
-        <div><dt>Size</dt><dd>${assetMeta.scale}</dd></div>
-      </dl>
-    </details>
-  `;
-  if (current) {
-    const attribute = Array.from(current.attributes).find(a => a.name.startsWith('data-'));
-    if (attribute) ctxPanel.querySelector(`[${attribute.name}="${attribute.value}"]`)?.focus({ preventScroll: true });
+  const context = root.querySelector('#studio-context-controls');
+  if (context.dataset.model !== asset.id) {
+    context.dataset.model = asset.id;
+    const controls = [...studioVariants(asset), ['renderMode', 'View', [['studio', 'Perspective'], ['cc2', 'Classic']]]];
+    context.innerHTML = controls.map(([key, label, options]) => `
+      <label><span class="studio-label">${label}</span><select name="${key}">
+        ${options.map(([value, caption]) => `<option value="${value}">${caption}</option>`).join('')}
+      </select></label>`).join('');
   }
-  root.querySelectorAll('.asset-btn, .chip').forEach(btn => {
-    btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
-  });
-
-  ctxPanel.querySelectorAll('[data-studio-faction]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.faction = btn.dataset.studioFaction;
-      applyStudioPatch({ faction: studioUiState.faction });
-      syncStudioControls();
-    });
-  });
-
-  ctxPanel.querySelectorAll('[data-studio-pose]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.pose = btn.dataset.studioPose;
-      applyStudioPatch({ pose: studioUiState.pose });
-      syncStudioControls();
-    });
-  });
-
-  ctxPanel.querySelectorAll('[data-building-state]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.buildingState = btn.dataset.buildingState;
-      applyStudioPatch({ buildingState: studioUiState.buildingState });
-      syncStudioControls();
-    });
-  });
-
-  ctxPanel.querySelectorAll('[data-canopy-fade]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      studioUiState.canopyFade = btn.dataset.canopyFade === 'true';
-      applyStudioPatch({ canopyFade: studioUiState.canopyFade });
-      syncStudioControls();
-    });
-  });
+  for (const select of context.querySelectorAll('select')) select.value = studioUiState[select.name];
 }
 
 // ============================================================================
