@@ -54,3 +54,11 @@ For balanced and campaign plans the route test uses the movement preview a playe
 ## 4. Inspect the opening in Chrome
 
 Use the [player CLI](agent-playtest.md) against a matching local build. Check all plans from each playable side at 1280 × 720 and 1920 × 1080. Capture the overview and one close view before and after each edit. Inspect unit overlap, labels, the first vehicle turn, a forward infantry path and whether the plan description matches what you see. Use the alternate campaign approach and switch plans with a passenger aboard. Watch the first minute after issuing orders. Record blocked exits, dangerous exposure, missing support and misleading assignments separately from the automated checks.
+
+Run the deployment framing check against a local browser build with the debug controller exposed. The optional second argument is the output directory.
+
+```sh
+node scripts/qa/deployment-views.cjs http://127.0.0.1:4956/ "$HOME/.local/share/contact-front-ops/persistent-war/plan-views"
+```
+
+The script opens each selectable skirmish side in Chrome, captures the initial formation, then clicks both alternatives. It writes full-size JPEGs and `views.json` with the GPU, visible panel rectangles, projected unit centers and label hitboxes. Missing views, hidden or obstructed unit centers and browser errors fail the run. Missing or obstructed labels are warnings. Inspect the images for clutter and overlap with map annotations. This check covers the default rosters and skips convoy trucks and embarked passengers. It does not test campaign or custom-force camera framing.
