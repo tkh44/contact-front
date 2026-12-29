@@ -20,13 +20,13 @@ const routes = {
   },
   orchard: {
     orelia:[
-      lane('Junction','vl1',[-16,189],[0,203],[-26,221]),
+      lane('Junction','vl1',[-35,186],[0,203],[-26,221]),
       lane('Orchard','vl2',[-135,190],[-118,203],[-147,220]),
       lane('Depot road','vl3',[134,191],[118,203],[144,222])],
     severia:[
-      lane('Junction','vl1',[17,-189],[0,-203],[28,-219]),
+      lane('Junction','vl1',[24,-188],[0,-203],[28,-219]),
       lane('Orchard road','vl2',[-135,-191],[-118,-203],[-147,-220]),
-      lane('Depot','vl3',[136,-189],[118,-203],[143,-221])]
+      lane('Depot','vl3',[136,-189],[118,-203],[126,-240])]
   },
   axle: {
     orelia:[
@@ -59,32 +59,37 @@ function plan(key,openingId,label,description) {
 }
 const plans={
   siversk:[
-    plan(0,'span','Steel Span','Rifles lead on the highway. Scouts watch the trestle and armor follows the rifles.'),
-    plan(1,'ford','Rail Trestle','Foot teams mass at the ford. Heavy armor stays on the bridge road.'),
-    plan(2,'pontoon','Pine Ridge','Scouts screen the eastern road. Armor and rifles approach the pontoon.')],
+    plan(0,'span','Steel Span','Form on the highway with a lookout toward the western trestle.'),
+    plan(1,'ford','Rail Trestle','Approach the ford on foot. Keep heavy vehicles on the bridge road.'),
+    plan(2,'pontoon','Pine Ridge','Stage east for the pontoon crossing below Pine Ridge.')],
   orchard:[
-    plan(0,'secure','Junction','Scouts cover the home farm. Rifles take the center road ahead of armor.'),
-    plan(1,'flank','Orchard','Rifles and armor stage west. Guns cover the Junction.'),
-    plan(2,'flank','Depot','Rifles and armor stage east. Guns cover the Junction.')],
+    plan(0,'secure','Junction','Use the center hedgerow to approach the Junction. Watch the near farm.'),
+    plan(1,'flank','Orchard','Press west toward the orchard with support from the center.'),
+    plan(2,'flank','Depot','Press east toward the depot with support from the center.')],
   axle:[
-    plan(0,'fork','Fork','Infantry screen the center. The escort forms ahead of the fuel trucks.'),
-    plan(1,'west','Mill Bend','Scouts and armor take the mill road. Rifles cover the Fork.'),
-    plan(2,'east','Cottage','Scouts watch the east fields. Armor stages by the turn toward the silos.')],
+    plan(0,'fork','Fork','Secure the Fork ahead of the fuel column. Keep its exit clear.'),
+    plan(1,'west','Mill Bend','Probe the mill road while covering the Fork from the center.'),
+    plan(2,'east','Cottage','Watch the cottage turn and the approach to the silos.')],
   laurelgate:[
-    plan(0,'gorge_breach','Riverfront','Breach teams lead at the bridgehead. Armor follows US-441.'),
-    plan(1,'highline_hook','Highline','Recon and armor stage on the bypass. Rifles cover the river road.'),
-    plan(2,'double_envelopment','Mynatt Ravine','Infantry lead on the ravine trail. A second group watches the river.')],
+    plan(0,'gorge_breach','Riverfront','Form along US-441 for the push across the riverfront.'),
+    plan(1,'highline_hook','Highline','Approach the overlook from the bypass. Keep watch on the river road.'),
+    plan(2,'double_envelopment','Mynatt Ravine','Use the ravine trail to approach East Knob from the south.')],
+  axleGuard:[
+    plan(0,'fork','Fork road','Face the Fork along the center road. Watch for the fuel column.'),
+    plan(1,'west','West Depot','Stage west near the depot. Keep watch on the Fork.'),
+    plan(2,'east','East Silos','Guard the eastern approach with support at the Fork.')],
   guard:[
-    plan(0,'dig_in','Gate guard','Rifles face west at the arch. Armor waits on the lodge road.'),
-    plan(1,'screen','Highline watch','Scouts cover the overlook. Rifles and guns hold the gate approach.'),
-    plan(2,'reserve','East Knob','Infantry cover the south flank. Armor stays on the lodge road.')],
+    plan(0,'dig_in','Gate guard','Face west at the arch with support along the lodge road.'),
+    plan(1,'screen','Highline watch','Watch the overlook and hold the road into the gate.'),
+    plan(2,'reserve','East Knob','Cover the southern flank from the East Knob approach.')],
   return:[
-    plan(0,'dig_in','Gate guard','Form east of the arch. Rifles face the gate with armor behind them.'),
-    plan(1,'screen','North screen','Scouts watch the north shoulder. Guns cover the road to the gate.'),
-    plan(2,'reserve','South Bridge','Infantry cover the southern bunker. Armor waits along US-441.')]
+    plan(0,'dig_in','Gate guard','Face west from the east bank. Leave space behind the line on US-441.'),
+    plan(1,'screen','North screen','Screen the north shoulder with support from the gate road.'),
+    plan(2,'reserve','South Bridge','Watch the southern bunker from the east side of the crossing.')]
 };
 
 export function deploymentPlans(faction,chapter) {
+  if(mapId==='axle' && faction==='severia') return plans.axleGuard;
   if(mapId!=='laurelgate') return plans[mapId];
   if(chapter===4 && faction==='orelia') return plans.return;
   return faction==='severia' ? plans.guard : plans.laurelgate;
@@ -131,7 +136,8 @@ export function deploymentAssignment(unit,presetId='plan_main',chapter,state) {
     if(other.alive && other.faction===unit.faction && !other.isConvoy && !other.carrierId &&
        roleOf(other)===roleKey) ordinal++;
   }
-  const group=laneFor(roleKey,Math.max(0,ids.indexOf(presetId)),unit.faction,ordinal);
+  const ford=mapId==='siversk' && unit.mobility==='amphibious' && presetId!=='plan_east';
+  const group=ford ? 1 : laneFor(roleKey,Math.max(0,ids.indexOf(presetId)),unit.faction,ordinal);
   const side=mapId==='laurelgate' && chapter===4 && unit.faction==='orelia' ? 'return' : unit.faction;
   const route=routes[mapId][side][group];
   if(unit.isConvoy) return {lane:'Fork',role:'Fuel truck',reason:'Wait for a safe delivery route.',objectiveId:'vl1'};
