@@ -7363,7 +7363,7 @@ export class BattleRenderer {
       },tag,this._viewW,this._viewH);
     }
     tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,planned,
-      (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag);
+      (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag,!this.replayMode);
     // Orders borrowed from the support bar remain visible during planning
     // even though the player kept their maneuver group selected.
     const shooters = !this.targetingMode && planned.length ? own.concat(state.units.filter(u =>

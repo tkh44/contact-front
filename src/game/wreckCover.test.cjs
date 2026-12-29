@@ -30,6 +30,14 @@ test('rotated wrecks fit crews on the sheltered edge and never reveal a hidden l
   for(const mode of [null,'SEEK_COVER']) tacticalPreview(ctx,s,group,mode,hull,[],(x,z)=>({x,y:z}),(_,label)=>labels.push(label));
   assert.equal(labels.length,2);
   for (const label of labels) assert.match(label,/wreck.*high cover/i);
+  assert.doesNotMatch(labels[0],/K to seek/);
+  const hover=()=>tacticalPreview(ctx,s,group,null,hull,[],(x,z)=>({x,y:z}),(_,label)=>labels.push(label),true);
+  hover();
+  assert.match(labels.at(-1),/K to seek/);
+  w.cover=.48;
+  Object.assign(group[0],{x:p.x,z:p.z,coverQuality:'high'});
+  hover();
+  assert.equal(labels.at(-1),'Wreck · Medium base · Squad high');
 });
 
 test('a tape from before wreck cover keeps its original rules',()=>{
