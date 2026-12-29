@@ -2119,15 +2119,19 @@ export function initPlayableGame(rootEl) {
     return cmds;
   }
 
+  function prepareLive() {
+    if (live || runLocally || mode !== 'ai' || state.phase !== 'battle' || state.done) return;
+    const enemy = playerFaction === 'orelia' ? 'severia' : 'orelia';
+    live = createLiveSimulation(state, enemy);
+    if (!live) runLocally = true;
+  }
+
   function requestLiveTick() {
     if (inFlight || runLocally || mode !== 'ai' || state.phase !== 'battle' ||
         state.done || paused || briefingOpen || !isActive) return;
     const dt = 1 / SIM_TICK_RATE;
     if (accumulator < dt) return;
-    if (!live) {
-      const enemy = playerFaction === 'orelia' ? 'severia' : 'orelia';
-      live = createLiveSimulation(state, enemy);
-    }
+    prepareLive();
     if (!live || live.failed) {
       stopLive();
       runLocally = true;
@@ -2145,11 +2149,13 @@ export function initPlayableGame(rootEl) {
       const cmds = recordSoloTick(state.tick, local, ai, true);
       coachFirstEngagement();
       finishTick(false, cmds);
-      syncRendererFull();
       // Keep 2x and low-refresh displays responsive without ever racing
       // two sets of orders or skipping intermediate events and checkpoints.
       if (paused || state.done) accumulator = 0;
       else requestLiveTick();
+      // Reflect an acknowledged order even between throttled inspector refreshes.
+      if (local.length) updateRoster();
+      syncRendererFull();
     }, () => {
       if (owner !== live) return;
       stopLive();
@@ -4850,6 +4856,9 @@ export function initPlayableGame(rootEl) {
     if (viewer) return toggleReplay();
     if (mode === 'mp' || state.phase !== 'battle') return;
     cancelUnconfirmedTick();
+    // If pause discarded a speculative step, boot its replacement while the
+    // player plans. It waits for an explicit step before advancing the clock.
+    if (!paused) prepareLive();
     paused = !paused;
     updateTopHud();
   }, uiSignal);
