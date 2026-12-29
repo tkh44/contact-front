@@ -207,7 +207,7 @@ async function navigate(cdp, url, studio) {
         if (href === 'about:blank') return true;
         if (!window.__captureClock) return false;
         if (studio) return !!window.__studio3d;
-        return !!window.__ironCrossingGame?.getRenderer() && !!document.querySelector('#quick-battle');
+        return !!window.__ironCrossingGame?.getRenderer() && !!document.querySelector('#place-battle');
       }, url.href, studio);
       if (ready) return;
     } catch (e) {
@@ -250,13 +250,15 @@ async function waitForGameReady(cdp, id) {
     const random = Math.random;
     Math.random = () => 123 / 4294967296;
     try {
-      if (map === 'orchard') document.querySelector('#btn-deploy-launch').click();
-      else document.querySelector(deploy ? '#place-battle' : '#quick-battle').click();
+      if (map === 'orchard') document.querySelector('#btn-deploy-arrange').click();
+      else document.querySelector('#place-battle').click();
     }
     finally { Math.random = random; }
     // Pause in the same JS task as launch. Loading time must never change the battle.
-    // Broken Axle launches paused for dispatch.
-    if (!deploy && !game.getState().convoy) document.querySelector('#btn-hud-pause').click();
+    if (!deploy) {
+      document.querySelector('#btn-start-battle-now').click();
+      document.querySelector('#btn-hud-pause').click();
+    }
     const state = game.getState();
     if (state.phase !== (deploy ? 'deploy' : 'battle') || state.playerFaction !== 'orelia')
       throw new Error('Unexpected match or player faction');
@@ -381,7 +383,7 @@ function prepareBattle(id) {
   if (id === 2) {
     const bar = document.querySelector('#game-deploy-bar');
     const badge = bar.querySelector('.badge');
-    if (bar.hidden || bar.querySelectorAll('[data-deploy-preset]').length !== 5 ||
+    if (bar.hidden || bar.querySelectorAll('[data-deploy-preset]').length !== 3 ||
         !badge?.checkVisibility({ opacityProperty: true }) || !/TACTICAL DEPLOYMENT/i.test(badge.textContent) ||
         /close combat/i.test(bar.textContent)) throw new Error('Unexpected deployment UI: ' + bar.textContent);
     deploy({ otf_scout: [-54, 224], otf_atgm: [49, 228], otf_engineer: [-40, 253] });
@@ -711,7 +713,7 @@ function createPointer(cdp) {
   }
   return async (id, f) => {
     if (id === 2) {
-      if (f === 40) await click(await center('[data-deploy-preset="ambush_line"]'));
+      if (f === 40) await click(await center('[data-deploy-preset="plan_west"]'));
       if (f === 70) await click(await center('rifle'));
       if (f === 85) {
         dragStart = await unitPoint('otf_rifle');
