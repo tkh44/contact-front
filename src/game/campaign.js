@@ -52,7 +52,8 @@ function snapshot(c, chapter) {
   if (chapter === c.chapter) {
     const {fuel,points,roster,buildings} = c;
     return {chapter, fuel, points, roster, buildings, ...(c.craters ? {craters:c.craters} : {}),
-      ...(c.enemyShortfall ? {enemyShortfall:c.enemyShortfall} : {})};
+      ...(c.enemyShortfall ? {enemyShortfall:c.enemyShortfall} : {}),
+      ...(c.slowOrders ? {slowOrders:true} : {})};
   }
   return c.history[chapter]?.start;
 }
@@ -268,6 +269,7 @@ export function finishCampaign(c,state,lossTimes) {
   const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
     points:start.points+earned,roster,buildings,
     history:structuredClone([...c.history.slice(0,chapter),report])};
+  if (start.slowOrders) next.slowOrders=true;
   if (chapter===3) {
     const shortfall=reserveShortfall(state);
     if (shortfall) next.enemyShortfall=shortfall;
@@ -305,6 +307,7 @@ function validTeam(u,chapter) {
 function validStart(s) {
   if (!s || !count(s.chapter,0,missionDefs.length) || !count(s.points,0,8) ||
       !(s.chapter<2 ? s.fuel===0 : count(s.fuel,1,2))) return false;
+  if (s.slowOrders!==undefined && s.slowOrders!==true) return false;
   const {chapter,roster,buildings}=s;
   const complete = chapter===missionDefs.length;
   return validHoles(s) && validShortfall(s) && Array.isArray(roster) && count(roster.length,complete?0:6,caps[chapter]??14) &&
