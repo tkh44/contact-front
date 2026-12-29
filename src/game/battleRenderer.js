@@ -4125,6 +4125,7 @@ export class BattleRenderer {
 
   syncState(state, opts = {}) {
     if (!state || this._disposed) return;
+    if (this.timeScale === 0) this._redraw = true;
     const prevState = this._latestState;
     // A practice fork starts paused on this exact replay frame. Keep the
     // displayed stride, cover transition and fire intact until time moves.
@@ -8932,10 +8933,11 @@ export class BattleRenderer {
     // The briefing covers the world. Render changes to streamed assets once
     // and animate only when the player opens the live bridge camera.
     if (this.inMenu) return !this.liveCamera || deltaMs < 65;
-    const idleLimit = this.timeScale === 0 ? 100 : this._latestState?.done ? 50 : 0;
+    // Paused battles keep a 1 Hz safety refresh for streamed textures.
+    // Input, camera damping and live scenes always run at display speed.
+    const quietBattle = this._latestState?.phase === 'battle' && !this.targetingMode;
+    const idleLimit = this.timeScale === 0 ? (quietBattle ? 1000 : 100) : this._latestState?.done ? 50 : 0;
     if (deltaMs >= idleLimit) return false;
-    // Keep controls and damping at display speed. A static tactical pause
-    // only needs periodic redraws for streaming models and HUD changes.
     if (this._keys.size || this._leftDrag || this._panDrag || this._rightDrag) return false;
     if (this.rosterHoverId !== this._lastRosterHover || this.followId !== this._lastFollow) return false;
     const yaw = this.renderStyle === 'cc2' ? 0 : this._desiredYaw;
@@ -8952,6 +8954,13 @@ export class BattleRenderer {
     const delta = now - this._lastTime;
     if (this._canDeferFrame(delta)) {
       this._wasDeferred = true;
+      // Order acknowledgements, plate layout and planned routes are drawn
+      // on a separate canvas. Keep them current without submitting the scene.
+      if (this.timeScale === 0 && !this.inMenu && !this.exploring &&
+          now - this._lastHudPaint >= 100) {
+        this._renderHudOverlay();
+        this._lastHudPaint = now;
+      }
       return;
     }
     // A new pan after an idle pause must not inherit the idle interval.
@@ -9207,7 +9216,10 @@ export class BattleRenderer {
       this.activeCamera.position.sub(this._shakeOffset);
     }
 
-    if (!this.inMenu && !this.exploring) this._renderHudOverlay();
+    if (!this.inMenu && !this.exploring) {
+      this._renderHudOverlay();
+      this._lastHudPaint = now;
+    }
   }
 
   _ensureTrackRutPool() {

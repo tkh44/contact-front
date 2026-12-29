@@ -226,6 +226,43 @@ test('quiet tactical pause defers GPU work while aiming, camera motion and hotke
   assert.equal(view._canDeferFrame(8), false);
 });
 
+test('idle scene pacing preserves explorer animation, camera input and battle ticks', async () => {
+  const view = await projectedView(100);
+  Object.assign(view,{exploring:true, _keys:new Set(), _redraw:false, _lastFollow:view.followId});
+  assert.equal(view._canDeferFrame(8),false,'water keeps the display refresh rate');
+  view._desiredYaw += .1;
+  assert.equal(view._canDeferFrame(17),false,'orbit at display rate');
+  view._desiredYaw = view.camYaw;
+  Object.assign(view,{exploring:false,timeScale:0,_latestState:{phase:'battle'}});
+  assert.equal(view._canDeferFrame(980),true);
+  assert.equal(view._canDeferFrame(1000),false,'late textures can still refresh');
+  for (const trigger of [{_modelSettles:[{}]}, {_panDrag:{}}, {targetingMode:'FIRE'}, {_redraw:true}, {timeScale:1}]) {
+    Object.assign(view,trigger);
+    assert.equal(view._canDeferFrame(120),false);
+    delete view[Object.keys(trigger)[0]];
+  }
+});
+
+test('a paused field refreshes the HUD without submitting the world again', async () => {
+  const view = await projectedView(100);
+  let paints = 0;
+  const now = performance.now();
+  Object.assign(view,{timeScale:0, _keys:new Set(), _redraw:false, _lastFollow:view.followId,
+    _latestState:{phase:'battle'}, _lastTime:now-200, _lastHudPaint:now-200,
+    _renderHudOverlay(){ paints++; }});
+  const raf = globalThis.requestAnimationFrame;
+  try {
+    globalThis.requestAnimationFrame = () => 1;
+    view._loop();
+    view._loop();
+    assert.equal(paints,1,'overlay keeps its own cadence');
+    assert.equal(view._lastTime,now-200,'a HUD refresh leaves scene time unchanged');
+  } finally {
+    if (raf) globalThis.requestAnimationFrame = raf;
+    else delete globalThis.requestAnimationFrame;
+  }
+});
+
 test('a new battle immediately shades the field to match recon range and current side', async () => {
   const view = await projectedView(100);
   const state = createGameState({autoStartBattle:true,oreliaLoadout:['otf_scout']});
