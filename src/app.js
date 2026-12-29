@@ -87,9 +87,10 @@ const topbarEl = document.querySelector('.signal') || document.querySelector('.t
 function syncMissionLinks(mission) {
   if (!hostedSite) return;
   for (const link of topbarEl.querySelectorAll('a')) {
-    if (link.pathname === '/guide/' && !link.hash) link.hash = mission;
+    if (link.pathname === '/guide/' && link.closest('.signal-row')) link.hash = mission;
+    if (link.pathname === '/gallery/' && ['overview','maps'].includes(document.body.dataset.initialTab)) link.search = '?field=' + mission;
     if (['/maps/', '/overview/', '/guide/terrain/'].includes(link.pathname) ||
-        (link.pathname === '/play/' && !link.search)) {
+        (link.pathname === '/play/' && !new URL(link.href).searchParams.has('campaign'))) {
       link.search = '?map=' + mission;
     }
   }
@@ -137,6 +138,13 @@ function switchTab(tabId, { updateHash = true } = {}) {
   const valid = tabPanels.some((p) => p.dataset.panel === tabId);
   if (!valid) return;
   activeTab = tabId;
+  if (hostedSite && document.body.dataset.initialTab === 'overview') {
+    const destination = tabId === 'play' ? '/guide/' : '/overview/';
+    for (const link of topbarEl.querySelectorAll('.signal-row [role="navigation"] a')) {
+      if (link.pathname === destination) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
   const tabName = tabButtons.find(btn => btn.dataset.tab === tabId)?.textContent.trim();
   document.title = tabId === 'play' || !tabName ? battleTitle : tabName + ' · Contact Front';
   if (tabId !== 'studio3d') {
@@ -1143,7 +1151,7 @@ function syncStudioControls() {
 // TAB 3: FIELD PHOTOGRAPHY AND CONCEPT ART
 // ============================================================================
 function initGalleryTab() {
-  initFieldGallery(document.getElementById('panel-gallery'), CONCEPT_SHEETS, openLightbox, hostedSite);
+  initFieldGallery(document.getElementById('panel-gallery'), CONCEPT_SHEETS, openLightbox, hostedSite, selection => syncMissionLinks(selection || mapId));
 }
 
 // ============================================================================

@@ -57,7 +57,7 @@ main { min-block-size:calc(100svh - 4.85rem); padding-block:1rem 1.6rem }
 #explore { display:inline-flex; align-items:center; min-height:44px; border-bottom:1px solid currentColor }
 #missions { counter-reset:mission }
 #missions a { counter-increment:mission }
-#missions a::after {
+#missions a[data-map]::after {
   content:counter(mission,decimal-leading-zero);
   position:absolute;
   inset:.6rem auto auto .7rem;
@@ -69,7 +69,7 @@ main { min-block-size:calc(100svh - 4.85rem); padding-block:1rem 1.6rem }
   aspect-ratio:auto;
   inline-size:auto;
 }
-#missions a[aria-current]::after {background:var(--gold);color:var(--coal)}
+#missions a[data-map][aria-current]::after {background:var(--gold);color:var(--coal)}
 @media(max-width:49rem) {
   main {min-block-size:calc(100svh - 6rem)}
   #chart {margin:0}

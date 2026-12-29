@@ -59,3 +59,9 @@ For battlefield photography, add live captures under `docs/images/field/` and de
 Use `npm run deploy:solo` in the release checkout. After the first verified release, the command keeps a local snapshot in `site/target/last-solo`. When the game bundle changes, Thermite first publishes the previous site with the two incoming runtime files. The script checks the public bytes before changing the page and keeps the preceding game and replay bundles through the switch. This checks the releasing machine's network path. Other regions may converge later.
 
 Use one publisher at a time. An initial deployment without a snapshot uses one apply. To establish or repair the snapshot on an existing release, restore the matching local build and run `node scripts/releaseSolo.mjs --remember`. This command checks the live play page and both runtime files before recording the local copy. It never uploads files.
+
+## Signal Corps navigation
+
+The Blood builder renders the header and All pages directory in `builder/navigation.blood`. During packaging, `signal/assemble.mjs` places them before the content of each web route, outside the WebAssembly islands. Keep the offline game tabs independent. For a new page update the route group, directory and site tests together. Only the briefing and HQ show navigation during play. Keep the live HUD clear.
+
+Film assets live under `site/films/`. List them in `builder/films.sh` and add a reel in `builder/studio.blood`. Verify portrait and desktop playback, seek and completion. All three featured videos load on demand. The two 1080p films were recorded on 289c2ce. Air support comes from the studio’s aircraft recording for #427. Older trailer excerpts live under Archive.

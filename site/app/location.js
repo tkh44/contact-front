@@ -20,4 +20,20 @@ if (island && location.hash) {
   }
 }
 
-window.addEventListener('hashchange', () => document.querySelector('#signal-index:popover-open')?.hidePopover());
+// Keep links outside the island in sync, including Back/Forward and direct bookmarks.
+if (island) {
+  const scene = island.querySelector('[data-scene]');
+  const sync = () => {
+    const mission = scene.dataset.scene;
+    for (const link of document.querySelectorAll('.signal a')) {
+      if (['/maps/', '/overview/', '/guide/terrain/'].includes(link.pathname)) link.search = '?map=' + mission;
+      if (link.pathname === '/gallery/') link.search = '?field=' + mission;
+      if (link.pathname === '/guide/' && link.closest('.signal-row')) link.hash = mission;
+    }
+  };
+  sync();
+  new MutationObserver(sync).observe(scene, {attributeFilter:['data-scene']});
+  document.querySelector('#signal-index').addEventListener('click', e => {
+    if (e.target.closest('a')) e.currentTarget.hidePopover();
+  });
+}

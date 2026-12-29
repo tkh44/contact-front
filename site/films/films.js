@@ -86,3 +86,8 @@ document.querySelector('.studio-page').addEventListener('play', event => {
     if (video !== event.target) video.pause();
   }
 }, true);
+
+// A jump within Studio stays in this document, so dismiss the directory.
+document.querySelector('#signal-index')?.addEventListener('click', event => {
+  if (event.target.closest('a')) event.currentTarget.hidePopover();
+});

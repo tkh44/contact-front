@@ -130,3 +130,26 @@ test('standalone aircraft studies share no battle shell or map loader', () => {
   for(const file of ['viewer.js','viewer.css','cover.webp','field.webp','impact.wav']) assert.ok(asset('aircraft/'+file).length);
   assert.doesNotMatch(asset('aircraft/viewer.js').toString(), /__ironCrossingGame|contact-front-replay|\.glb\b|bldg_house_sw_farm/);
 });
+
+test('shared header and full directory ship on guide, game, study and blog routes', () => {
+  const entries = ['','guide/','guide/terrain/','play/','studio/','studio3d/','gallery/','audio/',
+    'maps/','overview/','textures/','engine/','aircraft/','map-room/','campaign-endings/',
+    'blog/','blog/using-blood/','blog/building-a-rifleman/'];
+  for (const path of entries.map(p => p+'index.html').concat(['map-room/first-look.html','404.html'])) {
+    const page = asset(path).toString();
+    assert.equal(page.match(/id="signal-index"/g)?.length, 1, path);
+    assert.ok(page.includes('popovertarget="signal-index"'), path);
+    assert.ok(page.includes('href="/signal.css"'), path);
+    const menu = page.split('id="signal-index"')[1].split('</div></div></div>')[0];
+    for (const href of ['/studio3d/','/gallery/','/audio/','/maps/','/guide/','/studio/#footage','/blog/']) {
+      assert.ok(menu.includes('href="'+href+'"'), path + ' missing ' + href);
+    }
+  }
+  const studio = asset('studio/index.html').toString();
+  assert.match(studio, /id="footage"/);
+  assert.match(studio, /id="studies"/);
+  assert.equal(studio.match(/<video\b/g).length, 9);
+  assert.equal(studio.match(/<script\b/g).length, 1);
+  assert.match(studio, /src="\/studio\/films.js"/);
+  assert.match(asset("studio/films.js").toString(), /video.play\(\)/);
+});

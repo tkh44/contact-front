@@ -57,7 +57,7 @@ export function createPhotoViewer(dialog) {
   };
 }
 
-export function initFieldGallery(root, art, enlarge, hosted) {
+export function initFieldGallery(root, art, enlarge, hosted, selectMap) {
   const url = new URL(location.href);
   const initial = url.searchParams.get('field');
   root.innerHTML = `
@@ -72,12 +72,7 @@ export function initFieldGallery(root, art, enlarge, hosted) {
   const album = root.querySelector('.photo-album');
   function render(key) {
     buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.collection === key)));
-    if (hosted && maps.some(([id]) => id === key)) {
-      document.querySelectorAll('.signal a[href^="/guide/#"]').forEach(link => {
-        if (link.closest('.signal-row')) link.hash = key;
-      });
-      for (const link of document.querySelectorAll('.signal a[href^="/maps/"]')) link.search = '?map=' + key;
-    }
+    selectMap?.(maps.some(([id]) => id === key) ? key : null);
     const concept = key === 'art';
     const photos = concept ? art : FIELD_PHOTOS.filter(photo => key === 'all' || key === photo.mapId);
     function group([map, name, id, model]) {
