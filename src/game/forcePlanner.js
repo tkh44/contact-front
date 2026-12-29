@@ -7,23 +7,29 @@ import { unitInsignia } from './insignia.js';
 import { strikeProfile } from './strikeProfile.js';
 import { buildTaskForce, FORCE_BUDGET, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, RALLY_COOLDOWN_SECONDS } from './simCore.js';
 
+import { isLaurelGate } from './scenario.js';
+import { LAUREL_GATE_BUDGET } from './laurelGateMission.js';
+
+// Match applyLoadoutToFaction without altering the seed or replay header.
+export const PLANNER_BUDGET = isLaurelGate ? Math.max(FORCE_BUDGET,LAUREL_GATE_BUDGET) : FORCE_BUDGET;
+
 const presets = [
-  ['balanced','Balanced force','Infantry with armor'],
-  ['armor','Armored column','Lead with two tanks'],
-  ['infantry','Light infantry','Control more ground'],
-  ['mobile','Mechanized','Carry troops forward'],
-  ['guns','Gun line','Mortars and field guns']
+  ['balanced','Balanced','Infantry and armor','officer_drone'],
+  ['armor','Armored column','Lead with two tanks','tank'],
+  ['infantry','Light infantry','Clear and hold buildings','infantry'],
+  ['mobile','Mechanized','Carry squads forward','ifv'],
+  ['guns','Gun line','Mortars and field guns','field_gun']
 ];
 
 const sections = [
   ['infantry','Infantry',['rifle','scout','command','support','atgm','breach','engineer']],
   ['vehicles','Vehicles',['tank','ifv','btr','cavalry','recon']],
   ['guns','Crew weapons',['mortar_light','mortar_medium','at_gun','field_gun']],
-  ['support','Off-map',['mortar_he','mortar_smoke']]
+  ['support','Fire support',['mortar_he','mortar_smoke']]
 ];
 
 const fieldNotes = {
-  infantry:`For ${RELAY_FIRE_SECONDS} s of suppression through one smoke screen, place Command or Recon within ${RELAY_LINK_RANGE} m of your rifles or machine guns. The spotter needs a clear view. Select the firing team, press F and click spotted infantry.`,
+  infantry:`For ${RELAY_FIRE_SECONDS} s of suppression through one smoke screen, keep Command or Recon within ${RELAY_LINK_RANGE} m of your rifles or machine guns.`,
   guns:'Move a crew into position and let it set up. Guns fire at visible targets. Mortars wait for your fire order.',
   support:'These calls come from outside the map. Each purchase adds the listed number of calls. You still need a field unit to deploy.'
 };
@@ -54,11 +60,11 @@ function benefit(u,key) {
     case 'command': return commandBenefits(u.commandRadius)+
       ` Y cuts suppression by up to ${RALLY_RELIEF} every ${RALLY_COOLDOWN_SECONDS} s. Drone guides fire.`;
     case 'scout': return `Sniper + spotter · ${u.sniperRange} m fire · ${u.sightRange} m sight · Halt to aim`;
-    case 'rifle': return `Two fireteams · ${u.rockets} anti-tank rounds to ${u.lightAtRange} m · Smoke for crossings`;
-    case 'breach': return `${u.breachCharges} thermobaric rounds to ${u.breachRange} m · Fire at bunkers or troops in cover`;
-    case 'support': return `Halt to brace and fire faster · Suppress an area out to ${u.rifleRange} m`;
-    case 'atgm': return `Halt to launch · ${u.atgmAmmo} missiles at 32–${u.atgmRange} m · Keep the target in sight`;
-    case 'engineer': return `Idle within 24 m of stopped armor to fix tracks and repair hulls to 85%.`;
+    case 'rifle': return `Hold ground · Smoke and ${u.rockets} anti-tank rounds to ${u.lightAtRange} m`;
+    case 'breach': return `Clear bunkers · ${u.breachCharges} thermobaric rounds to ${u.breachRange} m`;
+    case 'support': return `Stop to brace · Pin enemy troops out to ${u.rifleRange} m`;
+    case 'atgm': return `Stop to fire · ${u.atgmAmmo} missiles at 32–${u.atgmRange} m · Keep sight of armor`;
+    case 'engineer': return `Fix tracks and repair hulls to 85% · Stay idle within 24 m of stopped armor`;
     case 'tank': return `Engage armor to ${u.mainRange} m · ${u.eraBlocks} reactive armor blocks protect the front and sides`;
     case 'ifv': return `${u.seats} seats · ${u.mobility==='amphibious'?'Amphibious':'Tracked'} · ${u.atgmAmmo} guided missiles to ${u.atgmRange} m`;
     case 'btr': return `${u.seats} seats for a full rifle squad · 30 mm cannon · Fast on roads`;
@@ -79,19 +85,20 @@ function portrait(u, key) {
   return `<span class="force-portrait" aria-hidden="true" style="background-position:${n%4*100/3}% ${Math.floor(n/4)*100/7}%"></span>`;
 }
 
-function row({u,key,qty},remaining,summary) {
+function row({u,key,qty},remaining,summary,solo) {
   const label=labels[key];
   const calls=u.category==='support';
   const spec=calls ? '+'+u.charges+' calls' : u.isVehicle ? u.shortName : u.squadSize+' troops';
   const description=benefit(u,key);
   const extra=key==='engineer' ? ' · '+u.role+' · Track repairs need no spare parts. Escort adds smoke cover.' : '';
-  const title=(u.name+' · '+summary(u)+extra).replaceAll('"','&quot;');
   const deficit=u.cost-remaining;
+  const shortage=deficit>0?' · Free '+deficit+' more points to add':'';
+  const title=(u.name+' · '+summary(u)+extra+shortage).replaceAll('"','&quot;');
   return `
     <div class="force-line ${qty?'assigned':''}" data-unit="${u.id}" title="${title}">
       ${portrait(u,key)}
       <div class="force-info"><strong>${label}</strong> <span>${spec}</span><small>${description}</small></div>
-      <span class="unit-price">${u.cost} pt</span>
+      <span class="unit-price">${u.cost} pt${solo && deficit>0 ? `<em>${deficit} short</em>` : ''}</span>
       <div class="quantity">
         <button type="button" aria-label="Remove ${label}" data-req-remove="${u.id}" ${qty?'':'disabled'}>−</button>
         <output aria-label="${label} selected">${qty}</output>
@@ -101,8 +108,8 @@ function row({u,key,qty},remaining,summary) {
     </div>`;
 }
 
-export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo}) {
-  const remaining=FORCE_BUDGET-spent;
+export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo,changed=false,mapName='',badge=''}) {
+  const remaining=PLANNER_BUDGET-spent;
   const counts=new Map();
   for (const id of loadout) counts.set(id,(counts.get(id)||0)+1);
   const groups=sections.map(([id,name,keys])=>{
@@ -110,28 +117,44 @@ export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo
       const u=catalog.find(entry=>entry.id.slice(4)===key);
       return u ? [{key,u,qty:counts.get(u.id)||0}] : [];
     });
-    return {id,name,items,qty:items.reduce((n,item)=>n+item.qty,0)};
+    return {id,name,items,points:items.reduce((n,{u,qty})=>n+u.cost*qty,0),qty:items.reduce((n,item)=>n+item.qty,0)};
   });
   const size=groups.filter(g=>g.id!=='support').reduce((n,g)=>n+g.qty,0);
   const calls=groups.find(g=>g.id==='support').items.reduce((n,{u,qty})=>n+u.charges*qty,0);
-  const presetButtons=presets.map(([id,name,detail])=>{
+  const presetButtons=presets.map(([id,name,detail,variant])=>{
     const preset=buildTaskForce(faction,id);
     const current=preset.length===loadout.length && preset.every((type,i)=>loadout[i]===type);
     return `<button type="button" ${id==='balanced'?'id="btn-req-preset"':''} data-force="${id}" aria-pressed="${current}">
-      <strong>${name}</strong><small>${detail}</small></button>`;
+      ${solo?unitInsignia({variant}):''}<strong>${name}</strong><small>${detail}</small></button>`;
   }).join('');
   const roster=groups.filter(g=>g.qty).map(g=>`
-    <div class="force-group"><h4>${g.name}</h4>
+    <div class="force-group"><h4>${g.name}${solo?`<span>${g.points.toLocaleString('en-US')} pt</span>`:''}</h4>
       ${g.items.filter(item=>item.qty).map(({key,u,qty})=>`
         <button type="button" data-show-unit="${u.id}" data-section="${g.id}" title="Edit ${labels[key]}">
           ${unitInsignia(u.category==='support'?{variant:'mortar_medium'}:u)}
           <span>${labels[key]}</span><b>${u.category==='support'?qty*u.charges+' calls':'×'+qty}</b>
         </button>`).join('')}
     </div>`).join('');
-  const ready=size>0;
-  const tip=!ready ? 'Add a field unit to start.' : catalog.every(u=>u.cost>remaining) ?
-    'Remove a unit to free up points.' : 'Use + and − to adjust your force.';
+  const ready=size>0 && remaining>=0;
+  const tip=remaining<0 ? 'Remove units to stay within budget.' :
+    !ready ? 'Add at least one field unit. Fire support cannot deploy alone.' :
+    catalog.every(u=>u.cost>remaining) ? 'Remove a unit with − to free up points.' :
+    'Use + and − to adjust your force.';
+  const budget=`
+    <div class="force-total" role="status" aria-atomic="true">
+      <div><strong>${Math.abs(remaining).toLocaleString('en-US')} pts ${remaining<0?'over':'left'}</strong>
+        <span>${spent.toLocaleString('en-US')} / ${PLANNER_BUDGET.toLocaleString('en-US')} spent</span></div>
+      <div class="force-budget"><i style="inline-size:${Math.min(100,100*spent/PLANNER_BUDGET)}%"></i></div>
+    </div>`;
   return `
+    ${solo?`<header class="choice-head">
+      ${badge}
+      <div>
+        <p class="eyebrow">${faction==='orelia'?'Orelia':'Severia'}${mapName?' · '+mapName:''}</p>
+        <h2>Choose force</h2>
+      </div>
+      ${budget}
+    </header>`:''}
     <section class="force-workspace">
       <div class="force-presets" role="group" aria-label="Choose a starting force">${presetButtons}</div>
       <div class="force-editor">
@@ -141,7 +164,7 @@ export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo
           </div>
           <div class="force-list" aria-label="Unit quantities">
             ${groups.map(g=>`<div data-catalog="${g.id}" aria-label="${g.name}" role="group" ${g.id===section?'':'hidden'}>
-              ${g.items.map(item=>row(item,remaining,summary)).join('')}
+              ${g.items.map(item=>row(item,remaining,summary,solo)).join('')}
               ${fieldNotes[g.id]?`<p class="force-note">${fieldNotes[g.id]}</p>`:''}</div>`).join('')}
           </div>
         </section>
@@ -153,17 +176,13 @@ export function forcePlanner({faction,catalog,loadout,spent,section,summary,solo
       </div>
     </section>
     <footer class="force-actions">
-      <div class="force-total" role="status">
-        <div><strong>${remaining.toLocaleString('en-US')} pts left</strong>
-          <span>${spent.toLocaleString('en-US')} / ${FORCE_BUDGET.toLocaleString('en-US')} spent</span></div>
-        <div class="force-budget"><i style="inline-size:${Math.min(100,100*spent/FORCE_BUDGET)}%"></i></div>
-      </div>
-      <p>${tip}</p>
-      ${solo?`<div class="chip-row">
-        <button type="button" class="btn" id="btn-deploy-arrange" ${ready?'':'disabled'}>Place units first</button>
-        <button type="button" class="btn btn-primary" id="btn-deploy-launch" ${ready?'':'disabled'}>Start battle
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
-        </button>
-      </div>`:''}
+      ${solo?`
+        <p class="choice-help" role="status">${ready && changed ? 'Applying a changed force will reposition your units.' : tip}</p>
+        <div class="chip-row">
+          <button type="button" class="btn" id="btn-close-briefing">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btn-deploy-arrange" ${ready?'':'disabled'}>Apply force
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 12 5 5L20 6"/></svg>
+          </button>
+        </div>`:`${budget}<p>${tip}</p>`}
     </footer>`;
 }
