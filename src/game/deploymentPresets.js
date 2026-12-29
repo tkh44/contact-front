@@ -61,7 +61,7 @@ const posts={
 };
 const roads=new Set(['asphalt','cobblestone','mud_road']);
 
-function planPoint(state,u,origin,taken,zone) {
+function planPoint(state,u,origin,taken,zone,objective) {
   // Prefer actual road surfaces for vehicles. Foot teams get the road
   // shoulder and nearby woods, without spending setup time on a long walk.
   const vehicle=u.isVehicle;
@@ -82,11 +82,20 @@ function planPoint(state,u,origin,taken,zone) {
       const terrain=getTerrainTypeAt(x,z);
       if(terrain==='cliff') continue;
       const road=roads.has(terrain);
-      const cost=Math.hypot(dx,dz)+(vehicle ? road?0:55 : road ? 10 : terrain==='forest' ? 0:4);
+      let cost=Math.hypot(dx,dz)+(vehicle ? road?0:55 : road ? 10 : terrain==='forest' ? 0:4);
       if(cost>=score) continue;
       if(state.props.some(p=>Math.hypot(x-p.x,z-p.z)<p.radius+(vehicle?3.5:2.2))) continue;
       if(state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
           isInsideBuilding(b,x,z,vehicle?4.6:3.6))) continue;
+      // A team may trade up to 16 m of its file for a hedge, earthwork
+      // or treeline. Judge the actual firing arc, not just terrain type.
+      if(!vehicle && !u.crewWeapon && u.aliveCount>0) {
+        const yaw=Math.atan2(objective.x-x,objective.z-z);
+        const spots=computeMicroCoverSpots(state,x,z,yaw,u.aliveCount,{exterior:true,faction:u.faction});
+        const protectedCount=spots.filter(p=>p.inMicroCover).length;
+        cost+=16*(1-protectedCount/u.aliveCount);
+        if(cost>=score) continue;
+      }
       best={x,z};
       score=cost;
     }
@@ -110,9 +119,9 @@ function authoredLayout(state,faction,presetId) {
   for(const {u,assignment:a} of slots.sort((a,b)=>Number(b.u.isVehicle)-Number(a.u.isVehicle))) {
     const [post,right,ahead]=posts[a.roleKey];
     const [x,z]=a.route[post];
-    const p=planPoint(state,u,{x:x+fx*ahead-fz*right,z:z+fz*ahead+fx*right},taken,zone);
-    if(!p) continue;
     const objective=state.vls.find(v=>v.id===a.objectiveId);
+    const p=planPoint(state,u,{x:x+fx*ahead-fz*right,z:z+fz*ahead+fx*right},taken,zone,objective);
+    if(!p) continue;
     const dx=objective.x-p.x,dz=objective.z-p.z;
     const facingYaw=dx*fx+dz*fz>0 ? Math.atan2(dx,dz) : Math.atan2(fx,fz);
     taken.push({...p,isVehicle:u.isVehicle});
