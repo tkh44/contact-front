@@ -1,6 +1,5 @@
-// Dynamic shell holes share a material and sit on the rendered terrain skin.
-// The dark inner wall supplies depth without cutting holes in navigation or
-// putting the bottom below the terrain depth buffer.
+// The terrain pass opens the opaque center of a dry-land strike. Keep
+// shallow overlays where an elevated span or waterline needs an intact bed.
 import * as THREE from 'three';
 
 // Radius, lift, soil brightness, opacity, in order from seat to ejecta.
@@ -17,10 +16,11 @@ const profile = [
   [1.4,  0,    .72,  0]
 ];
 
-export function impactBowl(x,z,radius,hard,ground) {
+export function impactBowl(x,z,radius,hard,ground,excavate=false) {
   const sides=36;
   const positions=[],colors=[],uvs=[],indices=[],clods=[];
   const lift=Math.min(.49,radius*.158)*(hard ? .63 : 1);
+  const depth=excavate ? Math.min(.54,radius*.132)*(hard ? .62 : 1) : 0;
   const seed=x*1.271-z*.734;
   const tone=hard ? [.88,.91,.94] : [1.08,.73,.47];
   const directions=Array.from({length:sides},(_,i)=>{
@@ -39,11 +39,12 @@ export function impactBowl(x,z,radius,hard,ground) {
       const distance=radius*r*(1+grit*(r>1 ? .12 : .04));
       const wx=x+dx*distance,wz=z+dz*distance;
       const relief=h*(1+.32*split+.21*grit);
-      const wy=ground(wx,wz)+.034+lift*relief;
+      const hollow=depth*Math.max(0,1-(distance/(.42*radius))**2);
+      const wy=ground(wx,wz)+.034+lift*relief-hollow;
       positions.push(wx,wy,wz);
       // UVs keep grit in world metres so a heavy strike does not enlarge the stones.
       uvs.push((wx*.87+wz*.5)/3.25,(wz*.87-wx*.5)/3.25);
-      const light=tint*(1+.34*grit+.21*split);
+      const light=(excavate && j<3 ? tint+.08 : tint)*(1+.34*grit+.21*split);
       const alpha=opacity*(r>1 ? 1+.42*split+.42*grit : 1);
       colors.push(tone[0]*light,tone[1]*light,tone[2]*light,alpha);
       // Put clods directly on six irregular points of the lip. Do not use a
