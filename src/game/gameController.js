@@ -17,6 +17,7 @@ import { crewPanel } from './crewPanel.js';
 import { assaultSeconds, canAssaultVehicle, hasContact, vehicleCondition } from './armor.js';
 import { garrisonSites, garrisonSite, isPostId, canEnter, buildingIntel, GARRISON_CAPACITY } from './garrison.js';
 import { rallyOfficer } from './tacticalPreview.js';
+import { casualtyReview, bindCasualtyReview } from './casualtyReview.js';
 import { reviewPanel, withVehicleLosses } from './reviewPanel.js';
 import { roomCodeForInput, roomSocketUrl } from './roomRoute.js';
 import { multiplayerEnabled } from './features.js';
@@ -1769,7 +1770,7 @@ export function initPlayableGame(rootEl) {
   // --- Start / Reset Match ---
   function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null, operationSession = null } = {}) {
     setMapOpen(false);
-    returnReport = highlight ? {state, mode, activeReplay, practice} : null;
+    returnReport = highlight ? {state, mode, activeReplay, practice, operation, campaignError} : null;
     operation = operationSession;
     campaignError = '';
     btnOpenReq.hidden = isAxle || !!operation;
@@ -4239,7 +4240,7 @@ export function initPlayableGame(rootEl) {
   function restoreReport() {
     viewer?.cancel();
     pendingSeek = null;
-    ({state, mode, activeReplay, practice} = returnReport);
+    ({state, mode, activeReplay, practice, operation, campaignError} = returnReport);
     viewer = activeReplay ? replaySession(activeReplay) : null;
     returnReport = null;
     aarShown = true;
@@ -4315,9 +4316,14 @@ export function initPlayableGame(rootEl) {
     const history = isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
       ${state.units.filter(u=>u.isConvoy).map(u=>`<div><b>${u.shortName}</b><span>${u.route==='west'?'West Depot':u.route==='east'?'East Silos':'At farm'}</span><strong data-status="${u.convoyStatus}">${u.convoyStatus}</strong></div>`).join('')}
     </section>`} : reviewPanel(state, SIM_TICK_RATE, formatClock, canReplay);
-    const review = withVehicleLosses(history, state, {
+    const vehicles = withVehicleLosses(history, state, {
       faction:playerFaction, callsign:formatCallsign, time:tick=>formatClock(tick/SIM_TICK_RATE),
       canReplay, sources:HIT_SOURCES
+    });
+
+    const review = casualtyReview(vehicles, state, {
+      faction:playerFaction, callsign:formatCallsign, tickRate:SIM_TICK_RATE,
+      time:tick=>formatClock(tick/SIM_TICK_RATE), canReplay
     });
 
     aarModalEl.innerHTML = `
@@ -4378,6 +4384,7 @@ export function initPlayableGame(rootEl) {
     });
     aarModalEl.querySelector(operation ? '#campaign-onward' : '#btn-aar-inspect').focus({ preventScroll: true });
 
+    bindCasualtyReview(aarModalEl);
     for (const button of aarModalEl.querySelectorAll('[data-inspect]')) {
       button.onclick = () => {
         aarModalEl.hidden = true;
