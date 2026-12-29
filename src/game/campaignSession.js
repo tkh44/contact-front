@@ -55,6 +55,13 @@ export function openMission(storage, request) {
 
   const id = crypto.randomUUID();
   let result = null, accepted = false, active = false;
+  // Keep event times with this campaign attempt. Do not put them into the
+  // simulation, replay stream or chapter launch options.
+  const roster = options.campaign.roster;
+  const lossTimes = roster.map((team,i)=>Array.from({length:team.soldiers},(_,slot)=>{
+    const tick = checkpoint?.lossTimes?.[i]?.[slot];
+    return Number.isSafeInteger(tick) && tick > 0 && tick <= checkpoint.tick ? tick : null;
+  }));
   function checkWriter() {
     if (readCampaign(storage)?.revision !== revision ||
         fieldSave(storage)?.id !== (active ? id : old?.id)) {
@@ -73,16 +80,32 @@ export function openMission(storage, request) {
       storage.setItem(slot,JSON.stringify({revision,id,chapter,tick:checkpoint?.tick ?? 0,checkpoint:checkpoint || null}));
       active = true;
     },
+    observeLosses(state) {
+      for (const event of state.events) {
+        if (event.faction !== 'orelia' ||
+            (event.type !== 'CASUALTY' && event.type !== 'UNIT_DESTROYED')) continue;
+        const unit = state.units.find(u=>u.id===event.unitId);
+        const i = roster.findIndex(team=>team.name===unit?.campaignName);
+        if (i<0) continue; // Convoy vehicles are not members of the company.
+        if (event.type==='UNIT_DESTROYED') {
+          // A transport loss can take all passengers without individual events.
+          for (let n=0;n<lossTimes[i].length;n++) lossTimes[i][n] ??= state.tick;
+        } else {
+          const victim = unit.soldiers.find(s=>s.id===event.soldierId);
+          if (victim && victim.index<lossTimes[i].length) lossTimes[i][victim.index] ??= state.tick;
+        }
+      }
+    },
     save(data) {
       if (!active || result || data.history.initialOpts.campaign.chapter !== chapter) throw new Error('Inactive mission');
       checkWriter();
-      storage.setItem(slot, JSON.stringify({revision,id,chapter,tick:data.tick,checkpoint:data}));
+      storage.setItem(slot, JSON.stringify({revision,id,chapter,tick:data.tick,checkpoint:{...data,lossTimes}}));
     },
     settle(state) {
       if (!active || state.campaign?.chapter !== chapter || !state.done) throw new Error('Incomplete mission');
       if (result) return;
       if (state.winner === 'orelia') {
-        result = finishCampaign(run,state);
+        result = finishCampaign(run,state,lossTimes);
         if (chapter === run.chapter) this.accept();
       } else {
         checkWriter();

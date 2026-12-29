@@ -1,6 +1,8 @@
 import {
   missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition
 } from './campaign.js';
+import { attachRouteMap } from './campaignRouteMap.js';
+import { serviceRecord, dutyLabel, specialty, rollSection } from './serviceRecord.js';
 import { campaignObjective } from './campaignBattle.js';
 import { unitInsignia } from './insignia.js';
 import { getUnitDefinition, SIM_TICK_RATE } from './simCore.js';
@@ -34,14 +36,51 @@ function survey(i, fuel) {
     </div><span class="hq-negative">OTF &nbsp; / &nbsp; ${number(i)} &nbsp; · &nbsp; ${marks ? 'Air survey' : 'Gate camera'}</span>
   </div>`;
 }
-function manifest(roster) {
-  return `<ul class="hq-manifest">${roster.map(u=>{
+function manifest(roster, roll) {
+  if (!roster.length) return '<p class="hq-note">No teams returned.</p>';
+  return `<ul class="hq-manifest">${roster.map((u,i)=>{
     const strength = u.isVehicle ? Math.ceil(u.hp / u.maxHp * 100) + '% hull' : u.soldiers + '/' + u.maxSoldiers + ' ready';
     const stores = [u.maxAmmo && u.ammo + '/' + u.maxAmmo + ' ammo',u.maxAtgmAmmo && u.atgmAmmo + '/' + u.maxAtgmAmmo + ' missiles', u.maxRockets && u.rockets + '/' + u.maxRockets + ' AT'].filter(Boolean);
-    return `<li>${unitInsignia(getUnitDefinition(u.typeId))}
-      <div><b>${esc(u.name)}</b><small>${esc(u.role)}${u.veteran ? ' · '+u.veteran+(u.veteran === 1 ? ' mission' : ' missions') : ''}</small></div>
-      <div><b class="${u.hp < u.maxHp || u.soldiers < u.maxSoldiers ? 'hq-worn' : ''}">${esc(strength)}</b><small>${esc(stores.join(' · '))}</small></div></li>`;
+    const team = roll?.[i];
+    const lead = team?.[0];
+    return `<li><details class="hq-team"><summary>${unitInsignia(getUnitDefinition(u.typeId))}
+      <span><b>${esc(u.name)}</b> · ${esc(u.role)}
+        <small>${lead ? lead.rank+' '+lead.name : 'Names unavailable'}${u.veteran ? ' · '+u.veteran+(u.veteran === 1 ? ' mission' : ' missions') : ''}</small></span>
+      <span><b class="${u.hp < u.maxHp || u.soldiers < u.maxSoldiers ? 'hq-worn' : ''}">${esc(strength)}</b><small>${esc(stores.join(' · '))}</small></span></summary>
+      ${team ? `<div class="hq-people">${team.map(p=>`<div>
+        <span><b>${p.rank} ${p.name}</b><small>${dutyLabel(p)}</small></span>
+        <span>${p.tours} ${p.tours===1?'mission':'missions'}<small>${specialty(p)}</small></span>
+      </div>`).join('')}</div>` : '<p class="hq-note">This mission predates individual service records.</p>'}
+    </details></li>`;
   }).join('')}</ul>`;
+}
+
+function records(campaign,reports) {
+  const lost = reports.flatMap(r=>r.lost);
+  const missing = reports.flatMap(r=>r.missing);
+  const totals = campaign.history.reduce((n,r)=>n+r.losses,0);
+  return `<section class="hq-history">
+    <h3>Company memorial</h3>
+    ${totals ? `<p>${totals} ${totals===1?'soldier':'soldiers'} lost across the operation.</p>` : '<p>No infantry losses recorded.</p>'}
+    ${rollSection('Roll of honor',lost)}
+    ${rollSection('Crew unaccounted for',missing)}
+    ${reports.some(r=>!r.recorded)?'<p>Earlier chapters recorded totals only. Individual records begin with the first named roll.</p>':''}
+    <h3>After-action reports</h3>
+    ${reports.length?'':'<p>Clear a mission to see its report here.</p>'}
+    ${reports.map((report,i)=>{
+      const entry = campaign.history[i];
+      return `<details class="hq-chapter" ${i===reports.length-1?'open':''}>
+        <summary>${number(i)} · ${missionDefs[i].title} <small>+${entry.earned} RP · ${entry.losses} lost · ${entry.vehiclesLost} vehicle${entry.vehiclesLost===1?'':'s'} lost</small></summary>
+        ${entry.delivered ? '<p>'+entry.delivered+' of 3 tanker crews delivered fuel.</p>':''}
+        ${report.recorded ? `<p>${report.returned} returned · ${report.promoted.length} promoted</p>
+        ${rollSection('Personnel lost',report.lost,true)}
+        ${rollSection('Crew unaccounted for',report.missing)}
+        ${rollSection('Promotions',report.promoted)}
+        ${rollSection('First qualifications',report.qualified)}` : ''}
+      </details>`;
+    }).reverse().join('')}
+    <p>One mission earns a qualification. Three earn veteran status. Promotions come after two and four missions. Service honors do not change combat stats.</p>
+  </section>`;
 }
 function orders(items) {
   if (!items.length) return '<p class="hq-note">No requests pending. Clear a mission to earn 4 requisition points (RP). Four replacements or a workshop repair cost 2 points each. A supply drop costs 1 point. Save up to 8 points for the next mission.</p>';
@@ -107,6 +146,8 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
   </div>`;
   const feedback = find('[role=status]');
   const modal = find('dialog');
+  attachRouteMap(el, campaign, checkpoint);
+  let logOpen = false;
   const button = (key, title, primary=false) => `<button type="button" data-${key} ${primary?'class="hq-primary"':''}>${title}</button>`;
   const confirm = (title,body,label,callback) => {
     modal.querySelector('h2').textContent = title;
@@ -117,6 +158,9 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
   };
   function render() {
     const past = campaign.history[selected];
+    const {rolls,reports} = serviceRecord(campaign);
+    const index = selected < campaign.chapter && !showSurvivors ? selected : campaign.chapter;
+    const teamRoll = reports[index] && !reports[index].recorded ? null : rolls[index];
     const locked = selected > campaign.chapter;
     const resumable = checkpoint?.chapter === selected;
     const start = past?.start || campaign;
@@ -126,7 +170,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     const home = last && showSurvivors;
     el.querySelectorAll('[data-stage]').forEach(b => b.setAttribute('aria-pressed',+b.dataset.stage === selected));
     let note = '';
-    if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} personnel lost · ${past.vehiclesLost} vehicle${past.vehiclesLost===1?'':'s'} lost · +${past.earned} RP`;
+    if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} ${past.losses===1?'soldier':'soldiers'} lost · ${past.vehiclesLost} vehicle${past.vehiclesLost===1?'':'s'} lost · +${past.earned} RP`;
     else if (selected === 2 && locked) note = 'With one delivery, hold the trestle and grain silo instead.';
     else if (selected === 2) note = fuel === 2 ? 'Two deliveries · Extra carrier attached' : 'One delivery · No extra carrier';
     else if (selected === 4) note = 'Building damage from the assault carries over.';
@@ -142,13 +186,14 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     const allowPurchase = !past && !locked && !checkpoint;
     if (!allowPurchase) shopping = false;
     find('.hq-company').innerHTML = `<div class="hq-tabs">${last ?
-      `<button data-home type="button" aria-pressed="${home}">Survivors</button>
-       <button data-original type="button" aria-pressed="${!home}">Starting force</button>` : allowPurchase ?
-      `<button data-roster type="button" aria-pressed="${!shopping}">Roster · ${start.roster.length}</button>
+      `<button data-home type="button" aria-pressed="${home && !logOpen}">Survivors</button>
+       <button data-original type="button" aria-pressed="${!home && !logOpen}">Starting force</button>` : allowPurchase ?
+      `<button data-roster type="button" aria-pressed="${!shopping && !logOpen}">Roster · ${start.roster.length}</button>
        <button data-supply type="button" aria-pressed="${shopping}">Requisition</button>` :
-      `<b>${locked ? 'Current force' : 'Starting force'} · ${start.roster.length}</b>`}
+      `<button data-roster type="button" aria-pressed="${!logOpen}">${locked ? 'Current force' : 'Starting force'} · ${start.roster.length}</button>`}
+      <button data-records type="button" aria-pressed="${logOpen}">Records</button>
       <span class="hq-points">${home ? campaign.points : start.points} RP</span></div>
-      <div class="hq-scroll" tabindex="0">${shopping ? orders(offers(campaign)) : manifest(home ? campaign.roster : start.roster)}</div>`;
+      <div class="hq-scroll" tabindex="0">${logOpen ? records(campaign,reports) : shopping ? orders(offers(campaign)) : manifest(home ? campaign.roster : start.roster,teamRoll)}</div>`;
     feedback.textContent = home ? 'Operation complete · Select a chapter to review or retry.' : resumable ? 'Saved at ' + clock(checkpoint.tick) + ' · Resume with the force already in the field.' :
       locked ? 'Clear ' + missionDefs[selected-1].title + ' to unlock.' :
       past ? 'Retry with the original force. Decide after victory whether to replace this result.' :
@@ -174,15 +219,23 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
         if ('confirm' in d) pending();
         pending = null;
       } else if ('home' in d || 'original' in d || 'review' in d) {
+        logOpen = false;
         showSurvivors = 'home' in d;
         render();
         find(showSurvivors?'[data-home]':'[data-original]').focus({preventScroll:true});
       } else if ('stage' in d || 'current' in d) {
+        logOpen = false;
         showSurvivors = false;
         selected = 'current' in d ? campaign.chapter : +d.stage;
         render();
         find('[data-stage="'+selected+'"]').focus({preventScroll:true});
+      } else if ('records' in d) {
+        shopping = false;
+        logOpen = true;
+        render();
+        find('[data-records]').focus({preventScroll:true});
       } else if ('supply' in d || 'roster' in d) {
+        logOpen = false;
         shopping = 'supply' in d;
         render();
         find(shopping?'[data-supply]':'[data-roster]').focus({preventScroll:true});

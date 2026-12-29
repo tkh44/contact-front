@@ -1,5 +1,6 @@
 import { missionDefs, missionBrief } from './campaign.js';
 import { campaignObjective, campaignProgress, campaignSites } from './campaignBattle.js';
+import { serviceDebrief } from './serviceRecord.js';
 import { mountCampaignHQ } from './campaignHQ.js';
 import { fieldSave, openMission, transferMission, takeTransfer } from './campaignSession.js';
 import { escortChoice } from './armorEscort.js';
@@ -2027,6 +2028,7 @@ export function initPlayableGame(rootEl) {
     // Consume events in renderer, audio, minimap flashes, and radio feed
     const events = state.events || [];
     if (events.length > 0) {
+      operation?.observeLosses(state);
       renderer?.consumeEvents?.(events);
       if (!document.hidden) audio.consumeEvents?.(events);
       handleGameplayEvents(events);
@@ -4256,7 +4258,7 @@ export function initPlayableGame(rootEl) {
     const record = result?.history[chapter];
     const retry = original && record && !accepted;
     const next = result?.chapter;
-    const summary = r => (r.delivered ? r.delivered+' delivered · ' : '') + r.losses+' personnel lost · '+r.vehiclesLost+(r.vehiclesLost === 1 ? ' vehicle lost' : ' vehicles lost') + (r.earned ? ' · +'+r.earned+' RP' : '');
+    const summary = r => (r.delivered ? r.delivered+' delivered · ' : '') + r.losses+(r.losses===1?' soldier':' soldiers')+' lost · '+r.vehiclesLost+(r.vehiclesLost === 1 ? ' vehicle lost' : ' vehicles lost') + (r.earned ? ' · +'+r.earned+' RP' : '');
     const onward = !record ? 'Your starting force is available for another attempt.'
       : next === 5 ? 'The relief column is home. All five chapters cleared.'
       : next === 2 ? result.fuel === 2 ? 'Route secured. A carrier joins you at the crossing.'
@@ -4268,6 +4270,7 @@ export function initPlayableGame(rootEl) {
       ${record ? `<p>${retry ? 'New · ' : ''}${summary(record)}</p>` : ''}
       ${retry ? `<p>Previous · ${summary(original)}</p>
         <p>Replacing this result removes ${later ? later+' later chapter'+(later === 1 ? '' : 's')+' and ' : ''}subsequent purchases.</p>` : ''}
+      ${record ? serviceDebrief(result) : ''}
       ${campaignError ? `<p role="alert">${campaignError}</p>` : ''}
       <div>
         <button type="button" class="btn btn-primary" id="campaign-onward">${retry ? 'Keep original' : next === 5 ? 'View campaign' : 'Headquarters'}</button>

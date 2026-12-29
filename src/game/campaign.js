@@ -1,5 +1,6 @@
 // One operation, one accepted history. A retry reads the original launch
 // snapshot. Only committing its proposed result replaces the later chapters.
+import { lossMask, validLosses } from './serviceRecord.js';
 import { getUnitDefinition } from './simCore.js';
 import { buildings as laurelBuildings } from './laurelGateData.js';
 
@@ -146,17 +147,19 @@ function survivingMember(old,u) {
     ammo:Math.max(0,u.ammo),rockets:Math.max(0,u.rockets),atgmAmmo:Math.max(0,u.atgmAmmo)};
 }
 
-export function finishCampaign(c,state) {
+export function finishCampaign(c,state,lossTimes) {
   const chapter = state.campaign?.chapter;
   const start = snapshot(c,chapter);
   if (!state.done || !start || !missionDefs[chapter]) throw new Error('Incomplete mission');
   if (state.winner!=='orelia') return c;
   const teams = state.units.filter(u=>u.faction==='orelia' && !u.isConvoy);
   const roster = [];
+  const lostSlots = [];
   let losses=0, vehiclesLost=0;
   for (const old of start.roster) {
     const u=teams.find(team=>team.campaignName===old.name);
     if (!u || u.typeId!==old.typeId) throw new Error('Unexpected force at debrief');
+    lostSlots.push(lossMask(u,old));
     if (u.alive) roster.push(survivingMember(old,u));
     if (old.isVehicle) vehiclesLost+=Number(!u.alive);
     else losses+=old.soldiers-(u.alive ? u.aliveCount : 0);
@@ -169,9 +172,11 @@ export function finishCampaign(c,state) {
   const earned = Math.min(8-start.points,4+bonus);
   const buildings = chapter>=3
     ? state.buildings.map(b=>({id:b.id,hp:Math.max(0,b.hp)})) : [];
+  const report = {start,losses,vehiclesLost,delivered,earned,lostSlots};
+  if (lossTimes) report.lossTimes = lossTimes;
   const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
     points:start.points+earned,roster,buildings,
-    history:structuredClone([...c.history.slice(0,chapter),{start,losses,vehiclesLost,delivered,earned}])};
+    history:structuredClone([...c.history.slice(0,chapter),report])};
   if (next.chapter<missionDefs.length) rendezvous(next);
   return next;
 }
@@ -223,7 +228,7 @@ function validCampaign(c) {
     validStart(c) && Array.isArray(c.history) && c.history.length===c.chapter &&
     c.history.every((entry,i)=>entry?.start?.chapter===i && validStart(entry.start) &&
       (i<2 || entry.start.fuel===c.fuel) &&
-      count(entry.losses,0,168) && count(entry.vehiclesLost,0,14) && count(entry.earned,0,6) &&
+      count(entry.losses,0,168) && count(entry.vehiclesLost,0,14) && count(entry.earned,0,6) && validLosses(entry) &&
       (i===1 ? count(entry.delivered,1,3) && Math.min(2,entry.delivered)===c.fuel : entry.delivered===0));
 }
 
