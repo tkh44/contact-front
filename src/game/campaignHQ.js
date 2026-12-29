@@ -4,6 +4,7 @@ import {
 import { componentInfo } from './vehicleDamage.js';
 import { attachRouteMap } from './campaignRouteMap.js';
 import { serviceRecord, dutyLabel, specialty, rollSection } from './serviceRecord.js';
+import { optionalOrder, optionalResult } from './campaignGoals.js';
 import { campaignObjective } from './campaignBattle.js';
 import { unitInsignia } from './insignia.js';
 import { getUnitDefinition, SIM_TICK_RATE } from './simCore.js';
@@ -77,6 +78,7 @@ function records(campaign,reports) {
       const entry = campaign.history[i];
       return `<details class="hq-chapter" ${i===reports.length-1?'open':''}>
         <summary>${number(i)} · ${missionDefs[i].title} <small>+${entry.earned} RP · ${entry.losses} lost · ${entry.vehiclesLost} vehicle${entry.vehiclesLost===1?'':'s'} lost</small></summary>
+        ${optionalResult(entry) ? '<p>'+esc(optionalResult(entry))+'</p>' : ''}
         ${entry.delivered ? '<p>'+entry.delivered+' of 3 tanker crews delivered fuel.</p>':''}
         ${report.recorded ? `<p>${report.returned} returned · ${report.promoted.length} promoted</p>
         ${rollSection('Personnel lost',report.lost,true)}
@@ -217,10 +219,13 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
       ${home ? `<h2>The column is home</h2>
       <p>The wounded cleared the pass. ${campaign.history[1].delivered} of 3 fuel trucks made their deliveries and ${campaign.roster.length} teams returned. To start over with your original force, retry First light and accept the new result.</p>
-      <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>`
+      <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>
+      ${past.optional ? '<small class="hq-task">'+esc(optionalResult(past))+'</small>' : ''}`
       : `<h2>${esc(title)}</h2>
       <p>${esc(missionBrief(selected,fuel))}</p>
       <strong>${esc(campaignObjective(selected,fuel))}</strong>
+      <small class="hq-task"><b>Optional</b> ${esc(optionalOrder(selected))}</small>
+      ${optionalResult(past) ? '<small>'+esc(optionalResult(past))+'</small>' : ''}
       ${note ? `<small>${esc(note)}</small>` : ''}`}</div>`;
     const allowPurchase = !past && !locked && !checkpoint;
     if (!allowPurchase) shopping = false;

@@ -275,3 +275,4 @@
 .hq-history .pw-roll ul { padding:0; }
 .hq-history .pw-roll li { display:flex; justify-content:space-between; gap:.7rem; padding:.4rem 0; }
 .hq-history .pw-roll span { color:var(--muted); text-align:end; }
+.hq-task b { color:var(--gold); margin-inline-end:.35em; }

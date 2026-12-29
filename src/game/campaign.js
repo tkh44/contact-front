@@ -1,5 +1,6 @@
 // One operation, one accepted history. A retry reads the original launch
 // snapshot. Only committing its proposed result replaces the later chapters.
+import { optionalStatus } from './campaignGoals.js';
 import { lossMask, validLosses, serviceRecord } from './serviceRecord.js';
 import { componentInfo, COMPONENT_STEPS } from './vehicleDamage.js';
 import { getUnitDefinition } from './simCore.js';
@@ -130,6 +131,12 @@ export function offers(c) {
   return result;
 }
 
+function restock(u) {
+  u.ammo=u.maxAmmo;
+  u.rockets=u.maxRockets;
+  u.atgmAmmo=u.maxAtgmAmmo;
+}
+
 export function requisition(c,id,priority) {
   const item = offers(c).find(o=>o.id===id);
   if (!item || item.disabled) throw new Error('Requisition unavailable');
@@ -137,9 +144,7 @@ export function requisition(c,id,priority) {
   next.points -= item.cost;
   if (id==='people') reinforce(next.roster,item.quantity,priority);
   else if (id==='repair') next.roster.forEach(u=>{ if (u.isVehicle) { u.hp = u.maxHp; clearWear(u); } });
-  else if (id==='supply') next.roster.forEach(u=>{
-    u.ammo=u.maxAmmo; u.rockets=u.maxRockets; u.atgmAmmo=u.maxAtgmAmmo;
-  });
+  else if (id==='supply') next.roster.forEach(restock);
   else addTeam(next,id);
   return next;
 }
@@ -217,7 +222,9 @@ export function finishCampaign(c,state,lossTimes) {
   const earned = Math.min(8-start.points,4+bonus);
   const buildings = chapter>=3
     ? state.buildings.map(b=>({id:b.id,hp:Math.max(0,b.hp)})) : [];
-  const report = {start,losses,vehiclesLost,delivered,earned,lostSlots};
+  const optional = optionalStatus(state).met;
+  if (optional && chapter+1<missionDefs.length) roster.forEach(restock);
+  const report = {start,losses,vehiclesLost,delivered,earned,lostSlots,optional};
   if (lossTimes) report.lossTimes = lossTimes;
   const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
     points:start.points+earned,roster,buildings,
@@ -280,6 +287,7 @@ function validCampaign(c) {
     validStart(c) && Array.isArray(c.history) && c.history.length===c.chapter &&
     c.history.every((entry,i)=>entry?.start?.chapter===i && validStart(entry.start) &&
       (i<2 || entry.start.fuel===c.fuel) &&
+      (entry.optional===undefined || typeof entry.optional==='boolean') &&
       count(entry.losses,0,168) && count(entry.vehiclesLost,0,14) && count(entry.earned,0,6) && validLosses(entry) &&
       (i===1 ? count(entry.delivered,1,3) && Math.min(2,entry.delivered)===c.fuel : entry.delivered===0));
 }
