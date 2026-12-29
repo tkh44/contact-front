@@ -95,7 +95,7 @@ async function runHeadlessSuite(battleCount = 100) {
   assert(getTerrainSpeedMultiplier('ford', 'tracked') === 0, 'MBT tank ford multiplier must be 0x (impassable)');
   assert(getTerrainSpeedMultiplier('ford', 'wheeled') === 0, 'Wheeled BTR ford multiplier must be 0x (impassable)');
   assert(getTerrainSpeedMultiplier('ford', 'amphibious') > 0.5, 'Amphibious BMP-9 ford multiplier must be passable');
-  for (const [side, count] of [['orelia',18],['severia',17]]) {
+  for (const [side, count] of [['orelia',19],['severia',18]]) {
     const catalog=UNIT_CATALOG[side];
     assert(catalog.length===count && new Set(catalog.map(u=>u.id)).size===count, side+' catalog size or duplicate unit id');
     assert(catalog.some(u=>u.variant==='cavalry' && u.seats===3) &&

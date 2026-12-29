@@ -140,6 +140,7 @@ export function initLaurelGateDefenders(state) {
   for (const u of state.units) {
     if (u.faction !== 'severia') continue;
     const spec = laurelGateSlot('severia', u.typeId, slotIdx++, state.seed);
+    if (u.variant==='supply') continue;
     u.lgRole = spec.lgRole;
     u.holdFire = spec.holdFire;
     if (spec.lgRole === 'reserve') u.isReserve = true;
@@ -171,9 +172,9 @@ export function stepLaurelGateMission(state, tickRate) {
   const bt = (state.breakthrough ??= createBreakthroughState(state.seed));
   const dt = 1 / tickRate;
 
-  const oreliaUnits = state.units.filter((u) => u.alive && !u.carrierId && u.faction === 'orelia');
+  const oreliaUnits = state.units.filter((u) => u.alive && u.variant!=='supply' && !u.carrierId && u.faction === 'orelia');
   const spottedOrelia = oreliaUnits.filter((u) => u.spottedBySeveria);
-  const severiaUnits = state.units.filter((u) => u.alive && !u.carrierId && u.faction === 'severia');
+  const severiaUnits = state.units.filter((u) => u.alive && u.variant!=='supply' && !u.carrierId && u.faction === 'severia');
 
   const vl1 = state.vls[0]; // Riverfront Bridgehead
   const vl2 = state.vls[1]; // Highline Overlook
@@ -274,7 +275,7 @@ export function stepLaurelGateMission(state, tickRate) {
 
   // 5. Morale / Elimination / Rout Checks
   for (const fac of ['orelia', 'severia']) {
-    const live = state.units.filter((u) => u.faction === fac && u.alive);
+    const live = state.units.filter((u) => u.faction === fac && u.alive && u.variant!=='supply');
     if (live.length === 0) {
       state.factions[fac].avgMorale = 0;
       state.factions[fac].routed = true;
@@ -287,8 +288,8 @@ export function stepLaurelGateMission(state, tickRate) {
     }
   }
 
-  const oAlive = state.units.some((u) => u.faction === 'orelia' && u.alive);
-  const sAlive = state.units.some((u) => u.faction === 'severia' && u.alive);
+  const oAlive = state.units.some((u) => u.faction === 'orelia' && u.alive && u.variant!=='supply');
+  const sAlive = state.units.some((u) => u.faction === 'severia' && u.alive && u.variant!=='supply');
 
   if (!oAlive || state.factions.orelia.routed) {
     state.done = true; state.phase = 'ended';
