@@ -32,18 +32,35 @@ async function verify(browser) {
   const pages=await Promise.all(missionDefs.map(async({mapId},i)=>{
     const p=await browser.newPage({viewport:i%2?{width:1920,height:1080}:{width:1280,height:720}});
     p.setDefaultTimeout(35000);
-    p.on('pageerror',e=>errors.push(e.message));
-    p.on('response',r=>{if(r.status()>=400) errors.push([i,r.status(),r.url()]);});
-    p.on('requestfailed',r=>errors.push([i,r.url(),r.failure()?.errorText]));
+    const fail = (...detail) => {
+      errors.push([i,...detail]);
+      console.error('Chapter', i+1, ...detail);
+    };
+    p.on('pageerror',e=>fail(e.message));
+    p.on('response',r=>{
+      if (r.request().isNavigationRequest() || r.request().resourceType()==='script') {
+        console.log('Chapter',i+1,r.status(),r.url(),r.headers()['cf-ray'] || 'local');
+      }
+      if (r.status()>=400) fail(r.status(),r.url());
+    });
+    p.on('requestfailed',r=>fail(r.url(),r.failure()?.errorText));
     p.on('console',m=>{
-      if (m.type()==='error'||(m.type()==='warning'&&/WebGL/i.test(m.text())&&!/ReadPixels/.test(m.text()))) errors.push(m.text());
+      if (m.type()==='error'||(m.type()==='warning'&&/WebGL/i.test(m.text())&&!/ReadPixels/.test(m.text()))) fail(m.text());
     });
     if (i) await p.addInitScript(([key,data])=>{
       if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(data));
     },[campaignKey,start(i)]);
     await p.waitForTimeout(i*400);
-    await p.goto(new URL('/play/?campaign=hq&map='+mapId,base).href,{waitUntil:'domcontentloaded'});
-    await p.waitForSelector('[data-launch]');
+    const started=Date.now();
+    try {
+      await p.goto(new URL('/play/?campaign=hq&map='+mapId,base).href,{waitUntil:'domcontentloaded'});
+      await p.waitForSelector('[data-launch]');
+      console.log('Chapter',i+1,'HQ ready in',Date.now()-started,'ms');
+    } catch (e) {
+      console.error('Chapter',i+1,'HQ unavailable',p.url());
+      if (out) await p.screenshot({path:path.join(out,'failed-hq'+i+'.jpg'),timeout:2500}).catch(()=>{});
+      throw e;
+    }
     await p.evaluate(async()=>{
       const renderer=window.__ironCrossingGame.getRenderer();
       await Promise.all([...renderer._gltfPromises.values()]);

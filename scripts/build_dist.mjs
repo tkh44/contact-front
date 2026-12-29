@@ -122,7 +122,9 @@ async function main() {
   const script = './' + path.relative(DIST_DIR, path.resolve(ROOT_DIR, entry[0])).split(path.sep).join('/');
   const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8')
     .replace(/<script type="importmap">[\s\S]*?<\/script>/, '')
-    .replace('./src/app.js', script)
+    .replace('<script type="module" src="./src/app.js"></script>', () =>
+      fs.readFileSync(path.join(ROOT_DIR, 'scripts/launchRecovery.html'), 'utf8') +
+      `<script id="game-entry" type="module" src="${script}"></script>`)
     .replace('<head>', solo ? '<head>\n    <meta name="robots" content="noindex, nofollow" />' : '<head>');
   if (!html.includes(script) || html.includes('node_modules/')) throw Error('Could not update game entry point');
   if (solo) {

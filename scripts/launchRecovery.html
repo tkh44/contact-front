@@ -1,0 +1,38 @@
+<!-- A stale page can request the previous release's retired module. Keep recovery
+     in the document itself so it still works when the game cannot download. -->
+<dialog id="launch-failure" aria-labelledby="launch-title" style="background:#131b19;color:#f6f2e7;border:1px solid #53615b;border-top:3px solid #f5bf4a;padding:2rem;max-width:min(26rem,85vw)">
+  <h2 id="launch-title">Game download interrupted</h2>
+  <p role="status">Check your connection and try again. Retrying leaves local saves intact.</p>
+  <button type="button" class="btn btn-primary" autofocus>Try again</button>
+</dialog>
+<script>
+(() => {
+  const card = document.getElementById('launch-failure');
+  const retryKey = 'contact-front.launch-retry';
+  const listeners = new AbortController();
+  const entry = event => event.target.id === 'game-entry';
+  // Stop after a single automatic reload, even if the next release is also
+  // unavailable. Without session storage, only the player can retry.
+  document.addEventListener('error', event => {
+    if (!entry(event)) return;
+    listeners.abort();
+    try {
+      if (!sessionStorage.getItem(retryKey) && navigator.onLine) {
+        sessionStorage.setItem(retryKey, '1');
+        card.querySelector('[role=status]').textContent = 'Reconnecting to the game…';
+        card.querySelector('button').hidden = true;
+        setTimeout(() => location.reload(), 1000);
+      }
+    } catch { /* Storage blocked. Keep the manual retry. */ }
+    card.showModal();
+  }, {capture:true, signal:listeners.signal});
+  document.addEventListener('load', event => {
+    if (!entry(event)) return;
+    listeners.abort();
+    try { sessionStorage.removeItem(retryKey); } catch {}
+    card.remove();
+  }, {capture:true, signal:listeners.signal});
+  card.oncancel = event => event.preventDefault();
+  card.querySelector('button').onclick = () => location.reload();
+})();
+</script>
