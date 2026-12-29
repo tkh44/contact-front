@@ -1,0 +1,108 @@
+namespace front_site
+
+// Also render this masthead for the standalone game, studies and aircraft.
+priv fn menu_link(mut v: web.View<web.NoMsg>, url: str, label: str) {
+    v.a(url) { v => v.text(label) }
+}
+
+priv fn primary(mut v: web.View<web.NoMsg>, area: str, url: str, label: str) {
+    v.a(url) { v =>
+        if area == label { v.attr("aria-current", "location") }
+        v.text(label)
+    }
+}
+
+priv fn navigation(area: str) -> str {
+    let v = web.View.new<web.NoMsg>()
+    v.div { v =>
+        v.class("signal")
+        v.attr("role", "banner")
+        v.div { v =>
+            v.class("signal-row")
+            v.a("/") { v =>
+                v.class("signal-home")
+                v.img("/src/game/wordmark.svg", "Contact Front home") { v => v.width_attr("98") }
+            }
+            v.div { v =>
+                v.attr("role", "navigation")
+                v.aria_label("Main")
+                primary(mut v, area, "/guide/", "Play")
+                primary(mut v, area, "/studio/", "Studio")
+                primary(mut v, area, "/overview/", "Field manual")
+                primary(mut v, area, "/blog/", "Dev blog")
+            }
+            v.button { v =>
+                v.attr("popovertarget", "signal-index")
+                v.text("All pages")
+            }
+        }
+        if area == "Studio" || area == "Field manual" {
+            v.div { v =>
+                v.class("signal-links")
+                v.attr("role", "navigation")
+                v.aria_label(area)
+                if area == "Studio" {
+                    menu_link(mut v, "/studio/#footage", "Footage")
+                    menu_link(mut v, "/studio3d/", "Models")
+                    menu_link(mut v, "/gallery/", "Gallery")
+                    menu_link(mut v, "/audio/", "Audio")
+                    menu_link(mut v, "/aircraft/", "Aircraft")
+                    menu_link(mut v, "/studio/#studies", "Studies")
+                } else {
+                    menu_link(mut v, "/overview/", "Overview")
+                    menu_link(mut v, "/maps/", "Tactical map")
+                    menu_link(mut v, "/guide/terrain/", "Terrain sight")
+                    menu_link(mut v, "/textures/", "Materials")
+                    menu_link(mut v, "/engine/", "Simulation")
+                }
+            }
+        }
+        v.div { v =>
+            v.id("signal-index")
+            v.attr("popover", "auto")
+            v.attr("role", "navigation")
+            v.aria_label("All pages")
+            v.button { v =>
+                v.attr("popovertarget", "signal-index")
+                v.attr("popovertargetaction", "hide")
+                v.text("Close")
+            }
+            v.strong { v => v.text("All pages") }
+            v.div { v =>
+                v.div { v =>
+                    menu_link(mut v, "/studio/", "Studio")
+                    menu_link(mut v, "/studio3d/", "3D models")
+                    menu_link(mut v, "/gallery/", "Gallery")
+                    menu_link(mut v, "/audio/", "Radio & Audio")
+                    menu_link(mut v, "/studio/#footage", "Battle footage")
+                    menu_link(mut v, "/aircraft/", "Aircraft")
+                    menu_link(mut v, "/map-room/", "Map room")
+                    menu_link(mut v, "/map-room/first-look", "Original studies")
+                    menu_link(mut v, "/campaign-endings/", "Campaign endings")
+                }
+                v.div { v =>
+                    menu_link(mut v, "/guide/", "Play")
+                    menu_link(mut v, "/guide/#orchard", "First Light")
+                    menu_link(mut v, "/guide/#axle", "Broken Axle")
+                    menu_link(mut v, "/guide/#siversk", "The Last Span")
+                    menu_link(mut v, "/guide/#laurelgate", "Laurel Gate")
+                    menu_link(mut v, "/play/?map=orchard&campaign=hq", "Campaign HQ")
+                    menu_link(mut v, "/play/", "Briefing & replays")
+                }
+                v.div { v =>
+                    menu_link(mut v, "/overview/", "Field manual")
+                    menu_link(mut v, "/maps/", "Tactical map")
+                    menu_link(mut v, "/guide/terrain/", "Terrain sight")
+                    menu_link(mut v, "/textures/", "Materials")
+                    menu_link(mut v, "/engine/", "Simulation")
+                }
+                v.div { v =>
+                    menu_link(mut v, "/blog/", "Dev blog")
+                    menu_link(mut v, "/blog/building-a-rifleman/", "Building a rifleman")
+                    menu_link(mut v, "/blog/using-blood/", "Using Blood")
+                }
+            }
+        }
+    }
+    v.render_html(.Static)
+}

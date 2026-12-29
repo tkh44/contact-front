@@ -2046,7 +2046,8 @@ export class Studio3D {
     this.controls.target.copy(target);
     this.controls.update();
 
-    const bgHex = isCC2 ? 0x1c211d : 0x16191d;
+    const drafting = document.querySelector('.signal') && !isCC2;
+    const bgHex = isCC2 ? 0x1c211d : drafting ? 0x102b4a : 0x16191d;
     this.scene.background = new THREE.Color(bgHex);
     if (this.scene.fog) this.scene.fog.color.setHex(bgHex);
     this.sun.intensity = isCC2 ? 2.25 : 1.95;

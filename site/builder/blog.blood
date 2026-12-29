@@ -8,11 +8,7 @@ priv fn blog_head(title: str, description: str, css: str) -> web.Head {
 }
 
 priv fn masthead(mut v: web.View<web.NoMsg>) {
-    v.header { v =>
-        v.a("/") { v => v.img("/src/game/wordmark.svg", "Contact Front home") { v => v.width_attr("100") } }
-        v.a("/blog/") { v => v.text("Development Blog") }
-        v.a("/studio/") { v => v.text("Studio ↗") }
-    }
+    v.a("/blog/") { v => v.text("Development blog") }
 }
 
 priv fn cover(mut v: web.View<web.NoMsg>, listing: bool) {
@@ -36,7 +32,6 @@ priv fn blog_index(css: str, modeling_css: str, portrait: str) -> web.Document {
     let h = blog_head("Development Blog · Contact Front", "Notes from the team building Contact Front, with playable examples and performance measurements.", css)
     h.stylesheet(modeling_css)
     let v = web.View.new<web.NoMsg>()
-    masthead(mut v)
     v.main_el { v =>
         v.class("listing")
         v.h1 { v => v.text("Development Blog") }
@@ -248,7 +243,6 @@ priv fn results_story(mut v: web.View<web.NoMsg>, timings: str) {
 priv fn using_blood(css: str, timings: str) -> web.Document {
     let h = blog_head("Using Blood · Contact Front", "How we built the Contact Front site and measured Blood against JavaScript on four battlefields.", css)
     let v = web.View.new<web.NoMsg>()
-    masthead(mut v)
     v.main_el { v =>
         v.div { v => v.class("cover"); cover(mut v, false) }
         v.div { v =>
