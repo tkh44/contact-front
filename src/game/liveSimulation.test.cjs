@@ -108,6 +108,35 @@ async function exercise(map) {
   } finally {
     client.dispose();
   }
+
+  // Exercise live-only references and an in-place stock change independently
+  // from the command-recorded save above (this fixture edits world state).
+  if (map !== 'siversk') return;
+  const team = state.units.find(u => !u.isVehicle && u.soldiers.length && u.faction===player);
+  const troop = team.soldiers[0];
+  const stock = {kind:'crates', x:team.x, z:team.z, radius:1, ammoRemaining:100};
+  state.props.push(stock);
+  team.ammo = 0;
+  team.assaultSupport = {buildingId:'cleared'};
+  team.metadata = new Map([['registered',new Set([team.id])]]);
+  Object.defineProperty(troop,'viewHandle',{value:Symbol('held by renderer')});
+  const marker = troop.viewHandle;
+  const check = structuredClone(state);
+  rejectNext = false;
+  client = createLiveSimulation(state,opponent);
+  try {
+    while (state.tick<60) {
+      stepGameState(check,computeAiCommands(check,opponent));
+      await new Promise((resolve,reject)=>client.step([],resolve,reject));
+    }
+    assert.equal(team.soldiers[0],troop);
+    assert.equal(troop.viewHandle,marker);
+    assert.equal('assaultSupport' in team,false);
+    assert.ok(stock.ammoRemaining<100);
+    assert.deepEqual(state,check);
+  } finally {
+    client.dispose();
+  }
 }
 
 function failures(t) {
