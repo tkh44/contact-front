@@ -6,6 +6,7 @@ import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate, mapId } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
 import { campaignSites, gateCounterattack } from './campaignBattle.js';
+import { guardCrossing, lastReports } from './campaignPatrol.js';
 import { campaignFallback } from './campaignFallback.js';
 import { enemyCommander } from './commanderProfiles.js';
 import { ambushOrders } from './convoy.js';
@@ -485,6 +486,7 @@ function reassess(ctx) {
   const {state, t, faction, cmds} = ctx;
   // A local relief order already committed this cycle's reserve.
   if (cmds.some(c=>c.aiTag==='regroup_counterattack')) return;
+  if (ctx.reports && guardCrossing(ctx,legalGround,SIM_TICK_RATE)) return;
   const front = ctx.front = assess(ctx);
   const ranked = Object.values(front).sort((a,b) => b.score - a.score);
   if (ctx.commander && state.convoy && state.tick - t.lastCounterTick >= ctx.commander.counterCooldown*SIM_TICK_RATE &&
@@ -1323,8 +1325,9 @@ function planCommands(state, faction, opts = null) {
   if ((isOrchard && state.timeSec < 12) || (state.convoy && faction !== 'severia')) return [];
   // Give all planners (including objective placement and screening) the
   // same contact picture. Never read a hidden unit's position or orders.
+  const reports = state.campaign?.chapter===2 && faction==='severia' ? lastReports(state,SIM_TICK_RATE) : null;
   state = {...state, units:state.units.filter(u => u.faction === faction || isSpottedToFaction(u,faction))};
-  if (isLaurelGate && faction === 'severia') state.pendingStrikes = state.pendingStrikes.filter(s => s.faction === faction);
+  if ((isLaurelGate || state.campaign) && faction === 'severia') state.pendingStrikes = state.pendingStrikes.filter(s => s.faction === faction);
   const allies = state.units.filter(u => u.faction === faction && u.alive && !u.carrierId);
   const spottedEnemies = state.units.filter(u => u.faction !== faction && u.alive && !u.carrierId);
   const myUnits = allies.filter(u => u.crewWeapon !== 'mortar' && u.crewWeapon !== 'gun');
@@ -1361,7 +1364,7 @@ function planCommands(state, faction, opts = null) {
       : planLaurelGateOrelia(state, allies, spottedEnemies, myUnits, t, offmap, busyIds, opts?.doctrine || 'double_envelopment');
     return cmds.concat(strategic);
   }
-  const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap, commander,
+  const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap, commander, reports,
     busy:busyIds, home:isSouth ? 1 : -1, retreating:new Set()};
   if (myUnits.length && (!isOrchard || state.timeSec >= 20)) breakContact(ctx);
   for (const u of myUnits) {
