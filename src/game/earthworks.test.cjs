@@ -61,3 +61,27 @@ test('earthwork subdivision preserves surface height, winding, map area and a si
     assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
   }
 });
+
+test('dense strips reuse shared vertices and preserve the coarse perimeter and triangle order',()=>{
+  const {earthworkGrid}=require('./earthworkModels.js');
+  const g=earthworkGrid({width:12,depth:12},()=>true);
+  const p=g.attributes.position, ix=g.index.array;
+  assert.ok(ix instanceof Uint16Array);
+  assert.equal(p.count,19*19);
+  assert.equal(ix.length,18*18*6);
+  assert.equal(new Set(Array.from({length:p.count},(_,i)=>[p.getX(i),p.getZ(i)].join(','))).size,p.count);
+  for(let i=0;i<16;i++) {
+    assert.equal(p.getX(i),-6+4*(i%4));
+    assert.equal(p.getZ(i),-6+4*Math.floor(i/4));
+  }
+  let k=0;
+  for(let z=0;z<18;z+=6) for(let x=0;x<18;x+=6) {
+    for(let u=x;u<x+6;u++) for(let v=z;v<z+6;v++) {
+      for(const [a,b] of [[u,v],[u,v+1],[u+1,v],[u,v+1],[u+1,v+1],[u+1,v]]) {
+        assert.equal(p.getX(ix[k]),Math.fround(-6+a*4/6));
+        assert.equal(p.getZ(ix[k++]),Math.fround(-6+b*4/6));
+      }
+    }
+  }
+  g.dispose();
+});
