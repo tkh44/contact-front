@@ -204,6 +204,11 @@ function stationStance(u, m) {
 }
 
 function soldierStance(rec, motion, speed) {
+  // A pinned man may still be closing the last metres to his station.
+  // The duck clip has planted feet. Crawl until the actual display motion
+  // settles rather than sliding that frozen pose across the ground.
+  if (motion.animStance === 'pinned' && !rec.piece && !rec.inBuilding &&
+      speed > .35 && !rec.unitData.boardFile) return 'crawl';
   if (motion.station != null && !soldierPinned(rec.unitData,motion)) {
     if (speed > .35) return 'walk';
     return stationStance(rec.unitData,motion);
@@ -5592,7 +5597,8 @@ export class BattleRenderer {
       const dx = m.tx - m.x, dz = m.tz - m.z;
       const distance = Math.hypot(dx, dz);
       const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
-      const moveRate = m.leaving ? 6.5 : boundingMove ? 4.8 : (rec.unitData.speed > .35 ? 2.8 : 4.1);
+      const settlingLow = m.animStance === 'pinned' && !rec.piece && !rec.inBuilding && u.speed < .25;
+      const moveRate = m.leaving ? 6.5 : boundingMove ? 4.8 : settlingLow ? 2.1 : (u.speed > .35 ? 2.8 : 4.1);
       // Boarding offsets already advance at running speed in the sim.
       // A second speed limit can leave the displayed soldier metres behind
       // when the simulation checks him in at the hull.
