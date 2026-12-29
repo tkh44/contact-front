@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 require('./runSimCli.js');
 const { GLTFLoader } = require('three/addons/loaders/GLTFLoader.js');
-const { MODEL_SKINS, MODEL_SKIN_ROLES, createModelSkin, instantiateModel } = require('./modelSkins.js');
+const { MODEL_SKINS, MODEL_SKIN_ROLES, createModelSkin, instantiateModel, scenerySkin } = require('./modelSkins.js');
 const { villageHouse, dressHouse } = require('./village.js');
 const { buildings } = require('./orchardData.js');
 
@@ -123,4 +123,89 @@ test('a builder can identify paint by slot and remove a cloned instance without 
   instance.dispose();
   assert.equal(released,1);
   assert.equal(scene.children.length,0);
+});
+
+test('regional finishes reuse fitted materials per renderer without touching another map or its library',async()=>{
+  const source = await load('rural_house');
+  const first=source.clone(), second=source.clone(), other=source.clone();
+  const roof=model=>model.getObjectByName('rural_house_roof').material;
+  const original=roof(source), rgb=original.color.clone();
+  const finish=scenerySkin('orchard');
+  finish(first);
+  const tinted=roof(first);
+  assert.notEqual(tinted,original);
+  finish(first);
+  finish(second);
+  assert.equal(tinted,roof(first));
+  assert.equal(tinted,roof(second));
+  assert.equal(tinted.map,original.map);
+  assert.equal(tinted.normalMap,original.normalMap);
+  scenerySkin('orchard')(other);
+  assert.notEqual(roof(other),tinted);
+  const regional=new Set();
+  for(const id of ['orchard','axle','siversk','laurelgate']) {
+    const clone=source.clone();
+    scenerySkin(id)(clone);
+    regional.add(roof(clone).color.toArray().join(','));
+    assert.equal(clone.getObjectByName('rural_house_glass').material,
+      source.getObjectByName('rural_house_glass').material);
+    const typo=source.clone();
+    scenerySkin(id,'not-a-preset')(typo);
+    assert.deepEqual(roof(typo).color,roof(clone).color);
+    const untouched=source.clone();
+    scenerySkin(id,'original')(untouched);
+    assert.equal(roof(untouched),original);
+  }
+  assert.equal(regional.size,4);
+  assert.equal(roof(source),original);
+  assert.deepEqual(original.color,rgb);
+});
+
+test('seasonal previews match library finishes and protect the park sign and window glow',async()=>{
+  const source=await load('visitor_lodge');
+  for(const {id} of MODEL_SKINS) {
+    const viewer=instantiateModel(source,id), battle=source.clone();
+    scenerySkin('laurelgate',id)(battle);
+    const checked=new Set();
+    battle.traverse(mesh=>{
+      if(!mesh.isMesh) return;
+      const expected=viewer.root.getObjectByName(mesh.name).material;
+      assert.deepEqual(mesh.material.color,expected.color);
+      if(['amber_glass','park_sign'].includes(mesh.material.name)) {
+        checked.add(mesh.material.name);
+        assert.equal(mesh.material,source.getObjectByName(mesh.name).material);
+      }
+    });
+    assert.equal(checked.size,2);
+    viewer.dispose();
+  }
+});
+
+test('the renderer finishes streamed roofs once and restores their colors after damage and rewind',async()=>{
+  const {BattleRenderer}=require('./battleRenderer.js');
+  const {Group}=await import('three');
+  const library=await load('rural_house');
+  const pending=Promise.withResolvers();
+  const view=Object.assign(Object.create(BattleRenderer.prototype),{
+    _buildingRecords:new Map(),_forestRecords:new Map(),_hoverWorld:{},
+    buildingsGroup:new Group(),destructibleGroup:new Group(),
+    _scenerySkin:scenerySkin('orchard','winter'),
+    _loadGltf:()=>pending.promise
+  });
+  const b={...buildings.find(b=>b.id==='bldg_bakery')};
+  view._createBuildingRecord(b);
+  pending.resolve({scene:library});
+  await pending.promise;
+  const rec=view._buildingRecords.get(b.id);
+  const roof=rec.variants.intact.getObjectByName('roof');
+  const source=library.getObjectByName('rural_house_roof').material;
+  const finish=MODEL_SKINS.find(s=>s.id==='winter').tints.roof;
+  const expected=source.color.toArray().map((v,i)=>v*finish[i]);
+  assert.deepEqual(roof.material.color.toArray(),expected);
+  const material=roof.material;
+  for(const hp of [b.maxHp*.2,0,b.maxHp]) {
+    view._syncBuildingsAndForests({buildings:[{...b,hp}],units:[]});
+  }
+  assert.equal(roof.material,material);
+  assert.deepEqual(roof.material.color.toArray(),expected);
 });
