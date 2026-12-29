@@ -748,3 +748,22 @@
     min-block-size:44px;
   }
 }
+
+.recon-ink .route-trace {
+  stroke: var(--pale);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  opacity: .42;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recon-ink .route-trace { animation: brief-route 1.35s ease-out; }
+  .map-site[aria-pressed="true"]::before { animation: brief-arrival .48s 1.1s backwards; }
+}
+@keyframes brief-route {
+  from { stroke-dashoffset: 100; opacity: 1; }
+  78% { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes brief-arrival {
+  from { scale: 1.5; opacity: 0; }
+}

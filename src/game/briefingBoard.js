@@ -27,7 +27,7 @@ const lanes = isLaurelGate ? {
     'M1382 408 Q1258 292 1178 246 Q1022 204 896 184',
     'M1370 438 Q1124 468 864 458',
     'M1382 462 Q1222 558 1036 592',
-    ''
+    'M866 485 Q1158 536 1374 448'
   ]
 } : isAxle ? {
   orelia:['M798 829Q810 687 798 505','M764 432Q632 358 432 259Q353 218 346 137L304 126','M836 430L1006 355Q1090 276 1196 247Q1288 226 1319 154']
@@ -237,15 +237,39 @@ export function connectBoard(root, side, onCameraChange) {
   if (isLaurelGate && view) {
     switchView(window.getComputedStyle(board.querySelector('.brief-map')).position !== 'relative');
   }
+  // Trace the selected approach once. Axle's intermediate checkpoints
+  // share their depot's road. A click on an unassigned site may have no lane.
+  const ink=board.querySelector('.recon-ink');
+  function traceRoute(active) {
+    ink.querySelector('.route-trace')?.remove();
+    const id=isAxle && Number(active)>2 ? String(Number(active)-2) : active;
+    const lanes=Array.from(ink.querySelectorAll('[data-lane]'));
+    const selected=lanes.find(lane=>lane.dataset.lane===id);
+    for (const lane of lanes) lane.classList.toggle('faint',!!selected && lane!==selected);
+    if (!selected) return;
+    const line=selected.cloneNode(false);
+    line.removeAttribute('data-lane');
+    line.removeAttribute('marker-end');
+    line.setAttribute('class','route-trace');
+    line.setAttribute('pathLength','100');
+    ink.appendChild(line);
+  }
+  const defenseTips = isLaurelGate && side==='severia' ? [
+    'The shops overlook the river crossing. Use smoke to pull back before the bridgehead is cut off.',
+    'The Highline overlooks the gorge. Watch for a second push up the ridge while the road is under fire.',
+    'The pillboxes cover the bridge. Watch both ends of the crossing when smoke hides the road.',
+    'The damaged bunker still offers shelter. Watch for infantry coming up the ravine.',
+    'Regroup at the lodge. Break enemy control of the Gate or the Citadel before they hold both for 45 seconds.'
+  ] : null;
   const controls = board.querySelectorAll('[data-task],[data-site]');
   for (const control of controls) control.onclick = () => {
     switchView(false);
     const id = control.dataset.task ?? control.dataset.site;
     active = active === id ? null : id;
     for (const c of controls) c.setAttribute('aria-pressed', String(active === (c.dataset.task ?? c.dataset.site)));
-    for (const lane of board.querySelectorAll('[data-lane]')) lane.classList.toggle('faint', active !== null && (isAxle && Number(active)>2 ? String(Number(active)-2) : active) !== lane.dataset.lane);
+    traceRoute(active);
     heading.textContent = active === null ? 'Field intelligence' : sites[active][0] + (isAxle ? '' : '  /  ' + INITIAL_VLS[active].points + ' pts');
-    text.textContent = active === null ? brief.intel : sites[active][3];
+    text.textContent = active === null ? brief.intel : defenseTips?.[active] ?? sites[active][3];
     if (control.hasAttribute('data-task') && window.getComputedStyle(board.querySelector('.brief-map')).position === 'relative') {
       board.querySelector('.brief-map').scrollIntoView({block:'nearest'});
     }
