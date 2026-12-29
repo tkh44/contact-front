@@ -3,7 +3,7 @@ const commands = [
   ['MORTAR_HE', 'Mortar HE', 'Shift+E', 'Fire up to two HE rounds from one idle mortar in range · O shows range limits'],
   ['MORTAR_SMOKE', 'Mortar smoke', 'Shift+B', 'Fire one smoke round from one idle mortar in range · O shows range limits'],
   ['OFFMAP_HE', 'Airstrike', 'E', 'Bomb a fixed area · Uses one shared air call'],
-  ['OFFMAP_STRAFE', 'Strafe', 'Shift+J', '30 mm gun run · R rotates the line · Uses one shared air call'],
+  ['OFFMAP_STRAFE', 'Strafe', 'Shift+J', '30 mm gun run · Drag from centre toward exit or rotate with R and click · Uses one air call'],
   ['OFFMAP_SMOKE', 'Screen', 'B', 'Call an off-map smoke screen']
 ];
 

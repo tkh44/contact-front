@@ -29,6 +29,8 @@ import { roomCodeForInput, roomSocketUrl } from './roomRoute.js';
 import { multiplayerEnabled } from './features.js';
 import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
 import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
+import { dragAxis, markRun } from './strafeAim.js';
+import { airPlan } from './airSupport.js';
 import { mountSupportCommands } from './supportCommands.js';
 import { mortarSupport } from './fireSupport.js';
 import { deploymentPlans, deploymentAssignment } from './deploymentPlans.js';
@@ -179,7 +181,7 @@ export function initPlayableGame(rootEl) {
   let paused = false;
   let renderStyle = 'pbr'; // 'pbr' | 'cc2'
   let cutawayAll = false;
-  let airAxis = 0;
+  let airAxis = 0, strafeDrag = null;
   let targetingMode = null, mapSupportAim = null;
   const isMortarCall = mode => mode==='MORTAR_HE' || mode==='MORTAR_SMOKE';
   let briefingOpen = true;
@@ -1168,6 +1170,7 @@ export function initPlayableGame(rootEl) {
     }
     mapSupportAim=null;
     if (renderer) renderer.supportAim=null;
+    clearStrafeDrag();
     if (nextMode!=='OFFMAP_STRAFE') airAxis=0;
     if (renderer) renderer.airAxis=airAxis;
     targetingMode = nextMode;
@@ -1203,7 +1206,7 @@ export function initPlayableGame(rootEl) {
       ASSAULT: 'Assault · Infantry to close with cover fire · Building to clear · Vehicle to plant charge · Esc cancels',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'Screen · Aim off-map smoke · Esc cancels',
-      OFFMAP_STRAFE: 'Strafe · R rotates the run · Click to spend 1 air call · Esc cancels',
+      OFFMAP_STRAFE: 'Strafe · Drag from target toward exit · Or rotate with R and click · Esc cancels',
       OFFMAP_HE: state?.battlefieldVersion>=3 ? 'Airstrike · Click to spend 1 air call · Esc cancels' : 'Barrage · Aim off-map HE · Esc cancels'
     };
     if (nextMode && labels[nextMode]) {
@@ -1536,6 +1539,7 @@ export function initPlayableGame(rootEl) {
         },
         onDeployDrag: handleDeployDrag,
         onDeployAim: event => handleDeployDrag({ ...event, button: 'right', phase: event.active ? 'move' : 'end' }),
+        onStrafePress: startStrafe,
         onWorldClick: ({ x, z, targetUnitId, buildingId, shiftKey, fromMap }) => {
           audio.unlock?.();
           if (canPreviewDeploy() && buildingId) {
@@ -3471,6 +3475,7 @@ export function initPlayableGame(rootEl) {
   function setMapOpen(open) {
     if (!open && proposal) closeProposal();
     if (mapOpen === open) return;
+    clearStrafeDrag();
     mapOpen = open;
     mapSupportAim = null;
     mapPointer = null;
@@ -3811,8 +3816,13 @@ export function initPlayableGame(rootEl) {
     if (mapOpen) mapContacts = drawOperations(ctx,state,{
       side:playerFaction, selected:selectedUnitIds, pending:pendingLocalCmds, proposal,
       supportOrders:supportOrders(),onSupportAim:aim=>{mapSupportAim=aim;},
-      suggestion:renderer?.screenSuggestion, pointer:mapPointer, airAxis, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
+      suggestion:renderer?.screenSuggestion, pointer:strafeDrag?.fromMap ? strafeDrag.anchor : mapPointer, airAxis, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
     },worldToMini);
+    else if (strafeDrag?.fromMap) {
+      const {x,z}=strafeDrag.anchor;
+      const plan=airPlan(playerFaction,x,z,true,airAxis);
+      markRun(ctx,plan,(wx,wz)=>{const [x,y]=worldToMini(wx,wz);return {x,y};});
+    }
     drawPassengerBadges(ctx);
   }
 
@@ -3860,7 +3870,7 @@ export function initPlayableGame(rootEl) {
     const rect = minimapCanvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * minimapCanvas.width;
     const my = ((e.clientY - rect.top) / rect.height) * minimapCanvas.height;
-    if (isMortarCall(targetingMode)) return miniToWorld(mx,my);
+    if (isMortarCall(targetingMode) || targetingMode==='OFFMAP_STRAFE') return miniToWorld(mx,my);
     const unit = mapOpen && mapContacts.find(c => c.unitId && Math.abs(mx-c.x) <= c.hw && Math.abs(my-c.y) <= c.hh);
     const cache = !unit && mapOpen && mapContacts.find(c=>c.crate && Math.abs(mx-c.x)<=c.hw && Math.abs(my-c.y)<=c.hh);
     if (cache) return [cache.crate.x,cache.crate.z];
@@ -3885,9 +3895,66 @@ export function initPlayableGame(rootEl) {
     renderer?.focusWorldPos?.(wx, wz);
   }
 
+  // Both surfaces pin a point on press. No call is spent until release.
+  function startStrafe(e,hit) {
+    if (e.isPrimary===false || strafeDrag) return;
+    const fromMap=e.currentTarget===minimapCanvas;
+    const {x,z}=airPlan(playerFaction,hit.x,hit.z,true,airAxis);
+    strafeDrag={fromMap,anchor:{x,z},origin:hit,startX:e.clientX,startY:e.clientY,
+      pointerId:e.pointerId,surface:e.currentTarget,initial:airAxis};
+    if (!fromMap) renderer.strafeAnchor=strafeDrag.anchor;
+    if (Number.isInteger(e.pointerId)) e.currentTarget.setPointerCapture?.(e.pointerId);
+    renderer._redraw=true;
+  }
+  function clearStrafeDrag() {
+    if (!strafeDrag) return;
+    const {surface,pointerId,initial}=strafeDrag;
+    strafeDrag=null;
+    if (surface.hasPointerCapture?.(pointerId)) surface.releasePointerCapture(pointerId);
+    airAxis=initial;
+    if (renderer) {
+      renderer.strafeAnchor=null;
+      renderer.airAxis=airAxis;
+      renderer._redraw=true;
+    }
+  }
+  function aimStrafe(e) {
+    const drag=strafeDrag;
+    if (!drag || e.pointerId!==drag.pointerId) return;
+    if (Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<7) airAxis=drag.initial;
+    else {
+      const [x,z]=drag.fromMap ? readMapPoint(e) : [];
+      const target=drag.fromMap ? {x,z} : renderer.screenToWorld(e.clientX,e.clientY);
+      airAxis=dragAxis(playerFaction,drag.origin,target);
+    }
+    renderer.airAxis=airAxis;
+    renderer._redraw=true;
+  }
+  window.addEventListener('pointermove',aimStrafe,uiSignal);
+  window.addEventListener('pointerup',e=>{
+    if (!strafeDrag || e.pointerId!==strafeDrag.pointerId) return;
+    const {surface,anchor,fromMap}=strafeDrag;
+    const rect=surface.getBoundingClientRect();
+    if (e.button!==0 || (document.elementFromPoint && document.elementFromPoint(e.clientX,e.clientY)!==surface) ||
+        e.clientX<rect.left || e.clientY<rect.top ||
+        e.clientX>=rect.right || e.clientY>=rect.bottom || renderer.inMenu ||
+        renderer.suspended || !state || state.done || briefingOpen || mode==='replay') {
+      clearStrafeDrag();
+      return;
+    }
+    aimStrafe(e);
+    renderer.callbacks.onWorldClick({...anchor,fromMap});
+    clearStrafeDrag();
+  },uiSignal);
+  window.addEventListener('pointercancel',clearStrafeDrag,uiSignal);
+  window.addEventListener('blur',clearStrafeDrag,uiSignal);
   minimapCanvas.addEventListener('pointerdown', (e) => {
     if (proposal) return;
     if (e.button === 0) {
+      if (targetingMode==='OFFMAP_STRAFE') {
+        const [x,z]=readMapPoint(e);
+        return startStrafe(e,{x,z});
+      }
       if (mapOpen && !targetingMode) {
         const [x,y] = worldToMini(...readMapPoint(e));
         const hit = mapContacts.find(c => c.unitId && Math.abs(x-c.x)<=c.hw && Math.abs(y-c.y)<=c.hh);
@@ -4788,7 +4855,7 @@ export function initPlayableGame(rootEl) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (k === 'n' && e.shiftKey) return; // North-up belongs to the camera, never to passengers.
     if (k==='r' && targetingMode==='OFFMAP_STRAFE') {
-      if (!e.repeat) {
+      if (!e.repeat && !strafeDrag) {
         airAxis=(airAxis+1)%8;
         renderer.airAxis=airAxis;
         renderer._redraw=true;

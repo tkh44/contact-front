@@ -40,6 +40,7 @@ import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { fireProblem, fireDelay } from './fireFeedback.js';
+import { markRun } from './strafeAim.js';
 import { airPlan, drawRun } from './airSupport.js';
 import { syncAircraft, disposeAircraft } from './aircraft.js';
 import { strikeProfile } from './strikeProfile.js';
@@ -7265,7 +7266,9 @@ export class BattleRenderer {
     const color = smoke ? '#d9f2ff' : '#ff9677';
     const state = this._latestState;
     if (plan) {
-      const risk=drawRun(ctx,state,this.playerFaction,plan,(x,z)=>this.worldToScreen(x,getSurfaceY(x,z),z));
+      const project=(x,z)=>this.worldToScreen(x,getSurfaceY(x,z),z);
+      const risk=drawRun(ctx,state,this.playerFaction,plan,project);
+      if (status==='preview') markRun(ctx,plan,project,risk);
       const eta=status==='incoming' ? Math.max(0,(strike.impactTick-state.tick)/SIM_TICK_RATE) : profile.delaySec;
       const statusText=status==='planned'?'QUEUED':eta>0?eta.toFixed(1)+'s':'GUNS';
       if (center.visible) tag(center,'STRAFE  ·  '+statusText+(risk?'  ·  FRIENDLIES':''),color,risk,42);
@@ -7526,9 +7529,10 @@ export class BattleRenderer {
         } else drawPath(selected[0],[point],usable ? '#a1edbc' : '#ff977c',false,detail + '  ·  ' + reason);
       }
     }
-    if (preview && this.targetingMode?.startsWith('OFFMAP_')) {
+    if ((preview || this.strafeAnchor) && this.targetingMode?.startsWith('OFFMAP_')) {
       const strikeKind = this.targetingMode === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
-      this._drawStrike(ctx,{x:hover.x,z:hover.z,strikeKind,flight:this.targetingMode==='OFFMAP_STRAFE'?'strafe':null,axis:this.airAxis},tag,'preview');
+      const {x,z}=this.strafeAnchor || hover;
+      this._drawStrike(ctx,{x,z,strikeKind,flight:this.targetingMode==='OFFMAP_STRAFE'?'strafe':null,axis:this.airAxis},tag,'preview');
     }
     for (const cmd of planned) {
       if (cmd.cmd === 'CALL_OFFMAP' && cmd.faction === this.playerFaction) this._drawStrike(ctx,cmd,tag,'planned');
@@ -7854,7 +7858,11 @@ export class BattleRenderer {
   }
 
   _bindInputEvents() {
-    this._onContextMenu = (e) => e.preventDefault();
+    this._onContextMenu = (e) => {
+      e.preventDefault();
+      // A chorded right button during left capture has no second pointerdown.
+      if (this.strafeAnchor) this.callbacks.onRightClickOrder?.({cancelTargeting:true});
+    };
 
     this._onPointerDown = (e) => {
       if (this.inMenu || this.suspended) return;
@@ -7881,6 +7889,7 @@ export class BattleRenderer {
           const hit = this.screenToWorld(e.clientX, e.clientY);
           const attack = this.targetingMode === 'FIRE' || this.targetingMode === 'ASSAULT' || this.targetingMode === 'ATTACK_MOVE';
           const pickedUnit = attack ? this._pickUnitAtScreen(lx, ly, true) : null;
+          if (this.targetingMode==='OFFMAP_STRAFE') return this.callbacks.onStrafePress(e,hit);
           if (this.targetingMode.startsWith('OFFMAP_')) Object.assign(hit,MapData.clampToMap(hit.x,hit.z));
           const pickedBldg = this.targetingMode === 'ASSAULT' && pickedUnit?.unitData.garrisonBuildingId ?
             garrisonSite(this._latestState,pickedUnit.unitData.garrisonBuildingId) :

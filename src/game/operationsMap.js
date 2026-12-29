@@ -8,6 +8,7 @@ import { drawGarrison } from './garrisonView.js';
 import { garrisonSites } from './garrison.js';
 import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
 import { vehicleAssaultPreview, drawEngagements, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
+import { markRun } from './strafeAim.js';
 import { airPlan, drawRun } from './airSupport.js';
 import { strikeProfile } from './strikeProfile.js';
 import { contactAssaultBlocked, contactAssaultPlan, getUnitDefinition, isInsideBuilding, CRATE_REACH } from './simCore.js';
@@ -282,7 +283,9 @@ export function drawOperations(ctx, state, controls, project) {
   const strike = (x,z,kind,caption,run) => {
     if (run?.flight==='strafe') {
       const plan=airPlan(side,x,z,true,run.axis);
-      const danger=drawRun(ctx,state,side,plan,(x,z)=>{const [a,b]=project(x,z);return {x:a,y:b};});
+      const locate=(x,z)=>{const [a,b]=project(x,z);return {x:a,y:b};};
+      const danger=drawRun(ctx,state,side,plan,locate);
+      if (run.preview) markRun(ctx,plan,locate,danger,scale);
       const [a,b]=project(plan.x,plan.z);
       tag(a,b+(b<90?1:-1)*(32*m+17*scale),danger?'Friendlies at risk':'Strafe · '+caption,'#ffca6a');
       return;
@@ -310,7 +313,7 @@ export function drawOperations(ctx, state, controls, project) {
   }
   if (pointer && targeting?.startsWith('OFFMAP_')) {
     const kind = targeting === 'OFFMAP_SMOKE' ? 'smoke' : 'he';
-    strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s',targeting==='OFFMAP_STRAFE'?{flight:'strafe',axis:controls.airAxis}:null);
+    strike(pointer.x,pointer.z,kind,strikeProfile(side,kind).delaySec+' s',targeting==='OFFMAP_STRAFE'?{flight:'strafe',axis:controls.airAxis,preview:true}:null);
   }
   const aiming = targeting === 'FIRE' && pointer;
   const aim = targeting === 'SMOKE_FIRE' && pointer ? {...pointer,smoke:true} : aiming && (mapFireTarget(state,side,pointer.x,pointer.z) || pointer);
