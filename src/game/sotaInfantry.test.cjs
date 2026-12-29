@@ -435,3 +435,27 @@ test('zero NaN bone transforms across full tactical & overview stance lifecycle'
   disposeSoldierRig(rig);
   disposeRoleKitCache();
 });
+
+test('a pinned man crawls into cover, freezes on pause and ducks once planted', async t => {
+  const {view, recOn:rec, onScreenUnit:u}=await squadFixture(t);
+  u.speed=0;
+  u.moraleState='Pinned';
+  for(const s of u.soldiers) s.animStance='pinned';
+  u.soldiers[0].coverOffsetZ+=2.5;
+  u.soldiers[0].coverKind='wreck';
+  view._syncUnits({phase:'battle',units:[u]});
+  const [moving,still]=rec.soldierRigs;
+  for(let i=0;i<12;i++) view._animateFormation(rec,1/60);
+  assert.equal(moving.currentClip,'crawl');
+  assert.equal(still.currentClip,'pinned_duck');
+  const step=moving.actions.get('crawl').time;
+  assert.ok(step>0);
+  const here=rec.soldierSlots[0].position.clone();
+  view._animateFormation(rec,0);
+  assert.deepEqual(rec.soldierSlots[0].position,here);
+  assert.equal(moving.actions.get('crawl').time,step);
+  for(let i=0;i<100;i++) view._animateFormation(rec,1/60);
+  assert.equal(moving.currentClip,'pinned_duck');
+  assert.equal(rec.motion[0].z,2.5);
+  assert.equal(u.soldiers[0].animStance,'pinned');
+});
