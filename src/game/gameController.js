@@ -78,6 +78,7 @@ import {
   createReplayRecorder,
   stepReplayPlayback
 } from './simCore.js';
+import { createLiveSimulation } from './liveSimulation.js';
 import { computeAiCommands } from './aiCommander.js';
 import { openExplorer } from './mapExplorer.js';
 import { BattleRenderer } from './battleRenderer.js';
@@ -200,6 +201,9 @@ export function initPlayableGame(rootEl) {
   };
 
   let state = null;
+  let live = null;
+  let inFlight = false;
+  let runLocally = false;
   let selectedUnitIds = new Set();
   let primarySelectedId = null;
   const controlGroups = new Map(); // '1'..'9' -> string[]
@@ -685,6 +689,7 @@ export function initPlayableGame(rootEl) {
     setMapOpen(false);
     audio.updateMovement([], playerFaction, null, false);
     rootEl.dataset.gameScreen = 'field';
+    cancelUnconfirmedTick();
     if (hasMatch && !savedSession) savedSession = { playerFaction, mode };
     if (hasMatch && mp.ws) disconnectMp();
     mode = choice;
@@ -1881,6 +1886,8 @@ export function initPlayableGame(rootEl) {
 
   // --- Start / Reset Match ---
   function startNewMatch({ autoStartBattle = false, formation = null, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null, operationSession = null } = {}) {
+    stopLive();
+    runLocally = false;
     setMapOpen(false);
     returnReport = highlight ? {state, mode, activeReplay, practice, operation, campaignError} : null;
     operation = operationSession;
@@ -2083,6 +2090,75 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Simulation Fixed-Step Execution ---
+  // A battle has one writer. A worker owns the next tick, while the UI and
+  // checkpoint code see the last acknowledged state and all unconsumed orders.
+  // Deployment, resignation, replay playback and lockstep remain synchronous.
+  function stopLive() {
+    live?.dispose();
+    live = null;
+    inFlight = false;
+  }
+
+  function cancelUnconfirmedTick() {
+    if (!inFlight) return;
+    // The plan still contains this tick's orders. Pausing must freeze the
+    // displayed tick immediately, even when a reply is already on its way.
+    stopLive();
+    accumulator = 0;
+  }
+
+  function recordSoloTick(tick, local, ai, battle) {
+    if (battle) for (const c of local) {
+      if (['ORDER_UNITS','BOARD','DISEMBARK'].includes(c.cmd)) {
+        for (const id of c.unitIds) committed.add(id);
+      }
+    }
+    if (renderer) renderer.plannedOrders = null;
+    const cmds = local.concat(ai);
+    if (cmds.length) replayRecorder?.record?.(tick, cmds);
+    return cmds;
+  }
+
+  function requestLiveTick() {
+    if (inFlight || runLocally || mode !== 'ai' || state.phase !== 'battle' ||
+        state.done || paused || briefingOpen || !isActive) return;
+    const dt = 1 / SIM_TICK_RATE;
+    if (accumulator < dt) return;
+    if (!live) {
+      const enemy = playerFaction === 'orelia' ? 'severia' : 'orelia';
+      live = createLiveSimulation(state, enemy);
+    }
+    if (!live || live.failed) {
+      stopLive();
+      runLocally = true;
+      return;
+    }
+    const owner = live;
+    const local = pendingLocalCmds.slice();
+    accumulator -= dt;
+    inFlight = true;
+    owner.step(local, (next, ai) => {
+      if (owner !== live) return;
+      inFlight = false;
+      state = next;
+      plan.drain(local.length);
+      const cmds = recordSoloTick(state.tick, local, ai, true);
+      coachFirstEngagement();
+      finishTick(false, cmds);
+      syncRendererFull();
+      // Keep 2x and low-refresh displays responsive without ever racing
+      // two sets of orders or skipping intermediate events and checkpoints.
+      if (paused || state.done) accumulator = 0;
+      else requestLiveTick();
+    }, () => {
+      if (owner !== live) return;
+      stopLive();
+      runLocally = true;
+      // Retry from the last accepted frame. No commands have been removed.
+      accumulator += dt;
+    });
+  }
+
   function advanceOneSimTick(resign = false) {
     if (!state || state.phase === 'ended' || state.done) return;
 
@@ -2147,23 +2223,19 @@ export function initPlayableGame(rootEl) {
       state = stepGameState(state, cmds);
     } else {
       // Solo battle
-      const curTick = state.tick || 0;
       const aiFaction = playerFaction === 'orelia' ? 'severia' : 'orelia';
       const aiCmds = !resign && state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
-      for (const c of pendingLocalCmds) {
-        if (state.phase === 'battle' && ['ORDER_UNITS','BOARD','DISEMBARK'].includes(c.cmd)) for (const id of c.unitIds) committed.add(id);
-      }
-      cmds = resign ? [{cmd:'RESIGN',faction:playerFaction}] : [...pendingLocalCmds,...aiCmds];
-      plan.drain();
-      if (renderer) renderer.plannedOrders = null;
-
-      if (replayRecorder && cmds.length && typeof replayRecorder.record === 'function') {
-        replayRecorder.record(curTick + 1, cmds);
-      }
+      const local = resign ? [{cmd:'RESIGN',faction:playerFaction}] : plan.drain();
+      cmds = recordSoloTick(state.tick + 1, local, aiCmds, !wasDeploying);
       state = stepGameState(state, cmds);
       coachFirstEngagement();
     }
 
+    finishTick(wasDeploying, cmds);
+  }
+
+  function finishTick(wasDeploying, cmds) {
+    if (state.done) stopLive();
     // Consume events in renderer, audio, minimap flashes, and radio feed
     const events = state.events || [];
     if (events.length > 0) {
@@ -2502,7 +2574,7 @@ export function initPlayableGame(rootEl) {
   let nextHud = 0;
   let nextInspector = 0;
   const hudPanels = hud.querySelectorAll('#convoy-panel, .hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar, #deploy-detail');
-  const hudRects = createPanelRectCache([hud, ...hudPanels]);
+  const hudRects = createPanelRectCache([hud, minimapCanvas, ...hudPanels]);
   function reserveHudSpace() {
     if (!renderer || hud.hidden) return;
     const origin = hudRects.getRect(hud);
@@ -2551,6 +2623,10 @@ export function initPlayableGame(rootEl) {
       const simStartMs = useSimBudget ? performance.now() : 0;
       const simBudgetMs = 6.5;
       while (accumulator >= stepDt && stepsThisFrame < maxSteps) {
+        if (mode === 'ai' && state.phase === 'battle' && !runLocally) {
+          requestLiveTick();
+          if (!runLocally) break;
+        }
         if (useSimBudget && stepsThisFrame > 0 && performance.now() - simStartMs >= simBudgetMs) {
           break;
         }
@@ -3450,6 +3526,7 @@ export function initPlayableGame(rootEl) {
       pushRadio(state.tick > 90 * SIM_TICK_RATE ? 'Opening plans are available for the first 90 seconds.' : 'No unassigned units in reserve.');
       return;
     }
+    cancelUnconfirmedTick();
     paused = true;
     setTargetingMode(null);
     setMapOpen(true);
@@ -3527,6 +3604,7 @@ export function initPlayableGame(rootEl) {
     mapOrderHelp();
     minimapCanvas.width = open ? 960 : 260;
     minimapCanvas.height = open ? 640 : 174;
+    hudRects.invalidate();
     renderer?.cancelGesture();
     resetFieldPreviews();
     renderMinimap();
@@ -3851,23 +3929,24 @@ export function initPlayableGame(rootEl) {
       ctx.stroke();
     }
 
+    const displayWidth = mapOpen ? hudRects.getRect(minimapCanvas)?.width || w : w;
     if (mapOpen) mapContacts = drawOperations(ctx,state,{
       side:playerFaction, selected:selectedUnitIds, pending:pendingLocalCmds, proposal,
       supportOrders:supportOrders(),onSupportAim:aim=>{mapSupportAim=aim;},
-      suggestion:renderer?.screenSuggestion, pointer:strafeDrag?.fromMap ? strafeDrag.anchor : mapPointer, airAxis, targeting:targetingMode, width:w, displayWidth:minimapCanvas.clientWidth, tickRate:SIM_TICK_RATE
+      suggestion:renderer?.screenSuggestion, pointer:strafeDrag?.fromMap ? strafeDrag.anchor : mapPointer, airAxis, targeting:targetingMode, width:w, displayWidth, tickRate:SIM_TICK_RATE
     },worldToMini);
     else if (strafeDrag?.fromMap) {
       const {x,z}=strafeDrag.anchor;
       const plan=airPlan(playerFaction,x,z,true,airAxis);
       markRun(ctx,plan,(wx,wz)=>{const [x,y]=worldToMini(wx,wz);return {x,y};});
     }
-    drawPassengerBadges(ctx);
+    drawPassengerBadges(ctx, displayWidth);
   }
 
-  function drawPassengerBadges(ctx) {
+  function drawPassengerBadges(ctx, displayWidth) {
     const taken = mapOpen ? [...mapContacts] : [];
     ctx.save();
-    const scale = mapOpen ? clamp(960 / (minimapCanvas.clientWidth || 960), 1, 1.65) : 1;
+    const scale = mapOpen ? clamp(960 / displayWidth, 1, 1.65) : 1;
     const size = mapOpen ? Math.round(12 * scale) : 9;
     ctx.font = `bold ${size}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
@@ -4198,6 +4277,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function returnToBoard() {
+    stopLive();
     guard.release();
     operation = null;
     addressHQ(false);
@@ -4769,6 +4849,7 @@ export function initPlayableGame(rootEl) {
   btnPause.addEventListener('click', () => {
     if (viewer) return toggleReplay();
     if (mode === 'mp' || state.phase !== 'battle') return;
+    cancelUnconfirmedTick();
     paused = !paused;
     updateTopHud();
   }, uiSignal);
@@ -4892,8 +4973,7 @@ export function initPlayableGame(rootEl) {
       }
       if (mode !== 'mp' && state.phase === 'battle') {
         e.preventDefault();
-        paused = !paused;
-        updateTopHud();
+        btnPause.click();
       }
       return;
     }
@@ -4964,6 +5044,7 @@ export function initPlayableGame(rootEl) {
 
   function onVisibilityChange() {
     if (document.hidden) {
+      cancelUnconfirmedTick();
       autoSave();
       audio.updateMovement([], playerFaction, null, false);
       if (mode !== 'mp' && state?.phase === 'battle' && !briefingOpen && !paused) {
@@ -5050,6 +5131,7 @@ export function initPlayableGame(rootEl) {
       const next = Boolean(active);
       if (isActive === next) return;
       isActive = next;
+      if (!isActive) cancelUnconfirmedTick();
       if (isActive) {
         if (!renderer) {
           initRenderer();
@@ -5124,6 +5206,7 @@ export function initPlayableGame(rootEl) {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      stopLive();
       guard.release();
       clearTimeout(deployNoticeTimer);
       closeHQ?.();

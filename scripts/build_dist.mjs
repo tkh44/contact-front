@@ -143,11 +143,11 @@ async function main() {
     modelVersions[file] = createHash('sha256').update(data).digest('hex').slice(0,16);
   }
 
-  // Keep the worker (including its tiny Blood module) off the cold path.
+  // Keep both simulation workers and their Blood modules off the cold path.
   // Fingerprint it separately so cached clients always get matching rules.
-  const replay = buildSync({
+  const workers = buildSync({
     absWorkingDir: ROOT_DIR,
-    entryPoints: ['src/game/replayWorker.js'],
+    entryPoints: ['src/game/replayWorker.js', 'src/game/liveWorker.js'],
     define: { __SIGHT_WASM__: JSON.stringify(fs.readFileSync(path.join(ROOT_DIR, 'blood/sight.wasm'), 'base64')) },
     entryNames: 'runtime/[name]-[hash]',
     outdir: DIST_DIR,
@@ -156,9 +156,14 @@ async function main() {
     minify: true,
     metafile: true
   });
-  const workerPath = Object.keys(replay.metafile.outputs).find(file => file.endsWith('.js'));
-  const workerUrl = '/' + fingerprint(workerPath, 'replayWorker');
-  console.log('[build_dist] Replay worker ' + workerUrl);
+  function workerUrl(name) {
+    const entry = Object.entries(workers.metafile.outputs).find(([, meta]) =>
+      meta.entryPoint === 'src/game/' + name + '.js');
+    if (!entry) throw Error('Missing simulation worker ' + name);
+    const url = '/' + fingerprint(entry[0], name);
+    console.log('[build_dist] ' + name + ' ' + url);
+    return url;
+  }
 
   // A single module avoids chained requests for Three, its addons and the
   // dynamically imported game controller. Only fingerprinted files are immutable.
@@ -168,7 +173,8 @@ async function main() {
     define: {
       __SOLO_BUILD__: String(solo),
       __MODEL_VERSIONS__: JSON.stringify(modelVersions),
-      __REPLAY_WORKER_URL__: JSON.stringify(workerUrl),
+      __REPLAY_WORKER_URL__: JSON.stringify(workerUrl('replayWorker')),
+      __LIVE_WORKER_URL__: JSON.stringify(workerUrl('liveWorker')),
       __SIGHT_WASM__: 'null'
     },
     entryNames: 'runtime/[name]-[hash]',

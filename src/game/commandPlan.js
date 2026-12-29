@@ -31,9 +31,17 @@ export class CommandPlan {
     this.commands.length = this.starts.pop();
   }
 
-  drain() {
-    this.starts.length = 0;
-    return this.commands.splice(0);
+  // The live worker acknowledges only the prefix it received. Later clicks
+  // stay queued with their original undo boundaries for the following tick.
+  drain(count = this.commands.length) {
+    if (count === this.commands.length) this.starts.length = 0;
+    else if (count) {
+      let first = 0;
+      while (first < this.starts.length && this.starts[first] < count) first++;
+      this.starts.splice(0, first);
+      for (let i = 0; i < this.starts.length; i++) this.starts[i] -= count;
+    }
+    return this.commands.splice(0, count);
   }
 
   project(unit) {

@@ -44,3 +44,20 @@ test('territory and ticket drain reflect the chosen side even when the ticket le
   state.factions.orelia.score = 20;
   assert.equal(situation(state, 'orelia').flow, 'No ticket drain');
 });
+
+test('a live tick acknowledges only dispatched orders and preserves undo boundaries', () => {
+  const plan = new CommandPlan();
+  plan.add({cmd:'BOARD'});
+  plan.add({cmd:'ORDER_UNITS'},true);
+  const sent = plan.commands.slice();
+  plan.add({cmd:'DISEMBARK'});
+  plan.add({cmd:'ORDER_UNITS'},true);
+  plan.add({cmd:'RALLY'});
+  assert.deepEqual(plan.drain(sent.length),sent);
+  assert.deepEqual(plan.starts,[0,2]);
+  plan.drain(0);
+  plan.undo();
+  assert.deepEqual(plan.group(0),[{cmd:'DISEMBARK'},{cmd:'ORDER_UNITS'}]);
+  plan.undo();
+  assert.deepEqual(plan.commands,[]);
+});

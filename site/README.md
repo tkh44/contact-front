@@ -56,9 +56,9 @@ For battlefield photography, add live captures under `docs/images/field/` and de
 
 ### Rolling game releases
 
-Use `npm run deploy:solo` in the release checkout. After the first verified release, the command keeps a local snapshot in `site/target/last-solo`. When the game bundle changes, Thermite first publishes the previous site with the two incoming runtime files. The script checks the public bytes before changing the page and keeps the preceding game and replay bundles through the switch. This checks the releasing machine's network path. Other regions may converge later.
+Use `npm run deploy:solo` in the release checkout. After the first verified release, the command keeps a local snapshot in `site/target/last-solo`. When the game bundle changes, Thermite first publishes the previous site with the incoming game, live simulation and replay bundles. The script checks the public bytes before changing the page and keeps the preceding bundles through the switch. This checks the releasing machine's network path. Other regions may converge later.
 
-Use one publisher at a time. An initial deployment without a snapshot uses one apply. To establish or repair the snapshot on an existing release, restore the matching local build and run `node scripts/releaseSolo.mjs --remember`. This command checks the live play page and both runtime files before recording the local copy. It never uploads files.
+Use one publisher at a time. An initial deployment without a snapshot uses one apply. To establish or repair the snapshot on an existing release, restore the matching local build and run `node scripts/releaseSolo.mjs --remember`. This command checks the live play page and all referenced runtime files before recording the local copy. It never uploads files.
 
 ## Signal Corps navigation
 

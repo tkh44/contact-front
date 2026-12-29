@@ -8,9 +8,11 @@ Both hosted builds copy [guide/](../guide/) verbatim. Its cold load has a 1 MiB 
 
 ## Where the work runs
 
-- Three.js, live battles and multiplayer lockstep use the original main-thread simulation. The renderer trims offscreen ends of the terrain index buffer per camera and updates bounds when unit markers move. It restores the full range after each draw.
+- Three.js, Tactical Deployment, replay playback and multiplayer lockstep run on the main thread. Solo battles use a dedicated browser worker, including campaign missions and replay takeovers. The renderer trims offscreen ends of the terrain index buffer per camera and updates bounds when unit markers move. It restores the full range after each draw.
+- [The controller](../src/game/gameController.js) controls the 30 Hz clock and allows a single numbered tick in flight. The [battle worker](../src/game/liveWorker.js) runs the opposing commander and simulation. The [client](../src/game/liveSimulation.js) applies changed fields to stable entities, then the controller records the orders for that tick, plays events and checks victory. An order issued during a step remains queued for the next step. Pausing during a step cancels the unpublished result and leaves the original orders editable.
+- A blocked worker, invalid response, 1.5-second startup timeout or one-second tick timeout switches that battle to local stepping from the last accepted state. The game keeps the order queue. No server session or shared-memory permissions are required.
 - Imported recording verification and long timeline jumps use a dedicated browser worker. Requests include the map and use the same command interpreter as live play. A newer seek supersedes old callbacks. Cancelling a session releases the worker. A blocked worker, invalid reply or 15 seconds without progress triggers the local reconstruction path. See [replay takeover](replay-takeover.md).
-- Hosted worker bundles include [sight.wasm](../blood/sight.wasm). The module receives the current height and forest grids once per worker. It returns the signed fraction of the first blocking sample. Positive means a ridge, negative means trees, and zero means clear. Custom woodland, legacy elevation data and out-of-map rays retain JS behavior. A browser that blocks Wasm compilation can still run the worker in JS.
+- Hosted worker bundles include [sight.wasm](../blood/sight.wasm). The module receives the current height and forest grids once per worker. The Blood kernel calculates two sample positions per SIMD instruction using double precision, then checks raster cells in order so odd tails and early hits preserve line of sight. It returns the signed fraction of the first blocking sample. Positive means a ridge, negative means trees, and zero means clear. Custom woodland, legacy elevation data and out-of-map rays retain JS behavior. A browser that blocks Wasm compilation can still run the worker in JS.
 - Local unbundled development uses a JS worker. The offline build runs cooperative JS on the main thread, without fetching worker code or Wasm. Preserve these paths when testing changes.
 
 ### Rebuild the terrain module
@@ -24,6 +26,12 @@ npm run check:solo
 ```
 
 The compiler script runs tests, check and lint before rebuilding for wasm32-unknown-unknown. Commit the source and binary together. The JS parity tests compare obstruction type and precise impact fraction on all maps. If you change the grid, geometry rules or replay version, revisit the dispatch guard in [terrainSight.js](../src/game/terrainSight.js) and keep past recordings reproducible.
+
+### Measure and test live execution
+
+Run `node scripts/qa/live-simulation.cjs http://127.0.0.1:4173/play/` with Playwright and Chrome against the staged site. The disposable Siversk and Laurel Gate sessions count actual worker messages, interrupt one order with pause, inject a messaging failure on the next order, save and resume, then verify the restored game starts a fresh worker. Also run `node scripts/qa/persistentWar.cjs http://127.0.0.1:4173` for five campaign chapters in parallel.
+
+For a sight-only comparison, save the previous compiled module outside the checkout and run `node scripts/bench_blood.cjs --rays /path/to/previous.wasm`. Compare the timing of the same terrain queries separately from whole-battle times. A faster sight test alone does not predict frame rate.
 
 ### Verify the packaged game
 
