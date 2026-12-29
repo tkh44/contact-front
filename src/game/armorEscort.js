@@ -1,3 +1,5 @@
+import { hasContact } from './armor.js';
+
 // No hidden contact data is needed to pair friendly units or pace the column.
 const range = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 export const escortCrew = u => u?.alive && u.variant==='engineer' && !u.carrierId &&
@@ -62,15 +64,28 @@ export function columnSpeed(state,vehicle,speed,order) {
   return Math.min(speed,gap>16 ? 2 : gap>10 ? 3 : 3.8);
 }
 
-// Only react to an actual missile warning. The throw uses the incoming
+// A missile screen takes priority. The throw uses the incoming
 // bearing, never the hidden launch unit. Do not double up a manual screen.
-export function screenPoint(state,crew,vehicle,delay) {
+export function screenPoint(state,crew,vehicle,delay,clearShot) {
   if (crew.holdFire || crew.smokeCharges<=0 || crew.smokeCooldown>0 ||
       crew.suppression>25 || range(crew,vehicle)>16 ||
       state.tick-vehicle.lastSmokeTick<delay*3) return null;
   const missile=state.projectiles.find(p=>p.kind==='atgm' && p.targetUnitId===vehicle.id &&
     p.faction!==crew.faction && p.warned && !p.guidanceLost && state.tick-p.warnedAt>=delay);
-  if (!missile) return null;
+  if (!missile) {
+    // Screen a recently disabled vehicle during track service. Keep the
+    // last charge for a missile and never infer a hidden attacker's bearing.
+    if (!(state.supportVersion>=2) || !vehicle.immobilized || crew.smokeCharges<2 ||
+        !vehicle.lastHullHit || state.tick-vehicle.lastHullHit.tick<delay ||
+        state.tick-vehicle.lastHullHit.tick>delay*5 || !(vehicle.returnUntilTick>state.tick)) return null;
+    const enemy=state.units.find(u=>u.id===vehicle.recentAttackerId);
+    if (!hasContact(crew.faction,enemy) || !clearShot?.(state,enemy,vehicle)) return null;
+    const d=range(enemy,vehicle);
+    if (d<38) return null;
+    const point={x:vehicle.x+18*(enemy.x-vehicle.x)/d,z:vehicle.z+18*(enemy.z-vehicle.z)/d};
+    if (range(crew,point)>30 || state.smokes.some(s=>s.ttl>0 && range(s,point)<(s.maxRadius||s.radius)+4)) return null;
+    return point;
+  }
   const t=Math.min(.55,12/(range(missile,vehicle)||1));
   const point={x:vehicle.x+(missile.x-vehicle.x)*t,z:vehicle.z+(missile.z-vehicle.z)*t};
   if (range(crew,point)>30 || state.smokes.some(s=>s.ttl>0 && range(s,point)<s.radius+4)) return null;

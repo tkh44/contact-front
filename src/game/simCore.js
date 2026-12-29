@@ -6,6 +6,7 @@ import { RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js'
 import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
+import { planSquadCover } from './squadSupport.js';
 import { planAssaultSupport } from './assaultSupport.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
@@ -1363,6 +1364,9 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    // A replay written before coordinated squad fire must keep its old
+    // target choices, including on a resumed local campaign checkpoint.
+    supportVersion: opts.supportVersion ?? (opts.ruleset===RULESET_VERSION || opts.scoutVersion===1 || opts.mortarVersion===1 ? 1 : 2),
     scoutVersion: opts.scoutVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
     ordnanceVersion: opts.ordnanceVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
     mortarVersion: opts.mortarVersion ?? (opts.ruleset===RULESET_VERSION ? 1 : 2),
@@ -4414,7 +4418,7 @@ function updateUnitMovement(state, unit) {
     }
   } else if (
     activeOrder === 'ATTACK_MOVE' && !unit.holdFire && !unit.autoDeploy &&
-    unit.autoTargetId &&
+    unit.autoTargetId && !unit.coveredAdvance &&
     unit.weaponCooldown <= 0.35 &&
     !isOnBridge(unit.x, unit.z) &&
     !isOnFord(unit.x, unit.z)
@@ -5288,6 +5292,8 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
 
 function recordShots(state,shooter,target,count) {
   state.factions[shooter.faction].stats.shotsFired+=count;
+  if (shooter.coveringTargetId || shooter.coveringBurstId)
+    shooter.coveringBurstId=target?.id && target.id===shooter.coveringTargetId ? target.id : null;
   if (!target?.id || target.area || target.faction===shooter.faction) return;
   // Keep tracking the current threat through a crossfire. Contact and
   // line of sight are still required before any return shot is allowed.
@@ -5361,6 +5367,9 @@ function selectTargetForUnit(state, unit, previous=unit.autoTargetId) {
     let score = -d * 0.6;
     if (hasSniper(unit) && d>=45 && (foe.crewWeapon || foe.modelKey==='atgm' || foe.hasReconDrone)) score+=35;
     if (foe.id===unit.recentAttackerId) score+=100;
+    // Support can outweigh a closer routine target but never a deliberate
+    // focus, an assault assignment, or an enemy in the same room.
+    if (foe.id===unit.coveringTargetId) score+=80;
     // Score only visible, shootable threats. A close assault on the
     // escorted vehicle outranks an ordinary rifle exchange.
     if (protectedHull && !foe.isVehicle) {
@@ -6702,7 +6711,7 @@ function updateEscort(state,crew) {
     return;
   }
   if (crew.moraleState!=='Stable' || crew.stunnedTicks || crew.fireOrder) return;
-  const point=screenPoint(state,crew,car,Math.ceil(.35*SIM_TICK_RATE));
+  const point=screenPoint(state,crew,car,Math.ceil(.35*SIM_TICK_RATE),hasClearShot);
   if (point && hasClearShot(state,crew,car) &&
       !state.buildings.some(b=>!b.passable && b.state!=='rubbled' &&
         segmentIntersectsBox2D(crew.x,crew.z,point.x,point.z,b))) {
@@ -6714,7 +6723,12 @@ function updateEscort(state,crew) {
   if (crew.waypoints.length && !following) return;
   // A little slack prevents constant shuffling at a halt. Close right up
   // to a damaged hull when smoke obscures the normal service position.
-  const handsOn=needsRepair(crew,car) && !hasClearShot(state,crew,car);
+  // An escort returning fire from outside six metres can service only
+  // one part of the hull at a time. Step in for sustained repairs, but
+  // finish short jobs and track-only work immediately at normal reach.
+  const handsOn=needsRepair(crew,car) && (!hasClearShot(state,crew,car) ||
+    (state.supportVersion>=2 && !car.immobilized && crew.autoTargetId && !crew.holdFire &&
+     Math.min(crew.repairParts,fieldLimit(car)-car.hp)>HULL_PER_SERVICE*2));
   if (gap <= (handsOn ? 5.7 : following ? 8 : 11)) {
     if (following) { crew.waypoints.length=0; crew.order='IDLE'; }
     return;
@@ -6839,6 +6853,7 @@ export function stepGameState(state, commands = []) {
   refreshOfficerAuras(state);
   stepOffmapStrikesAndSmokes(state);
   planAssaultSupport(state, canEngage);
+  if (state.supportVersion>=2) planSquadCover(state,canEngage,getUnitDefinition);
 
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
@@ -6999,6 +7014,7 @@ export function computeStateHash(state) {
       }
     }
     if (u.assaultSupport?.hold) mixInt(7431);
+    if (u.coveringBurstId) mixInt(7800+Number(u.coveringBurstId.split('_').pop()));
     if (u.deployProne) mixInt(7331);
     if (u.carrierId) mixInt(Number(u.carrierId.split('_').pop()));
     if (u.autoDeploy) mixInt(2);
