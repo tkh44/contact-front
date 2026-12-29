@@ -577,14 +577,21 @@ export function clampToMap(x, z, margin = 8) {
   };
 }
 
-export function isInSetupZone(faction, x, z) {
-  const zone = SETUP_ZONES[faction];
+// The final chapter returns to the Gate from its eastern rear area.
+// Start outside the capture ring, with both shoulders reachable.
+const gateRear = Object.freeze({minX:62, maxX:186, minZ:-112, maxZ:112});
+export function setupZoneFor(faction, chapter) {
+  return isLaurelGate && chapter === 4 && faction === 'orelia' ? gateRear : SETUP_ZONES[faction];
+}
+
+export function isInSetupZone(faction, x, z, chapter) {
+  const zone = setupZoneFor(faction, chapter);
   if (!zone) return false;
   return x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ;
 }
 
-export function clampToSetupZone(faction, x, z) {
-  const zone = SETUP_ZONES[faction];
+export function clampToSetupZone(faction, x, z, chapter) {
+  const zone = setupZoneFor(faction, chapter);
   if (!zone) return clampToMap(x, z);
   return {
     x: Math.max(zone.minX, Math.min(zone.maxX, x)),
