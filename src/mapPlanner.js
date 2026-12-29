@@ -1,207 +1,142 @@
-import { isAxle, isOrchard, mapName } from './game/scenario.js';
-import { axleSites, orchardSites } from './game/mission.js';
-import { INITIAL_VLS, getElevationAt } from './game/mapData.js';
+import { mapId, mapName, isAxle } from './game/scenario.js';
+import { axleSites, orchardSites, laurelGateSites } from './game/mission.js';
+import { eastRoute, westRoute } from './game/axleData.js';
+import { INITIAL_VLS, MAP_BOUNDS, SETUP_ZONES, getElevationAt } from './game/mapData.js';
 import { MAPS } from './data.js';
 
-export function initMapPlanner(rootEl) {
-  const theater = isOrchard || isAxle ? {
-    name: mapName, code: isAxle ? 'ESCORT' : 'INTRO', size: '960 × 640 m',
-    vls: (isAxle ? axleSites : orchardSites).map(([name,x,y,notes], i) => {
-      const flag = INITIAL_VLS[i];
-      return { id:flag.id, name, x:x/16, y:y/9, value:isAxle ? (i ? 'Exit' : 'Turn') : flag.points, notes,
-        cover:isAxle ? ['Church and parish houses','Depot quarters','Grain elevator'][i] : ['Mill House and post office','Orchard Cottage','Dispatch Office'][i],
-        elevation:Math.round(getElevationAt(flag.x,flag.z)) + ' m' };
-    })
-  } : MAPS[0];
-  let selectedVl = theater.vls[0];
-  const layers = {
-    vls: true,
-    deploy: true,
-    sightlines: false,
-    flanks: isAxle,
-    contours: false
-  };
+const fields = {
+  orchard: 'Orchard Vale',
+  axle: 'Saint Anne',
+  siversk: 'Siversk',
+  laurelgate: 'Laurel Gate'
+};
 
-  function render() {
-    rootEl.innerHTML = `
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">Field manual &nbsp; / &nbsp; 05</p>
-          <h2>Tactical map</h2>
-        </div>
-        <p class="muted">Select an objective to inspect its cover and approaches.</p>
+// The four relief plates cover the whole simulation grid, north up. Use live
+// objective coordinates, never the perspective anchors in the briefing art.
+const { minX, minZ, width, depth } = MAP_BOUNDS;
+const sites = { orchard: orchardSites, axle: axleSites, laurelgate: laurelGateSites }[mapId];
+const convoyRoles = ['Fork', 'Unload', 'Unload', 'West road', 'East road'];
+const value = (flag, i) => isAxle ? convoyRoles[i] : flag.points + ' pts';
+const deployment = Object.entries(SETUP_ZONES).map(([side, zone]) => {
+  const color = side === 'orelia' ? '#ffce52' : '#fc7364';
+  return `<rect x="${zone.minX}" y="${zone.minZ}" width="${zone.maxX-zone.minX}" height="${zone.maxZ-zone.minZ}"
+    fill="${color}" fill-opacity=".25" stroke="${color}" stroke-width="3" stroke-dasharray="10 5"/>`;
+}).join('');
+
+const routes = {
+  axle: [westRoute, eastRoute].map(path => path.map(p => p.x + ',' + p.z).join(' ')),
+  orchard: ['-118,273 -118,82 0,0 118,-82 118,-273', '0,273 0,-273'],
+  siversk: ['-280,250 -312,120 -312,-65 -85,-145','0,250 0,-78','310,-165 310,0 140,115'],
+  laurelgate: ['-375,58 -185,58 12,6 118,104 368,-14', '-375,58 -250,-160 35,-192 368,-14']
+};
+
+function plateLayers() {
+  return `
+    <g data-overlay="deploy" hidden>${deployment}</g>
+    <g data-overlay="routes" fill="none" stroke="#fff2b7" stroke-width="5" stroke-dasharray="11 6" hidden>
+      ${routes[mapId].map(path => `<polyline points="${path}"/>`).join('')}
+    </g>
+    ${mapId === 'siversk' ? `
+      <g data-overlay="sightlines" hidden stroke-width="2">
+        <polygon points="-85,-145 -40,18 36,18" fill="#ac302a55" stroke="#af4633"/>
+        <polygon points="140,115 -40,-12 36,-12" fill="#ffe98455" stroke="#ffd758"/>
+      </g>` : ''}
+  `;
+}
+
+export function initMapPlanner(rootEl, hostedSite) {
+  // A new document loads the requested terrain. Keep query strings relative
+  // for the standalone game, whose tabs live on the same HTML document.
+  const url = (tab, id, extra = '') => hostedSite
+    ? `/${tab}/?map=${id}${extra}`
+    : `?map=${id}${extra}#${tab}`;
+  const overlays = [
+    ['vls', 'Objectives'], ['deploy', 'Deployment'],
+    ['routes', isAxle ? 'Convoy routes' : 'Suggested approaches'], ['heights', 'Elevation']
+  ];
+  if (mapId === 'siversk') overlays.push(['sightlines', 'Bridge sightlines']);
+  rootEl.innerHTML = `
+    <div class="section-header">
+      <div>
+        <p class="eyebrow">Field manual</p>
+        <h2>Tactical map</h2>
       </div>
-
-      <div class="map-workspace">
-        <div class="map-stage-panel">
-          <div class="map-toolbar">
-            <div class="map-toolbar-title">
-              <span class="badge badge-accent">${theater.code}</span>
-              <strong>${theater.name}</strong>
-              <span class="muted">${theater.size}</span>
-            </div>
-            <div class="layer-toggles" role="group" aria-label="Tactical map overlays">
-              ${(isOrchard || isAxle ? [['vls','Objectives'],['deploy','Deployment'],['flanks','Routes']] : [
-                ['vls', 'Objectives'],
-                ['deploy', 'Deployment'],
-                ['sightlines', 'Sightlines'],
-                ['flanks', 'Routes'],
-                ['contours', 'Elevation']
-              ])
-                .map(
-                  ([key, label]) => `
-                <button type="button" class="chip ${layers[key] ? 'is-active' : ''}" data-layer="${key}" aria-pressed="${layers[key]}">
-                  ${label}
-                </button>`
-                )
-                .join('')}
-            </div>
-          </div>
-
-          <div class="map-canvas-wrap">
-            <img
-              src="./assets/previews/${isAxle ? 'broken-axle.webp' : isOrchard ? 'orchard-vale.jpg' : 'map01-tactical-overview.jpg'}"
-              alt="Top-down tactical overview map of ${theater.name}"
-              class="map-bg-img"
-            />
-            <svg class="map-svg-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              ${
-                layers.deploy && (isOrchard || isAxle) ? `
-                <path d="M0 0H100V12H0Z" fill="#cf4b4655"/>
-                <path d="M0 88H100V100H0Z" fill="#edbb5055"/>
-                <g fill="white" font-size="2.1" font-family="monospace">
-                  <text x="4" y="7">SEVERIA / NORTH</text><text x="4" y="95">ORELIA / SOUTH</text>
-                </g>` : layers.deploy ? `
-                <!-- North Deployment: Severian Guards (Crimson) -->
-                <rect x="2" y="2" width="96" height="15" rx="1" fill="oklch(0.56 0.19 25 / 0.22)" stroke="oklch(0.68 0.2 25 / 0.85)" stroke-width="0.35" stroke-dasharray="1.6 1" />
-                <text x="5" y="10.5" fill="oklch(0.92 0.08 25)" font-size="2.3" font-weight="700" font-family="monospace">SEVERIA  /  NORTH</text>
-
-                <!-- South Deployment: Orelian Forces (Amber) -->
-                <rect x="2" y="83" width="96" height="15" rx="1" fill="oklch(0.78 0.15 84 / 0.20)" stroke="oklch(0.84 0.16 84 / 0.85)" stroke-width="0.35" stroke-dasharray="1.6 1" />
-                <text x="5" y="92.5" fill="oklch(0.95 0.08 84)" font-size="2.3" font-weight="700" font-family="monospace">ORELIA  /  SOUTH</text>
-              `
-                  : ''
-              }
-
-              ${
-                layers.contours
-                  ? `
-                <!-- Northeast wooded hill ridge contours -->
-                <ellipse cx="86" cy="20" rx="18" ry="16" fill="none" stroke="oklch(0.86 0.08 110 / 0.45)" stroke-width="0.28" stroke-dasharray="0.9 0.7" />
-                <ellipse cx="89" cy="17" rx="11" ry="10" fill="none" stroke="oklch(0.86 0.08 110 / 0.65)" stroke-width="0.3" />
-                <text x="81" y="13" fill="oklch(0.92 0.08 110)" font-size="2" font-family="monospace">+18m RIDGE</text>
-                <text x="61" y="75" fill="oklch(0.92 0.08 110)" font-size="1.9" font-family="monospace">+16m SILO</text>
-              `
-                  : ''
-              }
-
-              ${
-                layers.sightlines
-                  ? `
-                <!-- Primary ATGM & MG Killzones across bridge -->
-                <polygon points="34,21 55,52 45,52" fill="oklch(0.65 0.21 28 / 0.22)" stroke="oklch(0.72 0.2 28 / 0.7)" stroke-width="0.24" />
-                <polygon points="67,70 46,51 54,51" fill="oklch(0.82 0.16 84 / 0.22)" stroke="oklch(0.84 0.16 84 / 0.75)" stroke-width="0.24" />
-                <line x1="84" y1="27" x2="67" y2="70" stroke="oklch(0.74 0.18 28 / 0.75)" stroke-width="0.3" stroke-dasharray="1.2 0.8" />
-              `
-                  : ''
-              }
-
-              ${
-                layers.flanks && isAxle ? `
-                <path stroke="#aaffde" stroke-width=".6" fill="none" stroke-dasharray="1.4 .85" d="M50 91V50L25 28 21 13 M50 50L65 39 73 29 82 21 84 14"/>` : layers.flanks && isOrchard ? `
-                <g fill="none" stroke-dasharray="1.5 1" stroke-width=".5">
-                  <path stroke="#ffc459" d="M35.44 93V67L50 50V93L71.63 82.33L64.56 33"/>
-                  <path stroke="#ff8372" d="M64.56 7V33L50 50V7L28.37 17.67L35.44 67"/>
-                </g>` : layers.flanks ? `
-                <!-- West Rail Trestle Infantry/BMP Flank -->
-                <path d="M 14 84 C 12 68, 12 58, 13 42 C 14 28, 22 24, 34 23" fill="none" stroke="oklch(0.78 0.14 195 / 0.85)" stroke-width="0.55" stroke-dasharray="1.5 1" />
-                <!-- Central Armored Spearhead -->
-                <path d="M 50 84 L 50 36" fill="none" stroke="oklch(0.86 0.15 84 / 0.8)" stroke-width="0.6" stroke-dasharray="2 1" />
-                <!-- East Ridge Armor Overwatch -->
-                <path d="M 85 16 C 84 26, 76 30, 56 34" fill="none" stroke="oklch(0.68 0.19 25 / 0.8)" stroke-width="0.5" stroke-dasharray="1.5 1" />
-              `
-                  : ''
-              }
-            </svg>
-
-            ${
-              layers.vls
-                ? `
-              <div class="vl-pins-layer">
-                ${theater.vls
-                  .map(
-                    (vl, idx) => `
-                  <button
-                    type="button"
-                    class="vl-pin ${selectedVl.id === vl.id ? 'is-selected' : ''}"
-                    style="inset-inline-start: ${vl.x}%; inset-block-start: ${vl.y}%;"
-                    data-vl="${vl.id}" aria-pressed="${selectedVl.id === vl.id}"
-                    aria-label="Inspect Victory Location ${vl.name}"
-                  >
-                    <span class="vl-pin-num">${String.fromCharCode(65 + idx)}</span>
-                    <span class="vl-pin-label">${vl.name}</span>
-                  </button>`
-                  )
-                  .join('')}
-              </div>`
-                : ''
-            }
+      <nav class="map-fields" aria-label="Battlefields">
+        ${Object.entries(fields).map(([id, place]) =>
+          `<a href="${url('maps', id)}" ${id === mapId ? 'aria-current="page"' : ''}>${place}</a>`
+        ).join('')}
+      </nav>
+    </div>
+    <div class="map-workspace">
+      <div class="map-stage-panel">
+        <div class="map-canvas-wrap">
+          <img src="./assets/previews/${mapId}-map.webp" width="1440" height="960"
+            alt="Topographic map of ${mapName} showing roads, woodland, buildings and water">
+          <svg viewBox="${minX} ${minZ} ${width} ${depth}" aria-hidden="true">${plateLayers()}</svg>
+          <div data-overlay="vls">
+            ${INITIAL_VLS.map(({ id, name, x, z }, i) => `
+              <button type="button" class="vl-pin" data-vl="${id}" aria-label="Inspect ${name}"
+                style="inset-inline-start:${100*(x-minX)/width}%; inset-block-start:${100*(z-minZ)/depth}%">
+                ${i+1}<span class="${x > 280 ? 'west-label' : ''}" hidden>${Math.round(getElevationAt(x,z))} m</span>
+              </button>`).join('')}
           </div>
         </div>
-
-        <aside class="map-inspector">
-          <div class="panel-card">
-            <p class="eyebrow">Selected objective</p>
-            <h3>${selectedVl.name}</h3>
-            <dl class="stat-list">
-              <div><dt>Value</dt><dd>${selectedVl.value}</dd></div>
-              <div><dt>Elevation</dt><dd>${selectedVl.elevation}</dd></div>
-              <div><dt>Cover</dt><dd>${selectedVl.cover}</dd></div>
-            </dl>
-            <p class="inspector-note">${selectedVl.notes}</p>
-          </div>
-
-          <div class="panel-card">
-            <p class="eyebrow">Objectives</p>
-            <div class="vl-list">
-              ${theater.vls
-                .map(
-                  (vl, idx) => `
-                <button type="button" class="vl-row ${selectedVl.id === vl.id ? 'is-selected' : ''}" data-vl="${vl.id}" aria-pressed="${selectedVl.id === vl.id}">
-                  <span class="vl-row-badge">${String.fromCharCode(65 + idx)}</span>
-                  <span class="vl-row-name">${vl.name}</span>
-                  <span class="vl-row-pts">${vl.value}</span>
-                </button>`
-                )
-                .join('')}
+        <div class="map-caption">
+          <span>North up &nbsp; / &nbsp; 80 m grid</span>
+          <details>
+            <summary>Map layers</summary>
+            <div class="layer-toggles">
+              ${overlays.map(([key, title]) => `<button type="button" class="chip" data-layer="${key}" aria-pressed="${key === 'vls'}">${title}</button>`).join('')}
             </div>
-          </div>
-        </aside>
+            <p class="muted">Gold marks Orelia’s deployment and red marks Severia’s. Routes show the general direction of travel.</p>
+          </details>
+        </div>
       </div>
+      <aside class="map-inspector" aria-label="Objectives">
+        <div class="map-intel" aria-live="polite"></div>
+        <div class="vl-list">
+          ${INITIAL_VLS.map((flag, i) => `
+            <button type="button" class="vl-row" data-vl="${flag.id}">
+              <span class="vl-row-badge">${i+1}</span>
+              <span class="vl-row-name">${flag.name}</span>
+              <span class="vl-row-pts">${value(flag,i)}</span>
+            </button>`).join('')}
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="${url('play',mapId)}">Mission briefing</a>
+          <a class="btn" data-explore>Explore in 3D</a>
+        </div>
+      </aside>
+    </div>`;
 
-    `;
-
-    rootEl.querySelectorAll('[data-layer]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const key = btn.dataset.layer;
-        layers[key] = !layers[key];
-        render();
-        rootEl.querySelector(`[data-layer="${key}"]`).focus({ preventScroll: true });
-      });
-    });
-
-    rootEl.querySelectorAll('[data-vl]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const found = theater.vls.find((v) => v.id === btn.dataset.vl);
-        if (found) {
-          const source = btn.classList.contains('vl-row') ? '.vl-row' : '.vl-pin';
-          selectedVl = found;
-          render();
-          rootEl.querySelector(`${source}[data-vl="${found.id}"]`).focus({ preventScroll: true });
-        }
-      });
-    });
+  const controls = rootEl.querySelectorAll('[data-vl]');
+  function select(index) {
+    const flag = INITIAL_VLS[index];
+    const note = sites ? sites[index][3] : MAPS[0].vls[index].notes;
+    controls.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.vl === flag.id)));
+    rootEl.querySelector('.map-intel').innerHTML = `
+      <p class="eyebrow">${mapName} &nbsp; / &nbsp; ${index+1} of ${INITIAL_VLS.length}</p>
+      <h3>${flag.name}</h3>
+      <p class="muted">${note}</p>`;
+    const explore = rootEl.querySelector('[data-explore]');
+    explore.href = url('play',mapId,`&explore=1&x=${flag.x}&z=${flag.z}&height=145`);
+    explore.setAttribute('aria-label', `Explore ${flag.name} in 3D`);
   }
 
-  render();
+  controls.forEach(button => button.addEventListener('click', () => {
+    select(INITIAL_VLS.findIndex(flag => flag.id === button.dataset.vl));
+  }));
+  rootEl.querySelectorAll('[data-layer]').forEach(button => button.addEventListener('click', () => {
+    const key = button.dataset.layer;
+    const show = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', String(show));
+    if (key === 'heights') {
+      rootEl.querySelectorAll('.vl-pin span').forEach(label => label.hidden = !show);
+      const pins = rootEl.querySelector('[data-layer="vls"]');
+      if (show && pins.getAttribute('aria-pressed') !== 'true') pins.click();
+    } else {
+      rootEl.querySelector(`[data-overlay="${key}"]`).toggleAttribute('hidden', !show);
+    }
+  }));
+  select(0);
 }
