@@ -19,11 +19,15 @@ function nextPair(u) {
   return pair;
 }
 
-export function stepAid(state,u,rate) {
-  if (!u.alive || u.carrierId || u.boardTargetId || u.fireOrder || u.speed>.1 || u.waypoints.length ||
+export function aidBlocked(state,u,rate) {
+  return Boolean(!u.alive || u.carrierId || u.boardTargetId || u.fireOrder || u.speed>.1 || u.waypoints.length ||
       u.suppression>=15 || u.moraleState!=='Stable' || u.inContact || u.autoTargetId || u.targetUnitId || u.recentAttackerId || u.firingRevealTicks>0 ||
       u.assaultTicks || u.stunnedTicks || u.repairingId || u.drawingSupplies ||
-      state.tick-u.incomingFire?.tick<rate*4) {
+      state.tick-u.incomingFire?.tick<rate*4);
+}
+
+export function stepAid(state,u,rate) {
+  if (aidBlocked(state,u,rate)) {
     if (u.aid) u.aid=null;
     return;
   }
@@ -33,7 +37,7 @@ export function stepAid(state,u,rate) {
     return;
   }
   const {patient,helper}=pair;
-  if (u.aid?.patient!==patient.index || u.aid.helper!==helper.index)
+  if (u.aid?.helperUnitId || u.aid?.patient!==patient.index || u.aid.helper!==helper.index)
     u.aid={patient:patient.index,helper:helper.index,ticks:0};
   if (!u.garrisonBuildingId && !u.crewWeapon) {
     helper.coverYaw=Math.atan2(patient.worldX-helper.worldX,patient.worldZ-helper.worldZ);
@@ -41,17 +45,27 @@ export function stepAid(state,u,rate) {
     patient.animStance='pinned';
   }
   if (++u.aid.ticks<rate*AID_SECONDS) return;
-  patient.hp=Math.min(AID_LIMIT,patient.hp+AID_GAIN);
+  dressWound(state,u,patient,helper,AID_LIMIT,AID_GAIN);
+}
+
+export function dressWound(state,u,patient,helper,limit,gain) {
+  patient.hp=Math.min(limit,patient.hp+gain);
   patient.injured=patient.hp<=55;
   patient.dressed=true;
   u.hp=u.soldiers.reduce((sum,s)=>sum+(s.alive?s.hp:0),0);
+  const medic=u.aid.medic;
   u.aid=null;
   state.events.push({type:'WOUND_DRESSED',unitId:u.id,faction:u.faction,x:u.x,z:u.z,
-    patient:patient.index,helper:helper.index,injured:patient.injured});
+    patient:patient.index,helper:helper.index,injured:patient.injured,
+    ...(medic ? {medic} : {})});
 }
 
 export function aidHash(u,mix) {
   if (u.aid) { mix(7491); mix(u.aid.patient); mix(u.aid.helper); mix(u.aid.ticks); }
+  if (u.aid?.helperUnitId) {
+    mix(7493); mix(u.aid.totalTicks);
+    for (const c of u.aid.helperUnitId) mix(c.charCodeAt(0));
+  }
   for (const s of u.soldiers) if (s.alive && (s.dressed || s.injured)) {
     mix(7492); mix(s.index); mix(Math.round(s.hp*100)); mix(s.dressed?1:0);
   }
