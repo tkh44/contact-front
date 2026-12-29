@@ -1279,7 +1279,7 @@ function planCommands(state, faction, opts = null) {
     }
   }
   if (state.campaign?.chapter === 4 && faction === 'severia') {
-    return cmds.concat(gateCounterattack(state,myUnits,busyIds));
+    return cmds.concat(gateCounterattack(state,myUnits,busyIds,spottedEnemies));
   }
   if (isLaurelGate) {
     const strategic = faction === 'severia'

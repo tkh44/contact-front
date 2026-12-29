@@ -151,7 +151,7 @@ export function stepCampaign(state) {
 
 // A mobile assault group replaces the static bunker garrison on the return.
 // Wave two advances after the first screen. All orders are ordinary replayable
-// commands. The attack uses known terrain, never hidden player positions.
+// commands. The commander only sees contacts supplied by the faction sight filter.
 export const returnForce = [
   'sga_scout','sga_recon','sga_rifle','sga_breach','sga_support',
   'sga_ifv','sga_command','sga_rifle','sga_breach','sga_tank','sga_atgm','sga_mortar_smoke'
@@ -166,15 +166,38 @@ export function returnSlot(faction, index) {
   return {x,z,facingYaw:(attacker ? 1 : -1)*Math.PI/2};
 }
 
-export function gateCounterattack(state, allies, busy) {
+export function gateCounterattack(state, allies, busy, contacts = []) {
   const orders = [];
   const flank = (state.seed & 1) ? 1 : -1;
   const gate = state.vls.find(v => v.id === 'vl3');
+  // A single sighting should not draw the whole column out of position.
+  // Two teams or a vehicle on one shoulder warrant a change of approach.
+  let pressure = 0;
+  for (const contact of contacts) {
+    if (Math.hypot(contact.x-gate.x,contact.z-gate.z) > 105 || Math.abs(contact.z-gate.z) < 8) continue;
+    const weight = contact.isVehicle || contact.variant === 'support' ? 2 : 1;
+    pressure += Math.sign(contact.z-gate.z)*weight;
+  }
+  const strongSide = Math.abs(pressure) >= 2 ? Math.sign(pressure) : 0;
   for (const u of allies) {
     if (busy.has(u.id) || u.waypoints.length || u.garrisonBuildingId || u.moraleState !== 'Stable') continue;
     const index = Number(u.id.split('_')[1])-1;
-    if (index >= 5 && state.timeSec < 32) continue;
+    const reinforce = strongSide && index >= 5 && ['sga_rifle','sga_breach'].includes(u.typeId);
+    // The foot reserve needs a head start to arrive before the defense
+    // clock runs down. Leave armor and the command group on schedule.
+    if (index >= 5 && state.timeSec < (reinforce ? 22 : 32)) continue;
     if (Math.hypot(u.x-gate.x,u.z-gate.z) <= 28) continue;
+    // Commit the second pair to the less defended gate trench. Give
+    // each its own entry, then let the original orders stand on contact.
+    if (reinforce) {
+      const offset = u.typeId === 'sga_rifle' ? -5 : 5;
+      const berm = strongSide > 0 ? {x:5+offset,z:-20} : {x:4+offset,z:31+Math.round(offset*.21)};
+      const order = {cmd:'ORDER_UNITS', faction:'severia', unitIds:[u.id], orderType:'MOVE'};
+      const wide = u.x < -55;
+      if (wide) orders.push({...order,orderType:'FAST_MOVE',x:-42,z:gate.z-strongSide*38+offset});
+      orders.push({...order,...berm,...(wide ? {queue:true} : {})});
+      continue;
+    }
     const lane = (index%3-1)*flank;
     orders.push({cmd:'ORDER_UNITS', faction:'severia', unitIds:[u.id],
       orderType: u.isVehicle || u.variant === 'support' ? 'ATTACK_MOVE' : 'MOVE',
@@ -182,7 +205,12 @@ export function gateCounterattack(state, allies, busy) {
   }
   if (state.timeSec >= 22 && state.timeSec < 25 && state.factions.severia.offmap.smoke &&
       !state.factions.severia.offmap.smokeCooldown) {
-    orders.push({cmd:'CALL_OFFMAP', faction:'severia', strikeKind:'smoke', x:-42, z:-9*flank});
+    const screen = strongSide ? {x:-14,z:gate.z+strongSide*21} : {x:-42,z:-9*flank};
+    const near = s => Math.hypot(s.x-screen.x,s.z-screen.z)<30;
+    if (!state.smokes.some(s=>s.ttl>3*state.campaign.tickRate && near(s)) &&
+        !state.pendingStrikes.some(s=>s.strikeKind==='smoke' && near(s))) {
+      orders.push({cmd:'CALL_OFFMAP', faction:'severia', strikeKind:'smoke', ...screen});
+    }
   }
   return orders;
 }
