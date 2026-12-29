@@ -61,7 +61,7 @@ Run `npm run playtest -- orchard --show` after installing dependencies to open a
 | Click or drag a box · Shift to add | Select units |
 | Right-click · Shift + right-click | Move or queue another waypoint |
 | Right-click a building or flag | Occupy the building or take cover near the objective |
-| Q · J · U | Advance and engage, rush or sneak |
+| Q · J · U | Advance and engage, rush or sneak. Give two rifle squads the same **Q** ground order to alternate covering fire when they engage the same infantry. |
 | F then click · X then click | Fire from your position or close in for an assault |
 | K then click · H | Find cover nearby or halt |
 | N · Shift + N | Board or dismount, or turn the camera north |

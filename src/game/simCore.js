@@ -1366,6 +1366,7 @@ function combatRules(opts) {
   return {
     // A replay written before coordinated squad fire must keep its old
     // target choices, including on a resumed local campaign checkpoint.
+    pairVersion: opts.pairVersion ?? (opts.ruleset===RULESET_VERSION || opts.supportVersion===1 ? 1 : 2),
     supportVersion: opts.supportVersion ?? (opts.ruleset===RULESET_VERSION || opts.scoutVersion===1 || opts.mortarVersion===1 ? 1 : 2),
     scoutVersion: opts.scoutVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
     ordnanceVersion: opts.ordnanceVersion ?? (opts.ruleset===RULESET_VERSION || opts.mortarVersion===1 ? 1 : 2),
@@ -3175,6 +3176,10 @@ function processCommands(state, commands, onlyUnitId = null) {
         selected=[car];
       }
       const sites = seeking && seekCoverPoints(state, selected, baseX, baseZ);
+      // Tag only legs of a shared ground advance. Another order, arriving or
+      // falling back automatically breaks the pair, even with queued orders.
+      const advance = state.pairVersion>=2 && orderType==='ATTACK_MOVE' && !focus && !clickedBuilding
+        ? selected.filter(u=>getUnitDefinition(u.typeId).fireteams) : [];
       // Formation spread across multiple ordered units
       const avgX = selected.reduce((acc, u) => acc + u.x, 0) / selected.length;
       const avgZ = selected.reduce((acc, u) => acc + u.z, 0) / selected.length;
@@ -3391,6 +3396,13 @@ function processCommands(state, commands, onlyUnitId = null) {
         endEscort(u);
         if (state.repairVersion>=2 && u.variant==='engineer')
           u.repairInPlace = ['SNEAK','SEEK_COVER','FALLBACK'].includes(effectiveOrder);
+        if (advance.length>=2) {
+          const index=advance.indexOf(u);
+          const buddy=index>=0 && advance[index^1];
+          if (buddy && buddy.faction===u.faction) {
+            for (const wp of newWps) wp.boundWith=buddy.id;
+          }
+        }
         if (stormVehicle) for (const wp of newWps) wp.vehicleId=enemy.id;
         if (closeContact) for (const wp of newWps) wp.contactId=enemy.id;
         if (localRetreat) for (const wp of newWps) wp.breakContact = true;
@@ -4348,7 +4360,8 @@ function updateUnitMovement(state, unit) {
     return;
   }
 
-  if (unit.assaultSupport?.hold && unit.moraleState === 'Stable' && unit.order === 'ASSAULT') {
+  if ((unit.pairHold && unit.order==='ATTACK_MOVE' && unit.moraleState==='Stable') ||
+      (unit.assaultSupport?.hold && unit.moraleState === 'Stable' && unit.order === 'ASSAULT')) {
     if (unit.speed > 0) brakeUnit(state, unit);
     else unit.pose = 'crouched';
     return;
@@ -7022,6 +7035,7 @@ export function computeStateHash(state) {
       }
     }
     if (u.assaultSupport?.hold) mixInt(7431);
+    if (u.pairHold) mixInt(7432);
     if (u.coveringBurstId) mixInt(7800+Number(u.coveringBurstId.split('_').pop()));
     if (u.deployProne) mixInt(7331);
     if (u.carrierId) mixInt(Number(u.carrierId.split('_').pop()));
