@@ -1,6 +1,6 @@
 // One operation, one accepted history. A retry reads the original launch
 // snapshot. Only committing its proposed result replaces the later chapters.
-import { lossMask, validLosses } from './serviceRecord.js';
+import { lossMask, validLosses, serviceRecord } from './serviceRecord.js';
 import { getUnitDefinition } from './simCore.js';
 import { buildings as laurelBuildings } from './laurelGateData.js';
 
@@ -85,8 +85,21 @@ export function offers(c) {
   const roster = c.roster;
   const result = [];
   const add = (id,title,detail,cost)=>result.push({id,title,detail,cost,disabled:c.points<cost});
-  if (roster.some(u=>u.soldiers<u.maxSoldiers)) add('people','Replacements','Fill up to four empty infantry slots.',2);
-  if (roster.some(u=>u.isVehicle && u.hp<u.maxHp)) add('repair','Workshop','Restore all surviving vehicles to full hull strength.',2);
+  // The benefit belongs to the surviving specialist. Newly assigned
+  // replacements do not inherit the departed soldier’s qualifications.
+  const people = serviceRecord(c).rolls[c.chapter].flat();
+  if (roster.some(u=>u.soldiers<u.maxSoldiers)) {
+    const officer = people.find(p=>p.trade==='officer' && p.tours>=3);
+    add('people','Replacements',officer
+      ? officer.rank+' '+officer.name+' can bring in five replacements instead of four.'
+      : 'Fill up to four empty infantry slots.',2);
+    result.at(-1).quantity = officer ? 5 : 4;
+  }
+  if (roster.some(u=>u.isVehicle && u.hp<u.maxHp)) {
+    const tech = people.find(p=>p.trade==='engineer' && p.tours>=2);
+    add('repair','Workshop','Restore all surviving vehicles to full hull strength.'+
+      (tech ? ' '+tech.rank+' '+tech.name+' saves 1 RP.' : ''),tech ? 1 : 2);
+  }
   if (roster.some(u=>u.ammo<u.maxAmmo || u.rockets<u.maxRockets || u.atgmAmmo<u.maxAtgmAmmo))
     add('supply','Supply drop','Restock all teams, including rockets and missiles.',1);
   if (open) {
@@ -103,7 +116,7 @@ export function requisition(c,id) {
   if (!item || item.disabled) throw new Error('Requisition unavailable');
   const next = structuredClone(c);
   next.points -= item.cost;
-  if (id==='people') reinforce(next.roster,4);
+  if (id==='people') reinforce(next.roster,item.quantity);
   else if (id==='repair') next.roster.forEach(u=>{ if (u.isVehicle) u.hp = u.maxHp; });
   else if (id==='supply') next.roster.forEach(u=>{
     u.ammo=u.maxAmmo; u.rockets=u.maxRockets; u.atgmAmmo=u.maxAtgmAmmo;

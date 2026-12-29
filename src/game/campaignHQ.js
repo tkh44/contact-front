@@ -79,11 +79,11 @@ function records(campaign,reports) {
         ${rollSection('First qualifications',report.qualified)}` : ''}
       </details>`;
     }).reverse().join('')}
-    <p>One mission earns a qualification. Three earn veteran status. Promotions come after two and four missions. Service honors do not change combat stats.</p>
+    <p>One mission earns a qualification. Three earn veteran status. Promotions come after two and four missions. After two missions, a surviving engineer cuts workshop cost to 1 RP. After three, a surviving officer can bring in five replacements for 2 RP.</p>
   </section>`;
 }
 function orders(items) {
-  if (!items.length) return '<p class="hq-note">No requests pending. Clear a mission to earn 4 requisition points (RP). Four replacements or a workshop repair cost 2 points each. A supply drop costs 1 point. Save up to 8 points for the next mission.</p>';
+  if (!items.length) return '<p class="hq-note">No requests pending. Clear a mission to earn 4 requisition points (RP). Replacements cost 2 points. A workshop repair costs 1 or 2 points depending on your engineers. A supply drop costs 1 point. Save up to 8 points for the next mission.</p>';
   return `<p class="hq-note">Spend now or keep up to 8 requisition points (RP) for later. All purchases save immediately.</p>
     ${items.map(({title,detail,cost,disabled},i)=>`<button type="button" data-buy="${i}" ${disabled?'disabled':''}>
       <span><b>${esc(title)}</b><small>${esc(detail)}</small></span><strong>${cost} RP</strong></button>`).join('')}`;

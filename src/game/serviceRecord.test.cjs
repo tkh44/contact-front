@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP='orchard';
 require('./runSimCli.js');
-const {campaignOptions,finishCampaign,newCampaign,requisition,writeCampaign,readCampaign,campaignKey}=require('./campaign.js');
+const {campaignOptions,finishCampaign,newCampaign,offers,requisition,writeCampaign,readCampaign,campaignKey}=require('./campaign.js');
 const {openMission}=require('./campaignSession.js');
 const {buildings}=require('./laurelGateData.js');
 const {createGameState,createReplayRecorder,stepGameState}=require('./simCore.js');
@@ -117,4 +117,31 @@ test('the casualty timeline survives a checkpoint without touching replay option
   const details=serviceRecord(readCampaign(db));
   assert.deepEqual(details.reports[0].lost.map(p=>p.tick),[1,2160]);
   assert.match(serviceDebrief(b.result),/M1 1:12/);
+});
+
+test('specialists improve requisition terms only while they survive in the active timeline',()=>{
+  let run = newCampaign();
+  for(let i=0;i<2;i++) run=finishCampaign(run,win(run));
+  const result=win(run);
+  const rifle=result.units.find(u=>u.typeId==='otf_rifle');
+  rifle.aliveCount-=6;
+  rifle.soldiers.slice(-6).forEach(s=>s.alive=false);
+  result.units.find(u=>u.typeId==='otf_tank').hp-=40;
+  const full=finishCampaign(run,result);
+  const get=(c,id)=>offers(c).find(item=>item.id===id);
+  assert.equal(get(full,'repair').cost,1);
+  assert.equal(get(full,'people').quantity,5);
+  const replenished=requisition(full,'people');
+  assert.equal(replenished.roster.find(u=>u.typeId==='otf_rifle').soldiers,11);
+  assert.equal(requisition(full,'repair').points,full.points-1);
+  // Retrying the same battle with different casualties revokes each benefit.
+  for(const [type,slots] of [['otf_engineer',[1,2]],['otf_command',[0]]]){
+    const u=result.units.find(team=>team.typeId===type);
+    slots.forEach(i=>{u.soldiers[i].alive=false; u.aliveCount--;});
+  }
+  const depleted=finishCampaign(full,result);
+  assert.equal(get(depleted,'repair').cost,2);
+  assert.equal(get(depleted,'people').quantity,4);
+  assert.equal(get(requisition(depleted,'people'),'repair').cost,2);
+  assert.equal(get(full,'repair').cost,1);
 });
