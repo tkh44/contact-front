@@ -1,8 +1,11 @@
+import { FramePressure } from './resolution.js';
+
 // Battle-only scenery LOD. Actual camera, terrain, unit rigs, picking and HUD
 // never inherit this distance. Sampling replaces neither VSync nor sim timing.
 export class ModelQuality {
   constructor(gl) {
     this.gl = gl;
+    this.cadence = new FramePressure();
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.tier = 0;
     this.samples = [];
@@ -21,7 +24,7 @@ export class ModelQuality {
     const sorted = this.samples.sort((a,b) => a-b);
     const median = (sorted[4]+sorted[5])/2;
     this.samples.length = 0;
-    if (median > 36 && this.tier < 2) {
+    if (median > (this.timer ? 15 : 19) && this.tier < 2) {
       this.streak = Math.max(0, this.streak) + 1;
       if (this.streak >= 2) {
         // If a promotion overloaded this device again, back off further probes.
@@ -30,7 +33,7 @@ export class ModelQuality {
         this.promoted = false;
         this.streak = 0;
       }
-    } else if (median < 21 && this.tier > 0) {
+    } else if (median < (this.timer ? 11 : 17.5) && this.tier > 0) {
       this.streak = Math.min(0, this.streak) - 1;
       if (this.streak <= -5 - this.recovery) {
         this.tier--;
@@ -43,6 +46,7 @@ export class ModelQuality {
   // At most one query in flight, checked asynchronously. Browsers withholding
   // timer queries use unthrottled frame cadence as a conservative proxy.
   begin(now, delta, active) {
+    this.cadence.observe(delta, active);
     const {gl, timer} = this;
     if (!active || !(delta > 0 && delta < 500)) {
       this.dispose();
@@ -89,7 +93,8 @@ export function liveScenery(view) {
 }
 
 export function sceneryHeight(view) {
-  return view._modelQuality && liveScenery(view)
-    ? view.camHeight * LOD_BIAS[view._modelQuality.tier]
+  const quality = view._modelQuality;
+  return quality && liveScenery(view) && view.camHeight > 120
+    ? view.camHeight * LOD_BIAS[Math.max(quality.tier, quality.cadence?.tier || 0)]
     : view.camHeight;
 }

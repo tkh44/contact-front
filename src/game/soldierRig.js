@@ -1090,6 +1090,7 @@ export function updateSoldierRig(rig, params = {}) {
     rig._lodSkipCount = 0;
   }
 
+  rig.poseDirty = true;
   // The mixer skips writes on constant tracks. Always give it the clean
   // clip pose, including when deployment re-samples a new stance on pause.
   if (rig._poseAdjusted && (dt > 0 || (params.resample && targetClip !== rig.currentClip))) {
@@ -1314,6 +1315,7 @@ export function getMuzzleWorldPosition(rig, target = new THREE.Vector3()) {
  */
 export function disposeSoldierRig(rig) {
   if (!rig || rig._disposed) return;
+  rig.releaseMatrices?.();
   rig._disposed = true;
   rig.mixer.stopAllAction();
   rig.mixer.uncacheRoot(rig.root);

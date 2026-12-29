@@ -78,6 +78,8 @@ import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fir
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
 import { EquipmentBatches, UnitLayer } from './liveQuality.js';
+import { trackRigMatrices } from './rigMatrices.js';
+import { worldScale } from './resolution.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
 import { seatVehicle } from './vehicleSuspension.js';
@@ -4324,6 +4326,7 @@ export class BattleRenderer {
           rig._lodSkipCount = 0;
           rig.blendUntil = 0;
           rig._deadFrozen = false;
+          rig.poseDirty = true;
           rig.mixer?.stopAllAction?.();
           rig.currentClip = null;
         }
@@ -5472,6 +5475,7 @@ export class BattleRenderer {
             : s === 0 && rec.modelKey === 'breach' ? 'breach'
             : s === 0 && rec.modelKey === 'officer_drone' ? 'officer' : 'rifle';
           const rig = createSoldierRig(rigTemplate, rec.faction, role, rec.variant || rec.modelKey);
+          trackRigMatrices(rig);
           rec.soldierRigs.push(rig);
           slot = rig.root;
           mesh = rig.mesh;
@@ -8922,7 +8926,8 @@ export class BattleRenderer {
 
     const isCC2 = this.renderStyle === 'cc2';
     // The overhead view uses a smaller quantized buffer. Cap PBR at 3.6 MP.
-    const pr = isCC2 ? 0.8 : Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3600000 / (w * h)));
+    this._worldScale = worldScale(this);
+    const pr = isCC2 ? 0.8 : this._worldScale * Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3600000 / (w * h)));
     const bufferSize = [w,h,pr,window.devicePixelRatio,isCC2].join('|');
     if (this._bufferSize === bufferSize) return;
     this._bufferSize = bufferSize;
@@ -8945,8 +8950,8 @@ export class BattleRenderer {
 
     if (this.hudCanvas) {
       const hudDpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.hudCanvas.width = Math.round(w * hudDpr);
-      this.hudCanvas.height = Math.round(h * hudDpr);
+      if (this.hudCanvas.width !== Math.round(w * hudDpr)) this.hudCanvas.width = Math.round(w * hudDpr);
+      if (this.hudCanvas.height !== Math.round(h * hudDpr)) this.hudCanvas.height = Math.round(h * hudDpr);
     }
 
     this.perspCamera.aspect = w / h;
@@ -9034,6 +9039,7 @@ export class BattleRenderer {
     const trackLerp = this.followId ? 1-Math.exp(-4.4*cameraDt) : camLerp;
     this.camTarget.lerp(this._desiredCamTarget, trackLerp);
     this.camHeight += (this._desiredCamHeight - this.camHeight) * (this._followRig?.manual ? camLerp : trackLerp);
+    if (worldScale(this) !== this._worldScale) this.resize();
     this._updateCameraTransform();
 
     if (this._pointer && !this._leftDrag && !this._rightDrag && !this._panDrag &&

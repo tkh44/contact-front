@@ -82,11 +82,12 @@ test('timer results only read when ready, disjoint drops the window and disposal
 });
 
 test('only distant scenery in live battle inherits LOD bias, never pause, menus or replay',()=>{
-  const view={_modelQuality:{tier:2},camHeight:106,_latestState:{phase:'battle'},timeScale:1};
+  const view={_modelQuality:{tier:2},camHeight:124,_latestState:{phase:'battle'},timeScale:1};
   assert.ok(sceneryHeight(view)>155);
   for (const change of [{inMenu:true},{exploring:true},{replayMode:true},{timeScale:0},
     {_latestState:{phase:'deploy'}},{_latestState:{phase:'battle',done:true}},{_modelQuality:null}]) {
-    assert.equal(sceneryHeight({...view,...change}),106);
+    assert.equal(sceneryHeight({...view,...change}),124);
   }
-  assert.equal(view.camHeight,106);
+  assert.equal(view.camHeight,124);
+  assert.equal(sceneryHeight({...view,camHeight:106}),106);
 });
