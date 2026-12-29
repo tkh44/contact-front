@@ -114,3 +114,33 @@ test('Rail and maintenance yard hardware clears road surfaces and bridge lanes',
   },()=>true,()=>{},()=>.5);
   assert.ok(count>400&&count<800);
 });
+
+test('Siversk market, transit and production yards survive clearance filters within the instance budget', () => {
+  const { nearRoad } = require('./yardArt.js');
+  const group = new THREE.Group(), kit = createWoodlandKit();
+  const woodland = buildWorldDressing(kit,group);
+  group.clear();
+  addSettlement(THREE,group,map,kit,woodland);
+  const matrix = new THREE.Matrix4(), color = new THREE.Color();
+  // Count the ridge caps, route signs, vat lids and produce bins on the actual
+  // instanced meshes. An authored plot may be rejected by the clearance pass.
+  const counts = new Map([[0x636250,0],[0x2e5467,0],[0xb16b37,0],[0x694421,0]]);
+  let triangles=0;
+  for (const mesh of group.children) {
+    triangles += mesh.geometry.index.count/3*mesh.count;
+    if (!mesh.instanceColor) continue;
+    for(let i=0;i<mesh.count;i++) {
+      mesh.getColorAt(i,color);
+      const paint=color.getHex();
+      if(!counts.has(paint)) continue;
+      mesh.getMatrixAt(i,matrix);
+      if(paint===0x636250 && (new THREE.Vector3().setFromMatrixScale(matrix).x<11.9 || Math.abs(matrix.elements[14]+220)>.5)) continue;
+      const {x,z}=new THREE.Vector3().setFromMatrixPosition(matrix);
+      assert.equal(nearRoad(map,x,z,.5,.5,.25),false);
+      counts.set(paint,counts.get(paint)+1);
+    }
+  }
+  assert.deepEqual([...counts.values()],[3,3,3,2]);
+  assert.ok(group.children.length<=36);
+  assert.ok(triangles<=480000);
+});
