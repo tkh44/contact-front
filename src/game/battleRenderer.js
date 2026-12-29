@@ -68,6 +68,7 @@ import { contactAssaultPreview } from './operationsMap.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
+import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
 import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
 import {
@@ -615,7 +616,10 @@ export class BattleRenderer {
     } else this._prewarmCoreModels();
 
     if (this.isWebGL) {
+      const adaptive = !this.exploring && new URLSearchParams(window.location.search).get('quality') !== 'full';
+      if (adaptive) this._modelQuality = new ModelQuality(renderer.getContext());
       this._onContextLost = (e) => {
+        this._modelQuality = null;
         e.preventDefault();
         this._contextLost = true;
         // Detach stale render-target/PMREM dispose hooks while context is lost (spec no-ops)
@@ -631,6 +635,7 @@ export class BattleRenderer {
       };
       this._onContextRestored = () => {
         this._contextLost = false;
+        if (adaptive) this._modelQuality = new ModelQuality(renderer.getContext());
         this._buildEnvironmentIBL();
         this._frameUbo?.onContextRestored();
         if (this._treeImpostors) {
@@ -2927,7 +2932,7 @@ export class BattleRenderer {
     }
     this._treeImpostors.collectTrees(this._forestRecords, this._woodlandScreens || []);
     this._treeImpostorSourceCount = sourceCount;
-    if (this._treeImpostors.updateForCameraHeight(this.camHeight)) {
+    if (this._treeImpostors.updateForCameraHeight(sceneryHeight(this))) {
       this._shadowCache?.invalidate?.();
     }
   }
@@ -3885,7 +3890,7 @@ export class BattleRenderer {
     this._propBatchHandle = batchStaticProps(this.propsGroup, {
       sourceRoots: this._propRecords.values(),
       initialOverview: overview,
-      camHeight: this.camHeight
+      camHeight: sceneryHeight(this)
     });
     freezeStaticMatrices(this.propsGroup);
     this._shadowCache?.invalidate?.();
@@ -8656,10 +8661,11 @@ export class BattleRenderer {
     this.orthoCamera.right = frustumH * 0.5 * aspect;
     this.orthoCamera.updateProjectionMatrix();
 
-    if (this._propBatchHandle?.updateForCameraHeight(this.camHeight)) {
+    const detailHeight = sceneryHeight(this);
+    if (this._propBatchHandle?.updateForCameraHeight(detailHeight)) {
       this._shadowCache?.invalidate?.();
     }
-    if (this._treeImpostors?.updateForCameraHeight(this.camHeight)) {
+    if (this._treeImpostors?.updateForCameraHeight(detailHeight)) {
       this._shadowCache?.invalidate?.();
     }
     this._frameUbo?.update({
@@ -8835,9 +8841,10 @@ export class BattleRenderer {
       this._updateFogOfWarTexture();
     }
 
-    if (!this._propBatchHandle && this._supplyStacks && this.camHeight!==this._lastDetailHeight) {
-      for (const stack of this._supplyStacks) updatePropDetail(stack,this.camHeight);
-      this._lastDetailHeight=this.camHeight;
+    const detailHeight = sceneryHeight(this);
+    if (!this._propBatchHandle && this._supplyStacks && detailHeight!==this._lastDetailHeight) {
+      for (const stack of this._supplyStacks) updatePropDetail(stack,detailHeight);
+      this._lastDetailHeight=detailHeight;
     }
 
     // 4. Smoothly interpolate unit hull positions, turret traverse & drone spin
@@ -8990,19 +8997,25 @@ export class BattleRenderer {
     if (useComposer) {
       this._ensurePostProcessing();
     }
-    if (useComposer && this.composer) {
-      this._bloomIdleSec = 0;
-      this.renderPass.camera = this.activeCamera;
-      if (this.bloomPass) this.bloomPass.enabled = Boolean(needsBloom);
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.activeCamera);
-      if (this.composer) {
-        this._bloomIdleSec += Math.min(delta * 0.001, 0.1);
-        if (this.inMenu || this.renderStyle === 'cc2' || this._bloomIdleSec >= 4.0) {
-          this._disposePostProcessing();
+    const monitor = this._modelQuality;
+    const timing = monitor?.begin(now, delta, !document.hidden && liveScenery(this));
+    try {
+      if (useComposer && this.composer) {
+        this._bloomIdleSec = 0;
+        this.renderPass.camera = this.activeCamera;
+        if (this.bloomPass) this.bloomPass.enabled = Boolean(needsBloom);
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.activeCamera);
+        if (this.composer) {
+          this._bloomIdleSec += Math.min(delta * 0.001, 0.1);
+          if (this.inMenu || this.renderStyle === 'cc2' || this._bloomIdleSec >= 4.0) {
+            this._disposePostProcessing();
+          }
         }
       }
+    } finally {
+      if (timing) monitor.end();
     }
 
     if (shook) {
@@ -9315,6 +9328,7 @@ export class BattleRenderer {
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
+    this._modelQuality?.dispose();
 
     if (this._raf) {
       cancelAnimationFrame(this._raf);
