@@ -77,6 +77,7 @@ import { burnAge } from './fieldFires.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
+import { EquipmentBatches, UnitLayer } from './liveQuality.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
 import { seatVehicle } from './vehicleSuspension.js';
@@ -498,6 +499,15 @@ export class BattleRenderer {
     this.propsGroup = new THREE.Group();
     this.vlsGroup = new THREE.Group();
     this.unitsGroup = new THREE.Group();
+    // These container transforms stay at identity. Otherwise Three forces a
+    // world matrix multiply through even the frozen terrain on every frame.
+    for (const fixed of [this.scene, this.worldGroup, this.forestsGroup, this.propsGroup]) {
+      fixed.matrixAutoUpdate = false;
+    }
+    if (this.isWebGL && !this.exploring) {
+      this._equipment = new EquipmentBatches(this.unitsGroup);
+      this.scene.onBeforeRender = (_,scene,camera) => this._equipment.update(camera);
+    }
     this.previewGroup = new THREE.Group();
     this.smokeScreenGroup = new THREE.Group();
     this.vfxGroup = new THREE.Group();
@@ -4690,6 +4700,10 @@ export class BattleRenderer {
         this._unitRecords.delete(uid);
       }
     }
+    if (this._equipmentDirty) {
+      this._equipment?.rebuild(this._unitRecords.values());
+      this._equipmentDirty = false;
+    }
   }
 
   _createUnitRecord(u) {
@@ -4701,7 +4715,7 @@ export class BattleRenderer {
         u.modelKey === 'btr'
     );
     const pal = factionPalette(u.faction);
-    const root = new THREE.Group();
+    const root = new UnitLayer();
     this.unitsGroup.add(root);
 
     // Draw the bases under the actual soldiers, including separated squad
@@ -4752,7 +4766,7 @@ export class BattleRenderer {
         'diffuseColor.a *= 1.0-smoothstep(.13,1.0,dot(footprint,footprint));\n#include <opaque_fragment>');
     };
 
-    const bodyGroup = new THREE.Group();
+    const bodyGroup = new UnitLayer();
     root.add(bodyGroup);
 
     const rec = {
@@ -5389,6 +5403,7 @@ export class BattleRenderer {
   }
 
   _disposeUnitRigs(rec) {
+    this._equipmentDirty = true;
     if (!rec.soldierRigs) return;
     for (const rig of rec.soldierRigs) {
       disposeSoldierRig(rig);
@@ -8341,7 +8356,11 @@ export class BattleRenderer {
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(1, rect.width);
     const h = Math.max(1, rect.height);
-    this._ndc.set(((clientX - rect.left) / w) * 2 - 1, -((clientY - rect.top) / h) * 2 + 1);
+    return this._ndcToWorld(((clientX - rect.left) / w) * 2 - 1, 1 - ((clientY - rect.top) / h) * 2);
+  }
+
+  _ndcToWorld(ndcX, ndcY) {
+    this._ndc.set(ndcX, ndcY);
     this._raycaster.setFromCamera(this._ndc, this.activeCamera);
 
     const bounds = getMapBounds();
@@ -8672,9 +8691,10 @@ export class BattleRenderer {
   }
 
   viewFootprint() {
-    const { left, top, right, bottom } = this.canvas.getBoundingClientRect();
-    return [[left, top], [right, top], [right, bottom], [left, bottom]]
-      .map(([x, y]) => this.screenToWorld(x, y));
+    // Minimap polling follows HUD writes. The four viewport corners have
+    // fixed normalized coordinates, so projecting them needs no DOM layout.
+    return [this._ndcToWorld(-1, 1), this._ndcToWorld(1, 1),
+      this._ndcToWorld(1, -1), this._ndcToWorld(-1, -1)];
   }
 
   getCameraFocus() {
