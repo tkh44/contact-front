@@ -1,5 +1,6 @@
 // One operation, one accepted history. A retry reads the original launch
 // snapshot. Only committing its proposed result replaces the later chapters.
+import { reserveShortfall, validShortfall } from './campaignAttrition.js';
 import { survivingHoles, validHoles } from './campaignScars.js';
 import { optionalStatus } from './campaignGoals.js';
 import { lossMask, validLosses, serviceRecord } from './serviceRecord.js';
@@ -50,7 +51,8 @@ export function newCampaign() {
 function snapshot(c, chapter) {
   if (chapter === c.chapter) {
     const {fuel,points,roster,buildings} = c;
-    return {chapter, fuel, points, roster, buildings, ...(c.craters ? {craters:c.craters} : {})};
+    return {chapter, fuel, points, roster, buildings, ...(c.craters ? {craters:c.craters} : {}),
+      ...(c.enemyShortfall ? {enemyShortfall:c.enemyShortfall} : {})};
   }
   return c.history[chapter]?.start;
 }
@@ -267,6 +269,8 @@ export function finishCampaign(c,state,lossTimes) {
     points:start.points+earned,roster,buildings,
     history:structuredClone([...c.history.slice(0,chapter),report])};
   if (chapter===3) {
+    const shortfall=reserveShortfall(state);
+    if (shortfall) next.enemyShortfall=shortfall;
     const holes=survivingHoles(state.craters);
     if (holes.length) next.craters=holes;
   }
@@ -303,7 +307,7 @@ function validStart(s) {
       !(s.chapter<2 ? s.fuel===0 : count(s.fuel,1,2))) return false;
   const {chapter,roster,buildings}=s;
   const complete = chapter===missionDefs.length;
-  return validHoles(s) && Array.isArray(roster) && count(roster.length,complete?0:6,caps[chapter]??14) &&
+  return validHoles(s) && validShortfall(s) && Array.isArray(roster) && count(roster.length,complete?0:6,caps[chapter]??14) &&
     roster.every(u=>validTeam(u,chapter)) && new Set(roster.map(u=>u.name)).size===roster.length &&
     Array.isArray(buildings) && buildings.length===(chapter>=4?laurelBuildings.length:0) &&
     buildings.every(b=>{
