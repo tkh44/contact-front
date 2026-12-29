@@ -1,0 +1,63 @@
+.campaign-hq [data-route-map] { color:var(--gold); border-color:currentColor }
+.campaign-hq dialog.op-map {
+  padding:0;
+  inline-size:min(70rem,96vw);
+  max-block-size:94dvh;
+  overscroll-behavior:contain;
+  text-align:start;
+}
+.op-map header,.op-intel {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1em;
+  padding:1em 1.35em;
+}
+.op-map h2 { font-size:clamp(1.35rem,3vw,2rem) }
+.op-plate { position:relative; isolation:isolate; height:clamp(19rem,50vh,32rem); overflow:hidden }
+.op-plate svg { position:absolute; inset:0; width:100%; height:100%; z-index:-1 }
+.op-road { stroke:#fbd47a; stroke-width:5; stroke-dasharray:10 10 }
+.op-plate button[data-stop] {
+  display:grid;
+  justify-items:center;
+  position:absolute;
+  transform:translate(-50%,-1.45em);
+  background:none;
+  border:0;
+  padding:0;
+  gap:.35em;
+  font-size:clamp(.83rem,1.45vw,1.06rem);
+}
+.op-plate [data-stop] b {
+  display:grid;
+  place-items:center;
+  width:2.9em;
+  height:2.9em;
+  border-radius:50%;
+  color:var(--muted);
+  border:2px solid currentColor;
+  background:var(--ink);
+  box-shadow:0 .15em .5em #0008;
+  font:600 1em/1 var(--mono);
+}
+.op-plate [data-condition="Cleared"] b { color:var(--good) }
+.op-plate :is([data-condition="Current"],[data-condition="Saved"]) b { color:var(--ink); background:var(--gold); border-color:var(--gold) }
+.op-plate [aria-pressed=true] b { outline:2px solid var(--paper); outline-offset:4px }
+.op-plate [data-stop] span { padding:.32em .65em; background:#0d1817f5; white-space:nowrap; }
+.op-plate [data-stop] small { color:var(--muted); font:var(--mono-label); font-size:.78em; text-transform:uppercase; letter-spacing:.06em }
+.op-plate [aria-pressed=true] span { color:var(--ink); background:var(--gold) }
+.op-plate [aria-pressed=true] small { color:var(--ink) }
+.op-map .op-fuel { position:absolute; bottom:0; right:0; padding:.5em 1em; background:var(--ink); color:var(--gold); font:var(--mono-label) }
+.op-intel h3 { color:var(--gold); font:700 1.55em/1 var(--display); margin:0; text-transform:uppercase }
+.campaign-hq .op-intel p { color:var(--muted); margin-block:.5em }
+.op-intel button { flex:none }
+.op-intel small { margin-top:.5em }
+@media (max-width:42rem) {
+  .op-plate { height:clamp(17rem,46vh,24rem) }
+  .op-plate button[data-stop] { font-size:clamp(.72rem,3vw,.86rem) }
+  .op-plate [data-stop] span { padding-inline:.35em }
+  .op-plate [data-stop="0"] { margin-left:3% }
+  .op-plate [data-stop="4"] { margin-left:-4%; margin-top:5% }
+  .op-map header,.op-intel { padding:.85rem }
+  .op-intel { align-items:stretch; flex-direction:column }
+}
