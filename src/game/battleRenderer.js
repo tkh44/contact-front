@@ -1,3 +1,4 @@
+import { trenchAtPointer, trenchPositions, trenchSpots, trenchTeam } from './trenchOrders.js';
 import { shelterCorner } from './infantryShelter.js';
 import { serviceYards, townPaving, towpath } from './siverskTown.js';
 import { friendlyBlastRisk } from './blastRisk.js';
@@ -12,7 +13,7 @@ import { buildLaurelTown, wornTracks } from './laurelTown.js';
 import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { movementPreview, assaultRoutePreview } from './movementPreview.js';
-import { previewOrders } from './objectiveOrders.js';
+import { flagAt, previewOrders } from './objectiveOrders.js';
 import { scenerySkin } from './modelSkins.js';
 import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
 import { siverskCottage, dressPanelBlock, dressGranary } from './architecture.js';
@@ -7412,6 +7413,30 @@ export class BattleRenderer {
         p.obscured = this.hudObstacles?.some(r => p.x >= r.x && p.x <= r.x+r.w && p.y >= r.y && p.y <= r.y+r.h);
         return p;
       },tag,this._viewW,this._viewH);
+    }
+    if (preview && !this.replayMode && !this.targetingMode && !enemy && !hover.buildingId &&
+        !hover.left && !target?.unitData?.seats && own.length && own.every(trenchTeam)) {
+      const cut=trenchAtPointer(state,hover);
+      if (cut && !flagAt(state,hover.x,hover.z)) {
+        const positions=trenchPositions(state,cut,hover,own,paths);
+        const color=positions.size===own.length ? '#93efc3' : '#ffbb75';
+        ctx.fillStyle=color;
+        for (const unit of own) {
+          const center=positions.get(unit.id);
+          if (!center) continue;
+          for (const spot of trenchSpots(cut,center,unit.soldiers.length)) {
+            const p=this.worldToScreen(spot.x,getSurfaceY(spot.x,spot.z)+.5,spot.z);
+            if (p.visible) {
+              ctx.beginPath();
+              ctx.arc(p.x,p.y,2.4,0,2*Math.PI);
+              ctx.fill();
+            }
+          }
+        }
+        const p=this.worldToScreen(hover.x,getSurfaceY(hover.x,hover.z)+.5,hover.z);
+        if (p.visible) tag(p,positions.size ? 'Right-click · Occupy trench'+
+          (own.length>1 ? ' · '+positions.size+'/'+own.length+' teams' : '') : 'Trench full',color,true,30);
+      }
     }
     tacticalPreview(ctx,state,own,this.targetingMode,preview && hover,planned,
       (x,z) => this.worldToScreen(x,getSurfaceY(x,z)+.45,z),tag,!this.replayMode);

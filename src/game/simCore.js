@@ -1,3 +1,4 @@
+import { trenchAtPointer, trenchPositions, trenchTeam, trenchTraverse } from './trenchOrders.js';
 import { rememberWreck, wreckAt } from './wreckCover.js';
 import { blastDistanceToBuilding, friendlyBlastRisk, unitInBlast } from './blastRisk.js';
 import { followingLimit, vehicleFile } from './fieldCommand.js';
@@ -1772,6 +1773,8 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     return true;
   }
 
+  const covered=trenchTraverse(state,unit,start,goal,clear);
+  if (covered) return covered;
   // Flat moves retain the fast direct route. On a significant climb or
   // descent compare travel costs even if a straight line is technically legal.
   const gradeRoute = isLaurelGate && Math.abs(getElevationAt(start.x, start.z,state) - getElevationAt(goal.x, goal.z,state)) > 6;
@@ -3198,6 +3201,9 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
         selected=[car];
       }
+      const trench=cmdObj.trenchId && orderType==='MOVE' && !focus && !clickedBuilding &&
+        selected.every(trenchTeam) && trenchAtPointer(state,cmdObj);
+      const positions=trench && trench.id===cmdObj.trenchId && trenchPositions(state,trench,cmdObj,selected);
       const sites = seeking && seekCoverPoints(state, selected, baseX, baseZ);
       // Tag only legs of a shared ground advance. Another order, arriving or
       // falling back automatically breaks the pair, even with queued orders.
@@ -3356,6 +3362,14 @@ function processCommands(state, commands, onlyUnitId = null) {
           }
           destX = site.x;
           destZ = site.z;
+        } else if (positions) {
+          const point=positions.get(u.id);
+          if (!point) {
+            rejectOrder(state,u,'TRENCH_FULL');
+            continue;
+          }
+          destX=point.x;
+          destZ=point.z;
         } else if (file && !localRetreat) {
           const slot=file.get(u.id);
           destX=slot.x;
@@ -3432,6 +3446,7 @@ function processCommands(state, commands, onlyUnitId = null) {
             for (const wp of newWps) wp.boundWith=buddy.id;
           }
         }
+        if (positions) newWps.at(-1).trenchId=trench.id;
         if (stormVehicle) for (const wp of newWps) wp.vehicleId=enemy.id;
         if (closeContact) for (const wp of newWps) wp.contactId=enemy.id;
         if (localRetreat) for (const wp of newWps) wp.breakContact = true;
@@ -4563,7 +4578,7 @@ function updateUnitMovement(state, unit) {
   // A fraction of a metre at a treeline can mean the difference between
   // open ground and cover. Stop on the same side as the preview.
   const smoothSteering = state.movementVersion >= 2 && unit.isVehicle;
-  const coverStop = activeOrder === 'SEEK_COVER' && wp.facingYaw !== null;
+  const coverStop = wp.trenchId || (activeOrder === 'SEEK_COVER' && wp.facingYaw !== null);
   let smoothArrive = smoothSteering && unit.speed > 1.2 && !wp.escape && unit.waypoints.length > 1;
   if (smoothArrive) {
     const nextWp = unit.waypoints[1];

@@ -1050,6 +1050,10 @@ export function initPlayableGame(rootEl) {
     const point=cmd;
     cmd=groundOrder(state,cmd);
     let redirected;
+    if (cmd.trenchId) {
+      const group=state.units.filter(u=>u.alive && u.faction===playerFaction && cmd.unitIds.includes(u.id));
+      if (group.length) redirected=movementPreview(state,group,'MOVE',point,pendingLocalCmds,!!cmd.queue,cmd.facingYaw)?.destination;
+    }
     if (state.phase==='battle' && cmd.cmd==='ORDER_UNITS' && !cmd.buildingId && !cmd.targetUnitId &&
         ['MOVE','FAST_MOVE','ATTACK_MOVE','SNEAK'].includes(cmd.orderType) &&
         (isWaterAt(point.x,point.z) || isOnFord(point.x,point.z) || isOnFootbridge(point.x,point.z))) {
@@ -1065,7 +1069,7 @@ export function initPlayableGame(rootEl) {
     if (acknowledge && Number.isFinite(cmd.x) && Number.isFinite(cmd.z)) {
       const action = cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
       const flag=cmd.objectiveId && state.vls.find(v=>v.id===cmd.objectiveId);
-      const label = flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
+      const label = cmd.trenchId ? 'OCCUPY TRENCH' : flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
         : action.replaceAll('_', ' ').toUpperCase();
       const group = action === 'SEEK_COVER' ? getSelectedOwnUnits().filter(canEnter) : null;
       const destination = group ? seekCoverPoints(state,group,cmd.x,cmd.z).values().next().value || cmd : redirected || cmd;
