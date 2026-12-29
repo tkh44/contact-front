@@ -40,6 +40,57 @@ export function wheelAxes(geometry, type) {
   geometry.setAttribute('aWheel',new THREE.BufferAttribute(wheels,3));
 }
 
+// Both tank exports bake the commander's weapon into the optics mesh.
+// Split only the index buffer at the swivel race. Keep UVs, normals, the
+// material and the unmodified shared GLTF geometry for every other tank.
+const stations = new WeakMap();
+function rigRoof(model) {
+  const equipment=model.getObjectByName('Turret_Weapons_Optics');
+  if (!equipment?.isMesh) return null;
+  const geo=equipment.geometry;
+  let split=stations.get(geo);
+  if (!split) {
+    const p=geo.attributes.position, indices=geo.index;
+    const fixed=[], gun=[];
+    for(let i=0;i<(indices?.count ?? p.count);i+=3) {
+      const a=indices?.getX(i) ?? i,b=indices?.getX(i+1) ?? i+1,c=indices?.getX(i+2) ?? i+2;
+      const x=(p.getX(a)+p.getX(b)+p.getX(c))/3;
+      const y=(p.getY(a)+p.getY(b)+p.getY(c))/3;
+      const z=(p.getZ(a)+p.getZ(b)+p.getZ(c))/3;
+      // Turret-local bounds of kord() in tools/gen_armor.py. Leave the
+      // bottom ring fixed, cutting at its horizontal seam at y = 1.028.
+      const swivel=x>-.99 && x<-.40 && y>1.028 && z>-.48;
+      (swivel?gun:fixed).push(a,b,c);
+    }
+    if (!gun.length || !fixed.length) return null;
+    const part=ids=>{
+      const sub=new THREE.BufferGeometry();
+      for(const [key,attribute] of Object.entries(geo.attributes)) sub.setAttribute(key,attribute);
+      sub.setIndex(ids);
+      return sub;
+    };
+    split={station:part(gun),fixed:part(fixed)};
+    stations.set(geo,split);
+  }
+  equipment.geometry=split.fixed;
+  const pivot=new THREE.Group();
+  pivot.name='Commander_MG';
+  pivot.position.set(-.589,1.028,-.068);
+  const mesh=new THREE.Mesh(split.station,equipment.material);
+  mesh.castShadow=equipment.castShadow;
+  mesh.receiveShadow=equipment.receiveShadow;
+  mesh.position.copy(pivot.position).negate();
+  pivot.add(mesh);
+  equipment.add(pivot);
+  return pivot;
+}
+
+export function trainRoof(rig, worldYaw, turretYaw, firing=false) {
+  if (!rig?.roof) return null;
+  rig.roof.rotation.y=Number.isFinite(worldYaw) ? worldYaw-turretYaw : 0;
+  return firing ? rig.roof.localToWorld(new THREE.Vector3(0,.251,1.532)) : null;
+}
+
 export function rigVehicle(model, type) {
   const wheel = model.getObjectByName(type === 'cavalry' ? 'Wheels_4x4' : type === 'btr' ? 'Wheels_8x8' : 'Running_Gear');
   const travel = { value: 0 };
@@ -72,7 +123,7 @@ export function rigVehicle(model, type) {
     const box = gun.geometry.boundingBox;
     muzzle.set(0,type==='cavalry' ? .25 : (box.max.y+box.min.y)*.5,box.max.z);
   }
-  return { model, travel, gun, rest:gun?.position.z, muzzle, recoil:0, tank:type==='tank', x:null, z:null, dustDistance:0 };
+  return { model, travel, gun, roof:type==='tank'?rigRoof(model):null, rest:gun?.position.z, muzzle, recoil:0, tank:type==='tank', x:null, z:null, dustDistance:0 };
 }
 
 export function fireGun(rig) {

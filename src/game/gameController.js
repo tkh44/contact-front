@@ -914,6 +914,7 @@ export function initPlayableGame(rootEl) {
     if (unit.abandoned) return 'Gun lost';
     if (unit.reserveTicks) return 'Reserve ' + Math.ceil(unit.reserveTicks/SIM_TICK_RATE) + 's';
     if (unit.drawingSupplies) return 'Resupplying';
+    if (!unit.ammo && unit.roofAmmo) return unit.coaxAmmo ? 'MGs only' : 'Roof MG only';
     if (!unit.ammo && unit.coaxAmmo) return 'Coax MG only';
     if (!unit.ammo && unit.crewSmoke) return 'Smoke only';
     if (unit.ammo && lowAmmo(unit)) return 'Low ammo';
@@ -939,7 +940,7 @@ export function initPlayableGame(rootEl) {
       if (u.maxRockets) btn.querySelector('[data-callsign]').textContent =
         (u.campaignName || unitLabel(u)) + (u.alive ? ' · AT ' + u.rockets : '');
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
-      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
+      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.roofAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
       const carrier = u.carrierId && state.units.find(v => v.id === u.carrierId);
       const riders = u.seats && inspectTransport(state,null,u);
@@ -3055,7 +3056,8 @@ export function initPlayableGame(rootEl) {
         ${carriesFrag(primary) && primary.faction===playerFaction ? `<span title="Automatic at close range against a spotted position when safe">Frag <b>${primary.grenades}</b></span>` : ''}
         <span>Smoke <b>${primary.smokeCharges}</b></span>
         <span>${primary.modelKey === 'tank' ? 'Shells' : 'Ammo'} <b>${primary.ammo}/${primary.maxAmmo}</b></span>
-        ${primary.modelKey === 'tank' ? `<span>MG <b>${primary.coaxAmmo}</b></span>` : ''}
+        ${primary.modelKey === 'tank' ? `<span>Coax <b>${primary.coaxAmmo}</b></span>` : ''}
+        ${primary.roofAmmo != null && primary.faction === playerFaction ? `<span title="Commander’s machine gun · Automatically tracks exposed infantry independently of the cannon">Roof MG <b>${primary.roofAmmo}</b></span>` : ''}
       </div>
       ${bodyDetail}
 

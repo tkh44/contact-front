@@ -72,7 +72,7 @@ import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWo
 import { createFrameUbo } from './frameUbo.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
-import { rigVehicle, moveVehicle, fireGun, vehicleDust } from './vehicleMotion.js';
+import { rigVehicle, moveVehicle, fireGun, trainRoof, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
   disposeSoldierRig, disposeRoleKitCache, updateSquadFrustum, isSquadInFrustum, SQUAD_FRUSTUM_RADIUS
@@ -7029,7 +7029,11 @@ export class BattleRenderer {
         }
         case 'MUZZLE_FLASH': {
           const shooter = this._unitRecords.get(ev.unitId);
-          let muzzle = shooter?.root.visible && shooter.rig && (ev.weaponKind !== 'mg' || shooter.variant==='cavalry') ? fireGun(shooter.rig) : null;
+          let muzzle = null;
+          if (shooter?.root.visible && shooter.rig) {
+            if (ev.roof) muzzle=trainRoof(shooter.rig,ev.yaw,shooter.visualTurretYaw,true);
+            else if (ev.weaponKind !== 'mg' || shooter.variant==='cavalry') muzzle=fireGun(shooter.rig);
+          }
           if (shooter?.root.visible && !shooter.isVehicle && shooter.useSkeletalRig && shooter.soldierRigs?.length) {
             const idx = firingSoldierIndex(shooter, ev, x, z);
             if (idx >= 0) {
@@ -7071,7 +7075,7 @@ export class BattleRenderer {
               Number.isFinite(ev.x) && Number.isFinite(ev.z)) {
             muzzle = new THREE.Vector3(ev.x, shooter.root.position.y + 1.12, ev.z);
           }
-          if (muzzle) (muzzles ??= new Map()).set(ev.unitId,muzzle);
+          if (muzzle) (muzzles ??= new Map()).set(ev.roof ? ev.unitId + '/roof' : ev.unitId,muzzle);
           const mx = muzzle?.x ?? ev.x ?? ev.fromX ?? 0;
           const mz = muzzle?.z ?? ev.z ?? ev.fromZ ?? 0;
           const my = muzzle?.y ?? ev.y ?? ev.fromY ?? getSurfaceY(mx, mz) + 1.35;
@@ -7090,7 +7094,7 @@ export class BattleRenderer {
         }
         case 'TRACER':
         case 'GUNFIRE': {
-          const muzzle = muzzles?.get(ev.unitId);
+          const muzzle = muzzles?.get(ev.roof ? ev.unitId + '/roof' : ev.unitId);
           const fx = muzzle?.x ?? ev.fromX ?? ev.x ?? 0;
           const fz = muzzle?.z ?? ev.fromZ ?? ev.z ?? 0;
           const tx = ev.toX ?? ev.targetX ?? fx + Math.sin(ev.yaw || 0) * 35;
@@ -8905,6 +8909,7 @@ export class BattleRenderer {
         }
         if (rec.rig && !rec.markedWreck) {
           const p = rec.root.position;
+          if (rec.rig.roof) trainRoof(rec.rig,rec.unitData.roofYaw,rec.visualTurretYaw);
           const distance = moveVehicle(rec.rig,p,rec.visualHullYaw,dt,rec.bodyGroup.scale.x);
           if (rec.rig.wheels) for (const wheel of rec.rig.wheels) wheel.rotation.x = rec.rig.travel.value / .593;
           if (this._wheelDust && this._latestState?.phase === 'battle' && rec.unitData.speed > 1.2) {

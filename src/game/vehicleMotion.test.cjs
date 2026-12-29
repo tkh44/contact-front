@@ -114,3 +114,38 @@ test('Severian skirts stay on the hull and recon optics clear the turning barrel
     }
   }
 });
+
+test('real commander gun pivots at the roof without moving optics or triggering 125 mm recoil',async()=>{
+  const THREE=await import('three');
+  const {trainRoof}=require('./vehicleMotion.js');
+  for (const side of ['orelia','severia']) {
+    const model=new THREE.Group(),turret=new THREE.Group();
+    model.add(turret);
+    const data=fs.readFileSync(path.resolve(__dirname,'../../assets/models/tank_'+side+'.glb'));
+    const size=data.readUInt32LE(12),gltf=JSON.parse(data.subarray(20,20+size));
+    const node=gltf.nodes.find(n=>n.name==='Turret_Weapons_Optics');
+    const prim=gltf.meshes[node.mesh].primitives[0];
+    const index=gltf.accessors[prim.indices];
+    const offset=28+size+data.byteOffset+(gltf.bufferViews[index.bufferView].byteOffset||0)+(index.byteOffset||0);
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.BufferAttribute(modelParts('tank',side)(node.name),3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint16Array(data.buffer,offset,index.count),1));
+    const optics=new THREE.Mesh(geo);
+    optics.name=node.name;
+    turret.position.fromArray(gltf.nodes.find(n=>n.name==='Turret').translation);
+    turret.add(optics);
+    const rig=rigVehicle(model,'tank');
+    assert.ok(rig.roof);
+    const station=rig.roof.children[0].geometry;
+    assert.ok(station.index.count>3000);
+    assert.equal(geo.index.count,station.index.count+optics.geometry.index.count);
+    const front=trainRoof(rig,0,0,true);
+    assert.ok(front.distanceTo(new THREE.Vector3(-.589,2.699,1.614))<.001);
+    turret.rotation.y=.71;
+    const left=trainRoof(rig,-Math.PI/2,.71,true);
+    const base=rig.roof.getWorldPosition(new THREE.Vector3());
+    assert.ok(Math.abs(left.x-base.x+1.532)<.001 && Math.abs(left.z-base.z)<.001);
+    assert.equal(rig.recoil,0);
+    assert.equal(optics.rotation.y,0);
+  }
+});
