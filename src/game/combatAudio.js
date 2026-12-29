@@ -1,6 +1,9 @@
 // Combat audio uses the same generated PCM on the web, in the disk build and
 // in scripts/render_audio.cjs. No fetched samples or continuously running loops.
-import { getTerrainTypeAt, getRiverZCenter, INITIAL_BUILDINGS } from './mapData.js';
+import { launchSeconds, launchReport } from './weaponReports.js';
+import { blastRecovery } from './blastRecovery.js';
+import { isInsideBuilding } from './buildingFootprint.js';
+import { getGroundElevationAt, getTerrainTypeAt, getRiverZCenter, INITIAL_BUILDINGS } from './mapData.js';
 import { isAxle, isOrchard } from './scenario.js';
 import { subscribeRadioChatter } from './radioChatter.js';
 
@@ -14,7 +17,7 @@ const valleyReports = new Set(['heavy', 'collapse', 'cannon', 'fieldgun']);
 const highVelocityFire = new Set(['rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'fieldgun']);
 const burstReports = new Set(['rifle', 'mg', 'autocannon']);
 const ambience = new Set(['breeze', 'river', 'orchard', 'lark']);
-const blastReports = new Set([...valleyReports, 'medium', 'cookoff', 'rocket', 'tube']);
+const blastReports = new Set([...valleyReports, 'medium', 'grenade', 'cookoff', ...Object.keys(launchSeconds), 'tube']);
 const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'ricochet', 'armor_pen', 'infantry_hit']);
 
 export function muzzleBoomDelay(dist) {
@@ -43,8 +46,8 @@ const impactPoint = ev => ({
   z: ev.toZ ?? ev.targetZ ?? ev.z ?? ev.fromZ ?? 0
 });
 const durations = {
-  tube: .93, fieldgun: 1.35, rifle: .65, suppressed: .24, mg: .43, autocannon: .78, cannon: 1.62, rocket: .95, crack: .143,
-  heavy: 2.14, medium: 1.65, collapse: 2.31, steel: .38, ricochet: .52, grit: .19, smoke: .72,
+  tube: .93, fieldgun: 1.35, rifle: .65, suppressed: .24, mg: .43, autocannon: .78, cannon: 1.62, ...launchSeconds, crack: .143,
+  heavy: 2.14, medium: 1.65, grenade:.74, collapse: 2.31, steel: .38, ricochet: .52, grit: .19, smoke: .72,
   chip: .27, splash: .39, shell_pass: .31, incoming: .19, cookoff: 1.88, battle_tail: 2.32,
   motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
   breeze: 3.7, river: 4.1, orchard: 3.7, lark: 1.35,
@@ -205,7 +208,7 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
     layer(.009, .33, 240, 980, .030, .006);
     layer(.021 + rand() * .012, .26, 710, 3900, .018, .004);
     sweep(.001, .36, 2240 + variation * 267, 560, .052, .0008, 90);
-  } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon', 'rocket'].includes(kind)) {
+  } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon'].includes(kind) || Object.hasOwn(launchSeconds,kind)) {
     if (kind === 'rifle') {
       // Dry leading snap, expanding gas, extractor, then closure of the bolt.
       layer(0, 1.22, 2450, 12300, .0035, .00008);
@@ -268,10 +271,7 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
       layer(.022, .42, 610, 3250, .018);
       layer(.032, .22, 93, 643, .14, .011);
     } else {
-      layer(0, .91, 328, 4760, .008);
-      layer(.001, .58, 81, 889, .052);
-      layer(.049, .56, 310, 2400, .22, .079);
-      layer(.075, .41, 90, 520, .29, .115);
+      launchReport(kind, layer, sweep, ring);
     }
     // Scatter the first reflections. A short, non-periodic cluster reads
     // as a single outdoor report without duplicating the weapon's cadence.
@@ -281,6 +281,17 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
       for (let i = Math.min(n - 1, offset + SOUND_RATE * .17); i > offset; i--) {
         pcm[i] += level * pcm[i - offset];
       }
+    }
+  } else if (kind === 'grenade') {
+    // Dry close snap and scattered fragments, well short of mortar decay.
+    layer(0,1.21,750,9100,.009,.00012);
+    sweep(.001,.96,362,87,.109);
+    layer(.002,.78,120,1560,.065);
+    layer(.032,.31,84,451,.113,.017);
+    for (let i=0; i<7; i++) {
+      const t=.045 + rand()*.27;
+      layer(t,.12+rand()*.14,1250,6300,.003);
+      ring(t,.07,885+rand()*2050,.013);
     }
   } else if (kind === 'cookoff') {
     // Torn hull and thrown fittings, then ammunition igniting in pockets.
@@ -462,6 +473,7 @@ export class CombatAudio {
     this._lastVariant = new Map();
     this._active = new Set();
     this._units = new Map();
+    this._buildings = INITIAL_BUILDINGS;
     this._movement = new Map();
     this._wreckMap = new Map();
     this._fireAt = 0;
@@ -510,7 +522,7 @@ export class CombatAudio {
       this.compressor.attack.value = .003;
       this.compressor.release.value = .17;
       this.fieldGain = ctx.createGain();
-      this.fieldGain.connect(this.compressor);
+      this._recovery = blastRecovery(ctx, this.fieldGain, this.compressor);
       this.masterGain = ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
       this.compressor.connect(this.masterGain);
@@ -580,6 +592,7 @@ export class CombatAudio {
     this._pressure = this._pressureAt = 0;
     this._bedLevel = 1;
     if (!this.ctx) return;
+    this._recovery?.reset(now);
     this.fieldGain.gain.cancelScheduledValues(now);
     this.fieldGain.gain.setTargetAtTime(1, now, .012);
   }
@@ -719,7 +732,16 @@ export class CombatAudio {
     // switch abruptly to a prefiltered, renormalized recording. Only diffuse
     // returns and contexts without filters need the premixed distant bank.
     const distantSample = distant && !this.ctx.createBiquadFilter;
-    const lpHz = distanceLowpassHz(dist, this.listenerHeight, distantSample);
+    // Garrison shots originate on the window sill. Resolve the rotated
+    // footprint against this tick, including collapses and replay seeks.
+    const surface = pos ? getTerrainTypeAt(pos.x, pos.z) : null;
+    const room = pos && !impactReports.has(kind) && this._buildings.find(b =>
+      !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, pos.x, pos.z, .6));
+    const woods = !room && surface === 'forest';
+    const lpHz = distanceLowpassHz(dist, this.listenerHeight, distantSample) *
+      (room ? .61 : woods ? .77 : 1);
+    if (room) level *= .86;
+    else if (woods) level *= .91;
     const filterSpec = { type: 'lowpass', frequency: lpHz, Q: .7 };
     const priority = (dist < 80 && impactReports.has(kind)) || (dist < 210 &&
       (valleyReports.has(kind) || kind === 'medium' || kind === 'cookoff' ||
@@ -731,7 +753,9 @@ export class CombatAudio {
       if (strength >= .04) {
         const blast = blastReports.has(kind);
         const at = this.ctx.currentTime + arrival;
-        this._arrivals.push({ at, impulse: strength * (blast ? .75 : .47) });
+        const shock = kind === 'heavy' || kind === 'medium' || kind === 'cookoff' || kind === 'collapse';
+        const muffle = shock && dist < 72 ? Math.min(1, strength * 1.55) * (1 - dist / 72) : 0;
+        this._arrivals.push({ at, impulse: strength * (blast ? .75 : .47), muffle });
         if (strength > .10) this._quietAt = Math.max(this._quietAt, at + (blast ? 5 : 4));
       }
     }
@@ -747,7 +771,13 @@ export class CombatAudio {
     }
     if (valleyReports.has(kind) && dist > 85 && volume >= .04) {
       const opposite = clamp(-pan * .55 + (pan >= 0 ? -.18 : .18), -MAX_STEREO_PAN, MAX_STEREO_PAN);
-      this._play('valley_echo', level * volume * .22, opposite,
+      // Sample relief only for distant heavyweight reports. Hillsides
+      // facing the source sustain a stronger return than open farmland.
+      const { x, z } = pos;
+      const rise = Math.max(getGroundElevationAt(x+78,z),getGroundElevationAt(x-78,z),
+        getGroundElevationAt(x,z+78),getGroundElevationAt(x,z-78)) - getGroundElevationAt(x,z);
+      const echo = (.085 + .19 * clamp(rise / 16,0,1)) * (woods ? .65 : room ? .5 : 1);
+      this._play('valley_echo', level * volume * echo, opposite,
         arrival + .24 + Math.min(.45, dist / 520), rate, true, false, opposite,
         { type: 'lowpass', frequency: distanceLowpassHz(dist + 120, this.listenerHeight, true), Q: .6 });
     }
@@ -755,9 +785,15 @@ export class CombatAudio {
         impactReports.has(kind) || kind === 'cookoff') return;
     // Hard surfaces return a short, lateral reflection. Open fields decay
     // into the much quieter, diffuse tail already baked into each report.
-    const wall = INITIAL_BUILDINGS.find(b =>
+    if (room) {
+      const delay = clamp((room.width + room.depth) / (4 * SPEED_OF_SOUND), .009, .03);
+      this._play(kind, level * volume * .32, pan * .6, arrival + delay, rate * .96,
+        false, false, pan * .6, {type:'lowpass', frequency:lpHz * .73, Q:.65});
+      return;
+    }
+    const wall = this._buildings.find(b => !b.passable && b.state !== 'rubbled' &&
       Math.abs(b.x - pos.x) < b.width * .5 + 32 && Math.abs(b.z - pos.z) < b.depth * .5 + 32);
-    const span = getTerrainTypeAt(pos.x, pos.z) === 'bridge';
+    const span = surface === 'bridge';
     if (wall || span) {
       const bounce = wall ? this._space(wall, range).pan : -pan * .65;
       const path = wall ? Math.hypot(wall.x - pos.x, wall.z - pos.z) : 12;
@@ -782,7 +818,7 @@ export class CombatAudio {
     else this._report('medium', pos, .68, 490, 1, 0, .048 + flight);
   }
 
-  playAtgmLaunch(pos) { this._report('rocket', pos, .58, 460); }
+  playAtgmLaunch(pos) { this._report('guided', pos, .58, 460); }
 
   playRicochet(pos, era = false, flight = 0) {
     this._report('ricochet', pos, era ? .44 : .34, 345, 1, 0, .045 + flight);
@@ -901,8 +937,9 @@ export class CombatAudio {
       caliber >= 100 ? 285 : 154, 1, 0, travel);
   }
 
-  consumeEvents(events) {
+  consumeEvents(events, buildings = INITIAL_BUILDINGS) {
     if (!this.ctx || !this._running || this.muted || !events?.length || this._disposed) return;
+    this._buildings = buildings;
     // A muzzle event and a tracer normally describe the same shot. The muzzle
     // knows the firing weapon (MG, RPG), the tracer supplies the impact point.
     const ordered = [], flashed = new Set();
@@ -977,6 +1014,10 @@ export class CombatAudio {
             if (ev.radius < 3) this._impact(pos, 125, flight);
             break;
           }
+          if (ev.kind === 'grenade') {
+            this._report('grenade',pos,.67,297);
+            break;
+          }
           if (ev.kind === 'mortar_he') {
             // Use the resolved hit. A launch-time wall clock would drift
             // when the player changes simulation speed or pauses.
@@ -998,9 +1039,6 @@ export class CombatAudio {
         case 'RICOCHET': this.playRicochet(pos, false, armorFlights?.get(ev.attackerId)); break;
         case 'ATGM_LAUNCH':
           this.playAtgmLaunch(pos);
-          // The missile motor sustains a short hiss after ignition. A light
-          // rocket only gets the initial report from its muzzle event.
-          this._report('smoke',pos,.23,320,1,0,.095);
           break;
         case 'SMOKE_POP': this.playSmokePop(pos); break;
         case 'MUZZLE_FLASH':
@@ -1008,7 +1046,8 @@ export class CombatAudio {
         case 'GUNFIRE': {
           const weapon = String(ev.weaponKind ?? ev.weapon ?? '').toLowerCase();
           if (ev.type !== 'TRACER' || !flashed.has(ev.unitId)) {
-            if (/thermobaric|atgm|rpg/.test(weapon)) this.playAtgmLaunch(pos);
+            if (weapon === 'thermobaric') this._report('breach', pos, .62, 415);
+            else if (/atgm|rpg/.test(weapon)) this._report('rocket', pos, .55, 385);
             else if (/autocannon|30mm|ifv|btr/.test(weapon)) this.playGunfire(pos, 'autocannon');
             else if (/at_100mm|100mm|fieldgun/.test(weapon)) this.playGunfire(pos, 'fieldgun');
             else if (/cannon|125|tank|shell/.test(weapon)) this.playGunfire(pos, 'cannon');
@@ -1091,17 +1130,19 @@ export class CombatAudio {
   _mixEnvironment(now) {
     // Only mix reports admitted by visibility, range, rate and voice checks.
     // A shell in flight must not change the atmosphere before it arrives.
-    let pending = 0;
+    let pending = 0, shock = 0;
     for (const report of this._arrivals) {
       if (report.at > now) this._arrivals[pending++] = report;
       else {
         const age = Math.max(0,now - report.at - .35);
         const impulse = report.impulse * Math.exp(-age / 1.65);
+        if (now - report.at < .14) shock = Math.max(shock, report.muffle);
         this._pressure = Math.min(1,this._pressureAtTime(now) + impulse);
         this._pressureAt = now;
       }
     }
     this._arrivals.length = pending;
+    if (shock > .16) this._recovery?.hit(now, shock);
     const amount = this._pressureAtTime(now);
     // Dip natural ambience as a fight builds, then gradually reveal the
     // river and leaves. Leave movement, impacts and radio at full clarity.
