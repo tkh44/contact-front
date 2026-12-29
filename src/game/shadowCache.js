@@ -250,6 +250,7 @@ export class StaticShadowCache {
 
     this._stats = {
       hits: 0,
+      reused: 0,
       misses: 0,
       blits: 0,
       invalidations: 0,
@@ -361,6 +362,7 @@ export class StaticShadowCache {
       contextLost: this._contextLost,
       blitVerified: this._blitVerified,
       hits: this._stats.hits,
+      reused: this._stats.reused,
       misses: this._stats.misses,
       blits: this._stats.blits,
       invalidations: this._stats.invalidations,
@@ -695,11 +697,9 @@ export class StaticShadowCache {
 
     try {
       // Keep frustum synced even on direct renderer.render() calls (outside _updateCameraTransform).
-      if (this.getCameraState) {
-        const cam = this.getCameraState();
-        if (cam?.target && cam?.sunDir) {
-          this.updateFrustum(cam.target, cam.height, cam.sunDir, cam.mapSize);
-        }
+      const cam = this.getCameraState?.();
+      if (cam?.target && cam.sunDir) {
+        this.updateFrustum(cam.target, cam.height, cam.sunDir, cam.mapSize);
       }
 
       // Detect building damage, cutaway switches, and late GLB swaps automatically.
@@ -720,6 +720,19 @@ export class StaticShadowCache {
         this._valid = false;
         this._lastMissReason = 'shadow-map-resized';
       }
+
+      // At overview, retain the last complete tile between dynamic passes.
+      // Re-bakes, explicit refreshes, pause and street-level views always
+      // render immediately. Compare wall time so slow frames skip no work.
+      const now = cam?.frameTime;
+      const interval = cam?.height >= 380 ? 65 : cam?.height >= 260 ? 49 :
+        cam?.height >= 170 ? 32 : 0;
+      if (this._valid && this._fbo && map && !sm.needsUpdate && !this.sun.shadow.needsUpdate &&
+          interval && now >= this._lastOverlay && now - this._lastOverlay < interval) {
+        this._stats.reused++;
+        return;
+      }
+      this._lastOverlay = now;
 
       // CACHE HIT: blit cached static depth -> sun.shadow.map, then render ONLY dynamic units on top!
       if (this._valid && this._fbo && map) {
