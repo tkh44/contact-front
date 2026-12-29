@@ -30,6 +30,8 @@ import { boardingPreview, boardingQueue, loadingStatus } from './transportView.j
 import { mountSupportCommands } from './supportCommands.js';
 import { mortarSupport } from './fireSupport.js';
 import { deploymentPlans, deploymentAssignment } from './deploymentPlans.js';
+import { STOCK } from './logistics.js';
+import { burstBreakdown } from './individualAmmo.js';
 import { forcePlanner, PLANNER_BUDGET } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { mountReconReveal } from './reconReveal.js';
@@ -905,11 +907,14 @@ export function initPlayableGame(rootEl) {
     return u.fireOrder.relay + (compact ? ' ' : ' · Suppress ') + relaySeconds(u.fireOrder,state.tick) + 's';
   }
 
+  const lastDelivery = new WeakMap();
   function weaponStatus(unit) {
     if (unit.assaultTicks) return 'Charge ' + Math.ceil(assaultSeconds(unit)-unit.assaultTicks/SIM_TICK_RATE) + 's';
     if (unit.waypoints[0]?.vehicleId) return 'Closing';
     if (unit.waypoints[0]?.contactId) return unit.waypoints[0].settleTick ? 'Close fire' : 'Closing';
     if (unit.stunnedTicks) return 'Stunned ' + Math.ceil(unit.stunnedTicks/SIM_TICK_RATE) + 's';
+    if (unit.variant==='supply') return unit.faction!==playerFaction ? 'Unarmed' : !unit.stock ? 'Empty' : unit.supplyingId ? 'Supplying' :
+      unit.suppression>=65 ? 'Supply paused' : unit.speed>=.1 || unit.waypoints.length ? 'Halt to supply' : unit.stock+' stores';
     if (unit.immobilized) return 'Tracks out';
     if (!unit.ammo && unit.rockets) return 'AT only';
     if (unit.breach) return 'Clearing ' + Math.floor(unit.breach.progress*100) + '%';
@@ -942,7 +947,7 @@ export function initPlayableGame(rootEl) {
       if (u.maxRockets) btn.querySelector('[data-callsign]').textContent =
         (u.campaignName || unitLabel(u)) + (u.alive ? ' · AT ' + u.rockets : '');
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
-      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.roofAmmo && !u.crewSmoke) || u.suppression > 55 || u.moraleState === 'Routed');
+      btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.roofAmmo && !u.crewSmoke && !u.stock) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
       const carrier = u.carrierId && state.units.find(v => v.id === u.carrierId);
       const riders = u.seats && inspectTransport(state,null,u);
@@ -2327,6 +2332,13 @@ export function initPlayableGame(rootEl) {
         pushRadio('Tracks repaired · Ready to move','good',ev,ev.unitId);
       } else if (t === 'ROCKET_MISS' && ev.faction===playerFaction) {
         pushRadio('AT rocket missed','info',ev,ev.unitId);
+      } else if (t === 'SUPPLY_DROP' && ev.faction===playerFaction) {
+        const dest=state.units.find(v=>v.id===ev.unitId);
+        const cargo={rockets:'rockets',crewSmoke:'smoke',atgmAmmo:'missiles',coaxAmmo:'coax',roofAmmo:'roof MG',guardAmmo:'guard'};
+        if (dest && (!ev.remaining || state.tick-(lastDelivery.get(dest) ?? -Infinity)>=15*SIM_TICK_RATE)) {
+          lastDelivery.set(dest,state.tick);
+          pushRadio(unitLabel(dest)+' · +'+ev.amount+' '+(cargo[ev.field] || 'ammo')+' · Truck '+(ev.remaining || 'empty'),'info');
+        }
       } else if (t === 'RESERVE_OPENED' && ev.faction === playerFaction) {
         const u = state.units.find(v=>v.id===ev.unitId);
         pushRadio(unitLabel(u) + ' · Reserve opened +' + ev.amount + ' · O shows ammo crates', 'info', ev, u.id);
@@ -2944,7 +2956,7 @@ export function initPlayableGame(rootEl) {
     const suppression = Math.round(clamp(primary.suppression ?? 0, 0, 100));
     const ammoPct = Math.round(
       clamp(
-        primary.maxAmmo ? (primary.ammo / primary.maxAmmo) * 100 : (primary.ammo ?? 100),
+        primary.variant==='supply' ? (primary.faction===playerFaction ? primary.stock/STOCK*100 : 0) : primary.maxAmmo ? (primary.ammo / primary.maxAmmo) * 100 : (primary.ammo ?? 100),
         0,
         100
       )
@@ -3072,8 +3084,10 @@ export function initPlayableGame(rootEl) {
         ${canEnter(primary) && primary.faction===playerFaction ? `<span title="X · Assault a vehicle">Charge <b>${primary.assaultCharges}</b></span>` : ''}
         ${primary.maxAtgmAmmo ? `<span>Missiles <b>${primary.atgmAmmo}/${primary.maxAtgmAmmo}</b></span>` : ''}
         ${carriesFrag(primary) && primary.faction===playerFaction ? `<span title="Automatic at close range against a spotted position when safe">Frag <b>${primary.grenades}</b></span>` : ''}
+        ${primary.variant==='supply' ? `<span>Stores <b>${primary.faction===playerFaction ? primary.stock+'/'+STOCK : '—'}</b></span>` : `
         <span>Smoke <b>${primary.smokeCharges}</b></span>
-        <span>${primary.modelKey === 'tank' ? 'Shells' : 'Ammo'} <b>${primary.ammo}/${primary.maxAmmo}</b></span>
+        <span title="${primary.burstStore && primary.faction===playerFaction ? burstBreakdown(primary) : ''}">${primary.modelKey === 'tank' ? 'Shells' : 'Ammo'} <b>${primary.ammo}/${primary.maxAmmo}</b></span>`}
+        ${primary.burstsShared && primary.faction===playerFaction ? `<span>Shared <b>${primary.burstsShared}</b></span>` : ''}
         ${primary.modelKey === 'tank' ? `<span>Coax <b>${primary.coaxAmmo}</b></span>` : ''}
         ${primary.roofAmmo != null && primary.faction === playerFaction ? `<span title="Commander’s machine gun · Automatically tracks exposed infantry independently of the cannon">Roof MG <b>${primary.roofAmmo}</b></span>` : ''}
       </div>
@@ -3087,7 +3101,7 @@ export function initPlayableGame(rootEl) {
           </div>
         </div>
         <div>
-          <div class="card-meta"><span class="muted">${primary.faction === playerFaction && lowAmmo(primary) ? 'O · CRATES' : 'AMMO'}</span><span>${ammoPct}%</span></div>
+          <div class="card-meta"><span class="muted">${primary.faction === playerFaction && lowAmmo(primary) ? 'O · CRATES' : primary.variant==='supply' ? 'STORES' : 'AMMO'}</span><span>${ammoPct}%</span></div>
           <div class="morale-meter-bar" style="block-size: 0.45rem;">
             <div class="morale-meter-fill" style="inline-size: ${ammoPct}%; background: ${ammoPct < 25 ? 'var(--signal-danger)' : 'var(--accent)'};"></div>
           </div>
@@ -4143,7 +4157,7 @@ export function initPlayableGame(rootEl) {
       if (solo) forceDraft = ids;
       else loadouts[playerFaction] = ids;
     };
-    const canDeploy = curLoadout.some(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
+    const canDeploy = curLoadout.some(id => !id.endsWith('_supply') && getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
     const spent = calcLoadoutCost(playerFaction, curLoadout);
     const changed = solo && (curLoadout.length !== loadouts[playerFaction].length ||
       curLoadout.some((id,i)=>id !== loadouts[playerFaction][i]));

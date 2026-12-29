@@ -5009,8 +5009,8 @@ export class BattleRenderer {
   }
 
   _populateVehicleVisual(rec) {
-    if (rec.unitData.isConvoy) {
-      const {truck,wheels} = fuelTruck(rec.unitData.truckNumber);
+    if (rec.unitData.isConvoy || rec.variant==='supply') {
+      const {truck,wheels} = fuelTruck(rec.unitData.truckNumber,rec.variant==='supply' ? rec.faction : null);
       rec.rig = rigVehicle(truck,'fuel_truck');
       rec.rig.wheels = wheels;
       truck.traverse(obj=>{ if (obj.isMesh) rec.kitMaterials.add(obj.material); });
