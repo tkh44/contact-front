@@ -96,3 +96,28 @@ test('legacy audio bookmarks open the player and every clip has a mobile fallbac
     assert.equal(asset(clip.url.replace(/\.ogg$/, '.m4a')).toString('ascii', 4, 8), 'ftyp');
   }
 });
+
+test('every model and battlefield view has a deployed WebP preview', () => {
+  // Resolve the data-only catalog without changing the game's CommonJS package type.
+  const {buildSync} = require('esbuild');
+  function records(file, name) {
+    const result = buildSync({entryPoints:[path.join(__dirname, '../src', file)], bundle:true, platform:'node', write:false});
+    const module = { exports:{} };
+    require('node:vm').runInNewContext(result.outputFiles[0].text, {module});
+    return module.exports[name];
+  }
+  const cards = records('studioCatalog.js','STUDIO_ASSETS');
+  const shots = records('fieldPhotos.js','FIELD_PHOTOS');
+  const check = url => {
+    const bytes = asset(url);
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', url);
+  };
+  for (const {id} of cards) check('assets/model-previews/' + id + '.webp');
+  for (const {src, thumb} of shots) { check(src); check(thumb); }
+  for (const map of ['orchard','axle','siversk','laurelgate']) {
+    assert.ok(shots.filter(shot => shot.mapId === map).length >= 3, map);
+  }
+  for (const [, id] of asset('studio/index.html').toString().matchAll(/href="\/studio3d\/\?model=([\w-]+)/g)) {
+    assert.ok(cards.some(item => id === item.id), id);
+  }
+});

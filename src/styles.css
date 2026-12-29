@@ -740,6 +740,7 @@ html:has(body:not(.is-play-mode)) { scroll-padding-block-start: calc(var(--topba
   pointer-events: none;
   border: 1px solid var(--border-subtle);
 }
+.studio-surface { position: absolute; inset: 0; }
 .viewport-frame canvas { cursor: grab; }
 .viewport-frame canvas:active { cursor: grabbing; }
 .viewport-hud-top, .viewport-hud-bottom {
@@ -862,7 +863,12 @@ html:has(.studio-dialog[open]) { overflow: hidden; }
   .studio-layout :is(button,input,select) { min-block-size: 2.75rem; }
   .studio-layout select, .studio-filter input { font-size: 1rem; }
   .studio-nav #studio-browse { display: flex; }
-  .studio-frame-slot .viewport-frame { block-size: clamp(17rem, 48svh, 66vw); }
+  .studio-layout .viewport-frame { display: flex; flex-direction: column; }
+  .studio-frame-slot .viewport-frame { block-size: clamp(21rem, 52svh, 68vw); }
+  .studio-surface { position: relative; flex: 1; min-block-size: 0; }
+  .viewport-hud-top { order: -1; }
+  .viewport-hud-top, .viewport-hud-bottom { position: static; padding: .5rem; }
+  .viewport-hud-bottom { min-block-size: 2.25rem; }
   .studio-library { block-size: clamp(23rem, 100svh - var(--topbar-h) - 2rem, 40rem); }
   .studio-filter { grid-template-columns: 1fr 1fr; padding: 0.75rem; }
   .studio-index { grid-column: 1 / -1; }
@@ -877,7 +883,7 @@ html:has(.studio-dialog[open]) { overflow: hidden; }
   .studio-nav, .viewport-hud-top { gap: 0.25rem; }
   .studio-nav #studio-copy span, #btn-auto-rotate span { display: none; }
   .viewport-hud-top, .viewport-hud-bottom { padding: 0.375rem; }
-  .viewport-hud-bottom { padding-block-start: 1.5rem; font-size: 0.67rem; }
+  .viewport-hud-bottom { font-size: 0.67rem; }
   .viewport-hud-top select { padding-inline: 0.2rem; }
   .studio-options { gap: 0.6rem; }
   .studio-nav button, .viewport-hud-top button { min-inline-size: 2.75rem; }
@@ -1308,6 +1314,13 @@ dialog.lightbox::backdrop {
   .dashboard-main { padding-block:var(--space-m) }
   .tab-panel:not(.tab-panel-play) :is(.btn,.chip) { min-block-size:2.75rem }
   .lightbox-bar { flex-wrap:wrap; gap:.5rem }
+}
+@media (width < 23rem) {
+  .topbar-inner { gap:.25rem }
+  .brand img { inline-size:3.6rem }
+  .studio-link { padding-inline:0; font-size:.9rem; margin-inline-end:7.6rem }
+  #tab-audio { inset-inline-end:4.25rem; inline-size:3.2rem }
+  .nav-tab-play { inline-size:4rem }
 }
 @media (height < 40rem) { .topbar { position:relative } }
 

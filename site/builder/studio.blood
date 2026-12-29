@@ -44,14 +44,35 @@ priv fn studio(css: str) -> web.Document {
     v.main_el { v =>
         v.h1 { v => v.text("Studio") }
         v.nav { v =>
+            v.class("showcase")
+            v.aria_label("Featured models")
+            v.a("/studio3d/") { v =>
+                v.img("/assets/model-previews/tank-cover.webp", "") { v => v.attr("fetchpriority", "high") }
+                v.div { v =>
+                    v.small { v => v.text("Interactive collection") }
+                    v.span { v => v.text("3D models") }
+                    v.p { v => v.text("Rotate a tank, compare infantry kits or inspect a building floor by floor.") }
+                    v.strong { v => v.text("Browse models →") }
+                }
+            }
+            v.a("/studio3d/?model=scout") { v =>
+                v.img("/assets/model-previews/scout-cover.webp", "") { v => v.attr("decoding", "async") }
+                v.span { v => v.text("Scout sniper patrol") }
+            }
+            v.a("/studio3d/?model=gristmill") { v =>
+                v.img("/assets/model-previews/gristmill-cover.webp", "") { v => v.attr("decoding", "async") }
+                v.span { v => v.text("West Prong mill") }
+            }
+        }
+        v.h2 { v => v.text("Battlefields") }
+        v.nav { v =>
             v.aria_label("Studio sections")
-            section_link(mut v, Section {title:"Radio & Audio", blurb:"Listen to nine battlefield transmissions and the trailer voiceover.", href:"/audio/", image:"/studio/images/laurel-approach.webp"})
-            section_link(mut v, Section {title:"Field manual", blurb:"Guides, controls and the command reference for each map.", href:"/overview/", image:"/guide/orchard-thumb.webp"})
-            section_link(mut v, Section {title:"3D models", blurb:"Rotate the unit, vehicle and landmark models and test effects live.", href:"/studio3d/", image:"/studio/images/field-teams.jpg"})
-            section_link(mut v, Section {title:"Gallery", blurb:"Gameplay and concept art from the four battlefields.", href:"/gallery/", image:"/studio/images/axle-church.webp"})
-            section_link(mut v, Section {title:"Terrain", blurb:"Ground materials, tiling and how terrain shapes movement.", href:"/textures/", image:"/guide/laurelgate-thumb.webp"})
-            section_link(mut v, Section {title:"Tactical map", blurb:"Routes, sight lines and overlays for each battlefield.", href:"/maps/", image:"/studio/images/siversk-deployment.webp"})
-            section_link(mut v, Section {title:"Simulation", blurb:"A live headless model of smoke and armor at the crossing.", href:"/engine/", image:"/studio/images/siversk-crossing.webp"})
+            section_link(mut v, Section {title:"Gallery", blurb:"Explore all four maps in game or compare them with early concept art.", href:"/gallery/", image:"/docs/images/field/thumb/laurelgate-wide.webp"})
+            section_link(mut v, Section {title:"Field manual", blurb:"Guides, controls and the command reference for each map.", href:"/overview/", image:"/docs/images/field/thumb/orchard-detail.webp"})
+            section_link(mut v, Section {title:"Radio & Audio", blurb:"Listen to nine battlefield transmissions and the trailer voiceover.", href:"/audio/", image:"/docs/images/field/thumb/axle-action.webp"})
+            section_link(mut v, Section {title:"Terrain", blurb:"Ground materials, tiling and how terrain shapes movement.", href:"/textures/", image:"/docs/images/field/thumb/orchard-wide.webp"})
+            section_link(mut v, Section {title:"Tactical map", blurb:"Routes, sight lines and overlays for each battlefield.", href:"/maps/", image:"/docs/images/field/thumb/axle-wide.webp"})
+            section_link(mut v, Section {title:"Simulation", blurb:"A live headless model of smoke and armor at the crossing.", href:"/engine/", image:"/docs/images/field/thumb/siversk-action.webp"})
         }
         v.h2 { v => v.text("Map room") }
         v.nav { v =>

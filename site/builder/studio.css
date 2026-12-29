@@ -22,8 +22,6 @@ h2 { font-size:clamp(1.65rem,3.4vw,2.6rem); margin-block:1.35em .6em; display:fl
 h2::after { content:""; block-size:1px; background:var(--line); flex:1 }
 nav,section { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap) }
 nav a { display:grid; isolation:isolate; position:relative; border:1px solid var(--line); background:oklch(22% .01 190) }
-nav a[href="/audio/"] { grid-column:1 / -1 }
-nav a[href="/audio/"] img { aspect-ratio:auto; block-size:clamp(6rem,17vw,12rem) }
 nav img,nav span { grid-area:1 / 1 }
 nav img, video { display:block; inline-size:100%; aspect-ratio:16/9; object-fit:cover }
 nav span { display:flex; justify-content:space-between; align-items:end; padding:clamp(.6rem,1.4vw,1.25rem); font:600 clamp(1.1rem,2.15vw,1.8rem)/1.1 var(--display); background:linear-gradient(transparent 20%,color-mix(in oklch,var(--ink) 98%,transparent)); text-transform:uppercase }
@@ -38,4 +36,37 @@ figcaption a { display:flex; align-items:center; min-block-size:2.75rem; color:v
   nav { grid-template-columns:repeat(2,minmax(0,1fr)) }
   nav img { aspect-ratio: 1.35 }
   section { grid-template-columns:1fr }
+}
+.showcase { grid-template-columns:minmax(0, 2.25fr) minmax(0, 1fr) }
+.showcase a { background:#08090d; overflow:hidden; align-items:center }
+.showcase img { aspect-ratio:auto; block-size:100%; object-fit:contain }
+.showcase a:first-child { grid-row:span 2; grid-template-columns: 34% 66% }
+.showcase a:first-child img { grid-area:1 / 2; mask-image:linear-gradient(90deg, transparent, black 16%) }
+.showcase a:first-child div { grid-area:1 / 1 / 2 / 3; z-index:1; max-inline-size:42%; padding:clamp(1rem,2.6vw,2.2rem); background:linear-gradient(90deg,#08090d,transparent) }
+.showcase a:first-child span { display:block; font:700 clamp(2rem,4.25vw,4.5rem)/1 var(--display); background:none; padding:0 }
+.showcase a:first-child span::after { content:none }
+.showcase small { color:var(--gold); font:500 .75rem/1.4 var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:0 0 .85rem }
+.showcase p { color:var(--paper); font-size:clamp(.9rem,1.25vw,1.06rem); margin:1rem 0 1.5rem }
+.showcase strong { display:inline-block; font:600 1.1rem/1.2 var(--display); text-transform:uppercase; color:var(--ink); background:var(--gold); padding:.8rem 1rem }
+.showcase a:not(:first-child) { grid-template-columns:55% 45%; align-items:center }
+.showcase a:not(:first-child) span { grid-area:1 / 2; display:block; background:none; padding:0 .6rem; font-size:clamp(1.05rem,1.7vw,1.5rem); text-wrap:balance }
+.showcase a:not(:first-child) span::after { display:block; margin-block-start:.4rem }
+.showcase a:hover { text-decoration:none }
+.showcase a:hover strong { background:var(--paper) }
+@media (width < 55rem) {
+  .showcase { grid-template-columns:1fr 1fr }
+  .showcase a:first-child { grid-area:1 / 1 / 2 / -1 }
+  .showcase a:first-child div { max-inline-size:48% }
+}
+@media (width < 36rem) {
+  .showcase a:first-child { grid-template-columns:48% 52% }
+  .showcase a:first-child div { max-inline-size:56% }
+  .showcase a:first-child img { transform:scale(1.08); transform-origin:right }
+  .showcase small { font-size:.64rem }
+  .showcase strong { font-size:.95rem; padding:.7rem; margin-block-start:1rem }
+  .showcase p { display:none }
+  .showcase a:not(:first-child) { display:flex; flex-direction:column; justify-content:space-between }
+  .showcase a:not(:first-child) img { block-size:auto }
+  .showcase a:not(:first-child) span { display:flex; inline-size:100%; align-items:center; min-block-size:3.25rem }
+  .showcase a:not(:first-child) span::after { margin:0 }
 }

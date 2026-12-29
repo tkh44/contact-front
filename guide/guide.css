@@ -41,13 +41,13 @@ main {
   padding-block: clamp(1rem, .5rem + 2vh, 2.5rem) clamp(1.5rem, .5rem + 3vh, 4rem);
   --x: 74%;
   --y: 39%;
-  --focus-x: 75%;
-  --focus-y: 42%;
+  --focus-x: 56%;
+  --focus-y: 48%;
 }
 main > * { grid-column: content }
-[data-scene="orchard"] { --focus-x: 56%; --focus-y: 42% }
-[data-scene="axle"] { --focus-x: 43%; --focus-y: 42% }
-[data-scene="laurelgate"] { --focus-x: 55%; --focus-y: 44% }
+[data-scene="orchard"] { --focus-x: 47%; --focus-y: 52% }
+[data-scene="axle"] { --focus-x: 39%; --focus-y: 42% }
+[data-scene="laurelgate"] { --focus-x: 49%; --focus-y: 31% }
 .scene {
   position: absolute;
   grid-column: full;
@@ -63,7 +63,8 @@ main > * { grid-column: content }
   translate: calc(-1 * var(--focus-x)) calc(-1 * var(--focus-y));
   inline-size: max(108cqw, 166cqh);
   max-inline-size: none;
-  mask-image: linear-gradient(90deg, transparent, black 21%);
+  mask-image: linear-gradient(90deg, transparent, black 21%), linear-gradient(transparent, black 13%, black 90%, transparent);
+  mask-composite: intersect;
 }
 .scene::after {
   content: "";

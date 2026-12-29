@@ -11,6 +11,7 @@
     />
     <link rel="stylesheet" href="./src/game/type.css" />
     <link rel="stylesheet" href="./src/styles.css" />
+    <link rel="stylesheet" href="./src/fieldGallery.css" />
     <style>
       /* Keep hero scrim and typography painted above filtered .hero-bg stacking context */
       .hero-bg {
@@ -703,6 +704,14 @@
         </div>
         <img id="lightbox-img" class="lightbox-img" src="" alt="" />
         <p id="lightbox-caption" class="lightbox-caption"></p>
+        <div class="photo-footer">
+          <div class="photo-nav" hidden>
+            <button type="button" class="btn" data-prev aria-label="Previous image">←</button>
+            <span class="photo-position" aria-live="polite"></span>
+            <button type="button" class="btn" data-next aria-label="Next image">→</button>
+          </div>
+          <a class="photo-original" target="_blank" rel="noopener">Full size ↗</a>
+        </div>
       </div>
     </dialog>
 

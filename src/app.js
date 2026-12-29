@@ -1,4 +1,6 @@
-import { isAxle, isOrchard, isLaurelGate, mapName } from './game/scenario.js';
+import { FIELD_PHOTOS } from './fieldPhotos.js';
+import { initFieldGallery, createPhotoViewer } from './fieldGallery.js';
+import { mapId, isAxle, isOrchard, isLaurelGate, mapName } from './game/scenario.js';
 import { UNIT_CATALOG, PRESET_LOADOUTS, FORCE_BUDGET as BUDGET_CAP } from './game/simCore.js';
 import { GAME_CONCEPT, FACTIONS } from './data.js';
 import { STUDIO_ASSETS, INFANTRY_POSES, CAMERA_PRESETS, Studio3D } from './studio3d.js';
@@ -21,38 +23,10 @@ if (isLaurelGate) {
   document.querySelector('.dashboard-footer span:last-child').textContent = mapName;
 }
 
-const FIELD_VIEWS = isLaurelGate ? [{
-  id:'laurelgate', src:'./assets/previews/laurel-gate.webp', tag:'Mission art', title:'Laurel Gate',
-  notes:'Use the Highline trails to get above the roadblock. Cover the approach from the ridge, then send two teams with X to clear a defended house. They can take turns covering the advance.'
-}] : isAxle ? [{
-  id:'axle', src:'./assets/previews/broken-axle.webp', tag:'Mission art', title:'Saint Anne',
-  notes:'P plans the opening. Take the Fork, then Mill Bend or Cottage. Right-click the matching depot to secure it. Send two loads in eight minutes. Each pump takes 18 seconds per truck and stops under attack. Switch routes before the Fork.'
-}] : isOrchard ? [
-  {
-    id: 'valley', src: './assets/previews/orchard-vale.jpg',
-    tag: 'Map study', title: 'Orchard Vale',
-    notes: 'Press 3 to select scouts, then Q and the nearest flag at the top of the screen. Press P and confirm Secure two to send the other four units to the Junction.'
-  },
-  {
-    id: 'mill', src: './assets/previews/mill-road.jpg',
-    tag: 'Gameplay', title: 'Mill road',
-    notes: 'The windmill marks the Junction. Send infantry into Mill House or the Old Post Office for cover inside the capture circle. Keep your tank close enough to support them.'
-  }
-] : [
-  {
-    id: 'bridge', src: './assets/previews/field-bridge.jpg',
-    tag: 'Gameplay · 01', title: 'Bridge approach',
-    notes: 'The bridge is the fastest crossing. Use smoke to block the view from the far bank and keep armor behind the lead squad.'
-  },
-  {
-    id: 'deployment', src: './assets/previews/field-deployment.jpg',
-    tag: 'Gameplay · 02', title: 'Deployment',
-    notes: 'Spread out before the first move. Send scouts toward the river and leave enough room for the tank to turn onto the road.'
-  }
-];
+const FIELD_VIEWS = FIELD_PHOTOS.filter(photo => photo.mapId === mapId);
+const battleTitle = document.title;
 
 const CONCEPT_SHEETS = [
-  ...FIELD_VIEWS,
   {
     id: 'hero-diorama', src: './assets/previews/hero-diorama.jpg',
     tag: 'Concept art', title: 'Fire on the span',
@@ -103,30 +77,7 @@ let gameController = null;
 let gameLoadingPromise = null;
 
 // --- Lightbox Helpers ---
-const lightboxEl = document.getElementById('lightbox');
-const lightboxTitleEl = document.getElementById('lightbox-title');
-const lightboxTagEl = document.getElementById('lightbox-tag');
-const lightboxImgEl = document.getElementById('lightbox-img');
-const lightboxCaptionEl = document.getElementById('lightbox-caption');
-const lightboxCloseBtn = document.getElementById('lightbox-close');
-
-function openLightbox({ src, title, tag, notes }) {
-  lightboxTitleEl.textContent = title;
-  lightboxTagEl.textContent = tag || 'CONCEPT SHEET';
-  lightboxImgEl.src = src;
-  lightboxImgEl.alt = title;
-  lightboxCaptionEl.textContent = notes || '';
-  if (typeof lightboxEl.showModal === 'function') {
-    lightboxEl.showModal();
-  } else {
-    lightboxEl.setAttribute('open', '');
-  }
-}
-
-lightboxCloseBtn.addEventListener('click', () => lightboxEl.close());
-lightboxEl.addEventListener('click', (e) => {
-  if (e.target === lightboxEl) lightboxEl.close();
-});
+const openLightbox = createPhotoViewer(document.getElementById('lightbox'));
 
 // --- Tab Navigation ---
 const tabButtons = Array.from(document.querySelectorAll('.nav-tab[data-tab]'));
@@ -189,6 +140,8 @@ function switchTab(tabId, { updateHash = true } = {}) {
   const valid = tabPanels.some((p) => p.dataset.panel === tabId);
   if (!valid) return;
   activeTab = tabId;
+  const tabName = tabButtons.find(btn => btn.dataset.tab === tabId)?.textContent.trim();
+  document.title = tabId === 'play' || !tabName ? battleTitle : tabName + ' · Contact Front';
   if (tabId !== 'studio3d') {
     document.querySelector('.studio-dialog[open]')?.close();
     releaseStudio3D();
@@ -388,7 +341,7 @@ function initOverviewTab() {
     factionSection.focus({ preventScroll: true });
     factionSection.scrollIntoView({ block: 'start' });
   };
-  root.querySelector('#field-enlarge').onclick = () => openLightbox(activeView);
+  root.querySelector('#field-enlarge').onclick = () => openLightbox(activeView, FIELD_VIEWS);
   views.forEach(button => {
     button.onclick = () => {
       activeView = FIELD_VIEWS[Number(button.dataset.fieldView)];
@@ -776,7 +729,7 @@ function studioSelection() {
 function studioVariants(asset) {
   const variants = [];
   if (asset.hasFaction) variants.push(['faction', 'Faction', [['orelia', 'Orelia'], ['severia', 'Severia']]]);
-  if (asset.hasPoses) variants.push(['pose', 'Pose', INFANTRY_POSES.map(p => [p.id, p.label])]);
+  if (asset.hasPoses) variants.push(['pose', 'Pose', (asset.poses ?? INFANTRY_POSES).map(p => [p.id, p.label])]);
   if (asset.hasBuildingState) variants.push(['buildingState', 'Structure', BUILDING_STATES.map(b => [b.id, b.label])]);
   if (asset.hasCanopyFade) variants.push(['canopyFade', 'Canopy', [[false, 'Full'], [true, 'Reveal ambush']]]);
   return variants;
@@ -825,7 +778,7 @@ function initStudioTabMarkup() {
         </header>
         <div class="studio-frame-slot">
           <div class="viewport-frame">
-            <canvas id="studio-canvas" aria-label="3D model"></canvas>
+            <div class="studio-surface"><canvas id="studio-canvas" aria-label="3D model"></canvas></div>
             <div class="viewport-hud-top">
               <select id="studio-angle" aria-label="Camera angle">
                 <option value="" disabled hidden>Custom</option>
@@ -1015,6 +968,10 @@ function initStudioTabMarkup() {
   };
   syncStudioControls();
   filterModels();
+  // Reframe the selection when the library changes height or moves below the stage.
+  new ResizeObserver(() => {
+    if (list.clientHeight) showSelection();
+  }).observe(list);
   requestAnimationFrame(showSelection);
 }
 
@@ -1032,7 +989,7 @@ function studioStatus({ detail }, canvas) {
   else if (status === 'ready') {
     const stats = [];
     if (triangles != null) stats.push(`${triangles.toLocaleString('en-US')} triangles`);
-    if (dimensions) stats.push(dimensions.map(n => n.toFixed(1)).join(' × ') + ' m');
+    if (dimensions) stats.push(dimensions.map(n => n.toFixed(n < 1 ? 2 : 1)).join(' × ') + ' m');
     output.textContent = stats.join('   /   ');
     output.title = 'Geometry and bounds (width × height × depth)';
   }
@@ -1054,6 +1011,12 @@ function clearStudioError() {
 }
 
 function applyStudioPatch(patch) {
+  if (patch.asset) {
+    const card = STUDIO_ASSETS.find(asset => asset.id === patch.asset);
+    if (card.hasPoses && !(card.poses ?? INFANTRY_POSES).some(pose => pose.id === studioUiState.pose)) {
+      patch = { ...patch, pose: (card.poses ?? INFANTRY_POSES)[0].id };
+    }
+  }
   Object.assign(studioUiState, patch);
   syncStudioControls();
   if ('autoRotate' in patch && !patch.cameraPreset) document.getElementById('studio-angle').value = '';
@@ -1160,46 +1123,10 @@ function syncStudioControls() {
 }
 
 // ============================================================================
-// TAB 3: CONCEPT SHEETS GALLERY
+// TAB 3: FIELD PHOTOGRAPHY AND CONCEPT ART
 // ============================================================================
 function initGalleryTab() {
-  const root = document.getElementById('panel-gallery');
-  root.innerHTML = `
-    <div class="section-header">
-      <div>
-        <p class="eyebrow">Field manual &nbsp; / &nbsp; 03</p>
-        <h2>Gallery</h2>
-      </div>
-      <span class="muted">Gameplay and concept art · Select an image to enlarge</span>
-    </div>
-
-    <div class="gallery-grid">
-      ${CONCEPT_SHEETS.map(
-        (sheet, idx) => `
-        <article class="gallery-card">
-          <button
-            type="button"
-            class="gallery-thumb-btn"
-            data-lightbox-idx="${idx}"
-            aria-label="Open fullscreen preview of ${sheet.title}"
-          >
-            <img loading="lazy" src="${sheet.src}" alt="${sheet.title}" />
-          </button>
-          <div class="gallery-body">
-            <span class="eyebrow">${sheet.tag}</span>
-            <h3>${sheet.title}</h3>
-          </div>
-        </article>`
-      ).join('')}
-    </div>
-  `;
-
-  root.querySelectorAll('[data-lightbox-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sheet = CONCEPT_SHEETS[Number(btn.dataset.lightboxIdx)];
-      if (sheet) openLightbox(sheet);
-    });
-  });
+  initFieldGallery(document.getElementById('panel-gallery'), CONCEPT_SHEETS, openLightbox, hostedSite);
 }
 
 // ============================================================================

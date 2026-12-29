@@ -43,3 +43,9 @@ After building, run these commands in site. The dev stage only runs Wrangler's d
 Alternatively, npm run deploy:solo from the repository root rebuilds, tests and applies production. The plan watches the contents of dist/worker, dist/assets and wrangler.jsonc. A repeat apply with no changes is a no-op. The command plugin tracks build inputs locally and does not detect out-of-band Cloudflare changes. Verify the live version with Wrangler after publishing.
 
 The deployed Worker runs first on four document routes. File requests normally use [Cloudflare Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). Document requests and asset misses can incur Worker usage. The solo Worker has no lobby, persistent database or additional storage binding. Multiplayer is a separate deployment.
+
+## Refreshing the visual library
+
+Use the [art review setup](../docs/art-watch.md) and run the local source server with `npm start`. From the repository root, run `node scripts/model-previews.cjs` in another terminal to render the catalog from the actual viewer. To refresh only specific cards, append their IDs, for example `node scripts/model-previews.cjs tank scout`. Inspect the resulting WebPs at thumbnail size, including the larger Studio covers, before committing them. Keep older pose studies in Reference.
+
+For battlefield photography, add live captures under `docs/images/field/` and describe each in `src/fieldPhotos.js`. The manual and gallery share these records. Link to a specific map with `/gallery/?field=laurelgate`. Keep the separate concept art collection for illustrations. The site build checks for missing previews and broken featured model links.

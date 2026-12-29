@@ -48,7 +48,8 @@ for path in assets runtime src THREE-LICENSE.txt map-room campaign-endings _head
   if [[ -e "$game/dist-solo/$path" ]]; then cp -r "$game/dist-solo/$path" dist/assets/; fi
 done
 sed 's|<head>|<head><base href="/">|' "$game/dist-solo/index.html" >dist/assets/play/index.html
-mkdir -p dist/assets/guide/terrain
+mkdir -p dist/assets/guide/terrain dist/assets/docs/images
+cp -r "$game/dist-solo/docs/images/field" dist/assets/docs/images/
 cp "$game"/guide/*.webp dist/assets/guide/
 cp "$game"/guide/terrain/*.png dist/assets/guide/terrain/
 # Keep legacy game tabs and provide stable, shareable entry points for each.
@@ -57,9 +58,9 @@ for section in overview studio3d gallery textures maps engine audio; do
   sed "s/<body class=/<body data-initial-tab=\"$section\" class=/" dist/assets/play/index.html >"dist/assets/$section/index.html"
 done
 mkdir -p dist/assets/studio/{clips,images}
-cp "$game"/docs/images/{field-teams,map-room,regional-atlas}.jpg dist/assets/studio/images/
+cp "$game"/docs/images/{map-room,regional-atlas}.jpg dist/assets/studio/images/
 cp "$game"/docs/images/campaign-endings.webp dist/assets/studio/images/
-cp "$game"/docs/images/battles/{axle-church,axle-escort,laurel-approach,siversk-column,siversk-deployment,siversk-crossing,laurel-gristmill,orchard-patrol}.webp dist/assets/studio/images/
+cp "$game"/docs/images/battles/{axle-escort,siversk-column,siversk-deployment,siversk-crossing,laurel-gristmill,orchard-patrol}.webp dist/assets/studio/images/
 cp "$game"/docs/media/clips/{01_map_siversk_flyover,02_cc_deploy_los,03_boarding_mechanized,04_sculpted_squad_cover,05_living_battle_combat,06_studio_showcase}.mp4 dist/assets/studio/clips/
 cp .blood-web/LICENSE dist/assets/blood-web-LICENSE.txt
 ./target/site-build

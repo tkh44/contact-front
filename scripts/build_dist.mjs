@@ -133,7 +133,7 @@ async function main() {
   }
   fs.writeFileSync(path.join(DIST_DIR, 'index.html'), html);
   console.log(`[build_dist] Bundled ${Object.keys(result.metafile.inputs).length} modules into ${script} (${formatMiB(entry[1].bytes)})`);
-  for (const file of ['src/styles.css', 'src/game/field.css', 'src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/campaign.css', 'src/game/campaignField.css', 'src/game/wordmark.svg']) {
+  for (const file of ['src/styles.css', 'src/fieldGallery.css', 'src/game/field.css', 'src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/campaign.css', 'src/game/campaignField.css', 'src/game/wordmark.svg']) {
     const dest = path.join(DIST_DIR, file);
     ensureDir(path.dirname(dest));
     fs.copyFileSync(path.join(ROOT_DIR, file), dest);
@@ -159,6 +159,11 @@ async function main() {
   copyDirRecursive(path.join(ROOT_DIR, 'assets', 'type'), path.join(DIST_DIR, 'assets', 'type'));
   copyDirRecursive(path.join(ROOT_DIR, 'docs', 'map-room'), path.join(DIST_DIR, 'map-room'));
   copyDirRecursive(path.join(ROOT_DIR, 'docs', 'campaign-endings'), path.join(DIST_DIR, 'campaign-endings'));
+  for (const dir of ['docs/images/field', 'assets/model-previews']) {
+    if (!copyDirRecursive(path.join(ROOT_DIR, dir), path.join(DIST_DIR, dir))) {
+      throw Error('Missing Studio artwork in ' + dir);
+    }
+  }
   const previewCount = copyDirRecursive(
     path.join(ROOT_DIR, 'assets', 'previews'),
     path.join(DIST_DIR, 'assets', 'previews')
