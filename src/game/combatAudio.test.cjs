@@ -92,7 +92,7 @@ test('camera rotation, spotting, movement limits, pause, volume, mute and dispos
 
 test('generated samples are finite and varied, distance attenuates high frequencies', () => {
   for (const name of ['tube', 'fieldgun', 'rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'rocket', 'guided', 'breach', 'grenade', 'heavy', 'medium', 'collapse',
-    'steel', 'ricochet', 'grit', 'smoke', 'motor', 'track', 'tyre', 'boot', 'breeze', 'select', 'order', 'alert',
+    'steel', 'ricochet', 'grit', 'smoke', 'motor', 'track', 'tyre', 'suspension', 'shift', 'bowWave', 'boot', 'breeze', 'select', 'order', 'alert',
     'diesel','coast','crack','lark','orchard','river',
     'whistle', 'firecrackle', 'armor_pen', 'infantry_hit', 'valley_echo', 'radio_squelch',
     'shell_pass', 'incoming', 'battle_tail', 'chip', 'splash', 'cookoff']) {
@@ -1046,4 +1046,91 @@ test('near explosions muffle field only after arrival, restore highs and reset o
   assert.equal(field.frequency.events.length,1);
   assert.equal(field.frequency.events[0].value,recover.value);
   audio.dispose();
+});
+
+test('vehicle load follows grade and suspended mass settles on smooth ground',()=>{
+  const {chassisBeat,driveLoad,runningGear}=require('./vehicleAudio.js');
+  const voice={speed:5};
+  const sample=(x,y,at)=>{
+    chassisBeat(voice,{x,y,z:210,speed:5},at);
+    return driveLoad(voice,5,false).load;
+  };
+  const flat=sample(0,2,0);
+  const uphill=sample(1,2.15,.2);
+  assert.ok(uphill>flat);
+  assert.equal(runningGear(voice,false).kind,'suspension');
+  sample(2,2.3,.4);
+  assert.notEqual(runningGear(voice,false).kind,'suspension');
+  assert.ok(sample(3,2.15,.6)<flat);
+  assert.notEqual(runningGear(voice,false).kind,'suspension','compression cooldown');
+  sample(35,21,.8);
+  assert.notEqual(runningGear(voice,false).kind,'suspension','no bump across a seek');
+  sample(36,19,4);
+  assert.notEqual(runningGear(voice,false).kind,'suspension','no bump across a stalled frame');
+});
+
+test('only visible moving vehicles produce mechanical cues and braking never loops',()=>{
+  for (const faction of ['orelia','severia']) {
+    const audio=createMixer();
+    const sounds=[];
+    audio._play=(kind)=>sounds.push(kind);
+    const moving={...unit,isVehicle:true,mobility:'wheeled',y:2,faction:faction==='orelia'?'severia':'orelia'};
+    const spot=faction==='orelia'?'spottedByOrelia':'spottedBySeveria';
+    const step=(t,x,y,speed)=>{
+      audio.ctx.advance(t);
+      audio.updateMovement([{...moving,x,y,speed}],faction,cam,true);
+    };
+    step(0,1,2,3);
+    step(.5,2,3,6);
+    assert.equal(audio._movement.size,0);
+    moving[spot]=true;
+    step(1,3,4,3);
+    step(1.5,4,4.2,6);
+    assert.ok(sounds.includes('shift') && sounds.includes('suspension'));
+    moving[spot]=false;
+    sounds.length=0;
+    step(2,5,2,9);
+    step(2.5,6,2,0);
+    const cues=['shift','suspension','motor','coast','tyre','bowWave'];
+    assert.ok(!sounds.some(s=>cues.includes(s)));
+    moving[spot]=true;
+    step(3,8,2,9);
+    step(3.5,9,2,6);
+    step(4,10,2,3);
+    step(4.5,11,2,0);
+    assert.equal(sounds.filter(s=>s==='coast').length,1);
+    audio.updateMovement([],faction,cam,false);
+    assert.equal(audio._movement.size,0);
+    audio.dispose();
+  }
+});
+
+if (mapId==='siversk') test('Siversk road edge, bridge joints and western ford respond to simulated movement',()=>{
+  const { createGameState, stepGameState, SIM_TICK_RATE } = require('./simCore.js');
+  const { getElevationAt } = require('./mapData.js');
+  for (const [id,x,z,tx,tz,seconds] of [
+    ['otf_btr',0,210,25,210,6],['otf_tank',0,58,0,21,7],['sga_ifv',-308,-53,-308,0,8]
+  ]) {
+    const orelia=id.startsWith('otf');
+    const state=createGameState({
+      oreliaLoadout:[orelia?id:'otf_rifle'],severiaLoadout:[orelia?'sga_rifle':id],
+      seed:2026,autoStartBattle:true
+    });
+    const v=state.units.find(u=>u.typeId===id);
+    Object.assign(v,{x,z,y:getElevationAt(x,z),hullYaw:Math.atan2(tx-x,tz-z),holdFire:true});
+    const order={cmd:'ORDER_UNITS',faction:v.faction,orderType:'FAST_MOVE',x:tx,z:tz,unitIds:[v.id]};
+    const camera={x:(x+tx)/2,z:(z+tz)/2,height:39,yaw:0};
+    const audio=createMixer(), cues=[];
+    audio._play=kind=>cues.push(kind);
+    for (let tick=0;tick<seconds*SIM_TICK_RATE;tick++) {
+      stepGameState(state,tick?[]:[order]);
+      audio.ctx.advance(tick/SIM_TICK_RATE);
+      audio.updateMovement([v],v.faction,camera,true);
+    }
+    assert.ok(cues.includes('shift'),id);
+    assert.ok(cues.includes('suspension'),id);
+    assert.equal(cues.includes('bowWave'),!orelia,id);
+    if (id==='otf_tank') assert.ok(cues.filter(k=>k==='suspension').length >= 2);
+    audio.dispose();
+  }
 });
