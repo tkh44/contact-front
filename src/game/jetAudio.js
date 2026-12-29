@@ -1,6 +1,5 @@
-import { flightPath } from './flightPath.js';
-import { SIM_TICK_RATE } from './simCore.js';
-import { GUN_PASS } from './airSupport.js';
+import { flightPath, GUN_PASS } from './flightPath.js';
+import { SIM_TICK_RATE } from './tickRate.js';
 
 const rate = 32000;
 const tau = 2 * Math.PI;

@@ -2,7 +2,8 @@ import { friendlyBlastRisk } from './blastRisk.js';
 import { clampToMap } from './mapData.js';
 import { isLaurelGate } from './scenario.js';
 
-export const GUN_PASS = {count:13, stepTicks:3, radius:6, scatter:1.6, length:48};
+import { GUN_PASS } from './flightPath.js';
+export { GUN_PASS };
 
 // The order records heading in eighth-turns, independent of camera orientation.
 // Keep the entire line on the map rather than piling rounds onto an edge.

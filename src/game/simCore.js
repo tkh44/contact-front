@@ -85,7 +85,8 @@ import { airPlan, gunPoint, GUN_PASS } from './airSupport.js';
 import { strikeProfile } from './strikeProfile.js';
 import { riverMargin, riverZoneHint, getTraversabilityMask, traversabilityHint } from './laurelGateData.js';
 
-export const SIM_TICK_RATE = 30;
+import { SIM_TICK_RATE } from './tickRate.js';
+export { SIM_TICK_RATE };
 export const SIM_DT = 1 / SIM_TICK_RATE;
 export const MAX_BATTLE_TICKS = SIM_TICK_RATE * 60 * (isOrchard || isAxle ? 8 : 15);
 export const START_TICKETS = isLaurelGate ? LAUREL_GATE_TICKETS.orelia : isOrchard ? 160 : 500;
@@ -3088,7 +3089,7 @@ function processCommands(state, commands, onlyUnitId = null) {
       if (paired) {
         // A single recorded order buys both aircraft. The wingman follows
         // the marked line, even if the target moves after the lead pass.
-        const second=arrival+Math.round(2.6*SIM_TICK_RATE);
+        const second=arrival+Math.round(GUN_PASS.spacingSeconds*SIM_TICK_RATE);
         state.pendingStrikes.push({...strike,id:`strike_${state.nextEntityId++}`,
           pass:2,leadId:strike.id,impactTick:second,nextShellTick:second});
       }

@@ -1,3 +1,5 @@
+export const GUN_PASS = {count:13, stepTicks:3, radius:6, scatter:1.6, length:48, spacingSeconds:2.6};
+
 // Local +Z follows the attack axis. Both the camera and the audio listener
 // see the same turn. Keep the gun platform steady until the last tracer.
 export function flightPath(hog,t) {
