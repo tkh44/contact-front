@@ -6,6 +6,7 @@ import { garrisonSite } from './garrison.js';
 import { isOrchard, isLaurelGate, mapId } from './scenario.js';
 import { riverCenterZ } from './laurelGateData.js';
 import { campaignSites, gateCounterattack } from './campaignBattle.js';
+import { campaignFallback } from './campaignFallback.js';
 import { enemyCommander } from './commanderProfiles.js';
 import { ambushOrders } from './convoy.js';
 // Pure Zero-DOM Deterministic Combined-Arms Tactical AI Commander for CONTACT FRONT: THE LAST SPAN
@@ -482,6 +483,8 @@ function counterattack(ctx, ranked) {
 
 function reassess(ctx) {
   const {state, t, faction, cmds} = ctx;
+  // A local relief order already committed this cycle's reserve.
+  if (cmds.some(c=>c.aiTag==='regroup_counterattack')) return;
   const front = ctx.front = assess(ctx);
   const ranked = Object.values(front).sort((a,b) => b.score - a.score);
   if (ctx.commander && state.convoy && state.tick - t.lastCounterTick >= ctx.commander.counterCooldown*SIM_TICK_RATE &&
@@ -1329,8 +1332,14 @@ function planCommands(state, faction, opts = null) {
   const isSouth = faction === 'orelia';
   const busyIds = new Set(myUnits.filter(u => u.escortId || u.order === 'ASSAULT' || u.boardTargetId || u.pickupTeamId || u.autoDeploy || u.immobilized || u.waypoints[0]?.vehicleId ||
     t.withdrawing[u.id] || ['Routed','Panicked'].includes(u.moraleState)).map(u => u.id));
-  const cmds = opts?.doctrine === 'frontal_charge' || (isOrchard && state.timeSec < 42)
-    ? [] : stormNearbyGarrison(state, faction, myUnits, spottedEnemies, busyIds);
+  const commander = faction==='severia' ? enemyCommander(state.campaign?.chapter) : undefined;
+  const cmds = [];
+  if (commander && (!isOrchard || state.timeSec>=20)) {
+    campaignFallback({state, troops:myUnits, enemies:spottedEnemies, busy:busyIds, cmds, commander,
+      legal:legalGround, smokeNear:hasActiveSmokeNear});
+  }
+  if (opts?.doctrine !== 'frontal_charge' && (!isOrchard || state.timeSec>=42))
+    cmds.push(...stormNearbyGarrison(state, faction, myUnits, spottedEnemies, busyIds));
   // An idle engineer that reaches a damaged main tank stays with it.
   // Leave the opening, convoy assignments and ordered assaults alone.
   if (state.escortVersion>=2 && !state.convoy && state.timeSec>40) {
@@ -1352,7 +1361,6 @@ function planCommands(state, faction, opts = null) {
       : planLaurelGateOrelia(state, allies, spottedEnemies, myUnits, t, offmap, busyIds, opts?.doctrine || 'double_envelopment');
     return cmds.concat(strategic);
   }
-  const commander = faction==='severia' ? enemyCommander(state.campaign?.chapter) : undefined;
   const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap, commander,
     busy:busyIds, home:isSouth ? 1 : -1, retreating:new Set()};
   if (myUnits.length && (!isOrchard || state.timeSec >= 20)) breakContact(ctx);
@@ -1472,7 +1480,7 @@ function planCommands(state, faction, opts = null) {
       myUnits.every(a => !a.waypoints.length && state.tick - a.lastCombatTick >= 35 * SIM_TICK_RATE)) {
     let best = Infinity, team, goal;
     for (const a of myUnits) {
-      if (a.order !== 'IDLE' || a.isOfficer || !a.ammo || a.immobilized || a.pickupTeamId ||
+      if ((commander && busyIds.has(a.id)) || a.order !== 'IDLE' || a.isOfficer || !a.ammo || a.immobilized || a.pickupTeamId ||
           a.boardTargetId || a.passengerId || a.fireOrder || a.moraleState !== 'Stable') continue;
       for (const v of state.vls) {
         if (v.owner === faction || controlsObjective(state,v,a) ||
