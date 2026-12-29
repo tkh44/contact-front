@@ -14,6 +14,8 @@ import { isDeploymentPlan } from './deploymentPlans.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
+import { incomingFire } from './incomingFire.js';
+import { updateIndividualReactions, reactionHash } from './individualReaction.js';
 import { computeMicroCoverSpots, coverGrade, markSoldierDead, updateSquadMicroCover } from './microCover.js';
 import { controlsObjective, defaultWindowYaw, planObjectiveDefense } from './objectiveDefense.js';
 import { resolveObjectiveOrder } from './objectiveOrders.js';
@@ -728,6 +730,7 @@ function updateSoldierPositions(state, unit) {
   if (unit.isVehicle) return;
   if (unit.boardTargetId && formBoardingFile(state, unit)) return;
   const { boundEvent } = updateSquadMicroCover(state, unit, crewHelpers);
+  if (state.battlefieldVersion >= 1 && state.phase === 'battle') updateIndividualReactions(state, unit);
   if (boundEvent && state.tick - unit.lastBoundEventTick >= 16 * SIM_TICK_RATE) {
     unit.lastBoundEventTick = state.tick;
     state.events.push({
@@ -4865,6 +4868,13 @@ function getTerrainSpeedMultiplierSafe(terrType, unit) {
   return 1;
 }
 
+// Only direct bursts provide an incoming sector. A mortar landing must
+// never reveal a hidden mortar team on the other side of the map.
+function applyDirectFire(state, target, damage, pressure, attacker, cover = target.cover, struck = null, point = null) {
+  if (state.battlefieldVersion >= 1) pressure = incomingFire(state,target,attacker,pressure,point);
+  applyInfantryDamage(state,target,damage,pressure,attacker,cover,struck);
+}
+
 function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacker, cover = target.cover, struck = null) {
   if (!target.alive || target.isVehicle) return;
 
@@ -5511,8 +5521,8 @@ function suppressArea(state, unit, point, damage, suppression, burstPort=null) {
     const parapet = rifle && state.combatVersion >= 2 && other.suppression < 64 &&
       (other.garrisonBuildingId || earthworkAt(other.x,other.z,state)?.kind === 'trench');
     const pressure = parapet ? 2.45 : rifle ? 1.65 : 1.2;
-    applyInfantryDamage(state,other,relay ? 0 : damage * .28 * weight,
-      suppression * pressure * weight * (relay ? .5 : 1),unit);
+    applyDirectFire(state,other,relay ? 0 : damage * .28 * weight,
+      suppression * pressure * weight * (relay ? .5 : 1),unit,other.cover,null,point);
   }
 }
 
@@ -5669,7 +5679,7 @@ function updateCrewGuard(state,u) {
     soldierIndex:guard.index,x,y,z,yaw:u.guardYaw,intensity:.35},
     {type:'TRACER',unitId:u.id,faction:u.faction,weaponKind:'rifle',fromX:x,fromY:y,fromZ:z,
       toX:target.x,toY:target.y+1,toZ:target.z,hit,caliberMm:5.45});
-  applyInfantryDamage(state,target,hit ? 8 : state.mortarVersion>=2 ? 0 : 1,3,u);
+  applyDirectFire(state,target,hit ? 8 : state.mortarVersion>=2 ? 0 : 1,3,u);
 }
 
 function updateContact(state, unit) {
@@ -5851,7 +5861,7 @@ function precisionShot(state, unit, target, dist, port) {
   unit.ammo--;
   unit.firingRevealTicks=Math.max(unit.firingRevealTicks,reveal*SIM_TICK_RATE);
   recordShots(state,unit,target,1);
-  applyInfantryDamage(state,target,hit ? 126+nextRand(state)*36 : 0,hit ? 9 : 3,unit,target.cover,victim);
+  applyDirectFire(state,target,hit ? 126+nextRand(state)*36 : 0,hit ? 9 : 3,unit,target.cover,victim);
 }
 
 function updateUnitCombat(state, unit) {
@@ -6156,7 +6166,7 @@ function updateUnitCombat(state, unit) {
       if (target.area) suppressArea(state,unit,target,damage,pressure);
       else if (target.isConvoy) {
         if (hit) damageHull(state,target,unit,damage*.6,'mg','direct',0);
-      } else applyInfantryDamage(state,target,damage,pressure,unit);
+      } else applyDirectFire(state,target,damage,pressure,unit);
       return;
     }
   }
@@ -6282,7 +6292,7 @@ function updateUnitCombat(state, unit) {
       }
       const burstDamage = (hit ? 38 : state.mortarVersion>=2 ? 0 : 12) * accMod;
       if (target.area) suppressArea(state,unit,target,burstDamage,def.suppressionPower * burstPressure);
-      else applyInfantryDamage(state, target, burstDamage, def.suppressionPower * burstPressure, unit);
+      else applyDirectFire(state, target, burstDamage, def.suppressionPower * burstPressure, unit);
     }
     return;
   }
@@ -6339,6 +6349,11 @@ function updateUnitCombat(state, unit) {
   }
 
   // Rifle + LMG firefight burst
+  // A moving or ducking soldier cannot fire this volley. Do not expend
+  // ammunition if nobody in either file can return fire yet.
+  const liveSoldiers = unit.soldiers.filter(s => s.alive && (!(state.battlefieldVersion >= 1) ||
+    (s.reaction !== 'duck' && s.reaction !== 'shelter')));
+  if (!liveSoldiers.length) return;
   // Infantry stores count bursts, like the ammunition shown on the card.
   unit.ammo--;
   if (unit.crewWeapon === 'mg') {
@@ -6348,7 +6363,6 @@ function updateUnitCombat(state, unit) {
   }
   const braced = unit.variant === 'support' && unit.speed < 0.25;
   const conserve = !unit.fireOrder && dist > 45 && lowAmmo(unit);
-  const liveSoldiers = unit.soldiers.filter(s => s.alive);
   const burst = def.fireteams ? rifleBurst(unit,liveSoldiers) : null;
   if (burst) {
     unit.nextElement = burst.next;
@@ -6360,7 +6374,7 @@ function updateUnitCombat(state, unit) {
     Math.max(unit.firingRevealTicks,.8*SIM_TICK_RATE) : SIM_TICK_RATE * 2;
   recordShots(state,unit,target,2);
 
-  const manpowerScale = burst?.damage ?? unit.aliveCount / Math.max(1, unit.maxCount);
+  const manpowerScale = burst?.damage ?? liveSoldiers.length / Math.max(1, unit.maxCount);
   const rangeFalloff = Math.max(0.35, 1 - (dist / (def.rifleRange || 175)) * 0.55);
   const cqb = dist < 45 && def.cqbMultiplier ? def.cqbMultiplier : 1.0;
 
@@ -6410,7 +6424,7 @@ function updateUnitCombat(state, unit) {
   if (target.area) suppressArea(state,unit,target,rawDmg,supp,port);
   else if (target.isConvoy) {
     if (hit) damageHull(state,target,unit,rawDmg*.32,'rifle','direct',0);
-  } else applyInfantryDamage(state, target, rawDmg, supp, unit);
+  } else applyDirectFire(state, target, rawDmg, supp, unit);
 }
 
 function missileNotice(state,p,target,type) {
@@ -7051,6 +7065,7 @@ export function computeStateHash(state) {
     mixInt(u.aliveCount);
     mixInt(Math.round(u.morale * 10));
     mixInt(Math.round(u.suppression * 10));
+    if (state.battlefieldVersion >= 1 && u.incomingFire) reactionHash(u,mixInt);
     mixInt(u.ammo);
     mixInt(u.coaxAmmo);
     if (u.sectionBursts) {
