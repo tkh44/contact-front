@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
+    "audit:deployment": "node scripts/qa/deployment-audit.cjs",
     "build:sight": "node scripts/build_sight.mjs",
     "build:offline": "node scripts/build_offline.mjs",
     "build:dist": "node ./scripts/build_dist.mjs",

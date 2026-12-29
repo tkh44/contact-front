@@ -194,14 +194,10 @@ export function boardMarkup(side, saveLabel, locations = null) {
         </div>
         <p class="brief-intent">${brief.intent}</p>
         <div class="launch-orders">
-          ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : isAxle ? `
-            <button class="launch" id="quick-battle">Start escort ${icon('arrow')}</button>
-            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical Deployment</span></button>` : `
-            <button class="launch" id="${isOrchard ? 'guided-battle' : 'quick-battle'}">${isOrchard ? 'Guided battle' : 'Deploy platoon'} ${icon('arrow')}</button>
-            <button type="button" class="place-launch" id="place-battle">${icon('place')}<span>Tactical Deployment</span></button>
-            <button id="custom-battle">${icon('sliders')}Plan deployment</button>
-            ${isOrchard ? `<button id="quick-battle">${icon('arrow')}Deploy platoon</button>`
-              : `<button id="guided-battle">${icon('guide')}Guided battle</button>`}`}
+          ${reviewing ? '<button class="launch" id="back-to-field">Return to battle</button>' : `
+            ${isAxle ? '' : '<label class="coach-option"><input type="checkbox" id="guided-battle"> Coach me through the opening</label>'}
+            <button class="launch" id="place-battle">Play ${icon('arrow')}</button>
+            <span class="launch-note">Review your ${isAxle ? 'escort' : 'force'} and positions before combat.</span>`}
         </div>
       </div>
     </section>`;

@@ -36,7 +36,8 @@ test('one operation follows five stages on four existing maps',()=>{
     const opts=campaignOptions(c);
     assert.equal(opts.mapId,['orchard','axle','siversk','laurelgate','laurelgate'][i]);
     assert.equal(opts.movementVersion,2);
-    assert.equal(opts.autoStartBattle,i===1 || i===4);
+    assert.equal(opts.autoStartBattle,false);
+    assert.equal(validCampaignSetup({...opts,autoStartBattle:true}),i===1 || i===4);
     assert.ok(validCampaignSetup(opts));
     assert.equal(opts.oreliaLoadout.filter(id=>id==='otf_mortar_he').length,i===0?1:2);
     assert.equal(opts.oreliaLoadout.filter(id=>id==='otf_mortar_smoke').length,i===0?1:2);

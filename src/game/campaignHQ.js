@@ -276,7 +276,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       (past && !checkpoint && !home ? button('rewind','Rewind here') : '') +
       (resumable ? button('restart','Restart mission') : '') +
       (locked || (past && !complete) ? button('current','Current mission') : '') +
-      (home ? button('review','Review final mission',true) : !locked ? button('launch', resumable ? 'Resume battle' : past ? 'Retry mission' : selected === 1 || selected === 4 ? 'Start battle →' : 'Deploy →',true) : '');
+      (home ? button('review','Review final mission',true) : !locked ? button('launch', resumable ? 'Resume battle' : past ? 'Retry mission' : 'Play →',true) : '');
   }
   function launch(resume) {
     if (!campaign.revision) writeCampaign(storage,campaign);

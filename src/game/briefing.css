@@ -139,7 +139,11 @@
 .brief-tasks p { font-size: .875em; color: var(--sub); margin-block-start: .22rem; line-height: 1.32; }
 .brief-tasks [aria-pressed="true"] { background: oklch(82% .12 82 / .085); color: var(--amber); }
 .brief-copy .brief-intent { font-size: .87em; color: var(--sub); padding-block: var(--v); text-wrap: pretty; }
-.launch-orders { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.launch-orders { display: grid; gap: .45rem; }
+.launch-note, .coach-option { font: 500 .86rem/1.25 var(--ui); color: var(--pale); }
+.launch-note { text-align: center; opacity: .83; }
+.coach-option { display: flex; align-items: center; gap: .55rem; cursor: pointer; padding-block: .25rem; }
+.coach-option input { accent-color: var(--amber); width: 1rem; height: 1rem; margin: 0; }
 .launch-orders button { gap: .6rem; font: 600 .9rem/1.2 var(--ui); justify-content: center; padding: .65rem .25rem; border: 1px solid var(--hair); }
 .launch-orders .launch {
   grid-column: 1/-1;

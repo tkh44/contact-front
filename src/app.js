@@ -398,7 +398,7 @@ function initOverviewTab() {
           </div>
           <div class="chip-row">
             <button type="button" class="chip" data-force-action="preset">Balanced force</button>
-            <button type="button" class="btn btn-primary" id="use-force" ${pickedIndices.some(i => catalog[i].category !== 'support') ? '' : 'disabled'}>Plan deployment</button>
+            <button type="button" class="btn btn-primary" id="use-force" ${pickedIndices.some(i => catalog[i].category !== 'support') ? '' : 'disabled'}>Choose force</button>
             <button type="button" class="chip" data-force-action="clear">Clear</button>
           </div>
         </div>

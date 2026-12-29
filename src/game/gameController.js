@@ -27,7 +27,8 @@ import { buildingCondition, buildingDamageStage, buildingProtection } from './bu
 import { boardingPreview, boardingQueue, loadingStatus } from './transportView.js';
 import { mountSupportCommands } from './supportCommands.js';
 import { mortarSupport } from './fireSupport.js';
-import { forcePlanner } from './forcePlanner.js';
+import { deploymentPlans, deploymentAssignment } from './deploymentPlans.js';
+import { forcePlanner, PLANNER_BUDGET } from './forcePlanner.js';
 import { boardMarkup, connectBoard, factionBadge } from './briefingBoard.js';
 import { mountReconReveal } from './reconReveal.js';
 import { missionFor, dispatchFor } from './mission.js';
@@ -42,7 +43,7 @@ import { showOrderEditor, relocate } from './orderEditor.js';
 import { CommandPlan, idleUnits, objectiveNames, orderProblems, situation } from './commandPlan.js';
 import {
   MAP_BOUNDS,
-  SETUP_ZONES,
+  setupZoneFor,
   CROSSINGS,
   RIVER_POLYLINE,
   ROAD_SEGMENTS,
@@ -54,7 +55,7 @@ import {
   isInSetupZone, isOnFord, isWaterAt, isOnFootbridge
 } from './mapData.js';
 import {
-  DEPLOY_PRESETS, sampleDeployLosArc, previewDeploySpot, sniperAimRequiredTicks, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
+  sampleDeployLosArc, previewDeploySpot, sniperAimRequiredTicks, inspectTransport, passengerTeams, repairEstimate, getUnitDefinition,
   SIM_TICK_RATE, MAX_BATTLE_TICKS, AREA_FIRE_SECONDS, RELAY_LINK_RANGE, RELAY_FIRE_SECONDS, fireSolution, RALLY_COOLDOWN_SECONDS, rallyInfo, seekCoverPoints,
   UNIT_CATALOG, isInsideBuilding, lowAmmo, carriesFrag, contactAssaultPlan, contactAssaultBlocked,
   FORCE_BUDGET as BUDGET_CAP,
@@ -160,12 +161,6 @@ export function initPlayableGame(rootEl) {
     if (footSpans[0]) footSpans[0].textContent = 'Contact Front · Laurel Gate';
     if (footSpans[1]) footSpans[1].textContent = 'Smoky Mountain Gateway';
   }
-  const deployPresetChoices = isLaurelGate ? [
-    { id: 'left_flank', label: 'Highline Hook', description: 'Weighted North Bypass mechanized hook toward +22 m Highline Overlook with center overwatch.' },
-    { id: 'center', label: 'Gorge Breach', description: 'Concentrated US-441 armor & thermobaric breach spearhead aligned on Laurel Gate Arch & CCC Stone Bridge.' },
-    { id: 'default', label: 'Double Envelopment', description: 'Balanced 3-lane breakthrough across North Highline Bypass, US-441 Gorge, and Mynatt Ravine.' },
-    { id: 'ambush_line', label: 'Ambush Line', description: 'Concealed defensive line on hold-fire: infantry in cover/buildings and armor hulled back on overwatch.' }
-  ] : DEPLOY_PRESETS;
   let isActive = false;
   let rafId = null;
   let lastFrameMs = 0;
@@ -181,8 +176,8 @@ export function initPlayableGame(rootEl) {
   let targetingMode = null, mapSupportAim = null;
   const isMortarCall = mode => mode==='MORTAR_HE' || mode==='MORTAR_SMOKE';
   let briefingOpen = true;
-  let activeDeployPreset = isLaurelGate ? null : 'default';
-  const gatePlans = { left_flank: 'highline_hook', center: 'gorge_breach', default: 'double_envelopment' };
+  let activeDeployPreset = null, lastFormation = null;
+
   let deployGesture = null;
   let pressedHouse = null;
   let transportHover = null;
@@ -295,20 +290,26 @@ export function initPlayableGame(rootEl) {
           </div>
         </div>
 
-        <!-- Deploy Phase Floating Bar -->
-        <div class="game-deploy-bar hud-interactive" id="game-deploy-bar" hidden>
-          <div class="deploy-bar-head">
-            <span class="badge badge-accent">TACTICAL DEPLOYMENT</span>
-            <span class="deploy-status-pill" id="deploy-status-pill" aria-live="polite">Select a unit to inspect cover &amp; LOS</span>
+        <section class="game-deploy-bar hud-interactive" id="game-deploy-bar" aria-label="Tactical Deployment" hidden>
+          <div class="deploy-heading">
+            <button type="button" id="deploy-back"></button>
+            <strong class="badge">Tactical Deployment</strong>
           </div>
-          <div class="deploy-bar-presets" id="deploy-presets" role="group" aria-label="Deployment formations">
-            ${deployPresetChoices.map(p => `<button type="button" class="deploy-preset-chip" data-deploy-preset="${p.id}" aria-pressed="${p.id === activeDeployPreset}" title="${p.description}">${p.label}</button>`).join('')}
+          <div class="deploy-formation">
+            <div id="deploy-presets" role="group" aria-label="Starting positions">
+              ${deploymentPlans('orelia').map(()=>'<button type="button" class="deploy-preset-chip"></button>').join('')}
+            </div>
+            <span id="deploy-description"></span>
           </div>
           <div class="deploy-actions">
-            <button type="button" class="btn btn-primary" id="btn-start-battle-now">▶ START BATTLE</button>
-            <button type="button" class="btn" id="btn-open-req-shop" ${isAxle ? 'hidden' : ''}>Edit force</button>
+            <button type="button" class="btn" id="btn-open-req-shop">Choose force</button>
+            <span id="deploy-fixed"></span>
+            <button type="button" class="btn btn-primary" id="btn-start-battle-now">Start battle ▶</button>
           </div>
-          <span id="deploy-hint-text">${isLaurelGate ? 'Formations place units only · Right-click to adjust · Press P after starting to review and issue orders' : 'Drag or right-click to place · Right-drag to aim &amp; check LOS · Click a house to garrison · Right-click a carrier to pre-board'}</span>
+        </section>
+        <div id="deploy-detail">
+          <div><strong id="deploy-assignment"></strong><span id="deploy-status-pill" class="deploy-status-pill" aria-live="polite"></span></div>
+          <span id="deploy-hint-text">Drag or right-click to place · Right-drag to face · Click a house to garrison · Right-click a carrier to board</span>
         </div>
         <div class="transport-hover-tip" id="transport-hover-tip" hidden role="status" aria-live="polite"></div>
 
@@ -458,6 +459,7 @@ export function initPlayableGame(rootEl) {
 
   let hasMatch = false;
   let loadoutOpen = false;
+  let forceDraft = null;
   let savedSession = null;
   const hud = rootEl.querySelector('#game-hud-layer');
   const roster = rootEl.querySelector('#platoon');
@@ -623,18 +625,12 @@ export function initPlayableGame(rootEl) {
       briefingModalEl.querySelector('[data-side="' + playerFaction + '"]').focus({preventScroll:true});
     });
     briefingModalEl.querySelector('#open-campaign').onclick = () => showHQ();
-    briefingModalEl.querySelector('#quick-battle').onclick = () => {
-      audio.unlock();
-      mode = 'ai';
-      loadouts[playerFaction] = [...PRESET_LOADOUTS[playerFaction]];
-      startNewMatch();
-    };
     const placeBtn = briefingModalEl.querySelector('#place-battle');
     if (placeBtn) placeBtn.onclick = () => {
       audio.unlock();
       mode = 'ai';
       loadouts[playerFaction] = [...PRESET_LOADOUTS[playerFaction]];
-      startNewMatch({ autoStartBattle: false });
+      startNewMatch({ guided: !!briefingModalEl.querySelector('#guided-battle')?.checked });
     };
     briefingModalEl.querySelector('#continue-battle')?.addEventListener('click', async e => {
       const button = e.currentTarget;
@@ -655,13 +651,6 @@ export function initPlayableGame(rootEl) {
       loadouts[playerFaction] = [...checkpoint.history.initialOpts[playerFaction + 'Loadout']];
       startNewMatch({ checkpoint, recovered });
     });
-    if (!isAxle) briefingModalEl.querySelector('#guided-battle').onclick = () => {
-      audio.unlock();
-      mode = 'ai';
-      loadouts[playerFaction] = [...PRESET_LOADOUTS[playerFaction]];
-      startNewMatch({ guided: true });
-    };
-    if (!isAxle) briefingModalEl.querySelector('#custom-battle').onclick = () => openPlanner('ai');
     briefingModalEl.querySelectorAll('[data-choice]').forEach(btn => btn.onclick = () => openPlanner(btn.dataset.choice));
   }
 
@@ -686,6 +675,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function closePlanner() {
+    forceDraft = null;
     verification?.cancel();
     verification = null;
     if (mp.ws) disconnectMp();
@@ -753,7 +743,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function renderGuide() {
-    coach.hidden = !guide || state.done;
+    coach.hidden = !guide || state.done || state.phase !== 'battle';
     if (coach.hidden) return;
     coachMortar.hidden = true;
     if (isOrchard) {
@@ -824,23 +814,20 @@ export function initPlayableGame(rootEl) {
     coach.querySelector('#coach-close').textContent = step === 3 ? 'Finish' : 'End guide';
   }
 
-  // The minimap is north-up for both sides. Keep +X pointing right in
-  // deployment, quick starts and replays, with space ahead of the column.
+  // Fit the whole formation between the roster, field notes and minimap.
   let gateOverview = null;
-  function frameGateDeployment(own) {
+  function frameDeployment(own) {
     if (!renderer || !own.length) return;
     const xs = own.map(u => u.x), zs = own.map(u => u.z);
     const width = Math.max(...xs) - Math.min(...xs);
     const depth = Math.max(...zs) - Math.min(...zs);
     const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16/9;
-    const height = clamp(Math.max((depth + 26) / .32, (width + 36) / (.38 * aspect)), 160, 1250);
-    // Give narrow columns more space ahead, without pushing rear units
-    // under the roster or minimap. Keep the top row below the controls.
-    const forward = clamp(height * aspect * .12 - width / 2, 0, height * aspect * .082);
+    const height = clamp(Math.max((depth + 36) / .355, (width + 46) / (.30 * aspect)), 190, 1250);
+    const sign = !isLaurelGate && playerFaction === 'severia' ? -1 : 1;
     const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
-    renderer.framePosition(centerX + (playerFaction === 'orelia' ? forward : -forward),
-      (Math.min(...zs) + Math.max(...zs)) / 2 - height * .026, height, 0);
-    gateOverview = renderer.getCameraFocus();
+    const centerZ = (Math.min(...zs) + Math.max(...zs)) / 2;
+    renderer.framePosition(centerX, centerZ - sign * height * .045, height, sign === 1 ? 0 : Math.PI);
+    if (isLaurelGate) gateOverview = renderer.getCameraFocus();
   }
 
   function frameGateLead(lead, animate = false) {
@@ -1328,6 +1315,14 @@ export function initPlayableGame(rootEl) {
   function refreshIdleDeployPreview() {
     if (deployGesture) return;
     const unit = canPreviewDeploy() && selectedUnitIds.size === 1 && getSelectedOwnUnits()[0];
+    if (canPreviewDeploy()) {
+      let assignment = 'Select a unit for its role';
+      if (unit) {
+        const {lane,role,reason} = deploymentAssignment(unit,lastFormation,state.campaign?.chapter,state);
+        assignment = (activeDeployPreset ? lane + ' · ' : '') + role + ' — ' + reason;
+      } else if (selectedUnitIds.size > 1) assignment = selectedUnitIds.size + ' units selected';
+      rootEl.querySelector('#deploy-assignment').textContent = assignment;
+    }
     const preview = unit ? computeDeployPreviewPayload(unit, unit.x, unit.z,
       unit.windowYaw ?? unit.hullYaw, unit.garrisonBuildingId, null) : null;
     renderer?.setDeployPreview?.(preview);
@@ -1345,7 +1340,7 @@ export function initPlayableGame(rootEl) {
     const infantry = ownUnits.filter(canEnter);
     const vehicle = infantry.length && findFriendlyTransportAt({ friendlyUnitId, x, z });
     if (vehicle) return tryBoardTransport(infantry, vehicle);
-    if (!isInSetupZone(playerFaction, x, z)) {
+    if (!isInSetupZone(playerFaction, x, z, state.campaign?.chapter)) {
       pushRadio('Choose a position inside your deployment zone.', 'danger');
       return;
     }
@@ -1361,7 +1356,7 @@ export function initPlayableGame(rootEl) {
     if (ground.length === 1 && !house) {
       place(ground[0], x, z);
     } else if (ground.length) {
-      const zone = SETUP_ZONES[playerFaction];
+      const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
       const cols = ground.length <= 4 ? ground.length : Math.ceil(Math.sqrt(ground.length));
       const rows = Math.ceil(ground.length / cols);
       const halfWidth = (cols - 1) * 7;
@@ -1819,7 +1814,7 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Start / Reset Match ---
-  function startNewMatch({ autoStartBattle = true, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null, operationSession = null } = {}) {
+  function startNewMatch({ autoStartBattle = false, formation = null, customSeed = null, replayData = null, highlight = null, guided = false, checkpoint = null, recovered = null, attempt = null, reviewAt = null, session = null, operationSession = null } = {}) {
     setMapOpen(false);
     returnReport = highlight ? {state, mode, activeReplay, practice, operation, campaignError} : null;
     operation = operationSession;
@@ -1844,6 +1839,7 @@ export function initPlayableGame(rootEl) {
     visibleContacts.clear();
     lastIncidentTick = -Infinity;
     hasMatch = true;
+    forceDraft = null;
     loadoutOpen = false;
     savedSession = null;
     hud.hidden = false;
@@ -1853,7 +1849,7 @@ export function initPlayableGame(rootEl) {
     lastFrameMs = accumulator = 0;
     aarShown = false;
     aarModalEl.hidden = true;
-    paused = reviewAt !== null || guided || Boolean(checkpoint) || (isAxle && autoStartBattle && !replayData);
+    paused = reviewAt !== null || Boolean(checkpoint) || (isAxle && autoStartBattle && !replayData);
     drivers?.expand();
     if (operation && autoStartBattle) paused = true;
     if (guided) simSpeed = .5;
@@ -1906,6 +1902,13 @@ export function initPlayableGame(rootEl) {
       guideSmoke = state.factions[playerFaction].offmap.smoke;
       replayRecorder = typeof createReplayRecorder === 'function' ? createReplayRecorder(initOpts) : null;
 
+      if (!checkpoint && mode === 'ai' && state.phase === 'deploy') {
+        // Record the same command as a manual formation change. Combat stays at tick zero.
+        formation ??= deploymentPlans(playerFaction,state.campaign?.chapter)[0].id;
+        const setup = [{cmd:'APPLY_DEPLOY_PRESET',faction:playerFaction,presetId:formation}];
+        replayRecorder?.record(1,setup);
+        state = stepGameState(state,setup);
+      }
       if (checkpoint) {
         replayRecorder.frames = checkpoint.history.frames;
         plan.starts.push(...checkpoint.plan.starts);
@@ -1932,7 +1935,12 @@ export function initPlayableGame(rootEl) {
     briefingOpen = false;
     briefingModalEl.hidden = true;
     deployBarEl.hidden = mode === 'replay' || state.phase !== 'deploy';
-    setActiveDeployPreset(isLaurelGate ? null : 'default');
+    lastFormation = null;
+    if (!deployBarEl.hidden) {
+      deployBarEl.querySelector('#deploy-back').textContent = operation ? '‹ Headquarters' : '‹ Briefing';
+      deployBarEl.querySelector('#deploy-fixed').textContent = operation ? 'Campaign force' : isAxle ? 'Convoy escort' : '';
+      setActiveDeployPreset(formation);
+    } else activeDeployPreset = null;
 
     if (!renderer) initRenderer();
     renderer?.setMenu(false);
@@ -1955,12 +1963,12 @@ export function initPlayableGame(rootEl) {
       const cz = (Math.min(...core.map(u => u.z)) + Math.max(...core.map(u => u.z))) / 2;
       const aspect = canvasEl.clientWidth / canvasEl.clientHeight || 16 / 9;
       const height = clamp(138 / aspect, 88, 135);
-      if (isLaurelGate) {
-        if (state.phase === 'deploy') frameGateDeployment(own);
-        else frameGateLead(lead);
+      if (state.phase === 'deploy') {
+        frameDeployment(own.filter(u => u.alive && !u.carrierId));
+      } else if (isLaurelGate) {
+        frameGateLead(lead);
       } else if (isAxle && !checkpoint) {
-        if (state.phase === 'deploy') renderer?.framePosition(cx, cz, 245, -.13);
-        else renderer?.framePosition(-30, 166, 515, -.13);
+        renderer?.framePosition(-30, 166, 515, -.13);
       } else if (isOrchard && lead.variant === 'scout' && autoStartBattle && !checkpoint) {
         // Put the first flag above the patrol and the rest of the platoon on
         // the right, clear of the roster and order bar on desktop.
@@ -1969,7 +1977,7 @@ export function initPlayableGame(rootEl) {
       }
       else renderer?.framePosition(cx, cz, height, (south ? 0 : Math.PI) + Math.PI / 9);
     }
-    if (state.campaign?.chapter === 4 && !checkpoint) {
+    if (state.campaign?.chapter === 4 && !checkpoint && state.phase === 'battle') {
       renderer?.framePosition(12, 6, 215, 0);
       if (operation) pushRadio('P · Preview defenses around the Gate before you resume.', 'good');
     }
@@ -2092,6 +2100,7 @@ export function initPlayableGame(rootEl) {
     }
 
     if (wasDeploying && state.phase === 'battle' && mode !== 'replay') {
+      if (guide) paused = true;
       pushRadio(mapName + ' · Battle started.', 'good');
     }
     if (wasDeploying && state.phase === 'battle' && gateOverview && mode !== 'replay') {
@@ -2192,8 +2201,8 @@ export function initPlayableGame(rootEl) {
       }
       if (t === 'DEPLOY_PRESET_APPLIED' && ev.faction === playerFaction) {
         setActiveDeployPreset(ev.presetId);
-        if (isLaurelGate && state.phase === 'deploy') {
-          frameGateDeployment(state.units.filter(u => u.alive && !u.carrierId && u.faction === playerFaction));
+        if (state.phase === 'deploy') {
+          frameDeployment(state.units.filter(u => u.alive && !u.carrierId && !u.isConvoy && u.faction === playerFaction));
         }
         clearTransportHover();
       } else if (t === 'BOARD_APPROACH' && ev.faction === playerFaction) {
@@ -2394,7 +2403,7 @@ export function initPlayableGame(rootEl) {
   let nextMovementAudio = 0;
   let nextHud = 0;
   let nextInspector = 0;
-  const hudPanels = hud.querySelectorAll('#convoy-panel, .hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar');
+  const hudPanels = hud.querySelectorAll('#convoy-panel, .hud-cluster, .field-coach, #platoon, .game-hud-inspector, .game-hud-minimap, .game-hud-cmdwrap, .game-deploy-bar, #deploy-detail');
   const hudRects = createPanelRectCache([hud, ...hudPanels]);
   function reserveHudSpace() {
     if (!renderer || hud.hidden) return;
@@ -3331,9 +3340,10 @@ export function initPlayableGame(rootEl) {
   function toggleOpening() {
     if (proposal) setMapOpen(false);
     else if (mode === 'ai' && state.phase === 'battle') {
-      const match = isLaurelGate && playerFaction === 'orelia' && gatePlans[activeDeployPreset];
-      previewOpening(state.campaign?.chapter === 4 ? gateDefensePlans[0].id :
-        state.campaign?.chapter === 2 && state.campaign.fuel === 1 ? 'ford' : match || openings[0].id);
+      const options = state.campaign?.chapter === 4 ? gateDefensePlans : openings;
+      const match = deploymentPlans(playerFaction,state.campaign?.chapter).find(p=>p.id===activeDeployPreset);
+      const opening = options.find(o=>o.id===match?.openingId) || options[0];
+      previewOpening(state.campaign?.chapter === 2 && state.campaign.fuel === 1 ? 'ford' : opening.id);
     }
   }
   openingToggle.onclick = toggleOpening;
@@ -3571,12 +3581,12 @@ export function initPlayableGame(rootEl) {
 
     // Setup zone overlay during deploy phase (West Orelia / East Severia)
     if (st.phase === 'deploy') {
-      const zone = SETUP_ZONES[faction];
+      const zone = setupZoneFor(faction,st.campaign?.chapter);
       if (zone) {
         const tint = faction === 'orelia' ? '#ffd568' : '#ff7966';
         const zx = sx(zone.minX), zy = sy(zone.minZ);
         const zw = sx(zone.maxX) - zx, zh = sy(zone.maxZ) - zy;
-        const frontX = faction === 'orelia' ? zx + zw : zx;
+        const frontX = faction === 'orelia' && st.campaign?.chapter !== 4 ? zx + zw : zx;
         dst.fillStyle = tint + '24';
         dst.fillRect(zx, zy, zw, zh);
         dst.setLineDash([6, 4]);
@@ -3934,8 +3944,8 @@ export function initPlayableGame(rootEl) {
   }
 
   // --- Pre-Battle Briefing / Requisition Modal ---
-  function calcLoadoutCost(faction) {
-    return (loadouts[faction] || []).reduce((sum, typeId) => {
+  function calcLoadoutCost(faction, ids = loadouts[faction] || []) {
+    return ids.reduce((sum, typeId) => {
       const entry = getUnitCatalogEntry(faction, typeId);
       return sum + (entry?.cost || 0);
     }, 0);
@@ -4085,15 +4095,26 @@ export function initPlayableGame(rootEl) {
     const positions = ['.game-modal-card','.force-list','.force-group-list','.force-workspace'].map(selector =>
       [selector, keep && briefingModalEl.querySelector(selector)?.scrollTop || 0]);
     const catalog = UNIT_CATALOG?.[playerFaction] || [];
-    const canDeploy = loadouts[playerFaction].some(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
-    const curLoadout = loadouts[playerFaction] || [];
-    const spent = calcLoadoutCost(playerFaction);
-    briefingModalEl.innerHTML = `
+    const solo = mode==='ai';
+    const curLoadout = solo ? (forceDraft ??= [...loadouts[playerFaction]]) : loadouts[playerFaction];
+    const replaceLoadout = ids => {
+      if (solo) forceDraft = ids;
+      else loadouts[playerFaction] = ids;
+    };
+    const canDeploy = curLoadout.some(id => getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
+    const spent = calcLoadoutCost(playerFaction, curLoadout);
+    const changed = solo && (curLoadout.length !== loadouts[playerFaction].length ||
+      curLoadout.some((id,i)=>id !== loadouts[playerFaction][i]));
+    briefingModalEl.innerHTML = solo ? `
+      <div class="game-modal-card force-planner force-choice" role="dialog" aria-modal="true" aria-label="Choose force">
+        ${forcePlanner({ faction:playerFaction, catalog, loadout:curLoadout, spent, section,
+          summary:formatCatalogSummary, solo, changed, mapName, badge:factionBadge(playerFaction) })}
+      </div>` : `
       <div class="game-modal-card force-planner" role="dialog" aria-modal="true" aria-label="Plan deployment">
         <header class="force-head">
           <div>
             <p class="eyebrow">${mapName} · ${missionFor(playerFaction).operation}</p>
-            <h2>${mode === 'replay' ? 'Replays' : mode === 'mp' ? 'Multiplayer' : 'Plan deployment'}</h2>
+            <h2>${mode === 'replay' ? 'Replays' : 'Multiplayer'}</h2>
           </div>
           <div class="force-side" role="group" aria-label="Choose faction" ${mode==='replay'?'hidden':''}>
             ${['orelia','severia'].map(f=>`<button type="button" class="chip ${playerFaction===f?'is-active':''}" data-set-faction="${f}">
@@ -4169,7 +4190,7 @@ export function initPlayableGame(rootEl) {
 
         ${mode==='replay' ? '' : forcePlanner({
           faction:playerFaction, catalog, loadout:curLoadout, spent, section,
-          summary:formatCatalogSummary, solo:mode==='ai'
+          summary:formatCatalogSummary, solo:false
         })}
       </div>
     `;
@@ -4186,7 +4207,11 @@ export function initPlayableGame(rootEl) {
       const next = target?.disabled ? target.parentElement.querySelector('button:enabled') : target;
       (next || briefingModalEl.querySelector('#btn-close-briefing'))?.focus({ preventScroll: true });
     }
-    bindSessionActions();
+    if (solo) {
+      const cancel = briefingModalEl.querySelector('#btn-close-briefing');
+      cancel.onclick = closePlanner;
+      if (!previous) briefingModalEl.querySelector('[data-unit-group][aria-pressed="true"]')?.focus({preventScroll:true});
+    } else bindSessionActions();
 
     briefingModalEl.querySelectorAll('[data-set-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4208,7 +4233,7 @@ export function initPlayableGame(rootEl) {
     for (const button of briefingModalEl.querySelectorAll('[data-force]')) {
       button.onclick = () => {
         const scheme=button.dataset.force;
-        loadouts[playerFaction] = buildTaskForce(playerFaction, scheme);
+        replaceLoadout(buildTaskForce(playerFaction, scheme));
         renderBriefingModal(({armor:'vehicles', mobile:'vehicles', guns:'guns'})[scheme] || 'infantry');
       };
     }
@@ -4231,7 +4256,7 @@ export function initPlayableGame(rootEl) {
     }
 
     briefingModalEl.querySelector('#btn-req-clear')?.addEventListener('click', () => {
-      loadouts[playerFaction] = [];
+      replaceLoadout([]);
       renderBriefingModal('infantry');
       briefingModalEl.querySelector('[data-req-add]:enabled')?.focus({preventScroll:true});
     });
@@ -4240,8 +4265,8 @@ export function initPlayableGame(rootEl) {
       btn.addEventListener('click', () => {
         const id = btn.dataset.reqAdd;
         const entry = getUnitCatalogEntry(playerFaction, id);
-        if (entry && calcLoadoutCost(playerFaction) + entry.cost <= BUDGET_CAP) {
-          loadouts[playerFaction].push(id);
+        if (entry && spent + entry.cost <= PLANNER_BUDGET) {
+          curLoadout.push(id);
           renderBriefingModal();
         }
       });
@@ -4250,24 +4275,23 @@ export function initPlayableGame(rootEl) {
     briefingModalEl.querySelectorAll('[data-req-remove]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.reqRemove;
-        const idx = loadouts[playerFaction].lastIndexOf(id);
+        const idx = curLoadout.lastIndexOf(id);
         if (idx !== -1) {
-          loadouts[playerFaction].splice(idx, 1);
+          curLoadout.splice(idx, 1);
           renderBriefingModal();
         }
       });
     });
 
-    briefingModalEl.querySelector('#btn-deploy-launch')?.addEventListener('click', () => {
-      audio.unlock?.();
-      audio.playRadioClick?.('order');
-      startNewMatch({ autoStartBattle: true });
-    });
-
     briefingModalEl.querySelector('#btn-deploy-arrange')?.addEventListener('click', () => {
+      if (!solo || !canDeploy || spent > PLANNER_BUDGET) return;
+      if (!changed && savedSession?.mode==='ai' && savedSession.playerFaction===playerFaction &&
+          state.phase==='deploy') return closePlanner();
       audio.unlock?.();
       audio.playRadioClick?.('order');
-      startNewMatch({ autoStartBattle: false });
+      loadouts[playerFaction] = [...curLoadout];
+      const editing = savedSession?.mode === 'ai' && state.phase === 'deploy' && savedSession.playerFaction === playerFaction;
+      startNewMatch(editing ? {formation:lastFormation,customSeed:state.seed,guided:guide} : {});
     });
 
     // MP room controls
@@ -4516,11 +4540,21 @@ export function initPlayableGame(rootEl) {
     else if (state.done) renderAarModal();
     else openPlanner(mode, Boolean(operation || viewer) || state.phase === 'battle');
   }, uiSignal);
+  deployBarEl.querySelector('#deploy-back').onclick = () => operation ? leaveCampaign() : returnToBoard();
   function setActiveDeployPreset(presetId) {
     activeDeployPreset = presetId;
-    for (const button of presetButtons) {
-      button.setAttribute('aria-pressed', String(button.dataset.deployPreset === activeDeployPreset));
-    }
+    if (presetId) lastFormation = presetId;
+    const choices = deploymentPlans(playerFaction,state.campaign?.chapter);
+    presetButtons.forEach((button,i) => {
+      const p = choices[i];
+      button.dataset.deployPreset = p.id;
+      button.textContent = p.label;
+      button.title = p.description + ' Repositions your force without issuing orders.';
+      button.setAttribute('aria-pressed',String(p.id === presetId));
+    });
+    const current = choices.find(p=>p.id === presetId);
+    deployBarEl.querySelector('#deploy-description').textContent = current
+      ? current.description : 'Custom positions · Choose a formation to regroup the whole force.';
   }
   for (const button of presetButtons) {
     button.addEventListener('click', () => {
@@ -4537,8 +4571,11 @@ export function initPlayableGame(rootEl) {
     audio.unlock?.();
     audio.playRadioClick?.('order');
     enqueueCommand({ cmd: 'START_BATTLE', faction: playerFaction });
-    deployBarEl.hidden = true;
-    resetFieldPreviews();
+    if (mode === 'ai') {
+      advanceOneSimTick();
+      accumulator = 0;
+      updateAllHud();
+    }
   }, uiSignal);
   btnOpenReq.addEventListener('click', () => {
     openPlanner(mode);
@@ -4811,13 +4848,13 @@ export function initPlayableGame(rootEl) {
       if (mp.ws) disconnectMp();
       if (hasMatch && !savedSession) savedSession = {playerFaction, mode};
       playerFaction = faction;
-      loadouts[faction] = [...ids];
+      forceDraft = [...ids];
       openPlanner('ai');
     },
     startQuickBattle() {
       if (operation || closeHQ) return;
       mode = 'ai';
-      startNewMatch({ autoStartBattle: true });
+      startNewMatch();
     },
     destroy() {
       if (destroyed) return;

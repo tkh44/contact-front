@@ -85,7 +85,10 @@ async function verify(browser) {
     return p;
   }));
   await Promise.all(pages.map(async(p,i)=>{
-    await p.click(i===1||i===4?'#btn-hud-pause':'#btn-start-battle-now');
+    await p.waitForSelector('#game-deploy-bar');
+    assert.equal(await p.evaluate(()=>window.__ironCrossingGame.getState().tick),0);
+    await capture(p,i,'deployment');
+    await p.click('#btn-start-battle-now');
     await p.waitForFunction(()=>window.__ironCrossingGame.getState().tick>=15);
   }));
   const sample=()=>Promise.all(pages.map(p=>p.evaluate(()=>{

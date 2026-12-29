@@ -1689,6 +1689,7 @@ export class BattleRenderer {
       uMapMin: { value: new THREE.Vector2(bounds.minX, bounds.minZ) },
       uMapSize: { value: new THREE.Vector2(bounds.width, bounds.depth) },
       uDeployPhase: { value: 0.0 },
+      uSetupRect: { value: new THREE.Vector4() },
       uPlayerIsOrelia: { value: 1.0 }
     };
 
@@ -1739,6 +1740,7 @@ export class BattleRenderer {
           uniform vec2 uMapMin;
           uniform vec2 uMapSize;
           uniform float uDeployPhase;
+          uniform vec4 uSetupRect;
           uniform float uPlayerIsOrelia;
           ${isLaurelGate ? 'varying vec2 vGroundDetail;' : ''}
           varying vec2 vSoil;
@@ -2090,15 +2092,11 @@ export class BattleRenderer {
           // Signed distances to the four setup boundaries, in world metres.
           if (uDeployPhase > 0.5) {
             bool south = uPlayerIsOrelia > 0.5;
-            float xMin = south ? ${MapData.SETUP_ZONES.orelia.minX.toFixed(1)} : ${MapData.SETUP_ZONES.severia.minX.toFixed(1)};
-            float xMax = south ? ${MapData.SETUP_ZONES.orelia.maxX.toFixed(1)} : ${MapData.SETUP_ZONES.severia.maxX.toFixed(1)};
-            float zMin = south ? ${MapData.SETUP_ZONES.orelia.minZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.minZ.toFixed(1)};
-            float zMax = south ? ${MapData.SETUP_ZONES.orelia.maxZ.toFixed(1)} : ${MapData.SETUP_ZONES.severia.maxZ.toFixed(1)};
-            vec2 lo = wp - vec2(xMin, zMin);
-            vec2 hi = vec2(xMax, zMax) - wp;
+            vec2 lo = wp - uSetupRect.xy;
+            vec2 hi = uSetupRect.zw - wp;
             float edge = min(min(lo.x,hi.x),min(lo.y,hi.y));
             if (edge >= 0.0) {
-              float front = ${isLaurelGate ? 'south ? hi.x : lo.x' : 'south ? lo.y : hi.y'};
+              float front = ${isLaurelGate ? 'south && uDeployPhase < 1.5 ? hi.x : lo.x' : 'south ? lo.y : hi.y'};
               vec3 tint = south ? vec3(.96,.78,.28) : vec3(.92,.36,.32);
               float glow = 1.0 - smoothstep(0.0,6.5,edge);
               blended = mix(blended,tint,.07 + .20*glow);
@@ -4122,7 +4120,12 @@ export class BattleRenderer {
     }
 
     if (this._terrainUniforms) {
-      this._terrainUniforms.uDeployPhase.value = state.phase === 'deploy' ? 1.0 : 0.0;
+      const deploying = state.phase === 'deploy';
+      this._terrainUniforms.uDeployPhase.value = deploying ? (state.campaign?.chapter === 4 ? 2 : 1) : 0;
+      if (deploying) {
+        const zone = MapData.setupZoneFor(this.playerFaction, state.campaign?.chapter);
+        if (zone) this._terrainUniforms.uSetupRect.value.set(zone.minX,zone.minZ,zone.maxX,zone.maxZ);
+      }
       this._terrainUniforms.uPlayerIsOrelia.value = this.playerFaction === 'orelia' ? 1.0 : 0.0;
     }
 
@@ -8490,7 +8493,6 @@ export class BattleRenderer {
 
   _cameraCeiling() {
     if (this.exploring) return 1250;
-    if (!isLaurelGate) return 550;
     return this._latestState?.phase === 'deploy' ? 1250 : Math.max(550, this._desiredCamHeight);
   }
 
@@ -8510,7 +8512,7 @@ export class BattleRenderer {
     this._redraw = true;
     this.focusWorldPos(x, z, height);
     // The controller frames the initial formation before the first state sync.
-    if (isLaurelGate && height > 550) this._desiredCamHeight = Math.min(height, 1250);
+    if (height > 550) this._desiredCamHeight = Math.min(height, 1250);
     this.camTarget.copy(this._desiredCamTarget);
     this.camHeight = this._desiredCamHeight;
     this._desiredYaw = yaw;
@@ -8666,7 +8668,7 @@ export class BattleRenderer {
     }
     // At full formation scale, widen the lens instead of lifting the camera
     // through the fog and far plane. Keep picking and both views in sync.
-    const altitude = isLaurelGate || this.exploring ? Math.min(this.camHeight, 550) : this.camHeight;
+    const altitude = Math.min(this.camHeight, 550);
     const zoom = altitude / this.camHeight;
     if (this.perspCamera.zoom !== zoom) {
       this.perspCamera.zoom = zoom;

@@ -145,7 +145,7 @@ async function main() {
   }
   fs.writeFileSync(path.join(DIST_DIR, 'index.html'), html);
   console.log(`[build_dist] Bundled ${Object.keys(result.metafile.inputs).length} modules into ${script} (${formatMiB(entry[1].bytes)})`);
-  for (const file of ['src/styles.css', 'src/fieldGallery.css', 'src/game/field.css', 'src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/campaign.css', 'src/game/campaignField.css','src/game/campaignRouteMap.css', 'src/game/wordmark.svg']) {
+  for (const file of ['src/styles.css', 'src/fieldGallery.css', 'src/game/field.css', 'src/game/type.css', 'src/game/briefing.css', 'src/game/command.css', 'src/game/forcePlanner.css', 'src/game/campaign.css', 'src/game/campaignField.css','src/game/campaignRouteMap.css', 'src/game/wordmark.svg']) {
     const dest = path.join(DIST_DIR, file);
     ensureDir(path.dirname(dest));
     fs.copyFileSync(path.join(ROOT_DIR, file), dest);

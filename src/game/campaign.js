@@ -62,7 +62,7 @@ export function campaignOptions(c, chapter=c.chapter) {
   const start = snapshot(c,chapter);
   if (!start || !missionDefs[chapter]) throw new Error('Mission unavailable');
   const {mapId,seed} = missionDefs[chapter];
-  return {mapId,seed,movementVersion:2,budget:5000,playerFaction:'orelia',autoStartBattle:chapter === 1 || chapter === 4,
+  return {mapId,seed,movementVersion:2,budget:5000,playerFaction:'orelia',autoStartBattle:false,
     oreliaLoadout:[...start.roster.map(u=>u.typeId),...support,...(chapter===0?[]:support)],
     campaign:structuredClone(start)};
 }
@@ -323,7 +323,10 @@ export function validCampaignSetup(opts) {
   const s = opts?.campaign;
   if (!validStart(s) || s.chapter>=missionDefs.length) return false;
   const expected = campaignOptions(s);
-  return ['mapId','seed','playerFaction','autoStartBattle','budget','movementVersion'].every(k=>opts[k]===expected[k]) &&
+  // Older Axle and return-to-Gate checkpoints opened directly in battle.
+  const legacyStart = opts.autoStartBattle === true && (s.chapter === 1 || s.chapter === 4);
+  return (opts.autoStartBattle === false || legacyStart) &&
+    ['mapId','seed','playerFaction','budget','movementVersion'].every(k=>opts[k]===expected[k]) &&
     Array.isArray(opts.oreliaLoadout) && opts.oreliaLoadout.length===expected.oreliaLoadout.length &&
     opts.oreliaLoadout.every((id,i)=>id===expected.oreliaLoadout[i]) &&
     (opts.severiaLoadout===undefined || Array.isArray(opts.severiaLoadout) &&
