@@ -35,7 +35,7 @@ import { loadModel, textureSource } from '../assetSource.js';
 
 import * as THREE from 'three';
 import { buildWestProng, bedSampler } from './westProng.js';
-import { craterGround } from './craterGround.js';
+import { craterGround, fitRing, installRingHeights, ringHeightShader } from './craterGround.js';
 import { impactBowl } from './impactBowl.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
@@ -4403,7 +4403,7 @@ export class BattleRenderer {
     }
     if(changed && this._craterGround) {
       this._craterGround.rebuild(this._simCraterRecords);
-      for(const rec of this._unitRecords.values()) if(rec.isVehicle && rec._readCache) {
+      for(const rec of this._unitRecords.values()) if(rec._readCache) {
         rec._readCache.hasSlope=false;
         rec._readCache.hasMatrix=false;
       }
@@ -4722,9 +4722,10 @@ export class BattleRenderer {
     const selRingMat = selRing.material;
     // Prone members share the standing squad's two instanced draws. On the
     // elongated bases, taper the ends away from boots and rifle barrels.
+    if (!isVehicle) installRingHeights(selRing,outerSelRing,capacity);
     if (!isVehicle) for (const ring of [selRing, outerSelRing]) {
       ring.material.onBeforeCompile = shader => {
-        shader.vertexShader = 'varying float flank;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+        shader.vertexShader = ringHeightShader + 'varying float flank;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
           flank = 1.0;
           if (length(instanceMatrix[2].xyz) > 1.4 * length(instanceMatrix[0].xyz)) {
@@ -4732,6 +4733,7 @@ export class BattleRenderer {
             flank = abs(axis.x);
             transformed.xz = mix(position.xz, 0.89 * axis, 0.42);
           }
+          transformed.y += ringHeight(length(transformed.xz));
         `);
         shader.fragmentShader = 'varying float flank;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',
           'diffuseColor.a *= smoothstep(0.46, 0.77, flank);\n#include <opaque_fragment>');
@@ -4961,8 +4963,12 @@ export class BattleRenderer {
       return;
     }
 
+    const ground = !inBuilding && this._simCraterRecords?.size ? this._craterGround : null;
+    const root = rec.root.position;
     let matDirty =
       !cache.hasMatrix ||
+      cache.matGround !== ground ||
+      (ground && (cache.matX !== root.x || cache.matZ !== root.z || cache.matY !== root.y)) ||
       cache.matSlotsRef !== slots ||
       cache.matSlotsLen !== slotsLen ||
       Math.abs(scale - cache.matScale) > 1e-4 ||
@@ -5004,6 +5010,9 @@ export class BattleRenderer {
       slotBuf = cache.slotBuf = new Float64Array(needed);
     }
     const radius = (active ? .475 : .366) + .069 * THREE.MathUtils.smoothstep(height, 125, 290);
+    const heights = rec.selRing.geometry.attributes.soil0?.data;
+    if (cache.fitRings) heights.array.fill(0);
+    let fitted = false;
     let shadowCount = 0, ringCount = 0;
     for (let i = 0; i < slotsLen; i++) {
       const soldier = slots[i];
@@ -5034,10 +5043,17 @@ export class BattleRenderer {
         marker.scale.set((radius + .075) * scale, 1, (active ? .93 : .81) * scale);
       } else marker.scale.setScalar(scale * radius);
       marker.updateMatrix();
+      if (ground && heights && fitRing(ground, heights, ringCount, root, marker.matrix)) fitted = true;
       rec.outerSelRing.setMatrixAt(ringCount, marker.matrix);
       marker.matrix.elements[13] += .009;
       rec.selRing.setMatrixAt(ringCount++, marker.matrix);
     }
+    if (cache.fitRings || fitted) heights.needsUpdate = true;
+    cache.fitRings = fitted;
+    cache.matGround = ground;
+    cache.matX = root.x;
+    cache.matY = root.y;
+    cache.matZ = root.z;
     updateBaseInstances(rec.contactShadow, shadowCount);
     updateBaseInstances(rec.selRing, ringCount);
     updateBaseInstances(rec.outerSelRing, ringCount);

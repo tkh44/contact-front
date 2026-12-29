@@ -82,5 +82,62 @@ export function craterGround(bounds,base,isDeck) {
     }
     return cut && Number.isFinite(y) ? y : Math.max(y,base(x,z));
   }
-  return {texture,rebuild,sample};
+  function near(x,z,margin) {
+    for(let j=Math.floor((z-margin)/8);j<=Math.floor((z+margin)/8);j++) {
+      for(let i=Math.floor((x-margin)/8);i<=Math.floor((x+margin)/8);i++) {
+        const list=cells.get(i+j*1024);
+        if(!list) continue;
+        for(const c of list) if((x-c.cx)**2+(z-c.cz)**2<(1.2*c.radius+margin)**2) return true;
+      }
+    }
+    return false;
+  }
+  return {texture,rebuild,sample,near};
+}
+
+// Both infantry annuli share two rings of twelve height samples per member.
+// Keep depth testing on so a ring behind a wall stays hidden. Each pair of
+// adjacent samples spans two of the 24 angular segments of RingGeometry.
+export function installRingHeights(inner,outer,capacity) {
+  const data=new THREE.InstancedInterleavedBuffer(new Float32Array(capacity*24),24);
+  data.setUsage(THREE.DynamicDrawUsage);
+  for(let i=0;i<6;i++) {
+    const attr=new THREE.InterleavedBufferAttribute(data,4,i*4);
+    for(const mesh of [inner,outer]) mesh.geometry.setAttribute('soil'+i,attr);
+  }
+  return data;
+}
+
+export const ringHeightShader = `
+  attribute vec4 soil0,soil1,soil2,soil3,soil4,soil5;
+  float ringHeight(float radius) {
+    vec4 heights[6] = vec4[6](soil0,soil1,soil2,soil3,soil4,soil5);
+    int segment = gl_VertexID % 25;
+    int a = segment / 2 % 12;
+    int b = (a+1) % 12;
+    vec2 first = vec2(heights[a/4][a%4],heights[a/4+3][a%4]);
+    vec2 nextHeight = vec2(heights[b/4][b%4],heights[b/4+3][b%4]);
+    vec2 radial = mix(first,nextHeight,float(segment%2)*0.5);
+    return mix(radial.x,radial.y,(radius-0.58)/0.565);
+  }
+`;
+
+const directions=Array.from({length:12},(_,i)=>[Math.cos(i*Math.PI/6),-Math.sin(i*Math.PI/6)]);
+export function fitRing(ground,data,index,root,matrix) {
+  const m=matrix.elements, start=index*24;
+  const x=root.x+m[12], z=root.z+m[14];
+  const reach=1.145*Math.max(Math.hypot(m[0],m[2]),Math.hypot(m[8],m[10]));
+  if(!ground.near(x,z,reach)) return false;
+  for(let i=0;i<12;i++) {
+    const [cos,sin]=directions[i];
+    const dx=m[0]*cos+m[8]*sin, dz=m[2]*cos+m[10]*sin;
+    // Heights are local to the marker. The active soldier's visual scale
+    // cancels in Y so hovering the unit cannot move the rim off the soil.
+    for(let j=0;j<2;j++) {
+      const radius=j ? 1.145 : .58;
+      const y=ground.sample(x+dx*radius,z+dz*radius);
+      data.array[start+i+j*12]=(y-root.y-m[13]+.09)/m[5];
+    }
+  }
+  return true;
 }

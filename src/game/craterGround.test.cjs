@@ -79,3 +79,31 @@ test('legacy impacts on crossings never perforate a span or shift its deck',asyn
   assert.equal(view._surfaceY(0,0),deck);
   assert.ok(view._craterGround.texture.image.data.every(v=>v===0));
 });
+
+test('infantry rings conform to a steep crater lip while retaining instancing and depth',async()=>{
+  const T=await import('three');
+  const {installRingHeights,fitRing}=require('./craterGround.js');
+  const view=await renderer();
+  view._syncCraters({craters:[crater()]});
+  const inner={geometry:new T.RingGeometry(.755,1,24)},outer={geometry:new T.RingGeometry(.58,1.145,24)};
+  const heights=installRingHeights(inner,outer,2);
+  assert.equal(heights,inner.geometry.attributes.soil0.data);
+  assert.equal(heights,outer.geometry.attributes.soil5.data);
+  const marker=new T.Object3D();
+  const root=new T.Vector3(55,view._surfaceY(55,129),129);
+  marker.position.set(3.2,view._surfaceY(58.2,129)-root.y+.085,0);
+  marker.rotation.y=1.15;
+  marker.scale.setScalar(.475);
+  marker.updateMatrix();
+  assert.ok(fitRing(view._craterGround,heights,1,root,marker.matrix));
+  assert.ok(heights.array.slice(0,24).every(n=>n===0));
+  assert.ok(heights.array.some(n=>Math.abs(n)>.1));
+  for(let i=0;i<24;i++) {
+    const radius=i<12 ? .58 : 1.145, yaw=i*Math.PI/6;
+    const p=new T.Vector3(Math.cos(yaw)*radius,heights.array[24+i],-Math.sin(yaw)*radius);
+    p.applyMatrix4(marker.matrix).add(root);
+    assert.ok(Math.abs(p.y-view._surfaceY(p.x,p.z)-.09)<1e-5);
+  }
+  view._syncCraters({craters:[]});
+  assert.ok(!fitRing(view._craterGround,heights,0,root,marker.matrix));
+});
