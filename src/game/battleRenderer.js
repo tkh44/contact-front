@@ -12,6 +12,7 @@ import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { movementPreview, assaultRoutePreview } from './movementPreview.js';
 import { previewOrders } from './objectiveOrders.js';
+import { scenerySkin } from './modelSkins.js';
 import { villageHouse, motelHouse, dressHouse, dressFlats } from './village.js';
 import { siverskCottage, dressPanelBlock, dressGranary } from './architecture.js';
 import { fractureExterior, restoreExterior, fallenMasonry } from './architectureDamage.js';
@@ -2449,6 +2450,7 @@ export class BattleRenderer {
               if (Number.isFinite(dBox.max.y)) deckMaxY = dBox.max.y;
             }
             clone.position.y = c.deckY - deckMaxY;
+            this._finishScenery(clone);
             grp.add(clone);
             freezeStaticMatrices(grp);
             this._shadowCache?.invalidate?.();
@@ -2532,6 +2534,7 @@ export class BattleRenderer {
           this.bridgeGroup.add(clone);
         }
 
+        this._finishScenery(this.bridgeGroup);
         // Worn road paint continues across the span. Keep both lanes passable.
         const paint = new THREE.MeshStandardMaterial({ color: 0xa7a395, roughness: .98 });
         const stripes = new THREE.InstancedMesh(new THREE.BoxGeometry(), paint, 17);
@@ -2714,6 +2717,11 @@ export class BattleRenderer {
   _prewarmCoreModels() {
     // Vehicle types are requested by their actual loadout, including wheeled BTRs.
     for (const faction of ['orelia', 'severia']) this._ensureSoldierTemplates(faction);
+  }
+
+  _finishScenery(model) {
+    this._scenerySkin ??= scenerySkin(mapId, new URLSearchParams(globalThis.location?.search).get('skin'));
+    this._scenerySkin(model);
   }
 
   _preparePbrTree(root, opts = {}) {
@@ -3052,6 +3060,7 @@ export class BattleRenderer {
     // A late GLB must inherit the live stage, even after a replay seek.
     const replaceVariant = (key, model) => {
       if (key === 'intact') restoreExterior(rec);
+      this._finishScenery(model);
       group.remove(rec.variants[key]);
       this._disposeTree(rec.variants[key]);
       model.visible = rec.activeVariant === key;
@@ -3142,8 +3151,11 @@ export class BattleRenderer {
               dressHouse(rec.millFooting, gltf.scene);
               dressHouse(rec.millDrive, gltf.scene);
               dressHouse(this._waterWheel, gltf.scene);
+              this._finishScenery(rec.millFooting);
+              this._finishScenery(rec.millDrive);
             }
             this._preparePbrTree(rec.variants.intact);
+            this._finishScenery(rec.variants.intact);
             this._redraw = true;
             return;
           }

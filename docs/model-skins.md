@@ -1,6 +1,21 @@
 # Reusing a model across environments
 
-[modelSkins.js](../src/game/modelSkins.js) changes the finish of an individual Three.js model. The same cottage can keep its authored colors in Orchard, use warm timber in a dry valley and carry a colder roof in a winter preview. Geometry, UVs, normal maps, weathering and gameplay stay the same. Existing battle scenes keep the original art until a caller selects a skin.
+[modelSkins.js](../src/game/modelSkins.js) changes the finish of an individual Three.js model. The same cottage can keep its authored colors in Orchard, use warm timber in a dry valley and carry a colder roof in a winter preview. Geometry, UVs, normal maps, weathering and gameplay stay the same. Battles and Explore use a restrained regional finish on fitted buildings and bridge models.
+
+## Compare a map finish
+
+Open `/play/?map=orchard&explore=1&x=28&z=20&height=51&yaw=0.16` to inspect the post office and bakery. Append `&skin=original` to see the authored materials or `&skin=winter` to test the full winter preset. All five library IDs work. A missing or unrecognized ID uses the map default. The override belongs to this URL only. Add it again to a copied camera link if needed.
+
+| Map | Default finish |
+| --- | --- |
+| Orchard Vale | Spring patina on roofs and timber with pale plaster |
+| Broken Axle | Dry masonry and clay tile with faded woodwork |
+| Siversk | Cool sheet roofs, steelwork and precast concrete |
+| Laurel Gate | Cool cedar shingles above warmer timber and damp granite |
+
+The defaults mix selected material roles toward library swatches in linear color space. They retain individually painted roof and trim colors. No scene-wide filter is applied. The renderer fits house, mill, landmark, apartment, silo, trestle and bridge materials as their models arrive. Units, roads in the terrain, instanced forests, seasonal weather and simulation rules are unchanged.
+
+For a new map, add a keyed entry to `regions` in `modelSkins.js`. Each pair selects a library ID and a blend weight from zero to one for that role. Unlisted roles keep the authored finish. For shared scenery, call the renderer’s `_finishScenery` on a placement after fitting its materials and before fracture or batching. Keep the source library and actor rigs out of that path. The renderer holds one finish per source material and role, shares it among static clones and releases the fitted materials through normal scene teardown. Use a separate interactive binding below for an editable preview.
 
 ## Place a cached model
 

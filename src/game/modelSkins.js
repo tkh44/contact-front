@@ -58,6 +58,64 @@ export function modelMaterialRole(material, mesh) {
   return roleByName.get(material.name || mesh.name);
 }
 
+// Each material family weathers independently. Weights blend toward the
+// same linear-space finishes used by the model viewer, retaining plot colors.
+function regional(parts) {
+  return Object.freeze(Object.fromEntries(Object.entries(parts).map(([role,[id,weight]]) => {
+    const rgb = MODEL_SKINS.find(s => s.id === id).tints[role];
+    return [role,Object.freeze(rgb.map(c => 1 + weight * (c - 1)))];
+  })));
+}
+const regions = new Map([
+  ['orchard', regional({roof:['spring',.54], wall:['spring',.4], wood:['spring',.52]})],
+  ['axle', regional({roof:['arid',.32], wall:['arid',.36], wood:['winter',.48], stone:['arid',.32]})],
+  ['siversk', regional({roof:['winter',.29], wall:['winter',.44], metal:['winter',.61], wood:['winter',.52]})],
+  ['laurelgate', regional({roof:['winter',.44], wood:['harvest',.34], stone:['spring',.64], metal:['winter',.5]})]
+]);
+
+function copyFinish(material) {
+  const copy = material.clone();
+  // Three's Material.copy does not preserve custom shader callbacks.
+  copy.onBeforeCompile = material.onBeforeCompile;
+  copy.onBeforeRender = material.onBeforeRender;
+  copy.customProgramCacheKey = material.customProgramCacheKey;
+  return copy;
+}
+
+function setColor(copy, material, rgb) {
+  const {r,g,b} = material.color;
+  copy.color.setRGB(r*rgb[0],g*rgb[1],b*rgb[2]);
+}
+
+// One immutable finish per renderer. Apply after fitting the model, before
+// fractures or batching. The scene owns and disposes the fitted materials.
+// Shared sources (e.g. all three truss sections) need just one copy per role.
+export function scenerySkin(mapId, preview) {
+  const tints = MODEL_SKINS.find(s => s.id === preview)?.tints ?? regions.get(mapId);
+  if (!tints || !Object.keys(tints).length) return () => {};
+  const copies = new WeakMap();
+  function finish(material, mesh) {
+    if (!material?.isMeshStandardMaterial) return material;
+    const role = modelMaterialRole(material, mesh);
+    if (!Object.hasOwn(tints,role)) return material;
+    let variants = copies.get(material);
+    if (!variants) copies.set(material, variants = new Map());
+    if (!variants.has(role)) {
+      const copy = copyFinish(material);
+      setColor(copy, material, tints[role]);
+      variants.set(role,copy);
+      copies.set(copy,variants);
+    }
+    return variants.get(role);
+  }
+  return root => root.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(m => finish(m,mesh))
+      : finish(mesh.material,mesh);
+  });
+}
+
 // Bind once to an instance after the builder has assigned its final materials.
 // Texture objects and geometry remain read-only resources of the source model.
 export function createModelSkin(root, {roleFor = modelMaterialRole} = {}) {
@@ -85,15 +143,10 @@ export function createModelSkin(root, {roleFor = modelMaterialRole} = {}) {
     if (!variants) copies.set(material, variants = new Map());
     let copy = variants.get(role);
     if (!copy) {
-      copy = material.clone();
-      // Three's Material.copy does not preserve custom shader callbacks.
-      copy.onBeforeCompile = material.onBeforeCompile;
-      copy.onBeforeRender = material.onBeforeRender;
-      copy.customProgramCacheKey = material.customProgramCacheKey;
+      copy = copyFinish(material);
       variants.set(role,copy);
     }
-    const {r,g,b} = material.color;
-    copy.color.setRGB(r*rgb[0],g*rgb[1],b*rgb[2]);
+    setColor(copy, material, rgb);
     return copy;
   }
 
