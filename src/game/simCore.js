@@ -9,6 +9,7 @@ import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
 import { planSquadCover } from './squadSupport.js';
 import { planAssaultSupport } from './assaultSupport.js';
+import { isDeploymentPlan } from './deploymentPlans.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
@@ -2321,7 +2322,7 @@ export function inspectTransport(state, teamOrUnits, vehicle) {
     if (team.boardTargetId !== veh.id && team.aliveCount>manifest.freeSeats)
       return deny('OCCUPIED', `Need ${team.aliveCount} seats · ${manifest.freeSeats} free (${occupied+reserved}/${seats})`);
     if (state.phase === 'deploy') {
-      if (!isInSetupZone(veh.faction, veh.x, veh.z) || !isInSetupZone(team.faction, team.x, team.z))
+      if (!isInSetupZone(veh.faction, veh.x, veh.z, state.campaign?.chapter) || !isInSetupZone(team.faction, team.x, team.z, state.campaign?.chapter))
         return deny('OUTSIDE_SETUP_ZONE', 'Both units must be inside the setup zone');
     } else if (team.moraleState !== 'Stable' || team.assaultTicks) {
       return deny('BOARD_UNDER_FIRE', 'Squad is under fire or pinned');
@@ -2370,7 +2371,7 @@ function unloadTeams(state,vehicle,emergency,teamId=null) {
   for (const range of [6,4.75]) for (const turn of [6,4,-4,3,-3,5,-5,2,-2,1,-1,0]) {
     const yaw=vehicle.hullYaw+turn*Math.PI/6;
     const x=vehicle.x+Math.sin(yaw)*range, z=vehicle.z+Math.cos(yaw)*range;
-    if (deploy && !isInSetupZone(vehicle.faction,x,z)) continue;
+    if (deploy && !isInSetupZone(vehicle.faction,x,z, state.campaign?.chapter)) continue;
     if (x<MAP_BOUNDS.minX+5 || x>MAP_BOUNDS.maxX-5 || z<MAP_BOUNDS.minZ+5 || z>MAP_BOUNDS.maxZ-5 ||
         isWaterAt(x,z) || !clearRamp(state,{x,z},vehicle) ||
         state.buildings.some(b=>!b.passable && b.state!=='rubbled' && isInsideBuilding(b,x,z,2)) ||
@@ -2692,7 +2693,7 @@ function deployTarget(state, unit, x, z, opts) {
   let reason = null;
   if (opts.buildingId && (!building || !canEnter(unit))) {
     reason = 'GARRISON_UNAVAILABLE';
-  } else if (!isInSetupZone(unit.faction, building?.x ?? x, building?.z ?? z)) {
+  } else if (!isInSetupZone(unit.faction, building?.x ?? x, building?.z ?? z, state.campaign?.chapter)) {
     reason = 'OUTSIDE_SETUP_ZONE';
   } else if (building) {
     if (unit.garrisonBuildingId !== building.id) {
@@ -2779,8 +2780,8 @@ function resolveUnit(state, value) {
 export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
   const unit = resolveUnit(state, unitOrId);
   if (!unit) return null;
-  const inSetupZone = isInSetupZone(unit.faction, x, z);
-  const clamped = clampToSetupZone(unit.faction, x, z);
+  const inSetupZone = isInSetupZone(unit.faction, x, z, state.campaign?.chapter);
+  const clamped = clampToSetupZone(unit.faction, x, z, state.campaign?.chapter);
   // Run the real placement on isolated mutable records. This also previews
   // second-row window slots, crew stations and the exact survivor cover bonus.
   const copy = { ...unit, passengerId: null, boundState: { ...unit.boundState },
@@ -2814,8 +2815,9 @@ export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
 
 function applyDeployPreset(state, faction, presetId) {
   if (state.phase !== 'deploy' || !['orelia', 'severia'].includes(faction) ||
-      !DEPLOY_PRESET_IDS.includes(presetId)) return;
-  for (const u of state.units) {
+      (!DEPLOY_PRESET_IDS.includes(presetId) && !isDeploymentPlan(presetId))) return;
+  // Legacy recordings reset manifests. New formations move loaded carriers intact.
+  if (!isDeploymentPlan(presetId)) for (const u of state.units) {
     if (u.faction !== faction || u.isConvoy) continue;
     u.carrierId = u.passengerId = null;
     u.autoDeploy = false;
