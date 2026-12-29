@@ -250,7 +250,7 @@ export function initPlayableGame(rootEl) {
     <div class="game-shell" id="game-shell">
       <div id="chart-status" hidden>Map view · Enable WebGL 2 for 3D</div>
       <div class="game-canvas-host" id="game-canvas-host">
-        <canvas id="game-battle-canvas" aria-label="Contact Front — ${mapName} 3D Battlefield"></canvas>
+        <canvas id="game-battle-canvas" tabindex="-1" aria-label="Contact Front — ${mapName} 3D Battlefield"></canvas>
         <div id="game-error-banner" class="viewport-error-banner" role="alert" hidden>
           <div class="viewport-error-card">
             <span class="badge" style="border-color: var(--signal-danger); color: var(--signal-danger);">BATTLEFIELD RENDER ERROR</span>
@@ -1388,6 +1388,9 @@ export function initPlayableGame(rootEl) {
   // A plain left click on terrain is reported as an empty selection. Remember
   // the house at press time so a click can garrison without changing box-select.
   canvasEl.addEventListener('pointerdown', e => {
+    // Right-click does not move keyboard focus in Chrome. Once the player
+    // acts on the map, Space should resume instead of reactivating support.
+    if (cmdBarEl.contains(document.activeElement)) canvasEl.focus({preventScroll:true});
     pressedHouse = null;
     if (e.button !== 0 || e.shiftKey || e.altKey || !canPreviewDeploy() || !getSelectedOwnUnits().some(canEnter)) return;
     const point = renderer?.screenToWorld(e.clientX, e.clientY);
@@ -4529,6 +4532,7 @@ export function initPlayableGame(rootEl) {
       if (returnReport) return restoreReport();
       if (targetingMode) {
         setTargetingMode(null);
+        if (cmdBarEl.contains(document.activeElement)) canvasEl.focus({preventScroll:true});
       } else if (!selectedUnitIds.size && mode !== 'mp' && state.phase === 'battle') {
         openPlanner(mode, true);
       } else {
