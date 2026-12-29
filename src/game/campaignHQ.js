@@ -1,8 +1,10 @@
 import {
   missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition
 } from './campaign.js';
+import { componentInfo } from './vehicleDamage.js';
 import { attachRouteMap } from './campaignRouteMap.js';
 import { serviceRecord, dutyLabel, specialty, rollSection } from './serviceRecord.js';
+import { optionalOrder, optionalResult } from './campaignGoals.js';
 import { campaignObjective } from './campaignBattle.js';
 import { unitInsignia } from './insignia.js';
 import { getUnitDefinition, SIM_TICK_RATE } from './simCore.js';
@@ -41,12 +43,17 @@ function manifest(roster, roll) {
   return `<ul class="hq-manifest">${roster.map((u,i)=>{
     const strength = u.isVehicle ? Math.ceil(u.hp / u.maxHp * 100) + '% hull' : u.soldiers + '/' + u.maxSoldiers + ' ready';
     const stores = [u.maxAmmo && u.ammo + '/' + u.maxAmmo + ' ammo',u.maxAtgmAmmo && u.atgmAmmo + '/' + u.maxAtgmAmmo + ' missiles', u.maxRockets && u.rockets + '/' + u.maxRockets + ' AT'].filter(Boolean);
+    const fault = componentInfo(u);
+    const era = u.eraBlocks===undefined ? '' : u.eraBlocks+'/'+getUnitDefinition(u.typeId).eraBlocks+' reactive armor';
     const team = roll?.[i];
     const lead = team?.[0];
     return `<li><details class="hq-team"><summary>${unitInsignia(getUnitDefinition(u.typeId))}
       <span><b>${esc(u.name)}</b> · ${esc(u.role)}
         <small>${lead ? lead.rank+' '+lead.name : 'Names unavailable'}${u.veteran ? ' · '+u.veteran+(u.veteran === 1 ? ' mission' : ' missions') : ''}</small></span>
-      <span><b class="${u.hp < u.maxHp || u.soldiers < u.maxSoldiers ? 'hq-worn' : ''}">${esc(strength)}</b><small>${esc(stores.join(' · '))}</small></span></summary>
+      <span><b class="${fault || era || u.hp < u.maxHp || u.soldiers < u.maxSoldiers ? 'hq-worn' : ''}">${esc(strength)}</b>
+        ${fault ? '<small class="hq-fault">'+fault.label+' · '+fault.effect+'</small>' : ''}
+        ${era ? '<small class="hq-fault">'+era+'</small>' : ''}
+        <small>${esc(stores.join(' · '))}</small></span></summary>
       ${team ? `<div class="hq-people">${team.map(p=>`<div>
         <span><b>${p.rank} ${p.name}</b><small>${dutyLabel(p)}</small></span>
         <span>${p.tours} ${p.tours===1?'mission':'missions'}<small>${specialty(p)}</small></span>
@@ -71,6 +78,7 @@ function records(campaign,reports) {
       const entry = campaign.history[i];
       return `<details class="hq-chapter" ${i===reports.length-1?'open':''}>
         <summary>${number(i)} · ${missionDefs[i].title} <small>+${entry.earned} RP · ${entry.losses} lost · ${entry.vehiclesLost} vehicle${entry.vehiclesLost===1?'':'s'} lost</small></summary>
+        ${optionalResult(entry) ? '<p>'+esc(optionalResult(entry))+'</p>' : ''}
         ${entry.delivered ? '<p>'+entry.delivered+' of 3 tanker crews delivered fuel.</p>':''}
         ${report.recorded ? `<p>${report.returned} returned · ${report.promoted.length} promoted</p>
         ${rollSection('Personnel lost',report.lost,true)}
@@ -140,7 +148,9 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       <section class="hq-company" aria-label="Company"></section>
     </div>
     <footer class="hq-actions"><span role="status"></span><div></div></footer>
-    <dialog aria-labelledby="hq-confirm-title"><h2 id="hq-confirm-title"></h2><p></p><div>
+    <dialog aria-labelledby="hq-confirm-title"><h2 id="hq-confirm-title"></h2><p></p>
+      <label hidden class="hq-priority">Fill first<select data-priority></select></label>
+      <output data-receipt aria-live="polite"></output><div>
       <button type="button" data-cancel autofocus>Cancel</button><button type="button" data-confirm class="hq-primary"></button>
     </div></dialog>
   </div>`;
@@ -153,9 +163,40 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     modal.querySelector('h2').textContent = title;
     modal.querySelector('p').textContent = body;
     modal.querySelector('[data-confirm]').textContent = label;
+    modal.querySelector('.hq-priority').hidden = true;
+    modal.querySelector('[data-receipt]').textContent = '';
     pending = callback;
     modal.showModal();
   };
+  function purchase(item) {
+    let next = requisition(campaign,item.id);
+    confirm(item.title,item.detail + ' This leaves ' + next.points + ' RP.', 'Spend '+item.cost+' RP', () => {
+      writeCampaign(storage,next);
+      campaign = next;
+      shopping = false;
+      render();
+      find('[data-supply]').focus({preventScroll:true});
+      feedback.textContent = item.title + ' · Saved in this browser';
+    });
+    if (item.id!=='people') return;
+    const vacancies = campaign.roster.filter(u=>!u.isVehicle && u.soldiers<u.maxSoldiers);
+    const select = modal.querySelector('[data-priority]');
+    const preview = () => {
+      modal.querySelector('[data-receipt]').textContent = next.roster.flatMap((u,i)=>{
+        const before = campaign.roster[i].soldiers;
+        return before===u.soldiers ? [] : [u.name+'  '+before+' → '+u.soldiers+'/'+u.maxSoldiers];
+      }).join(' · ');
+    };
+    preview();
+    if (vacancies.length<2 || vacancies.reduce((n,u)=>n+u.maxSoldiers-u.soldiers,0)<=item.quantity) return;
+    select.innerHTML = '<option value="">Spread by need</option>'+vacancies.map(u=>
+      '<option value="'+esc(u.name)+'">'+esc(u.name)+' · '+esc(u.role)+' · '+u.soldiers+'/'+u.maxSoldiers+'</option>').join('');
+    select.onchange = () => {
+      next = requisition(campaign,item.id,select.value);
+      preview();
+    };
+    modal.querySelector('.hq-priority').hidden = false;
+  }
   function render() {
     const past = campaign.history[selected];
     const {rolls,reports} = serviceRecord(campaign);
@@ -178,10 +219,13 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
       ${home ? `<h2>The column is home</h2>
       <p>The wounded cleared the pass. ${campaign.history[1].delivered} of 3 fuel trucks made their deliveries and ${campaign.roster.length} teams returned. To start over with your original force, retry First light and accept the new result.</p>
-      <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>`
+      <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>
+      ${past.optional ? '<small class="hq-task">'+esc(optionalResult(past))+'</small>' : ''}`
       : `<h2>${esc(title)}</h2>
       <p>${esc(missionBrief(selected,fuel))}</p>
       <strong>${esc(campaignObjective(selected,fuel))}</strong>
+      <small class="hq-task"><b>Optional</b> ${esc(optionalOrder(selected))}</small>
+      ${optionalResult(past) ? '<small>'+esc(optionalResult(past))+'</small>' : ''}
       ${note ? `<small>${esc(note)}</small>` : ''}`}</div>`;
     const allowPurchase = !past && !locked && !checkpoint;
     if (!allowPurchase) shopping = false;
@@ -240,16 +284,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
         render();
         find(shopping?'[data-supply]':'[data-roster]').focus({preventScroll:true});
       } else if ('buy' in d) {
-        const item = offers(campaign)[+d.buy];
-        confirm(item.title,item.detail + ' This leaves ' + (campaign.points - item.cost) + ' RP.', 'Spend '+item.cost+' RP', () => {
-          const next = requisition(campaign,item.id);
-          writeCampaign(storage,next);
-          campaign = next;
-          shopping = false;
-          render();
-          find('[data-supply]').focus({preventScroll:true});
-          feedback.textContent = item.title + ' · Saved in this browser';
-        });
+        purchase(offers(campaign)[+d.buy]);
       } else if ('restart' in d || 'launch' in d) {
         if (checkpoint && ('restart' in d || checkpoint.chapter !== selected))
           confirm('Replace checkpoint?', 'Starting this mission discards the saved battle at ' + clock(checkpoint.tick) + '. Completed results stay in your campaign.', 'Replace checkpoint', () => launch(false));

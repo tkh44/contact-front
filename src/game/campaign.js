@@ -1,6 +1,8 @@
 // One operation, one accepted history. A retry reads the original launch
 // snapshot. Only committing its proposed result replaces the later chapters.
+import { optionalStatus } from './campaignGoals.js';
 import { lossMask, validLosses, serviceRecord } from './serviceRecord.js';
+import { componentInfo, COMPONENT_STEPS } from './vehicleDamage.js';
 import { getUnitDefinition } from './simCore.js';
 import { buildings as laurelBuildings } from './laurelGateData.js';
 
@@ -63,9 +65,12 @@ export function campaignOptions(c, chapter=c.chapter) {
 
 // Replacements go to the most depleted teams first. Infantry recover
 // between actions, but hull repairs cost requisition points.
-function reinforce(roster, n) {
+function reinforce(roster, n, priority) {
+  const first = priority && roster.find(u=>u.name===priority && !u.isVehicle && u.soldiers<u.maxSoldiers);
+  if (priority && !first) throw new Error('Replacement priority unavailable');
+
   while (n-- > 0) {
-    const unit = roster.filter(u=>u.soldiers<u.maxSoldiers)
+    const unit = first && first.soldiers<first.maxSoldiers ? first : roster.filter(u=>!u.isVehicle && u.soldiers<u.maxSoldiers)
       .sort((a,b)=>a.soldiers/a.maxSoldiers-b.soldiers/b.maxSoldiers)[0];
     if (!unit) break;
     unit.soldiers++;
@@ -77,6 +82,18 @@ function addTeam(c, role) {
   const taken = new Set(c.roster.map(u=>u.name.split('-')[0]));
   const call = names.find(name=>!taken.has(name));
   c.roster.push(team('otf_'+role, call+'-'+(c.chapter+1)));
+}
+
+// Missing fields mean factory condition, including on older saves. Store
+// only damage so an untouched vehicle keeps its exact legacy launch record.
+function clearWear(u) {
+  delete u.damagedComponent;
+  delete u.componentService;
+  delete u.eraBlocks;
+}
+
+function needsWorkshop(u) {
+  return u.isVehicle && (u.hp<u.maxHp || u.damagedComponent || u.eraBlocks!==undefined);
 }
 
 export function offers(c) {
@@ -95,15 +112,18 @@ export function offers(c) {
       : 'Fill up to four empty infantry slots.',2);
     result.at(-1).quantity = officer ? 5 : 4;
   }
-  if (roster.some(u=>u.isVehicle && u.hp<u.maxHp)) {
+  if (roster.some(needsWorkshop)) {
     const tech = people.find(p=>p.trade==='engineer' && p.tours>=2);
-    add('repair','Workshop','Restore all surviving vehicles to full hull strength.'+
+    add('repair','Workshop','Restore hulls, damaged parts and reactive armor on '+
+      roster.filter(needsWorkshop).map(u=>u.name).join(', ')+'.'+
       (tech ? ' '+tech.rank+' '+tech.name+' saves 1 RP.' : ''),tech ? 1 : 2);
   }
   if (roster.some(u=>u.ammo<u.maxAmmo || u.rockets<u.maxRockets || u.atgmAmmo<u.maxAtgmAmmo))
     add('supply','Supply drop','Restock all teams, including rockets and missiles.',1);
   if (open) {
     add('rifle','Rifle reserve','Attach a fresh twelve-person squad.',4);
+    if (!roster.some(u=>u.typeId==='otf_engineer'))
+      add('engineer','Engineer reserve','Attach fresh engineers to escort armor, lay smoke and repair damaged parts in the field.',3);
     const emergency = c.chapter === 4 && !roster.some(u=>u.isVehicle);
     add('ifv','Armored reserve',emergency ? 'No armor survived. Attach a relief Marten at reduced cost.' :
       'Bring a tracked Marten with eight passenger seats.', emergency ? 4 : 5);
@@ -111,16 +131,20 @@ export function offers(c) {
   return result;
 }
 
-export function requisition(c,id) {
+function restock(u) {
+  u.ammo=u.maxAmmo;
+  u.rockets=u.maxRockets;
+  u.atgmAmmo=u.maxAtgmAmmo;
+}
+
+export function requisition(c,id,priority) {
   const item = offers(c).find(o=>o.id===id);
   if (!item || item.disabled) throw new Error('Requisition unavailable');
   const next = structuredClone(c);
   next.points -= item.cost;
-  if (id==='people') reinforce(next.roster,item.quantity);
-  else if (id==='repair') next.roster.forEach(u=>{ if (u.isVehicle) u.hp = u.maxHp; });
-  else if (id==='supply') next.roster.forEach(u=>{
-    u.ammo=u.maxAmmo; u.rockets=u.maxRockets; u.atgmAmmo=u.maxAtgmAmmo;
-  });
+  if (id==='people') reinforce(next.roster,item.quantity,priority);
+  else if (id==='repair') next.roster.forEach(u=>{ if (u.isVehicle) { u.hp = u.maxHp; clearWear(u); } });
+  else if (id==='supply') next.roster.forEach(restock);
   else addTeam(next,id);
   return next;
 }
@@ -155,9 +179,22 @@ function rendezvous(c) {
 }
 
 function survivingMember(old,u) {
-  return {...old,veteran:old.veteran+1,soldiers:u.aliveCount,
+  const member = {...old,veteran:old.veteran+1,soldiers:u.aliveCount,
     hp:old.isVehicle ? Math.min(old.maxHp,u.hp) : u.aliveCount*100,
     ammo:Math.max(0,u.ammo),rockets:Math.max(0,u.rockets),atgmAmmo:Math.max(0,u.atgmAmmo)};
+  if (old.isVehicle) {
+    clearWear(member);
+    const def = getUnitDefinition(old.typeId);
+    if (u.eraBlocks<def.eraBlocks) member.eraBlocks=u.eraBlocks;
+    // The column tows disabled hulls to the rendezvous. Crews get them
+    // rolling, but a full repair still needs engineers or the workshop.
+    if (u.immobilized) member.damagedComponent = def.mobility==='tracked' ? 'tracks' : 'engine';
+    else if (componentInfo(u) && u.damagedComponent!=='crew') {
+      member.damagedComponent = u.damagedComponent;
+      if (u.componentService) member.componentService = u.componentService;
+    }
+  }
+  return member;
 }
 
 export function finishCampaign(c,state,lossTimes) {
@@ -185,7 +222,9 @@ export function finishCampaign(c,state,lossTimes) {
   const earned = Math.min(8-start.points,4+bonus);
   const buildings = chapter>=3
     ? state.buildings.map(b=>({id:b.id,hp:Math.max(0,b.hp)})) : [];
-  const report = {start,losses,vehiclesLost,delivered,earned,lostSlots};
+  const optional = optionalStatus(state).met;
+  if (optional && chapter+1<missionDefs.length) roster.forEach(restock);
+  const report = {start,losses,vehiclesLost,delivered,earned,lostSlots,optional};
   if (lossTimes) report.lossTimes = lossTimes;
   const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
     points:start.points+earned,roster,buildings,
@@ -203,6 +242,13 @@ function validTeam(u,chapter) {
     !classNames.includes(u.typeId.slice(4)) || typeof u.name!=='string' ||
     !/^[A-Za-z]{1,16}(-[2-5])?$/.test(u.name)) return false;
   const base = team(u.typeId,u.name);
+  const def = getUnitDefinition(u.typeId);
+  if (u.eraBlocks!==undefined && (!base.isVehicle || !count(u.eraBlocks,0,def.eraBlocks-1))) return false;
+  if (u.damagedComponent!==undefined && (!base.isVehicle || typeof u.damagedComponent!=='string' ||
+      !componentInfo(u) || u.damagedComponent==='crew' ||
+      (u.damagedComponent==='tracks' && def.mobility!=='tracked') ||
+      (u.damagedComponent==='secondary' && def.modelKey!=='tank'))) return false;
+  if (u.componentService!==undefined && (!u.damagedComponent || !count(u.componentService,1,COMPONENT_STEPS-1))) return false;
   return ['role','isVehicle','maxHp','maxSoldiers','maxAmmo','maxRockets','maxAtgmAmmo']
     .every(k=>u[k]===base[k]) && count(u.veteran,0,chapter) &&
     count(u.soldiers,1,u.maxSoldiers) && Number.isFinite(u.hp) && u.hp>0 && u.hp<=u.maxHp &&
@@ -241,6 +287,7 @@ function validCampaign(c) {
     validStart(c) && Array.isArray(c.history) && c.history.length===c.chapter &&
     c.history.every((entry,i)=>entry?.start?.chapter===i && validStart(entry.start) &&
       (i<2 || entry.start.fuel===c.fuel) &&
+      (entry.optional===undefined || typeof entry.optional==='boolean') &&
       count(entry.losses,0,168) && count(entry.vehiclesLost,0,14) && count(entry.earned,0,6) && validLosses(entry) &&
       (i===1 ? count(entry.delivered,1,3) && Math.min(2,entry.delivered)===c.fuel : entry.delivered===0));
 }
