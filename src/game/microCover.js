@@ -32,12 +32,16 @@ function edges(x, z, width, depth, yaw) {
   return result;
 }
 
-function nearbyBuildings(state, center) {
+function nearbyBuildings(state, center, side=center.faction ?? state?.playerFaction) {
   const nearby = [];
   for (const b of state?.buildings || []) {
     if (b.passable && b.state !== 'rubbled') continue;
     const reach = (b.width + b.depth) / 2 + 13;
     if (Math.abs(b.x-center.x) <= reach && Math.abs(b.z-center.z) <= reach) nearby.push(b);
+  }
+  const wrecks=state?.wrecks?.[side];
+  if (wrecks) for (const w of wrecks) {
+    if (distanceSq(w,center)<17**2) nearby.push(w);
   }
   return nearby;
 }
@@ -141,6 +145,14 @@ function coverCandidates(state, center, buildings, dir, radius, hasThreat) {
   }
 
   for (const b of buildings) {
+    if (b.kind === 'hull') {
+      for (const edge of edges(b.x,b.z,b.width,b.depth,b.rotY)) {
+        const shelter=-(edge.nx*dir.x+edge.nz*dir.z);
+        if (shelter < .25) continue;
+        edgeSlots(edge,center,1.55,(x,z) => add(x,z,'wreck',coverGrade(b.cover),shelter));
+      }
+      continue;
+    }
     const rubble = b.state === 'rubbled';
     for (const edge of edges(b.x, b.z, b.width, b.depth, b.rotY || 0)) {
       const shelter = -(edge.nx*dir.x + edge.nz*dir.z);
@@ -269,7 +281,7 @@ export function computeMicroCoverSpots(state, x, z, facingYaw = 0, count = 6, op
     }
   }
   const dir = direction(center, facingYaw, opts.threatX, opts.threatZ);
-  const buildings = nearbyBuildings(state, center);
+  const buildings = nearbyBuildings(state, center, opts.faction);
   const radius = Math.max(0, Math.min(9.5, opts.maxSnapRadius ?? 9.5));
   const spots = [];
   for (const { spot } of coverCandidates(state, center, buildings, dir, radius, opts.hasThreat)) {
@@ -563,12 +575,13 @@ function stationarySpots(state, unit, alive, threat, dir) {
   }
   const cache = unit.microCoverCache;
   const settled = cache && Math.hypot(x-cache.x, z-cache.z) <= .05;
+  const wreckCount = state.wrecks?.[unit.faction]?.length || 0;
   const craters = state.craters?.length || 0;
   const lastCraterId = craters ? state.craters[craters-1].id : null;
   const bearingChange = cache ? Math.abs(angleDiff(dir.yaw, cache.bearingYaw)) : 0;
   const reorient = cache && state.tick - cache.tick >= 45 &&
     (!!threat !== cache.hasThreat || (threat && bearingChange >= .38));
-  if (settled && cache.n === n && craters === cache.craters && cache.lastCraterId === lastCraterId &&
+  if (settled && cache.wreckCount === wreckCount && cache.n === n && craters === cache.craters && cache.lastCraterId === lastCraterId &&
       Math.abs(angleDiff(hullYaw, cache.hullYaw)) < .35 && !reorient) {
     // Track a moving contact without resetting the bearing used for hysteresis.
     if (threat) for (const p of cache.spots) {
@@ -578,7 +591,7 @@ function stationarySpots(state, unit, alive, threat, dir) {
     return cache.spots;
   }
   let spots = computeMicroCoverSpots(state, x, z, hullYaw, n, {
-    exterior: true, threatX: threat?.x, threatZ: threat?.z, hasThreat: !!threat
+    exterior: true, faction:unit.faction, threatX: threat?.x, threatZ: threat?.z, hasThreat: !!threat
   });
   // Braking can accumulate more than 5 cm across several ticks. Refresh
   // the search at the new anchor but retain the soldiers' identities.
@@ -589,7 +602,7 @@ function stationarySpots(state, unit, alive, threat, dir) {
     spots = matchStationarySpots(state, unit, alive, spots, dir.yaw, flip);
     if (spots.some((p,i) => p.x !== alive[i].worldX || p.z !== alive[i].worldZ)) lastMove = state.tick;
   }
-  unit.microCoverCache = { x, z, hullYaw, bearingYaw: dir.yaw, hasThreat: !!threat, n, craters, lastCraterId, tick: state.tick, lastMove, spots };
+  unit.microCoverCache = { x, z, hullYaw, wreckCount, bearingYaw: dir.yaw, hasThreat: !!threat, n, craters, lastCraterId, tick: state.tick, lastMove, spots };
   return spots;
 }
 

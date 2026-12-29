@@ -1,3 +1,4 @@
+import { rememberWreck, wreckAt } from './wreckCover.js';
 import { blastDistanceToBuilding, friendlyBlastRisk, unitInBlast } from './blastRisk.js';
 import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screenPoint } from './armorEscort.js';
 import { stepMissile } from './missileGuidance.js';
@@ -765,6 +766,7 @@ function baseUnitCover(state, unit) {
     if (b && b.state !== 'rubbled') return buildingProtection(b);
   }
   const cached = baseCoverCache.get(unit);
+  const wreckCount = state.wrecks?.[unit.faction]?.length || 0;
   if (unit.isVehicle) {
     if (cached && cached.isVehicle && cached.x === unit.x && cached.z === unit.z) return cached.cov;
     const cov = Math.min(.45, (TERRAIN_COVER[getTerrainTypeAt(unit.x, unit.z)] ?? .12) * .6);
@@ -776,7 +778,7 @@ function baseUnitCover(state, unit) {
       (meta.cLen && meta.lastCrater !== state.craters[meta.cLen - 1])) {
     meta = computeCoverMeta(state);
   }
-  if (cached && !cached.isVehicle &&
+  if (cached && !cached.isVehicle && cached.wreckCount === wreckCount &&
       cached.x === unit.x && cached.z === unit.z &&
       cached.pose === unit.pose &&
       cached.cLen === meta.cLen && cached.lastCrater === meta.lastCrater &&
@@ -785,11 +787,11 @@ function baseUnitCover(state, unit) {
       cached.combatVersion === meta.combatVersion) {
     return cached.cov;
   }
-  const cov = infantryCoverAt(state, unit.x, unit.z);
+  const cov = infantryCoverAt(state, unit.x, unit.z, unit.faction);
   const res = unit.pose === 'prone' ? Math.min(.88, cov + .18)
     : unit.pose === 'crouched' ? Math.min(.85, cov + .08) : cov;
   baseCoverCache.set(unit, {
-    isVehicle: false, x: unit.x, z: unit.z, pose: unit.pose,
+    isVehicle: false, wreckCount, x: unit.x, z: unit.z, pose: unit.pose,
     cLen: meta.cLen, lastCrater: meta.lastCrater, pLen: meta.pLen,
     rubbledMask: meta.rubbledMask, passableMask: meta.passableMask,
     combatVersion: meta.combatVersion, cov: res
@@ -819,7 +821,7 @@ function evaluateUnitCover(state, unit) {
 
 // Both movement previews and damage resolution use this protection value.
 // Temporary pose bonuses are applied separately after arrival.
-function infantryCoverAt(state, x, z) {
+function infantryCoverAt(state, x, z, side) {
   const terr = getTerrainTypeAt(x, z);
   let cov = Math.max(TERRAIN_COVER[terr] ?? 0.12, earthworkAt(x,z,state)?.cover ?? 0);
 
@@ -856,7 +858,7 @@ function infantryCoverAt(state, x, z) {
       }
     }
   }
-  return cov;
+  return Math.max(cov, wreckAt(state,x,z,side)?.cover ?? 0);
 }
 
 export const SEEK_COVER_RADIUS = 18;
@@ -878,7 +880,7 @@ export function seekCoverPoints(state, group, x, z) {
     const flag=state.vls.find(v=>isOnFord(v.x,v.z));
     if (flag) {
       for (const site of planObjectiveDefense(state,flag,squads)) {
-        const cover=infantryCoverAt(state,site.x,site.z);
+        const cover=infantryCoverAt(state,site.x,site.z,squads[0].faction);
         const coverQuality=coverGrade(cover);
         result.set(site.unitIds[0],{x:site.x,z:site.z,cover,coverQuality,found:coverQuality!=='open'});
       }
@@ -900,7 +902,9 @@ export function seekCoverPoints(state, group, x, z) {
       if (isLaurelGate && getSpeedMultiplierAt(px, pz, 'infantry') <= 0) continue;
       if (state.buildings.some(b => !b.passable && b.state !== 'rubbled' &&
           isInsideBuilding(b, px, pz, 3.25))) continue;
-      const cover = infantryCoverAt(state, px, pz);
+      // Aim beside a wreck, never at its engine block.
+      if (wreckAt(state,px,pz,squads[0].faction,1)) continue;
+      const cover = infantryCoverAt(state, px, pz, squads[0].faction);
       const coverQuality = coverGrade(cover);
       const found = coverQuality !== 'open';
       // In an empty field preserve the exact click instead of wandering
@@ -1364,6 +1368,9 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    // Legacy fixtures may specify an earlier combat generation directly.
+    wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
+      opts.supportVersion===1 || opts.scoutVersion===1 || opts.mortarVersion===1 ? 1 : 2),
     // A replay written before coordinated squad fire must keep its old
     // target choices, including on a resumed local campaign checkpoint.
     pairVersion: opts.pairVersion ?? (opts.ruleset===RULESET_VERSION || opts.supportVersion===1 ? 1 : 2),
@@ -3839,6 +3846,20 @@ function refreshSpotting(state) {
     }
   }
 
+  // The renderer persists a spotted wreck. A previously unseen loss can
+  // still be discovered later, with the same sight rules as a live hull.
+  if (state.wrecks) for (const hull of state.units) {
+    if (hull.alive || !hull.isVehicle || hull.convoyStatus==='delivered') continue;
+    const north = hull.faction === 'severia';
+    const flag = north ? 'spottedByOrelia' : 'spottedBySeveria';
+    if (hull[flag]) continue;
+    const viewers = north ? oreliaUnits : severiaUnits;
+    if (viewers.some(v => hasLineOfSight(state,v,hull))) {
+      hull[flag] = true;
+      rememberWreck(state,hull,north ? 'orelia' : 'severia');
+    }
+  }
+
   const spotCache = { creeping: false, hasConceal: false, baseConceal: 0 };
   for (let ti = 0; ti < severiaUnits.length; ti++) {
     const target = severiaUnits[ti];
@@ -5017,6 +5038,8 @@ function destroyUnit(state, unit, attacker) {
       route:unit.route,x:unit.x,z:unit.z});
   }
   if (unit.isVehicle) {
+    if (unit.spottedByOrelia) rememberWreck(state,unit,'orelia');
+    if (unit.spottedBySeveria) rememberWreck(state,unit,'severia');
     recordCasualties(state, unit);
     state.factions[unit.faction].stats.vehiclesLost += 1;
     if (unit.passengerId && !unloadTeams(state,unit,true)) {
