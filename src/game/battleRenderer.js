@@ -41,7 +41,7 @@ import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
 import { fireProblem, fireDelay } from './fireFeedback.js';
 import { markRun } from './strafeAim.js';
-import { airPlan, drawRun } from './airSupport.js';
+import { airPlan, drawRun, showStrike, passLabel } from './airSupport.js';
 import { syncAircraft, disposeAircraft } from './aircraft.js';
 import { strikeProfile } from './strikeProfile.js';
 import { drawUnitPlates, placePlate } from './unitPlates.js';
@@ -7271,7 +7271,7 @@ export class BattleRenderer {
       if (status==='preview') markRun(ctx,plan,project,risk);
       const eta=status==='incoming' ? Math.max(0,(strike.impactTick-state.tick)/SIM_TICK_RATE) : profile.delaySec;
       const statusText=status==='planned'?'QUEUED':eta>0?eta.toFixed(1)+'s':'GUNS';
-      if (center.visible) tag(center,'STRAFE  ·  '+statusText+(risk?'  ·  FRIENDLIES':''),color,risk,42);
+      if (center.visible) tag(center,passLabel(state,strike).toUpperCase()+'  ·  '+statusText+(risk?'  ·  FRIENDLIES':''),color,risk,42);
       return;
     }
     const risk = !smoke && friendlyBlastRisk(state,this.playerFaction,x,z,reach);
@@ -7538,7 +7538,7 @@ export class BattleRenderer {
       if (cmd.cmd === 'CALL_OFFMAP' && cmd.faction === this.playerFaction) this._drawStrike(ctx,cmd,tag,'planned');
     }
     for (const strike of state.pendingStrikes) {
-      if (strike.shellsLeft!==0 && strike.faction === this.playerFaction) this._drawStrike(ctx,strike,tag,'incoming');
+      if (strike.faction === this.playerFaction && showStrike(state,strike)) this._drawStrike(ctx,strike,tag,'incoming');
     }
     ctx.restore();
   }

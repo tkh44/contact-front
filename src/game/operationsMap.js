@@ -9,7 +9,7 @@ import { garrisonSites } from './garrison.js';
 import { tacticalPreview, plannedRoutes } from './tacticalPreview.js';
 import { vehicleAssaultPreview, drawEngagements, drawFireLanes, mortarPreview, visibleEnemy } from './fieldMap.js';
 import { markRun } from './strafeAim.js';
-import { airPlan, drawRun } from './airSupport.js';
+import { airPlan, drawRun, showStrike, passLabel } from './airSupport.js';
 import { strikeProfile } from './strikeProfile.js';
 import { contactAssaultBlocked, contactAssaultPlan, getUnitDefinition, isInsideBuilding, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
@@ -287,7 +287,7 @@ export function drawOperations(ctx, state, controls, project) {
       const danger=drawRun(ctx,state,side,plan,locate);
       if (run.preview) markRun(ctx,plan,locate,danger,scale);
       const [a,b]=project(plan.x,plan.z);
-      tag(a,b+(b<90?1:-1)*(32*m+17*scale),danger?'Friendlies at risk':'Strafe · '+caption,'#ffca6a');
+      tag(a,b+(b<90?1:-1)*(32*m+17*scale),danger?'Friendlies at risk':passLabel(state,run)+' · '+caption,'#ffca6a');
       return;
     }
     const { radius, scatter } = strikeProfile(side,kind);
@@ -303,8 +303,9 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.stroke();
     tag(cx,cy+(cy < 90 ? 1 : -1)*((radius+scatter)*m+17*scale),danger?'Friendlies at risk':caption,color);
   };
-  for (const s of state.pendingStrikes) if (s.shellsLeft!==0 && s.faction === side) {
-    strike(s.x,s.z,s.strikeKind,Math.max(0,(s.nextShellTick-state.tick)/controls.tickRate).toFixed(1)+' s',s);
+  for (const s of state.pendingStrikes) if (s.faction === side && showStrike(state,s)) {
+    const remaining=((s.impactTick ?? s.nextShellTick)-state.tick)/controls.tickRate;
+    strike(s.x,s.z,s.strikeKind,s.pass && remaining<=0 ? 'Guns' : Math.max(0,remaining).toFixed(1)+' s',s);
   }
   for (const cmd of [...pending, ...proposedOrders]) if (cmd.cmd === 'CALL_OFFMAP') {
     const eta = strikeProfile(side,cmd.strikeKind).delaySec + (cmd.delayTicks || 0) / controls.tickRate;

@@ -1207,7 +1207,7 @@ export function initPlayableGame(rootEl) {
       ASSAULT: 'Assault · Infantry to close with cover fire · Building to clear · Vehicle to plant charge · Esc cancels',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'Screen · Aim off-map smoke · Esc cancels',
-      OFFMAP_STRAFE: 'Strafe · Drag from target toward exit · Or rotate with R and click · Esc cancels',
+      OFFMAP_STRAFE: (state?.battlefieldVersion>=4?'Two passes':'Strafe')+' · Drag toward exit or R to rotate and click · Esc cancels',
       OFFMAP_HE: state?.battlefieldVersion>=3 ? 'Airstrike · Click to spend 1 air call · Esc cancels' : 'Barrage · Aim off-map HE · Esc cancels'
     };
     if (nextMode && labels[nextMode]) {

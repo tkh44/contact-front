@@ -3069,7 +3069,8 @@ function processCommands(state, commands, onlyUnitId = null) {
             state.battlefieldVersion>=4 || Number.isInteger(cmdObj.axis) ? cmdObj.axis : 0) : null;
       if (run) Object.assign(pos,run);
       const guns=run?.flight==='strafe';
-      state.pendingStrikes.push({
+      const paired=guns && state.battlefieldVersion>=4;
+      const strike={
         id: `strike_${state.nextEntityId++}`,
         faction,
         strikeKind,
@@ -3080,8 +3081,17 @@ function processCommands(state, commands, onlyUnitId = null) {
         ...(run ? {...run,impactTick:arrival} : {}),
         ...(guns ? {radius:GUN_PASS.radius,scatter:GUN_PASS.scatter,caliberMm:30} : {}),
         shellsLeft: guns ? GUN_PASS.count : shellsCount,
-        nextShellTick: arrival
-      });
+        nextShellTick: arrival,
+        ...(paired ? {pass:1} : {})
+      };
+      state.pendingStrikes.push(strike);
+      if (paired) {
+        // A single recorded order buys both aircraft. The wingman follows
+        // the marked line, even if the target moves after the lead pass.
+        const second=arrival+Math.round(2.6*SIM_TICK_RATE);
+        state.pendingStrikes.push({...strike,id:`strike_${state.nextEntityId++}`,
+          pass:2,leadId:strike.id,impactTick:second,nextShellTick:second});
+      }
 
       state.events.push({
         type: 'OFFMAP_CALLED',
@@ -5253,7 +5263,7 @@ function hitGunPosition(state,u,x,z,d,mm,damage,pressure,attacker) {
   const reach=mm>=120 ? 7.5 : mm>=82 ? 6 : 4.25;
   if (d>=reach) return false;
   const proximity=1-d/reach;
-  const loss=Math.round((mm>=120 ? 160 : mm>=82 ? 118 : 60)*proximity**1.5);
+  const loss=Math.round((mm>=120 ? 160 : mm>=82 ? 118 : attacker?.pass ? 30 : 60)*proximity**1.5);
   const stations=u.soldiers.filter(s=>s.alive).map(s=>({
     s, distance:dist2D(x,z,s.worldX,s.worldZ)
   })).sort((a,b)=>a.distance-b.distance);
@@ -5320,7 +5330,7 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
   // One fragment pattern and one pressure spike per team, independent of
   // how many positions are occupied. Distant splinters thin out quickly.
   const pattern=.93+.14*nextRand(state);
-  const limit=frag ? 2 : !mortar ? 3 : mm>=120 ? 4 : mm>=82 ? 3 : 2;
+  const limit=strafe ? 4 : frag ? 2 : !mortar ? 3 : mm>=120 ? 4 : mm>=82 ? 3 : 2;
   // Pin a fresh team on a close 82 mm hit. Panic still follows repeated
   // impacts, compound casualty shock or an already shaken formation.
   const maxShock=frag ? 78 : mm>=120 ? 80 : mm>=82 ? 68 : 54;
@@ -5332,11 +5342,11 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
     // A round outside the parapet hits the bank first. Inside the pit a
     // near burst defeats part of the cover, without stripping distant bays.
     const cover=u.cover*(breach ? .45 : frag ? .55 : 1)*(1-close*(outside ? .18 : work ? .65 : .85));
-    // Each strafe impact represents a burst. Concentrate its extra damage
-    // inside 3 m of the actual soldier. Use full cover here because the
-    // ordinary fragment calculation already discounts nearby protection.
-    const focus=strafe ? 1+2*Math.max(0,1-d/3)*(1-u.cover)**2 : 1;
-    const force=damage*pattern*falloff*(1+(frag ? .9 : 1.45)*close)*(.72**i)*focus;
+    // The 30 mm burst throws short-range splinters across adjacent
+    // stations. Beyond 4 m it can still pin but cannot inflict a wound.
+    const force=strafe
+      ? damage*6*pattern*Math.max(0,1-d/4)*(.80**i)*(1-u.cover*.95)*(u.deployProne ? .72 : 1)
+      : damage*pattern*falloff*(1+(frag ? .9 : 1.45)*close)*(.72**i);
     const shock=i ? 0 : Math.min(maxShock,pressure*(1-.72*d/radius)*(1+.7*close));
     applyInfantryDamage(state,u,force,shock,attacker,cover,s);
   }
@@ -5368,13 +5378,15 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
 
   if (!hullImpact && kind!=='strafe') recordShellCrater(state,x,z,caliberMm,kind);
 
+  const paired=kind==='strafe' && state.battlefieldVersion>=4;
   const garrisons=new Map();
   for (const b of state.buildings) {
     if (b.passable || b.state==='rubbled') continue;
     const distance=blastDistanceToBuilding(b,x,z);
     if (distance>radius) continue;
     const bunker=b.kind==='bunker';
-    const damage=bunker ? bunkerBlastDamage(kind,caliberMm) : civilianBlastDamage(kind,caliberMm,b);
+    const damage=bunker ? bunkerBlastDamage(kind,caliberMm) :
+      paired ? (attacker.pass===1 ? 2 : 1) : civilianBlastDamage(kind,caliberMm,b);
     if (!damage) continue;
     const reach=bunker ? 2.5 : radius*.60;
     const strength=distance===0 ? 1 : (bunker ? .18 : .35)*Math.max(0,1-distance/reach);
@@ -5431,7 +5443,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
       u.suppression = Math.min(100, u.suppression + suppressionPower * 0.45 * falloff);
       const impact=blastEffect(u,x,z,caliberMm,kind);
       if (kind==='strafe' && impact) {
-        impact.damage=Math.round(impact.damage*(u.modelKey==='tank'?.24:.55));
+        impact.damage=Math.round(impact.damage*(u.modelKey==='tank'?.24:.55)*(paired ? .46 : 1));
         impact.stun=0;
       }
       if (impact) damageHull(state,u,attacker,impact.damage,kind,impact.direct?'direct':'splash',impact.stun);
@@ -6661,7 +6673,8 @@ function stepOffmapStrikesAndSmokes(state) {
     if (st.strikeKind === 'smoke') {
       spawnSmokeCloud(state, st.faction, ix.x, ix.z, st.radius, 28);
     } else if (guns) {
-      triggerAreaExplosion(state,st.faction,ix.x,ix.z,st.radius,51,25,30,'strafe',{faction:st.faction});
+      triggerAreaExplosion(state,st.faction,ix.x,ix.z,st.radius,
+        st.pass ? 25.5 : 51, st.pass ? 16 : 25,30,'strafe',{faction:st.faction,pass:st.pass});
     } else {
       const dmg = st.caliberMm >= 120 ? 105 : 74;
       const supp = st.caliberMm >= 120 ? 44 : 32;
@@ -7143,7 +7156,8 @@ export function computeStateHash(state) {
   mixInt(state.tick);
   if (state.battlefieldVersion>=3) for (const s of state.pendingStrikes) if (s.flight) {
     mixInt(s.flight==='strafe'?701:702);
-    mixInt(state.battlefieldVersion>=4 ? Math.round(s.axis*45) : s.axis); mixInt(s.impactTick); mixInt(s.shellsLeft);
+    if (s.pass) mixInt(s.pass);
+    mixInt(s.pass ? Math.round(s.axis*45) : s.axis); mixInt(s.impactTick); mixInt(s.shellsLeft);
     mixInt(Math.round(s.x*100)); mixInt(Math.round(s.z*100));
     mixInt(s.faction==='orelia'?1:2);
   }
