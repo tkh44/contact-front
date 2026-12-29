@@ -3,7 +3,8 @@ import { blastDistanceToBuilding, friendlyBlastRisk, unitInBlast } from './blast
 import { followingLimit, vehicleFile } from './fieldCommand.js';
 import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screenPoint } from './armorEscort.js';
 import { stepMissile } from './missileGuidance.js';
-import { componentInfo, componentSteps, damageComponent, serviceComponent } from './vehicleDamage.js';
+import { ROOF_LOAD, updateRoofStation, fireIfvRound, preferIfvMissile } from './weaponStations.js';
+import { componentInfo, componentSteps, damageComponent, serviceComponent, hashFaults } from './vehicleDamage.js';
 import { RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
@@ -1234,6 +1235,9 @@ function createUnitInstance(state, faction, def, seqNum, slotIdx, mobile=false) 
     maxAmmo: def.maxAmmo,
     ammoState: 'Green', drawingSupplies: false,
     reserveTicks: 0, reserveUsed: false,
+    ...(state.battlefieldVersion>=1 && def.modelKey==='tank' ? {
+      roofAmmo:ROOF_LOAD, roofYaw:slot.facingYaw, roofAimTick:0, roofReadyTick:0, roofTargetId:null
+    } : {}),
     coaxAmmo: def.mainWeapon === 'cannon_125mm' ? COAX_LOAD : 0,
     rockets: def.rockets || (def.lightAtRange ? 2 : 0),
     maxRockets: def.rockets || (def.lightAtRange ? 2 : 0),
@@ -2770,6 +2774,7 @@ function placeUnitInDeploy(state, unit, x, z, facingYaw, opts = {}) {
     if (Number.isFinite(facingYaw)) {
       unit.hullYaw = unit.turretYaw = unit.targetFacingYaw = normalizeAngle(facingYaw);
       if (unit.crewWeapon) unit.weaponYaw = unit.hullYaw;
+      if (unit.roofAmmo) unit.roofYaw=unit.hullYaw;
     }
     if (typeof opts.setProne === 'boolean' && canEnter(unit)) setDeployProne(unit, opts.setProne);
     for (const team of passengerTeams(state,unit)) syncPassenger(state,team,unit);
@@ -4052,16 +4057,18 @@ function updateSupplies(state, u) {
       state.events.push({type:'RESERVE_OPENED',faction:u.faction,unitId:u.id,amount,x:u.x,z:u.z});
     }
   }
-  u.ammoState = !u.ammo && !u.atgmAmmo && !u.coaxAmmo && !u.rockets ? 'Dry' : lowAmmo(u) ? 'Low' : 'Green';
+  u.ammoState = !u.ammo && !u.atgmAmmo && !u.coaxAmmo && !u.roofAmmo && !u.rockets ? 'Dry' : lowAmmo(u) ? 'Low' : 'Green';
 }
 
 function collectSupplies(state, unit) {
   const piece = isOrdnance(unit);
   const maxSmoke = piece ? getUnitDefinition(unit.typeId).maxCrewSmoke || 0 : 0;
   const hasCoax = unit.modelKey === 'tank';
+  const hasRoof = hasCoax && unit.roofAmmo!=null;
   // Start drawing a fresh belt or box at three quarters. Once unpacked,
   // finish loading it. A single burst shouldn't tap a nearby cache.
   if (unit.ammo >= unit.maxAmmo * .75 && !unit.drawingSupplies && unit.atgmAmmo >= unit.maxAtgmAmmo && unit.rockets>=unit.maxRockets &&
+      (!hasRoof || unit.roofAmmo>=ROOF_LOAD*.75) &&
       (!hasCoax || unit.coaxAmmo >= COAX_LOAD*.75) && (!maxSmoke || unit.crewSmoke >= maxSmoke) && (!piece || unit.guardAmmo>=GUARD_AMMO*.75)) return;
   unit.drawingSupplies = false;
   for (const p of state.props) {
@@ -4080,10 +4087,11 @@ function collectSupplies(state, unit) {
     const rockets = unit.maxRockets ? draw('rockets',unit.maxRockets,1,18) : 0;
     const missiles = unit.maxAtgmAmmo ? draw('atgmAmmo',unit.maxAtgmAmmo,1,25) : 0;
     const coax = hasCoax ? draw('coaxAmmo',COAX_LOAD,12,1) : 0;
-    if (amount || smoke || rockets || missiles || coax || guard) {
-      unit.drawingSupplies = unit.ammo < unit.maxAmmo || (hasCoax && unit.coaxAmmo < COAX_LOAD);
+    const roof = hasRoof ? draw('roofAmmo',ROOF_LOAD,8,1) : 0;
+    if (amount || smoke || rockets || missiles || coax || guard || roof) {
+      unit.drawingSupplies = unit.ammo < unit.maxAmmo || (hasCoax && unit.coaxAmmo < COAX_LOAD) || (hasRoof && unit.roofAmmo<ROOF_LOAD);
       state.events.push({type:'AMMO_SCAVENGED',unitId:unit.id,faction:unit.faction,
-        source:'crates',amount,smoke,rockets,missiles,coax,guard,x:unit.x,y:unit.y,z:unit.z});
+        source:'crates',amount,smoke,rockets,missiles,coax,guard,...(roof ? {roof} : {}),x:unit.x,y:unit.y,z:unit.z});
       return;
     }
   }
@@ -4970,7 +4978,7 @@ function damageHull(state,target,attacker,damage,source,arc,seconds) {
   }
   target.stunnedTicks=Math.max(target.stunnedTicks,seconds*SIM_TICK_RATE);
   target.suppression=Math.min(100,target.suppression+(seconds?12:0));
-  const component=state.missileVersion>=2 && damageComponent(target,source,arc,amount,state.tick);
+  const component=state.missileVersion>=2 && damageComponent(target,source,arc,amount,state.tick,state.battlefieldVersion>=1);
   if (state.missileVersion>=2) target.lastHullHit={tick:state.tick,source,arc,amount,
     component:component || null,x:target.x,z:target.z};
   state.events.push({type:'HULL_DAMAGE',unitId:target.id,faction:target.faction,
@@ -6012,12 +6020,14 @@ function updateUnitCombat(state, unit) {
   const hullReload=condition==='critical' ? 1.4 : condition==='damaged' ? 1.15 : 1;
   const fault=componentInfo(unit);
   const reloadFactor=Math.max(hullReload,fault?.reload ?? 1);
+  const ifvBurst=state.battlefieldVersion>=1 && unit.modelKey==='ifv';
   if (
     target.isVehicle &&
     unit.atgmAmmo > 0 &&
     unit.atgmCooldown <= 0 &&
     dist >= 32 &&
     dist <= (def.atgmRange || 285) &&
+    (!ifvBurst || preferIfvMissile(unit,target,dist,def)) &&
     (unit.isVehicle || unit.speed < 0.3) &&
     (!(state.missileVersion>=2) || (
       unit.moraleState!=='Pinned' && unit.suppression<70 && !friendlyInLaunchLane(state,unit,target) &&
@@ -6238,9 +6248,12 @@ function updateUnitCombat(state, unit) {
 
   // 4. 30mm Rapid Autocannon Burst (BTR-V4 & BMP-9)
   if (def.mainWeapon === 'autocannon_30mm') {
-    const burstRounds = Math.min(3, unit.ammo);
-    unit.ammo -= burstRounds;
-    unit.weaponCooldown = 0.55 * reloadFactor;
+    const burstRounds = ifvBurst ? 1 : Math.min(3, unit.ammo);
+    if (ifvBurst) fireIfvRound(unit,target,reloadFactor,SIM_TICK_RATE);
+    else {
+      unit.ammo -= burstRounds;
+      unit.weaponCooldown = 0.55 * reloadFactor;
+    }
     unit.firingRevealTicks = SIM_TICK_RATE * 3;
     recordShots(state,unit,target,burstRounds);
 
@@ -6279,7 +6292,7 @@ function updateUnitCombat(state, unit) {
 
     if (target.isVehicle) {
       if (hit) {
-        applyVehicleHit(state, target, unit.x, unit.z, def.mainPen, def.mainDamage, false, unit);
+        applyVehicleHit(state, target, unit.x, unit.z, def.mainPen, ifvBurst ? 17 : def.mainDamage, false, unit);
       }
     } else {
       // Autocannon hits strip exposed firing positions, but a burst cannot
@@ -6290,9 +6303,10 @@ function updateUnitCombat(state, unit) {
           damageBuilding(state,b,Math.min(b.hp-b.maxHp*.4,2*burstRounds));
         }
       }
-      const burstDamage = (hit ? 38 : state.mortarVersion>=2 ? 0 : 12) * accMod;
-      if (target.area) suppressArea(state,unit,target,burstDamage,def.suppressionPower * burstPressure);
-      else applyDirectFire(state, target, burstDamage, def.suppressionPower * burstPressure, unit);
+      const burstDamage = (hit ? (ifvBurst ? 22 : 38) : state.mortarVersion>=2 ? 0 : 12) * accMod;
+      const pressure=(ifvBurst ? 8 : def.suppressionPower)*burstPressure;
+      if (target.area) suppressArea(state,unit,target,burstDamage,pressure);
+      else applyDirectFire(state,target,burstDamage,pressure,unit);
     }
     return;
   }
@@ -6968,7 +6982,10 @@ export function stepGameState(state, commands = []) {
     const u = state.units[i];
     if (u.sniperCooldownTicks>0) u.sniperCooldownTicks--;
     const active=u.alive && !u.isConvoy && !u.carrierId;
-    if (active) updateUnitCombat(state, u);
+    if (active) {
+      if (u.roofAmmo!=null) updateRoofStation(state,u,SIM_TICK_RATE,hasClearShot,nextRand,recordShots,applyDirectFire);
+      updateUnitCombat(state, u);
+    }
     if (u.sniperTargetId && u.sniperAimTick!==state.tick) {
       u.sniperTargetId=null;
       u.sniperAimTicks=0;
@@ -7068,6 +7085,23 @@ export function computeStateHash(state) {
     if (state.battlefieldVersion >= 1 && u.incomingFire) reactionHash(u,mixInt);
     mixInt(u.ammo);
     mixInt(u.coaxAmmo);
+    if (state.battlefieldVersion>=1 && u.isVehicle) {
+      mixInt(Math.round(u.weaponCooldown*1000));
+      mixInt(Math.round(u.atgmCooldown*1000));
+      mixInt(Math.round(u.turretYaw*1000));
+      if (u.roofAmmo!=null) {
+        mixInt(u.roofAmmo);
+        mixInt(Math.round(u.roofYaw*1000));
+        mixInt(u.roofAimTick);
+        mixInt(u.roofReadyTick);
+        mixInt(u.roofTargetId ? state.units.findIndex(t=>t.id===u.roofTargetId)+1 : 0);
+      }
+      if (u.burstRemaining) {
+        mixInt(u.burstRemaining);
+        for (const ch of u.burstTarget) mixInt(ch.charCodeAt(0));
+      }
+      if (u.otherFaults?.length) hashFaults(u,mixInt);
+    }
     if (u.sectionBursts) {
       mixInt(u.sectionBursts);
       mixInt(u.nextElement);
