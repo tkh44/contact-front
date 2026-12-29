@@ -117,6 +117,8 @@ export function boardMarkup(side, saveLabel, locations = null) {
     const control = site.owner === side ? 'Held' : site.owner ? 'Enemy' : 'Neutral';
     return `<small class="site-status" data-control="${control}">${site.contested ? 'Contested' : control}</small>`;
   };
+  const hosted = typeof document !== 'undefined' && document.querySelector('base[href="/"]');
+  const exploreHref = `${hosted ? '/play/' : ''}?map=${mapId}&amp;explore=1`;
   const brief = missionFor(side);
   const held = reviewing ? brief.tasks.filter(t => locations[t.vl].owner === side).length : 0;
   const points = brief.tasks.reduce((sum,t)=>sum + INITIAL_VLS[t.vl].points, 0);
@@ -124,7 +126,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
     <section class="brief-board" data-map="${mapId}" data-faction="${side}" aria-label="Mission briefing">
       <header class="brief-head">
         <img src="./src/game/wordmark.svg" width="112" height="45" alt="Contact Front">
-        ${!reviewing && typeof document !== 'undefined' && document.querySelector('base[href="/"]')
+        ${!reviewing && hosted
           ? '<a class="brief-studio" href="/studio/">Studio ↗</a>' : ''}
         ${reviewing ? '<div class="brief-operation">Mission brief</div>' : `<nav class="missions" aria-label="Choose mission">
           <a href="?map=orchard" ${isOrchard ? 'aria-current="page"' : ''}>First Light <small>Intro</small></a>
@@ -135,6 +137,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
         <nav aria-label="Game modes">
           ${reviewing ? '<button data-return>Back to menu</button>' : `
             <button id="open-campaign">Campaign</button>
+            <a class="mobile-explore" href="${exploreHref}">Explore ↗</a>
             ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
             ${multiplayerEnabled && !isAxle && !isOrchard && !isLaurelGate ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
             <button data-choice="replay">${icon('replay')}Replays</button>
@@ -173,7 +176,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
           ${isLaurelGate ? '<div class="river-label">West Prong River</div>' : isOrchard || isAxle ? '' : '<div class="river-label">Siversk River</div>'}
         </div>
         <div class="recon-tip" aria-live="polite">${icon('intel')}<div><b>Field intelligence</b><p>${brief.intel}</p></div></div>
-        ${reviewing ? '' : `<a class="explore-link" href="${typeof document !== 'undefined' && document.querySelector('base[href="/"]') ? '/play/' : ''}?map=${mapId}&amp;explore=1" title="Drag to pan · Scroll to zoom · Right-drag to rotate · Esc to return">Explore map <span aria-hidden="true">↗</span></a>
+        ${reviewing ? '' : `<a class="explore-link" href="${exploreHref}" title="Drag to pan · Scroll to zoom · Right-drag to rotate · Esc to return">Explore map <span aria-hidden="true">↗</span></a>
           <button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isLaurelGate ? 'Gateway camera' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
       </div>
       <div class="brief-copy">

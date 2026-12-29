@@ -30,6 +30,8 @@ After the battle, open **Watch replay**, drag the timeline back before your cros
 
 Choose **Explore map** before a battle for a free camera with no HUD, objectives or troops. Drag or use WASD to pan, scroll to zoom, and right-drag or press **[** / **]** to rotate. **Home** restores the opening angle. **Esc** opens the mission briefing.
 
+On touchscreens, drag with one finger in Explore. Pinch to zoom, twist to rotate and slide two fingers to pan. Tap the map for **Maps**, **Reset**, **Copy view** or **Briefing**. Copy view makes a link that opens the same camera position on another device.
+
 For automated inspection, add `&x=35&z=-192&height=92&yaw=-0.8` to the Laurel Gate link for the Highline. Coordinates are in metres from the map centre, positive east and south. Height accepts 9–1250 and yaw is in radians. Wait for `canvas[data-explorer="ready"]` before capturing. To move in the same page, run `await window.__ironCrossingGame.explore({x: 368, z: -14, height: 75, yaw: 0})` in the browser and capture the next view. The explorer runs without a battle clock or save.
 
 ## Four battlefields

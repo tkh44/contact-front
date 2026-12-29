@@ -288,7 +288,14 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                     v.id("explore")
                     v.text("Explore map ↗")
                 }
-                v.small { v => v.text("Mouse & keyboard · Esc to return") }
+                v.small { v =>
+                    v.class("mouse-guide")
+                    v.text("Mouse & keyboard · Esc to return")
+                }
+                v.small { v =>
+                    v.class("touch-guide")
+                    v.text("Pinch to zoom · Tap for controls")
+                }
             }
         }
         pin(mut v, m, s)

@@ -710,6 +710,7 @@
   .review-card .report-table :is(th,td) { padding-block:.34rem; }
 }
 
+.mobile-explore { display:none }
 .brief-map .explore-link {
   position:absolute; z-index:2; inset-inline-end:var(--gutter);
   inset-block-end:calc(2 * var(--v) + 3.05rem); display:flex;
@@ -718,6 +719,32 @@
   font:600 .91rem/1.2 var(--ui); text-decoration:none;
 }
 .brief-map .explore-link:is(:hover,:focus-visible) { border-color:currentColor; }
-@container (width < 62rem) {
-  .brief-map .explore-link { inset-block-start:.75rem; inset-block-end:auto; }
+@container (inline-size < 55rem) {
+  .brief-map .explore-link { display:none }
+  .brief-head .mobile-explore { display:flex; color:var(--amber); align-items:center; font-weight:600; min-block-size:44px; text-decoration:none }
+}
+
+
+.explore-actions:not([hidden]) {
+  position:absolute; z-index:3; inset-inline-start:50%; translate:-50% 0;
+  inset-block-end:calc(.8rem + env(safe-area-inset-bottom));
+  background:#101817f7; color:#fff9ed; border:1px solid #82928b;
+  box-shadow:0 4px 20px #0005; border-radius:.45rem; overflow:hidden;
+  inline-size:min(94%,23rem); font:600 .92rem/1.2 var(--ui);
+}
+.explore-buttons { display:grid; grid-template-columns:.85fr .9fr 1.35fr 1.1fr }
+.explore-actions button, .explore-maps a {
+  min-block-size:48px; padding:.5rem .2rem; font:inherit;
+  white-space:nowrap; background:none; color:inherit; border:0; touch-action:manipulation;
+}
+.explore-actions button + button { border-inline-start:1px solid #ffffff42 }
+.explore-maps:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; border-block-end:1px solid #ffffff42 }
+.explore-maps a { display:grid; place-items:center; text-decoration:none }
+.explore-actions :is([aria-current], [data-copy], [aria-expanded=true]) { color:#ffca53 }
+.explore-actions :is(button,a):active { background:#ffffff24 }
+@container (inline-size >= 55rem) and (block-size < 34rem) {
+  .brief-map .explore-link {
+    inset-block:calc(var(--hdr) + .4rem) auto; inset-inline-end:calc(var(--gutter) + 2.6rem);
+    min-block-size:44px;
+  }
 }

@@ -40,3 +40,10 @@ dialog form { position:sticky; inset-block-start:0; background:var(--coal); z-in
 .explore-row { display:flex; align-items:center; gap:.85rem; flex-wrap:wrap }
 #explore { color:var(--gold); font-weight:650; padding-block:.5rem }
 #explore:hover { text-decoration:underline }
+.touch-guide { display:none }
+@media (pointer:coarse) {
+  .mouse-guide { display:none }
+  .touch-guide { display:block; font-size:.8rem }
+  #explore { display:flex; min-block-size:48px; align-items:center; gap:.5rem }
+  .explore-row { gap:.25rem .75rem }
+}

@@ -1,3 +1,4 @@
+import { bindTouchCamera } from './touchCamera.js';
 import { BattleRenderer } from './battleRenderer.js';
 import { mapId, mapName } from './scenario.js';
 import { INITIAL_BUILDINGS, INITIAL_FORESTS, INITIAL_PROPS } from './mapData.js';
@@ -5,11 +6,64 @@ import { INITIAL_BUILDINGS, INITIAL_FORESTS, INITIAL_PROPS } from './mapData.js'
 // The explorer owns a camera and a static world. No commander, battle clock,
 // checkpoint, preview patrol or tactical input controller is created.
 export function openExplorer(root, params) {
-  root.innerHTML = '<div class="game-shell"><div class="game-canvas-host"><canvas id="game-battle-canvas" tabindex="0"></canvas></div></div>';
+  root.innerHTML = `<div class="game-shell">
+    <div class="game-canvas-host"><canvas id="game-battle-canvas" tabindex="0"></canvas></div>
+    <nav class="explore-actions" aria-label="Map controls" hidden>
+      <div class="explore-maps" hidden>
+        ${Object.entries({orchard:'Orchard Vale',axle:'Broken Axle',siversk:'Siversk Crossing',laurelgate:'Laurel Gate'})
+          .map(([id,name])=>`<a href="${new URL('?map='+id+'&explore=1',location.href).href}" ${id===mapId?'aria-current="page"':''}>${name}</a>`).join('')}
+      </div>
+      <div class="explore-buttons">
+        <button type="button" data-maps aria-expanded="false">Maps</button>
+        <button type="button" data-reset>Reset</button>
+        <button type="button" data-copy aria-live="polite">Copy view</button>
+        <button type="button" data-exit>Briefing</button>
+      </div>
+    </nav>
+  </div>`;
   const canvas = root.querySelector('canvas');
-  canvas.setAttribute('aria-label', mapName+' · Drag to pan, right-drag to rotate, scroll to zoom. Escape returns to briefing.');
+  canvas.setAttribute('aria-label', mapName+' · Drag to pan, right-drag to rotate, scroll to zoom. Pinch to zoom, twist to rotate. Tap for controls. Escape returns to briefing.');
   canvas.style.cssText = 'touch-action:none;outline:none;cursor:grab';
+  const controls=root.querySelector('.explore-actions');
+  const maps=controls.querySelector('.explore-maps');
+  const toggle=controls.querySelector('[data-maps]');
+  const copy=controls.querySelector('[data-copy]');
+  let hideTimer;
+  function hide() {
+    clearTimeout(hideTimer);
+    controls.hidden=true;
+    maps.hidden=true;
+    toggle.setAttribute('aria-expanded','false');
+    copy.textContent='Copy view';
+  }
+  function leave() {
+    location.replace(new URL('?map='+mapId, location.href));
+  }
   const renderer = new BattleRenderer(canvas, {}, {explore:true});
+  const touch=bindTouchCamera(canvas, renderer, ()=>{
+    if (!controls.hidden) return hide();
+    controls.hidden=false;
+    hideTimer=setTimeout(hide,5000);
+  },hide);
+  toggle.onclick=()=>{
+    clearTimeout(hideTimer);
+    maps.hidden=!maps.hidden;
+    toggle.setAttribute('aria-expanded',String(!maps.hidden));
+    if (maps.hidden) hideTimer=setTimeout(hide,5000);
+  };
+  copy.onclick=async()=>{
+    clearTimeout(hideTimer);
+    const camera=renderer.getCameraFocus();
+    const url=new URL('?map='+mapId+'&explore=1',location.href);
+    for (const k of ['x','z','height','yaw']) url.searchParams.set(k,camera[k].toFixed(4));
+    try {
+      await navigator.clipboard.writeText(url.href);
+      copy.textContent='Copied';
+    } catch {
+      window.prompt('Copy this map view',url.href);
+    }
+    hideTimer=setTimeout(hide,2000);
+  };
   const scenery = {phase:'explore',tick:0,units:[],vls:[],forests:INITIAL_FORESTS,props:INITIAL_PROPS,
     buildings:INITIAL_BUILDINGS.map(b=>({...b,state:b.state || 'intact',hp:b.hp ?? b.maxHp}))};
   renderer.syncState(scenery);
@@ -33,9 +87,11 @@ export function openExplorer(root, params) {
     await frame();
     return renderer.getCameraFocus();
   }
+  controls.querySelector('[data-exit]').onclick=leave;
+  controls.querySelector('[data-reset]').onclick=()=>{ hide(); explore(initial); };
   function key(e) {
     if (renderer.suspended || e.repeat) return;
-    if (e.key==='Escape') location.replace(new URL('?map='+mapId, location.href));
+    if (e.key==='Escape') leave();
     if (e.key==='Home') { e.preventDefault(); explore(initial); }
   }
   window.addEventListener('keydown',key);
@@ -46,11 +102,13 @@ export function openExplorer(root, params) {
     setActive(active) {
       renderer.suspended=!active;
       if (active) renderer.resize();
-      else renderer._onBlur();
+      else { touch.reset(); hide(); renderer._onBlur(); }
     },
     destroy() {
       destroyed=true;
+      hide();
       window.removeEventListener('keydown',key);
+      touch.dispose();
       renderer.dispose();
       root.replaceChildren();
     }
