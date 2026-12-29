@@ -4841,6 +4841,14 @@ function applyInfantryDamage(state, target, rawDamage, suppressionSpike, attacke
   woundInfantry(state,target,liveSoldiers[idx],effDmg,attacker);
 }
 
+// Rebuilt from the exact same ticks as the score, including on replay seeks.
+// Like controlHistory this is derived report data, outside the rules and hash.
+function recordInfantryLoss(state, team, x, z, count = 1, trapped = false) {
+  if (!count) return;
+  state.factions[team.faction].stats.soldiersLost += count;
+  (state.lossHistory ??= []).push({tick:state.tick, id:team.id, faction:team.faction, x, z, count, trapped});
+}
+
 function woundInfantry(state,target,victim,effDmg,attacker) {
   victim.hp -= effDmg;
 
@@ -4860,7 +4868,7 @@ function woundInfantry(state,target,victim,effDmg,attacker) {
     target.morale = Math.max(0, target.morale - (9.5 - (target.inOfficerAura ? 2.5 : 0)));
     target.suppression = Math.min(100, target.suppression + 14);
 
-    state.factions[target.faction].stats.soldiersLost += 1;
+    recordInfantryLoss(state, target, victim.worldX, victim.worldZ);
     if (attacker && attacker.faction!==target.faction) {
       state.factions[attacker.faction].stats.killsInfantry += 1;
     }
@@ -5004,7 +5012,7 @@ function destroyUnit(state, unit, attacker) {
       for (const team of trapped) {
         team.carrierId=null;
         recordCasualties(state, team, team.aliveCount);
-        state.factions[team.faction].stats.soldiersLost+=team.aliveCount;
+        recordInfantryLoss(state, team, unit.x, unit.z, team.aliveCount, true);
         for (const soldier of team.soldiers) { soldier.alive=false; soldier.hp=0; }
         destroyUnit(state,team,attacker);
       }
