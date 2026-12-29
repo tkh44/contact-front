@@ -1,0 +1,81 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+require('./runSimCli.js');
+const {BattleRenderer} = require('./battleRenderer.js');
+const {craterGround} = require('./craterGround.js');
+const {getElevationAt, MAP_BOUNDS} = require('./mapData.js');
+
+async function renderer() {
+  const T = await import('three');
+  const view = Object.assign(Object.create(BattleRenderer.prototype), {
+    _unitRecords:new Map(), _simCraterRecords:new Map(),
+    _craterGround:craterGround(MAP_BOUNDS,getElevationAt,(x,z)=>Math.abs(x)<1),
+    _impactGround:getElevationAt,
+    _impactBowlMat:new T.MeshStandardMaterial({vertexColors:true}),
+    _vfxGeos:{debris:new T.DodecahedronGeometry(.28,0)},
+    destructibleGroup:new T.Group(),
+    _ndc:new T.Vector2(), _raycaster:new T.Raycaster(),
+    activeCamera:new T.PerspectiveCamera(32,1,.1,200),
+    canvas:{getBoundingClientRect:()=>({left:0,top:0,width:1000,height:1000})}
+  });
+  return view;
+}
+const crater = (x=55,z=129,radius=4.4,id='A') => ({x,z,radius,id});
+
+test('excavated centers and irregular berms agree with the drawn triangles and pointer ray',async()=>{
+  const view = await renderer();
+  const T = await import('three');
+  const camera = view.activeCamera;
+  camera.position.set(58,12,142);
+  camera.lookAt(55,2,129);
+  camera.updateMatrixWorld();
+  for(const radius of [1.35,1.85,2.65,2.9,4.4]) {
+    view._syncCraters({craters:[crater(55,129,radius)]});
+    const pos = view._simCraterRecords.get('A').userData.bowlGeo.attributes.position;
+    assert.ok(pos.getY(0) < getElevationAt(55,129)-.12);
+    for(const index of [0,1,37,73,109,145,181,217]) {
+      const p = new T.Vector3().fromBufferAttribute(pos,index);
+      assert.ok(Math.abs(view._surfaceY(p.x,p.z)-p.y)<.001);
+      const ndc = p.clone().project(camera);
+      const hit = view.screenToWorld((ndc.x+1)*500,(1-ndc.y)*500);
+      assert.ok(Math.hypot(hit.x-p.x,hit.z-p.z)<.5,JSON.stringify({radius,index,hit,p}));
+    }
+  }
+});
+
+test('seek, overlap and eviction rebuild only the current cuts and invalidate hull slopes',async()=>{
+  const view = await renderer(), ground = view._craterGround;
+  const cache = {hasSlope:true,hasMatrix:true};
+  view._unitRecords.set('tank',{isVehicle:true,_readCache:cache});
+  const A=crater(), B=crater(58,129,4.4,'B');
+  const pixel=(x,z)=>ground.texture.image.data[(z-MAP_BOUNDS.minZ)*2*ground.texture.image.width+(x-MAP_BOUNDS.minX)*2];
+  view._syncCraters({craters:[A]});
+  assert.deepEqual(cache,{hasSlope:false,hasMatrix:false});
+  assert.ok(pixel(55,129)>127);
+  const floor=ground.sample(55,129);
+  const version=ground.texture.version;
+  view._syncCraters({craters:[A]});
+  assert.equal(ground.texture.version,version);
+  view._syncCraters({craters:[A,B]});
+  const lip=ground.sample(55,129);
+  assert.ok(lip>floor);
+  view._syncCraters({craters:[B,A]});
+  assert.equal(ground.sample(55,129),lip);
+  view._syncCraters({craters:[A]});
+  assert.equal(ground.sample(55,129),floor);
+  view._syncCraters({craters:[crater(-100,125)]});
+  assert.equal(pixel(55,129),0);
+  assert.equal(ground.sample(55,129),getElevationAt(55,129));
+  view._syncCraters({craters:[]});
+  assert.ok(ground.texture.image.data.every(v=>v===0));
+  assert.equal(ground.sample(-100,125),getElevationAt(-100,125));
+});
+
+test('legacy impacts on crossings never perforate a span or shift its deck',async()=>{
+  const view=await renderer();
+  const deck=getElevationAt(0,0);
+  view._syncCraters({craters:[crater(0,0)]});
+  assert.equal(view._simCraterRecords.get('A').userData.excavated,false);
+  assert.equal(view._surfaceY(0,0),deck);
+  assert.ok(view._craterGround.texture.image.data.every(v=>v===0));
+});
