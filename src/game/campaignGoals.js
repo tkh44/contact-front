@@ -8,6 +8,10 @@ const tasks = [
   {title:'Guardians of the pass', order:'Hold Highline Overlook at evacuation.', site:'vl2'}
 ];
 
+export function optionalSite(chapter) {
+  return tasks[chapter].site;
+}
+
 export function optionalOrder(chapter) {
   const reward = chapter === 4 ? 'Company citation' : 'Free ammo resupply';
   return tasks[chapter].order+' · '+reward;

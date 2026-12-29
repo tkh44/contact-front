@@ -1,4 +1,5 @@
 import { missionDefs, missionBrief } from './campaign.js';
+import { optionalOrder, optionalResult, optionalSite, optionalStatus } from './campaignGoals.js';
 import { campaignObjective, campaignProgress, campaignSites } from './campaignBattle.js';
 import { serviceDebrief } from './serviceRecord.js';
 import { mountCampaignHQ } from './campaignHQ.js';
@@ -2518,12 +2519,16 @@ export function initPlayableGame(rootEl) {
       });
     }
     const focusSites = state.campaign && !isAxle && campaignSites(state.campaign.chapter,state.campaign.fuel);
+    const bonus = state.campaign && optionalSite(state.campaign.chapter);
+    const task = state.campaign && optionalStatus(state);
+    const taskInfo = task && 'Optional · '+optionalOrder(state.campaign.chapter)+' · '+task.label;
     for (const btn of vlBarEl.children) {
       const vl = vls[Number(btn.dataset.focusVl)];
       const status = flagStatus(vl,playerFaction);
       const required = !!focusSites && focusSites.includes(vl.id);
       btn.classList.toggle('mission-site', required);
       const label = isAxle ? (vl.reserveWarning || vl.flankWarning ? convoyLocation(vl) : status || convoyLocation(vl))
+        : bonus === vl.id ? (vl.contested ? 'Fight' : task.met ? 'Bonus ✓' : 'Bonus')
         : focusSites ? (vl.contested ? 'Fight' : required ?
           vl.guarded && vl.owner === 'orelia' ? 'Held' : vl.owner === 'orelia' ? 'Guard' : 'Take' : '—')
         : status || String(vl.points);
@@ -2533,7 +2538,7 @@ export function initPlayableGame(rootEl) {
       btn.classList.toggle('owner-severia',vl.owner === 'severia');
       btn.classList.toggle('under-attack',Boolean(vl.attacked && vl.owner === playerFaction));
       btn.classList.toggle('contested',Boolean(vl.contested));
-      btn.title = vl.name + ' · ' + (required ? 'Mission objective · ' : state.campaign || isAxle ? '' : vl.points + ' pts · ') + (vl.owner || 'Neutral') +
+      btn.title = vl.name + ' · ' + (bonus === vl.id ? taskInfo+' · ' : required ? 'Mission objective · ' : state.campaign || isAxle ? '' : vl.points + ' pts · ') + (vl.owner || 'Neutral') +
         (status ? ' · ' + status : '') + ' · Click to view · Right-click to secure from nearby cover';
       const pct = Math.min(100, Math.round(Math.abs(vl.capture)/.65));
       btn.style.setProperty('--control',pct+'%');
@@ -2582,7 +2587,7 @@ export function initPlayableGame(rootEl) {
       scoreOreliaEl.title = missionDefs[chapter].title;
       scoreSeveriaEl.title = isAxle ? 'Two deliveries restore the carrier. One allows a fallback.' : 'Orelia';
       territory.textContent = campaignProgress(state);
-      territory.title = campaignObjective(chapter,fuel);
+      territory.title = campaignObjective(chapter,fuel)+'\n'+taskInfo;
       delete territory.dataset.trend;
     }
     territory.setAttribute('aria-label',state.campaign ? territory.title : 'Battle progress');
@@ -3984,7 +3989,8 @@ export function initPlayableGame(rootEl) {
       if (state.campaign) {
         const {chapter,fuel} = state.campaign;
         const brief = briefingModalEl.querySelector('.muted');
-        brief.textContent = missionBrief(chapter,fuel) + ' ' + campaignObjective(chapter,fuel);
+        brief.textContent = missionBrief(chapter,fuel) + ' ' + campaignObjective(chapter,fuel)
+          + ' Optional · '+optionalOrder(chapter)+' · '+optionalStatus(state).label;
         return;
       }
       briefingModalEl.classList.add('field-menu');
@@ -4261,7 +4267,8 @@ export function initPlayableGame(rootEl) {
     const record = result?.history[chapter];
     const retry = original && record && !accepted;
     const next = result?.chapter;
-    const summary = r => (r.delivered ? r.delivered+' delivered · ' : '') + r.losses+(r.losses===1?' soldier':' soldiers')+' lost · '+r.vehiclesLost+(r.vehiclesLost === 1 ? ' vehicle lost' : ' vehicles lost') + (r.earned ? ' · +'+r.earned+' RP' : '');
+    const summary = r => (r.delivered ? r.delivered+' delivered · ' : '') + r.losses+(r.losses===1?' soldier':' soldiers')+' lost · '+r.vehiclesLost+(r.vehiclesLost === 1 ? ' vehicle lost' : ' vehicles lost') + (r.earned ? ' · +'+r.earned+' RP' : '')
+      + (optionalResult(r) ? ' · '+optionalResult(r) : '');
     const onward = !record ? 'Your starting force is available for another attempt.'
       : next === 5 ? 'The relief column is home. All five chapters cleared.'
       : next === 2 ? result.fuel === 2 ? 'Route secured. A carrier joins you at the crossing.'
