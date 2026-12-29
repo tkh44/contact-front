@@ -2,10 +2,11 @@
 // models. The authored wheels, hubs and suspension form one mesh. Keep
 // that draw call and animate its rigid parts in the vertex shader.
 import * as THREE from 'three';
+import { footprints } from './vehicleSuspension.js';
 
 const axles = {
-  cavalry: [[.48,1.56,.50],[.48,-1.56,.50]],
-  btr: [2.42,1.12,-.58,-1.88].map(z => [.54,z,.55]),
+  cavalry: footprints.cavalry.axles.map(z => [.48,z,.50]),
+  btr: footprints.btr.axles.map(z => [.54,z,.55]),
   tank: [2.15,1.29,.46,-.405,-1.22,-2.05].map(z => [.39,z,.34])
     .concat([[.50,-2.84,.346],[.52,2.88,.318]]),
   ifv: [2.08,1.22,.41,-.39,-1.18,-2.06].map(z => [.33,z,.28])
@@ -15,7 +16,7 @@ const axles = {
 export function wheelAxes(geometry, type) {
   if (geometry.hasAttribute('aWheel')) return;
   const p = geometry.attributes.position;
-  const wheels = new Float32Array(p.count*3);
+  const wheels = new Float32Array(p.count*4);
   // Inboard struts and suspension links stay fixed. Reject the entire
   // triangle at a boundary so a vertex never pulls a strut out of shape.
   const inner = {cavalry:.76,btr:1.05,tank:1.20,ifv:1.11}[type];
@@ -31,13 +32,18 @@ export function wheelAxes(geometry, type) {
     if (fixed[i]) continue;
     for (const [y,z,r] of axles[type]) {
       if ((p.getZ(i)-z)**2 + (p.getY(i)-y)**2 > (r+.013)**2) continue;
-      wheels[3*i]=y;
-      wheels[3*i+1]=z;
-      wheels[3*i+2]=1/r;
+      wheels[4*i]=y;
+      wheels[4*i+1]=z;
+      wheels[4*i+2]=1/r;
+      // The tracks are rigid. Only independent tires need a travel index.
+      if (type==='btr' || type==='cavalry') {
+        const axle=footprints[type].axles;
+        wheels[4*i+3]=axle.indexOf(z)+(p.getX(i)<0?0:axle.length);
+      }
       break;
     }
   }
-  geometry.setAttribute('aWheel',new THREE.BufferAttribute(wheels,3));
+  geometry.setAttribute('aWheel',new THREE.BufferAttribute(wheels,4));
 }
 
 // Both tank exports bake the commander's weapon into the optics mesh.
@@ -94,11 +100,13 @@ export function trainRoof(rig, worldYaw, turretYaw, firing=false) {
 export function rigVehicle(model, type) {
   const wheel = model.getObjectByName(type === 'cavalry' ? 'Wheels_4x4' : type === 'btr' ? 'Wheels_8x8' : 'Running_Gear');
   const travel = { value: 0 };
+  const compression={value:new Float32Array(8)};
   if (wheel?.isMesh) {
     wheelAxes(wheel.geometry,type);
     wheel.material.onBeforeCompile = shader => {
       shader.uniforms.uTravel=travel;
-      shader.vertexShader = 'attribute vec3 aWheel; uniform float uTravel;\n'+shader.vertexShader
+      shader.uniforms.uCompression=compression;
+      shader.vertexShader = 'attribute vec4 aWheel; uniform float uCompression[8]; uniform float uTravel;\n'+shader.vertexShader
         .replace('#include <beginnormal_vertex>', `
           #include <beginnormal_vertex>
           float spin = uTravel * aWheel.z;
@@ -111,6 +119,7 @@ export function rigVehicle(model, type) {
         .replace('#include <begin_vertex>', `
           #include <begin_vertex>
           transformed.yz = aWheel.xy + turn * (transformed.yz - aWheel.xy);
+          if (aWheel.z>0.) transformed.y += uCompression[int(aWheel.w)];
         `);
     };
   }
@@ -123,7 +132,7 @@ export function rigVehicle(model, type) {
     const box = gun.geometry.boundingBox;
     muzzle.set(0,type==='cavalry' ? .25 : (box.max.y+box.min.y)*.5,box.max.z);
   }
-  return { model, travel, gun, roof:type==='tank'?rigRoof(model):null, rest:gun?.position.z, muzzle, recoil:0, tank:type==='tank', x:null, z:null, dustDistance:0 };
+  return { model, type, compression: (type==='btr' || type==='cavalry') ? compression : null, travel, gun, roof:type==='tank'?rigRoof(model):null, rest:gun?.position.z, muzzle, recoil:0, tank:type==='tank', x:null, z:null, dustDistance:0 };
 }
 
 export function fireGun(rig) {

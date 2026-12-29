@@ -79,6 +79,7 @@ import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWo
 import { createFrameUbo } from './frameUbo.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
+import { seatVehicle } from './vehicleSuspension.js';
 import { rigVehicle, moveVehicle, fireGun, trainRoof, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
@@ -4910,18 +4911,9 @@ export class BattleRenderer {
     if (vehicle) {
       const { x, z } = rec.root.position;
       const yaw = rec.visualHullYaw;
-      if (!cache.hasSlope || Math.abs(x - cache.slopeXPos) > 1e-4 || Math.abs(z - cache.slopeZPos) > 1e-4) {
-        // Follow the road embankment. The hull and ring share its local slope.
-        const slopeX = clamp((getSurfaceY(x + 1.5, z) - getSurfaceY(x - 1.5, z)) / 3, -.2, .2);
-        const slopeZ = clamp((getSurfaceY(x, z + 1.5) - getSurfaceY(x, z - 1.5)) / 3, -.2, .2);
-        cache.pitch = -Math.atan(slopeZ);
-        cache.roll = Math.atan(slopeX);
-        cache.slopeXPos = x;
-        cache.slopeZPos = z;
-        cache.hasSlope = true;
-      }
       const matDirty =
-        !cache.hasMatrix ||
+        !cache.hasMatrix || !cache.hasSlope || cache.rig !== rec.rig ||
+        Math.abs(rec.root.position.y-cache.matY)>1e-4 ||
         Math.abs(x - cache.matX) > 1e-4 ||
         Math.abs(z - cache.matZ) > 1e-4 ||
         Math.abs(yaw - cache.matYaw) > 1e-4 ||
@@ -4931,8 +4923,12 @@ export class BattleRenderer {
         cache.matModelKey !== rec.modelKey;
       if (!matDirty) return;
 
-      marker.position.set(0, .125, 0);
-      marker.rotation.set(cache.pitch, yaw, cache.roll, 'ZXY');
+      seatVehicle(this, rec, cache, scale);
+      cache.hasSlope = true;
+      cache.rig = rec.rig;
+      cache.matY = rec.root.position.y;
+      marker.position.set(0, .125 + cache.lift, 0);
+      marker.rotation.set(cache.pitch, yaw, cache.roll, 'YXZ');
       rec.bodyGroup.rotation.copy(marker.rotation);
       const size = rec.variant==='cavalry' ? .68 : 1;
       marker.scale.set(2.47*scale*size,1,4.49*scale*size);
