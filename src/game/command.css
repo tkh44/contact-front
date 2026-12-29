@@ -1349,3 +1349,59 @@
     transform: translateY(-0.5rem);
   }
 }
+
+/* Only the HTML instruments scale. Unit targeting runs in camera pixels. */
+.game-hud-layer[data-scale="90"] { zoom: .9; }
+.game-hud-layer[data-scale="110"] { zoom: 1.1; }
+@container (inline-size >= 60rem) {
+  .game-hud-layer[data-roster="narrow"] #platoon { inline-size: 8.3rem; }
+  .game-hud-layer[data-roster="narrow"] #platoon .squad {
+    grid-template-columns: 1.22rem minmax(0,1fr);
+    column-gap: .38rem;
+  }
+  .game-hud-layer[data-roster="narrow"] #platoon .unit-mark { display: none; }
+}
+.pause-card .hud-preferences {
+  border-block-start: 1px solid var(--rule);
+  display: grid;
+  gap: .34rem;
+  padding-block-start: .75rem;
+  font: 600 .8rem/1.25 var(--ui,system-ui);
+}
+.hud-preferences [role="group"] {
+  display: grid;
+  grid-template-columns: 6.6rem repeat(3, 1fr);
+  align-items: center;
+  gap: .22rem;
+}
+.hud-preferences button {
+  min-block-size: 2rem;
+  border: 1px solid var(--rule);
+  color: var(--paper);
+  font: inherit;
+  background: transparent;
+  padding-inline: .3rem;
+}
+.hud-preferences button:hover { border-color: var(--paper); }
+.hud-preferences button[aria-pressed="true"] {
+  color: var(--brass);
+  border-color: currentColor;
+  background: color-mix(in oklch,var(--brass) 12%, transparent);
+}
+.hud-preferences p { margin: .18rem 0 0; font-weight: 400; line-height: 1.4; color: var(--fg-muted); }
+@container (inline-size < 28rem) {
+  .hud-preferences [role="group"] { grid-template-columns:repeat(3,1fr); }
+  .hud-preferences span { grid-column:1/-1; margin-block-start:.25rem; }
+}
+
+/* On Broken Axle, reserve the 20rem convoy panel and a 12rem roster.
+   On narrower fields dispatch becomes available with the battle itself. */
+@container (inline-size >= 72rem) {
+  .game-hud-layer:has(#convoy-panel) .game-deploy-bar {
+    inline-size: min(51rem, calc(100% - 36rem));
+    inset-inline-start: clamp(50% - 4rem, 100% - 47.5rem, 50%);
+  }
+}
+@container (inline-size < 72rem) {
+  .game-deploy-bar:not([hidden]) ~ #convoy-panel { display: none; }
+}

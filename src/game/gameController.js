@@ -72,6 +72,7 @@ import { CombatAudio } from './combatAudio.js';
 import { missileThreat, missileSmokeHint } from './missileAlerts.js';
 import { componentInfo } from './vehicleDamage.js';
 import { scoutSniper, scoutAction, scoutDetail } from './scoutView.js';
+import { createHudPreferences } from './hudPreferences.js';
 import { unitLabel } from './unitPlates.js';
 import { equipCommands, unitInsignia } from './insignia.js';
 
@@ -457,6 +458,7 @@ export function initPlayableGame(rootEl) {
   let savedSession = null;
   const hud = rootEl.querySelector('#game-hud-layer');
   const roster = rootEl.querySelector('#platoon');
+  const displaySettings = createHudPreferences(hud);
   const actions = {
     n:'TRANSPORT', u: 'SNEAK', k: 'SEEK_COVER', y: 'RALLY', i: 'IDLE_UNIT', j: 'FAST_MOVE', q: 'ATTACK_MOVE', x: 'ASSAULT', f: 'FIRE', g: 'POP_SMOKE',
     b: 'OFFMAP_SMOKE', e: 'OFFMAP_HE', r: 'FALLBACK', h: 'STOP', t: 'FOLLOW', l: 'ALERT', c: 'CUTAWAY', v: 'STYLE'
@@ -1651,6 +1653,7 @@ export function initPlayableGame(rootEl) {
             briefingOpen
           })
         : null;
+      displaySettings.apply(renderer);
       renderer.setRenderStyle?.(renderStyle);
       renderer.setCutawayAll?.(cutawayAll);
       renderer.resize?.();
@@ -3963,6 +3966,7 @@ export function initPlayableGame(rootEl) {
           <input type="range" id="mix-volume" min="0" max="100" value="${Math.round(audio.masterVolume * 100)}">
           <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
         </label>
+        <section class="hud-preferences" aria-label="Battle display"></section>
         <dl class="pause-keys">
           <dt>F</dt><dd>Fire at enemy or area</dd><dt>Shift+F</dt><dd>Hold fire</dd>
           <dt>Space</dt><dd>Pause or run</dd><dt>O</dt><dd>Command map</dd>
@@ -3987,6 +3991,7 @@ export function initPlayableGame(rootEl) {
         if (campaignError) find('.muted').textContent = campaignError;
       }
     }
+    displaySettings.mount(briefingModalEl.querySelector('.hud-preferences'),renderer);
     bindSessionActions();
     briefingModalEl.querySelector('#discard-attempt')?.addEventListener('click', returnToOriginal);
     briefingModalEl.querySelector('#review-mission').onclick = () => {
