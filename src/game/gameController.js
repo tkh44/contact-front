@@ -37,6 +37,7 @@ import { makeCheckpoint, readSave, restoreSave, writeSave } from './soloSave.js'
 import { openingOrders, openings, gateDefensePlans } from './openingOrders.js';
 import { drawOrderTerrain, relaySeconds } from './fieldMap.js';
 import { drawOperations, mapFireTarget } from './operationsMap.js';
+import { showOrderEditor, relocate } from './orderEditor.js';
 import { CommandPlan, idleUnits, objectiveNames, orderProblems, situation } from './commandPlan.js';
 import {
   MAP_BOUNDS,
@@ -326,10 +327,11 @@ export function initPlayableGame(rootEl) {
         <!-- Bottom-Center QWER Tactical Command Bar -->
         <div class="game-hud-cmdwrap">
           <section id="replay-timeline" class="replay-timeline hud-interactive" aria-label="Replay controls" hidden></section>
+          <button type="button" class="hud-interactive" id="edit-orders" aria-haspopup="dialog" title="Edit planned orders · Backspace removes the last order · Space resumes" hidden></button>
           <div class="field-hint" id="field-hint"></div>
           <div class="targeting-banner" id="hud-targeting-banner" hidden></div>
           <div class="game-hud-cmdbar hud-interactive" id="game-hud-cmdbar" role="group" aria-label="Tactical Commands">
-            <button type="button" class="cmd-btn" data-cmd="ATTACK_MOVE" title="Advance [Q] · A stationary rifle or MG team within 65 m can cover your advance if it can engage the shooter. Keep fire enabled.">
+            <button type="button" class="cmd-btn" data-cmd="ATTACK_MOVE" title="Advance [Q] · A stationary rifle or MG team within 65 m can cover your advance if it can engage the shooter. Two rifle squads advancing together can take turns covering each other on contact.">
               <span class="cmd-key">Q</span><span>Advance</span>
             </button>
             <button type="button" class="cmd-btn" data-cmd="FAST_MOVE" title="Rush [J] · Sprint to ground, trading stamina for speed">
@@ -967,6 +969,7 @@ export function initPlayableGame(rootEl) {
         : (u.breach || u.abandoned || (u.crewWeapon && !u.waypoints.length && u.crewActivity))
           ? weaponStatus(u) : u.fireOrder ? u.fireOrder.targetUnitId ? 'Focus fire'
           : 'Area fire ' + Math.ceil((u.fireOrder.untilTick - state.tick) / SIM_TICK_RATE) + 's'
+        : u.pairHold ? 'Covering' : u.coveredAdvance ? 'Bounding'
         : weaponStatus(u) || (u.firingRevealTicks > 0 ? 'Engaging'
         : u.garrisonBuildingId ? 'In cover' : orderName(u.order));
       btn.dataset.firing = String(u.alive && u.firingRevealTicks > 0 && !future.hold);
@@ -1110,7 +1113,35 @@ export function initPlayableGame(rootEl) {
     setTargetingMode(null);
   }
 
+  let editingLeg=null;
+  const editOrders=rootEl.querySelector('#edit-orders');
+  function refreshPlan() {
+    if (renderer) renderer._orderMark=null;
+    renderInspector();
+    updateTopHud();
+    updateRoster();
+    updateCommandBarState();
+  }
+  editOrders.onclick=()=>{
+    if (editOrders.hidden || !paused || mode!=='ai' || !plan.starts.length) return;
+    showOrderEditor(rootEl.querySelector('.game-shell'),plan,state,{
+      name:formatCallsign,orderName,
+      remove(i) { plan.remove(i); refreshPlan(); },
+      move(edit) {
+        selectPlatoon(edit.original.unitIds);
+        editingLeg=edit;
+        setTargetingMode('EDIT_WAYPOINT');
+        renderer?.acknowledgeOrder(edit.original.x,edit.original.z,'MOVE #'+(edit.index+1));
+        canvasEl.focus({preventScroll:true});
+      }
+    });
+  };
+
   function setTargetingMode(nextMode) {
+    if (editingLeg && nextMode!=='EDIT_WAYPOINT') {
+      editingLeg=null;
+      if (renderer) renderer._orderMark=null;
+    }
     mapSupportAim=null;
     if (renderer) renderer.supportAim=null;
     targetingMode = nextMode;
@@ -1128,6 +1159,7 @@ export function initPlayableGame(rootEl) {
     const mortarOnly = selection.every(u=>u.crewWeapon === 'mortar');
     const gunOnly = selection.every(u=>u.crewWeapon === 'gun');
     const labels = {
+      EDIT_WAYPOINT: 'Move order '+((editingLeg?.index ?? 0)+1)+' · Click new ground · Esc cancels',
       MORTAR_HE: 'Mortar HE · Click ground · Esc cancels',
       MORTAR_SMOKE: 'Mortar smoke · Click ground · Esc cancels',
       SMOKE_FIRE: 'Mortar smoke · Click to screen both ways · O for range map · Esc cancels',
@@ -1141,7 +1173,7 @@ export function initPlayableGame(rootEl) {
       FAST_MOVE: 'Rush · Click ground to sprint past contact · Uses stamina · Esc cancels',
       RIDE: 'Ride & deploy · Click a destination · Infantry dismount on contact or arrival · Esc cancels',
       ATTACK_MOVE: selection.some(u=>u.passengerId) ? 'Advance · Click ground to dismount on contact or arrival · Esc cancels'
-        : 'Advance · Click ground or an enemy to move and engage · Esc cancels',
+        : 'Advance · Two rifle squads can take turns covering on contact · Click ground or enemy',
       ASSAULT: 'Assault · Infantry to close with cover fire · Building to clear · Vehicle to plant charge · Esc cancels',
       SMOKE: 'UNIT SMOKE — Click smoke direction or press [G] [ESC to cancel]',
       OFFMAP_SMOKE: 'Screen · Aim off-map smoke · Esc cancels',
@@ -1474,6 +1506,14 @@ export function initPlayableGame(rootEl) {
             return;
           }
           if (!targetingMode || !state) return;
+          if (targetingMode==='EDIT_WAYPOINT') {
+            if (!paused || !editingLeg) return setTargetingMode(null);
+            const problem=relocate(plan,state,editingLeg,x,z);
+            if (problem) return pushRadio(problem,'danger');
+            setTargetingMode(null);
+            refreshPlan();
+            return pushRadio('Waypoint moved. Later orders kept.');
+          }
           if (isMortarCall(targetingMode)) return requestMortar(x,z,fromMap);
           if (targetingMode === 'OFFMAP_HE' || targetingMode === 'OFFMAP_SMOKE') {
             updateCommandBarState();
@@ -2616,7 +2656,13 @@ export function initPlayableGame(rootEl) {
       : waiting ? 'Drivers waiting  ·  Select escorts and right-click '+waiting.waitFor+'  ·  Trucks resume automatically'
       : !selectedUnitIds.size ? 'Select a squad or drag a box  ·  Z selects the platoon'
       : 'Right-click move  ·  F fire  ·  K seek cover  ·  I idle unit  ·  WASD pan';
-    hints.hidden = Boolean(viewer) || Boolean(targetingMode) || (state.phase === 'deploy' && !deployBarEl.hidden);
+    if (editingLeg && (!paused || !plan.commands.includes(editingLeg.original))) setTargetingMode(null);
+    editOrders.hidden=!(paused && mode==='ai' && !state.done && state.phase==='battle' && plan.starts.length && !targetingMode && !proposal);
+    if (!editOrders.hidden) {
+      const label='Paused · '+plan.starts.length+' planned · Edit orders ↗';
+      if (editOrders.textContent!==label) editOrders.textContent=label;
+    }
+    hints.hidden = !editOrders.hidden || Boolean(viewer) || Boolean(targetingMode) || (state.phase === 'deploy' && !deployBarEl.hidden);
     renderGuide();
     btnPause.disabled = mode === 'mp' || pendingSeek !== null || (state.phase !== 'battle' && !viewer);
     btnBriefing.textContent = state.done || returnReport ? 'Report' : 'Menu';
@@ -4495,7 +4541,7 @@ export function initPlayableGame(rootEl) {
 
   // --- Global Keyboard Hotkeys (Active only when Play tab is visible & no input focused) ---
   function onKeyDown(e) {
-    if (!isActive || e.repeat || !aarModalEl.hidden) return;
+    if (!isActive || e.repeat || !aarModalEl.hidden || rootEl.querySelector('.order-editor[open]')) return;
     if (briefingOpen) {
       if (loadingMission || closeHQ || briefingModalEl.querySelector('#campaign-host')) return;
       if (e.key === 'Escape' && briefingModalEl.querySelector('[data-return]')) {
@@ -4572,11 +4618,7 @@ export function initPlayableGame(rootEl) {
     if (k === 'backspace' && paused && pendingLocalCmds.length) {
       e.preventDefault();
       plan.undo();
-      renderInspector();
-      updateTopHud();
-      updateRoster();
-      if (renderer) renderer._orderMark = null;
-      updateCommandBarState();
+      refreshPlan();
       pushRadio('Last planned order removed.');
       return;
     }
