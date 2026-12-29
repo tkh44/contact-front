@@ -3051,8 +3051,8 @@ export class BattleRenderer {
       }
     }
     if (rec.variants.rubbled === ruin) {
-      rec.ensureRuin = () => {
-        ruin.add(masonryDebris(b, true));
+      rec.ensureRuin = salvage => {
+        ruin.add(masonryDebris(b, true, salvage ? rec.variants.intact : null));
         rec.ensureRuin = null;
       };
     }
@@ -4402,6 +4402,11 @@ export class BattleRenderer {
         desired = 'cutaway2';
       }
 
+      // Below 30% integrity the roof has failed. Show the open floor by
+      // default, including in an empty building. Inspection still peels
+      // away the remaining facade so teams and windows stay legible.
+      const expose=state.battlefieldVersion>=2 && stage===3 && desired==='intact' &&
+        ['house','apartment','lodge','silo'].includes(b.kind);
       // The shell shares the open floor, gunports and damage bays. Lift only
       // the surviving roof during inspection and keep the debris in place.
       if (rec.bastion) {
@@ -4435,7 +4440,7 @@ export class BattleRenderer {
         else rec.damage.geometry.setDrawRange(roomCount,Infinity);
       }
       if (rec.activeVariant !== desired) {
-        if (desired === 'rubbled') rec.ensureRuin?.();
+        if (desired === 'rubbled') rec.ensureRuin?.(state.battlefieldVersion>=2);
         else rec.loadVariant?.(desired);
         rec.activeVariant = desired;
         if (rec.millDrive) rec.millDrive.visible = desired !== 'rubbled';
@@ -4446,6 +4451,7 @@ export class BattleRenderer {
           rec.rubbleApron.visible = desired === 'rubbled';
         }
       }
+      if (rec.variants.cutaway2) rec.variants.cutaway2.visible = desired==='cutaway2' || expose;
     }
 
     // Never reveal an unspotted enemy by fading the canopy above it. A

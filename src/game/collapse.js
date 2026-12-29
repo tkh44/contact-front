@@ -1,6 +1,7 @@
 // The remains share the building's frame. Bake the ash bed, walls, ironwork
 // and graded fall together so inspection costs a single shadow-casting draw.
 import * as THREE from 'three';
+import { salvageRoof } from './structuralExposure.js';
 import { plotSeed } from './architecture.js';
 import { getGroundElevationAt } from './mapData.js';
 import { createRubbleMaterial, isConcreteRuin } from './rubbleSurface.js';
@@ -12,7 +13,7 @@ const clamp=t=>Math.max(0,Math.min(1,t));
 const tau=Math.PI*2;
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 
-export function collapsedMasonry(b) {
+export function collapsedMasonry(b, shell) {
   let seed=plotSeed(b);
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const pick=a=>a[Math.floor(rand()*a.length)];
@@ -360,6 +361,8 @@ export function collapsedMasonry(b) {
     rod(stair(9,-.2,-.5),stair(9,-.2,-3),.61,0x645d54,.77);
   }
 
+  const salvaged=salvageRoof(b,shell,bed,contact,face);
+
   // Mortar chips, aggregate, fired clay and slate. All pieces have an
   // embedded skirt with dark per-vertex contact and a fractured crown.
   const count=Math.min(flat?1100:1200,Math.round(area*3.86));
@@ -397,6 +400,7 @@ export function collapsedMasonry(b) {
   geo.setIndex(idx);geo.computeVertexNormals();
   const mesh=new THREE.Mesh(geo,createRubbleMaterial());
   mesh.castShadow=mesh.receiveShadow=mesh.userData.privateModel=true;
+  mesh.userData.roofTriangles=salvaged;
   mesh.name=b.name+' • fractured shell';
   return mesh;
 }

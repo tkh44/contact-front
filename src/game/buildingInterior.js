@@ -114,8 +114,8 @@ function bake(parts,name,material=new THREE.MeshStandardMaterial({vertexColors:t
 
 // Scorched remnants survive after roofs close. A standing, damaged house
 // keeps its room. A collapse leaves only low cover and a traversable floor.
-export function masonryDebris(b, collapsed) {
-  if (collapsed && !ruinProfile(b)) return collapsedMasonry(b);
+export function masonryDebris(b, collapsed, shell) {
+  if (collapsed && !ruinProfile(b)) return collapsedMasonry(b,shell);
   const parts=[];
   let seed = (Math.abs(b.x*397+b.z*11)+977)>>>0;
   const random = ()=> (seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
