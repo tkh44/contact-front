@@ -1,3 +1,4 @@
+import { shelterCorner } from './infantryShelter.js';
 import { serviceYards, townPaving, towpath } from './siverskTown.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
@@ -5582,7 +5583,17 @@ export class BattleRenderer {
         continue;
       }
       if (!m || !slot.visible) continue;
-      const dx = m.tx - m.x, dz = m.tz - m.z;
+      let dx = m.tx - m.x, dz = m.tz - m.z;
+      const corner = !rec.piece && !rec.inBuilding && !u.boardFile && !m.leaving &&
+        (Math.abs(dx)>.01 || Math.abs(dz)>.01) &&
+        shelterCorner(this._latestState,u.faction,m.wx,m.wz,root.x+m.tx,root.z+m.tz);
+      if (corner) {
+        // Walk a world-space leg even while the squad anchor advances.
+        m.x=m.wx-root.x;
+        m.z=m.wz-root.z;
+        dx=corner.x-m.wx;
+        dz=corner.z-m.wz;
+      }
       const distance = Math.hypot(dx, dz);
       const boundingMove = m.boundRole === 'bound' || m.animStance === 'sprint';
       const settlingLow = m.animStance === 'pinned' && !rec.piece && !rec.inBuilding && u.speed < .25;
