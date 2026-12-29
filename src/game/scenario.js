@@ -12,9 +12,11 @@ function initialMap() {
       : typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP;
     return map === 'orchard' || map === 'axle' || map === 'laurelgate' ? map : 'siversk';
   }
-  const requested = new URLSearchParams(window.location.search).get('map');
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get('map');
   const key = 'contact-front.last-map';
   if (requested === 'axle' || requested === 'orchard' || requested === 'siversk' || requested === 'laurelgate') {
+    if (params.get('explore') === '1') return requested;
     try { window.localStorage.setItem(key,requested); } catch { /* Storage is optional. */ }
     return requested;
   }

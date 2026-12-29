@@ -282,7 +282,14 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                     v.text("Campaign HQ")
                 }
             }
-            v.small { v => v.text("Battles use a mouse & keyboard") }
+            v.div { v =>
+                v.class("explore-row")
+                v.a("/play/?map=${m.slug}&explore=1") { v =>
+                    v.id("explore")
+                    v.text("Explore map ↗")
+                }
+                v.small { v => v.text("Mouse & keyboard · Esc to return") }
+            }
         }
         pin(mut v, m, s)
         v.section { v =>

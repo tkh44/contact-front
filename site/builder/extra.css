@@ -37,3 +37,6 @@ dialog form { position:sticky; inset-block-start:0; background:var(--coal); z-in
   .utility svg { display:none }
   #campaign, #play { padding-inline:.6rem; font-size:clamp(.95rem, 4.6vw,1.1rem); letter-spacing:0 }
 }
+.explore-row { display:flex; align-items:center; gap:.85rem; flex-wrap:wrap }
+#explore { color:var(--gold); font-weight:650; padding-block:.5rem }
+#explore:hover { text-decoration:underline }

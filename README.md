@@ -24,6 +24,14 @@ Open [First Light](https://contact-front-solo.tkh.workers.dev/?map=orchard) with
 
 After the battle, open **Watch replay**, drag the timeline back before your crossing and choose **Play from here**. Try the other flank. The original recording stays intact. Saves and replays live in the current browser on that site.
 
+## Explore the maps
+
+[Orchard Vale](https://contact-front-solo.tkh.workers.dev/play/?map=orchard&explore=1) · [Broken Axle](https://contact-front-solo.tkh.workers.dev/play/?map=axle&explore=1) · [Siversk](https://contact-front-solo.tkh.workers.dev/play/?map=siversk&explore=1) · [Laurel Gate](https://contact-front-solo.tkh.workers.dev/play/?map=laurelgate&explore=1)
+
+Choose **Explore map** before a battle for a free camera with no HUD, objectives or troops. Drag or use WASD to pan, scroll to zoom, and right-drag or press **[** / **]** to rotate. **Home** restores the opening angle. **Esc** opens the mission briefing.
+
+For automated inspection, add `&x=35&z=-192&height=92&yaw=-0.8` to the Laurel Gate link for the Highline. Coordinates are in metres from the map centre, positive east and south. Height accepts 9–1250 and yaw is in radians. Wait for `canvas[data-explorer="ready"]` before capturing. To move in the same page, run `await window.__ironCrossingGame.explore({x: 368, z: -14, height: 75, yaw: 0})` in the browser and capture the next view. The explorer runs without a battle clock or save.
+
 ## Four battlefields
 
 The gallery pairs a close view of each battlefield with a link to its full command interface. All ten captures here come from the game running in Chrome with WebGL2. The four close views use a lower camera angle with the interface hidden.

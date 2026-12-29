@@ -173,7 +173,8 @@ export function boardMarkup(side, saveLabel, locations = null) {
           ${isLaurelGate ? '<div class="river-label">West Prong River</div>' : isOrchard || isAxle ? '' : '<div class="river-label">Siversk River</div>'}
         </div>
         <div class="recon-tip" aria-live="polite">${icon('intel')}<div><b>Field intelligence</b><p>${brief.intel}</p></div></div>
-        ${reviewing ? '' : `<button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isLaurelGate ? 'Gateway camera' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
+        ${reviewing ? '' : `<a class="explore-link" href="${typeof document !== 'undefined' && document.querySelector('base[href="/"]') ? '/play/' : ''}?map=${mapId}&amp;explore=1" title="Drag to pan · Scroll to zoom · Right-drag to rotate · Esc to return">Explore map <span aria-hidden="true">↗</span></a>
+          <button class="recon-switch" type="button" aria-pressed="false">${icon('view')}<span>${isLaurelGate ? 'Gateway camera' : isAxle ? 'Fork camera' : isOrchard ? 'Mill camera' : 'Bridge camera'}</span></button>`}
       </div>
       <div class="brief-copy">
         <div class="brief-metadata"><span>${brief.sector}</span><span>${icon('clock')}${brief.time} local</span></div>

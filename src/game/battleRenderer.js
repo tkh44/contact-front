@@ -384,7 +384,8 @@ class SoftwareBattleRenderer {
 }
 
 export class BattleRenderer {
-  constructor(canvas, callbacks = {}) {
+  constructor(canvas, callbacks = {}, {explore=false} = {}) {
+    this.exploring = explore;
     this.canvas = canvas;
     this.callbacks = callbacks || {};
     this._coverSpotProvider = typeof callbacks.getCoverSpots === 'function' ? callbacks.getCoverSpots : null;
@@ -607,7 +608,11 @@ export class BattleRenderer {
     });
 
     // Pre-warm core unit & apartment cutaway GLBs in background
-    this._prewarmCoreModels();
+    if (this.exploring) {
+      this.vlsGroup.visible = this.previewGroup.visible = false;
+      this.hudCanvas.style.visibility = 'hidden';
+      this._fowData.fill(255);
+    } else this._prewarmCoreModels();
 
     if (this.isWebGL) {
       this._onContextLost = (e) => {
@@ -2866,7 +2871,7 @@ export class BattleRenderer {
     }
 
     // 4. Victory Locations (capture rings + beacons)
-    const vls = state.vls || MapData.INITIAL_VLS || [];
+    const vls = this.exploring ? [] : state.vls || MapData.INITIAL_VLS || [];
     for (let idx = 0; idx < vls.length; idx++) {
       const vl = vls[idx];
       if (!this._vlRecords.has(vl.id)) {
@@ -7072,6 +7077,7 @@ export class BattleRenderer {
   // ============================================================================
 
   _updateFogOfWarTexture(immediate = false) {
+    if (this.exploring) return;
     const state = this._latestState;
     if (!state || !Array.isArray(state.units)) return;
 
@@ -7722,11 +7728,11 @@ export class BattleRenderer {
       const ly = e.clientY - rect.top;
 
       // Middle-mouse OR Alt+Left-Drag camera pan
-      if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      if (this.exploring || e.button === 1 || (e.button === 0 && e.altKey)) {
         e.preventDefault();
         this.followId = null;
         this._desiredCamTarget.copy(this.camTarget);
-        this._panDrag = { pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
+        this._panDrag = { rotate:this.exploring && e.button===2, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
         this.canvas.setPointerCapture?.(e.pointerId);
         return;
       }
@@ -7849,7 +7855,7 @@ export class BattleRenderer {
       const drag = this._panDrag || this._leftDrag || this._rightDrag;
       if (drag ? drag.pointerId !== e.pointerId : e.target !== this.canvas) return;
       this._redraw = true;
-      this._pointer = { x: e.clientX, y: e.clientY };
+      if (!this.exploring) this._pointer = { x: e.clientX, y: e.clientY };
       this._shiftHeld=!!e.shiftKey;
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
@@ -7860,6 +7866,10 @@ export class BattleRenderer {
         const dy = e.clientY - this._panDrag.lastY;
         this._panDrag.lastX = e.clientX;
         this._panDrag.lastY = e.clientY;
+        if (this._panDrag.rotate) {
+          this._desiredYaw -= dx * .007;
+          return;
+        }
         const before = this.screenToWorld(e.clientX - dx, e.clientY - dy);
         const after = this.screenToWorld(e.clientX, e.clientY);
         this.focusWorldPos(this._desiredCamTarget.x + before.x - after.x,
@@ -7867,6 +7877,7 @@ export class BattleRenderer {
         return;
       }
 
+      if (this.exploring) return;
       if (this._leftDrag) {
         const ld = this._leftDrag;
         ld.curX = lx;
@@ -7943,7 +7954,7 @@ export class BattleRenderer {
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
 
-      if (this._panDrag && (e.button === 1 || e.button === 0)) {
+      if (this._panDrag && (this.exploring || e.button === 1 || e.button === 0)) {
         this._panDrag = null;
         return;
       }
@@ -8014,7 +8025,7 @@ export class BattleRenderer {
 
     // Double-Click selects all visible friendly units of the same type on screen!
     this._onDblClick = (e) => {
-      if (this.inMenu || this.suspended || this.targetingMode) return;
+      if (this.exploring || this.inMenu || this.suspended || this.targetingMode) return;
       const rect = this.canvas.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -8434,6 +8445,7 @@ export class BattleRenderer {
   }
 
   _cameraCeiling() {
+    if (this.exploring) return 1250;
     if (!isLaurelGate) return 550;
     return this._latestState?.phase === 'deploy' ? 1250 : Math.max(550, this._desiredCamHeight);
   }
@@ -8441,7 +8453,7 @@ export class BattleRenderer {
   focusWorldPos(x, z, height = null) {
     this.followId = null;
     const bounds = getMapBounds();
-    const inset = hasSiverskRiver ? 0 : 20;
+    const inset = hasSiverskRiver || this.exploring ? 0 : 20;
     const cx = clamp(Number(x) || 0, bounds.minX + inset, bounds.maxX - inset);
     const cz = clamp(Number(z) || 0, bounds.minZ + inset, bounds.maxZ - inset);
     this._desiredCamTarget.set(cx, getSurfaceY(cx, cz), cz);
@@ -8484,7 +8496,7 @@ export class BattleRenderer {
     this.followId = null;
     const bounds = getMapBounds();
     const c = Math.cos(this.camYaw), s = Math.sin(this.camYaw);
-    const inset = hasSiverskRiver ? 0 : 18;
+    const inset = hasSiverskRiver || this.exploring ? 0 : 18;
     const nx = clamp(this._desiredCamTarget.x + dx * c + dz * s, bounds.minX + inset, bounds.maxX - inset);
     const nz = clamp(this._desiredCamTarget.z + dz * c - dx * s, bounds.minZ + inset, bounds.maxZ - inset);
     this._desiredCamTarget.set(nx, getSurfaceY(nx, nz), nz);
@@ -8610,13 +8622,13 @@ export class BattleRenderer {
     }
     // At full formation scale, widen the lens instead of lifting the camera
     // through the fog and far plane. Keep picking and both views in sync.
-    const altitude = isLaurelGate ? Math.min(this.camHeight, 550) : this.camHeight;
+    const altitude = isLaurelGate || this.exploring ? Math.min(this.camHeight, 550) : this.camHeight;
     const zoom = altitude / this.camHeight;
     if (this.perspCamera.zoom !== zoom) {
       this.perspCamera.zoom = zoom;
       this.perspCamera.updateProjectionMatrix();
     }
-    if (hasSiverskRiver && !this.followId) this._fitSiverskCamera(pitch);
+    if (hasSiverskRiver && !this.followId && !this.exploring) this._fitSiverskCamera(pitch);
     const horizBack = altitude / Math.tan(pitch);
 
     const camX = this.camTarget.x + Math.sin(this.camYaw) * horizBack;
@@ -8992,7 +9004,7 @@ export class BattleRenderer {
       this.activeCamera.position.sub(this._shakeOffset);
     }
 
-    if (!this.inMenu) this._renderHudOverlay();
+    if (!this.inMenu && !this.exploring) this._renderHudOverlay();
   }
 
   _ensureTrackRutPool() {

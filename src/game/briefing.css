@@ -709,3 +709,15 @@
   #game-aar-modal .review-card { gap:.44rem; }
   .review-card .report-table :is(th,td) { padding-block:.34rem; }
 }
+
+.brief-map .explore-link {
+  position:absolute; z-index:2; inset-inline-end:var(--gutter);
+  inset-block-end:calc(2 * var(--v) + 3.05rem); display:flex;
+  align-items:center; gap:.7em; min-block-size:2.6rem; padding-inline:.95rem;
+  border:1px solid var(--hair); color:var(--amber); background:oklch(12% .014 200 / .84);
+  font:600 .91rem/1.2 var(--ui); text-decoration:none;
+}
+.brief-map .explore-link:is(:hover,:focus-visible) { border-color:currentColor; }
+@container (width < 62rem) {
+  .brief-map .explore-link { inset-block-start:.75rem; inset-block-end:auto; }
+}

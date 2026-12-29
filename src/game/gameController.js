@@ -66,6 +66,7 @@ import {
   stepReplayPlayback
 } from './simCore.js';
 import { computeAiCommands } from './aiCommander.js';
+import { openExplorer } from './mapExplorer.js';
 import { BattleRenderer } from './battleRenderer.js';
 import { CombatAudio } from './combatAudio.js';
 import { missileThreat, missileSmokeHint } from './missileAlerts.js';
@@ -148,6 +149,8 @@ function getUnitCatalogEntry(faction, typeId) {
 }
 
 export function initPlayableGame(rootEl) {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('explore')==='1') return openExplorer(rootEl,params);
   if (isLaurelGate && typeof document !== 'undefined') {
     document.title = 'CONTACT FRONT: LAUREL GATE';
     const footSpans = document.querySelectorAll('.dashboard-footer span');
