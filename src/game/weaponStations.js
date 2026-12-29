@@ -60,7 +60,7 @@ export function updateRoofStation(state,tank,hz,clear,random,record,damage) {
   damage(state,target,hit ? 34*accuracy : 0,11,tank);
 }
 
-// A 30 mm burst is three real shots, 100 ms apart. Each passes through
+// A 30 mm burst is three real shots, four ticks apart. Each passes through
 // normal acquisition, ammunition, LOS and armor checks on its own tick.
 // A new target cannot inherit a partially completed burst.
 export function fireIfvRound(unit,target,reload,hz) {
@@ -68,7 +68,7 @@ export function fireIfvRound(unit,target,reload,hz) {
   const remaining=unit.burstTarget===key ? unit.burstRemaining : 0;
   unit.burstRemaining=Math.min(unit.ammo-1,remaining ? remaining-1 : 2);
   unit.burstTarget=unit.burstRemaining ? key : null;
-  unit.weaponCooldown=unit.burstRemaining ? 3/hz : .60*reload;
+  unit.weaponCooldown=unit.burstRemaining ? (4/hz - 1e-9) : .60*reload;
   unit.ammo--;
 }
 
