@@ -10,6 +10,23 @@ The order of addresses and the distinction between handing over the channel and 
 
 All 42 lines are original synthetic speech generated locally with Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign. No show recordings, cloned actors or network speech service are involved. The 24 kHz mono sources use a wide band for the shout (95–7300 Hz) and a narrower band for the radio (290–2570 Hz) with synthesized key clicks. Each faction has an Opus/Ogg bank and an AAC/M4A alternative. Keep both encodings and the start/duration pairs in `src/game/contactCalls.js` synchronized when replacing clips.
 
+## Regenerating a line
+
+The 24 kHz mono sources come from `Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign` (snapshot `5ecdb67327fd37bb2e042aab12ff7391903235d3`) running locally on ROCm in `~/Tools/tts/.venv` (bfloat16, SDPA attention):
+
+```python
+from qwen_tts import Qwen3TTSModel
+model = Qwen3TTSModel.from_pretrained(snapshot, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa")
+wavs, sr = model.generate_voice_design(text=text, language="English", instruct=prompt, max_new_tokens=120)
+```
+
+Orelia uses an American accent; Severia uses English with a light Eastern European accent. The generator prompts that produced this bank:
+- Left/front/right/rear: `Contact <BEARING>!` — young male infantryman yelling a short, explosive warning across an open field, tense and breathless.
+- HQ acknowledgement: `Actual, roger.` — mature American male officer on a radio, quick confident reply with **no pause between the words**. The replaced Orelia ack was generated with seed 603 (`Actual, roger.`, 1.02 s continuous). The previous seed put a 0.645 s silence break between the two words; check this line with `ffmpeg -i <clip> -af silencedetect=noise=-35dB:d=0.08 -f null -` before packing.
+- Numbered reports: `Kestrel Actual, this is Kestrel <number>. Taking fire, over!` (or `Rook`) — tense male squad leader in his early thirties, rapid clipped handheld-radio report.
+
+Packing applies the wide shout band (95–7300 Hz) or the narrow radio band (290–2570 Hz) to the acknowledgement/reports, normalises RMS, soft-clips, inserts the leading/trailing key clicks, resamples the radio cuts by 22/23 for the 24 kHz sprite, and writes `assets/audio/contact/<side>.ogg` (Opus 24 kbps) and `.m4a` (AAC 48 kbps) from the same 24 kHz mono sprite. After any replacement, rewrite the offset/duration pairs in `src/game/contactCalls.js` from the same sprite so both encodings and the offsets stay in sync.
+
 ## Review
 
 [Orelia voice bank](../assets/audio/contact/orelia.m4a) · [Severia voice bank](../assets/audio/contact/severia.m4a)
