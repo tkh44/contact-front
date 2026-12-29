@@ -127,6 +127,6 @@ test('standalone aircraft studies share no battle shell or map loader', () => {
   assert.match(asset('studio/index.html').toString(), /href="\/aircraft\/"/);
   assert.match(page,/href="\/studio\/"/);
   assert.doesNotMatch(page,/node_modules|runtime\/|game-entry/);
-  for(const file of ['viewer.js','viewer.css','cover.webp','field.webp']) assert.ok(asset('aircraft/'+file).length);
+  for(const file of ['viewer.js','viewer.css','cover.webp','field.webp','impact.wav']) assert.ok(asset('aircraft/'+file).length);
   assert.doesNotMatch(asset('aircraft/viewer.js').toString(), /__ironCrossingGame|contact-front-replay|\.glb\b|bldg_house_sw_farm/);
 });

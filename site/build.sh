@@ -60,7 +60,7 @@ done
 # Bundle only Three and the shared flight modules. The inspection route
 # has no dependency on the game entry point, its save store or map data.
 mkdir -p dist/assets/aircraft
-cp "$game"/aircraft/{viewer.css,cover.webp,field.webp} dist/assets/aircraft/
+cp "$game"/aircraft/{viewer.css,cover.webp,field.webp,impact.wav} dist/assets/aircraft/
 "$game/node_modules/.bin/esbuild" "$game/aircraft/viewer.js" --bundle --format=esm --minify \
   --outfile=dist/assets/aircraft/viewer.js
 sed '/<script type="importmap">/d' "$game/aircraft/index.html" >dist/assets/aircraft/index.html

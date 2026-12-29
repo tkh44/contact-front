@@ -224,6 +224,7 @@ function play(on) {
   playing = on;
   if(on && elapsed>=duration) elapsed = 0;
   if(!on && audio) stopJets(audio);
+  if(!on || !elapsed) impact.pause();
   $('#play').textContent = on ? 'Pause' : elapsed>=duration ? 'Replay' : 'Play';
   dirty = true;
 }
@@ -245,6 +246,11 @@ function mode(run) {
   history.replaceState(null,'',url);
 }
 
+// Rendered from combatAudio.synthesizeSound('heavy') at 32 kHz, mono.
+const impact = new Audio();
+impact.preload = 'none';
+impact.src = './impact.wav';
+impact.volume = .55;
 $('#sound').onclick = async()=>{
   if(!audio) {
     const ctx = new AudioContext();
@@ -256,7 +262,10 @@ $('#sound').onclick = async()=>{
   }
   await audio.ctx.resume();
   audio.muted = !audio.muted;
-  if(audio.muted) stopJets(audio);
+  if(audio.muted) {
+    stopJets(audio);
+    impact.pause();
+  } else impact.load();
   $('#sound').setAttribute('aria-pressed',String(!audio.muted));
   $('#sound').textContent = audio.muted ? 'Sound off' : 'Sound on';
 };
@@ -296,7 +305,12 @@ function frame(now) {
   const dt = T.MathUtils.clamp((now-previous)/1000,0,.1);
   previous = now;
   if(playing) {
+    const before = elapsed;
     elapsed = Math.min(duration,elapsed + dt*Number($('#speed').value));
+    if(!guns && audio && !audio.muted && before < -start && elapsed >= -start) {
+      impact.currentTime = 0;
+      impact.play().catch(()=>{}); // Browsers may block sound until another tap.
+    }
     if(elapsed>=duration) play(false);
   }
   if(dirty || playing) {
