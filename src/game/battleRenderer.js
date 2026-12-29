@@ -80,6 +80,7 @@ import { createFrameUbo } from './frameUbo.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
 import { seatVehicle } from './vehicleSuspension.js';
+import { syncWear, ventEngine } from './vehicleWear.js';
 import { rigVehicle, moveVehicle, fireGun, trainRoof, vehicleDust } from './vehicleMotion.js';
 import {
   extractSoldierRigTemplate, createSoldierRig, updateSoldierRig, getMuzzleWorldPosition,
@@ -4661,6 +4662,7 @@ export class BattleRenderer {
           const count=occupiedSeats(state,u);
           rec.riders.forEach((mesh,i)=>{ mesh.visible=i<count; });
         }
+        syncWear(rec.rig,isDead ? null : u);
         if (isDead && !rec.markedWreck) {
           this._convertVehicleToWreck(rec);
         }
@@ -5101,6 +5103,7 @@ export class BattleRenderer {
         }
 
         rec.rig = rigVehicle(clone,key);
+        if (rec.root.visible && !rec.markedWreck) syncWear(rec.rig,rec.unitData);
         if (key==='cavalry') {
           rec.riders=[0,1,2].map(i=>clone.getObjectByName('Passenger_'+i)).filter(Boolean);
           const riders=this._latestState ? occupiedSeats(this._latestState,rec.unitData) : 0;
@@ -9051,6 +9054,7 @@ export class BattleRenderer {
           const p = rec.root.position;
           if (rec.rig.roof) trainRoof(rec.rig,rec.unitData.roofYaw,rec.visualTurretYaw);
           const distance = moveVehicle(rec.rig,p,rec.visualHullYaw,dt,rec.bodyGroup.scale.x);
+          if (this._latestState?.phase === 'battle') ventEngine(rec.rig,dt,this._atmosphere);
           if (rec.rig.wheels) for (const wheel of rec.rig.wheels) wheel.rotation.x = rec.rig.travel.value / .593;
           if (this._wheelDust && this._latestState?.phase === 'battle' && rec.unitData.speed > 1.2) {
             rec.rig.dustDistance += Math.abs(distance);

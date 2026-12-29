@@ -516,6 +516,10 @@ export class BattlefieldAtmosphere {
     }
   }
 
+  engineSmoke(p) {
+    this._puff(p.x,p.y+.24,p.z,.8,3.6,oil,.48,0,1.28,.19);
+  }
+
   _puff(x, y, z, size, life, color, opacity, heat, rise, spread) {
     const p = this.smoke.take();
     p.x = x;
