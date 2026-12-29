@@ -13,6 +13,8 @@ const TAU = Math.PI * 2;
 const valleyReports = new Set(['heavy', 'collapse', 'cannon', 'fieldgun']);
 const highVelocityFire = new Set(['rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'fieldgun']);
 const burstReports = new Set(['rifle', 'mg', 'autocannon']);
+const ambience = new Set(['breeze', 'river', 'orchard', 'lark']);
+const blastReports = new Set([...valleyReports, 'medium', 'cookoff', 'rocket', 'tube']);
 const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'ricochet', 'armor_pen', 'infantry_hit']);
 
 export function muzzleBoomDelay(dist) {
@@ -470,6 +472,11 @@ export class CombatAudio {
     this._windSide = 1;
     this._birdAt = 0;
     this._quietAt = 0;
+    this._arrivals = [];
+    this._pressure = 0;
+    this._pressureAt = 0;
+    this._bedLevel = 1;
+    this._washAt = 0;
     this.setListener(0, 60, 95, 0);
     this._unlockHandler = () => this.unlock();
     if (opts.radioChatter !== false) this.attachRadioChatter(subscribeRadioChatter);
@@ -568,7 +575,10 @@ export class CombatAudio {
     this._movement.clear();
     this._units.clear();
     this._lastPlayed.clear();
-    this._windAt = this._birdAt = this._quietAt = 0;
+    this._windAt = this._birdAt = this._quietAt = this._washAt = 0;
+    this._arrivals.length = 0;
+    this._pressure = this._pressureAt = 0;
+    this._bedLevel = 1;
     if (!this.ctx) return;
     this.fieldGain.gain.cancelScheduledValues(now);
     this.fieldGain.gain.setTargetAtTime(1, now, .012);
@@ -686,6 +696,10 @@ export class CombatAudio {
       panner.connect(output);
     } else gain.connect(output);
     const voice = { kind, source, filter, gain, panner };
+    if (ambience.has(kind)) {
+      voice.dry = gain.gain.value;
+      gain.gain.value *= this._bedLevel;
+    }
     this._active.add(voice);
     source.onended = () => this._active.delete(voice);
     source.start(start);
@@ -701,20 +715,34 @@ export class CombatAudio {
     if (volume < .006 || !this._allow(kind, gap)) return;
     const distant = dist > 125;
     const arrival = delay + (highVelocityFire.has(kind) ? muzzleBoomDelay(dist) : Math.min(.37, dist / 640));
-    const lpHz = distanceLowpassHz(dist, this.listenerHeight, distant);
+    // Keep the direct sound in one sample bank. Crossing 125 m used to
+    // switch abruptly to a prefiltered, renormalized recording. Only diffuse
+    // returns and contexts without filters need the premixed distant bank.
+    const distantSample = distant && !this.ctx.createBiquadFilter;
+    const lpHz = distanceLowpassHz(dist, this.listenerHeight, distantSample);
     const filterSpec = { type: 'lowpass', frequency: lpHz, Q: .7 };
     const priority = (dist < 80 && impactReports.has(kind)) || (dist < 210 &&
       (valleyReports.has(kind) || kind === 'medium' || kind === 'cookoff' ||
        kind === 'armor_pen' || kind === 'incoming' || kind === 'whistle'));
     const rate = .945 + Math.random() * .11;
+    if (this._running && this._active.size < (priority ? 32 : 28) &&
+        (highVelocityFire.has(kind) || blastReports.has(kind))) {
+      const strength = level * volume * Math.sqrt(count);
+      if (strength >= .04) {
+        const blast = blastReports.has(kind);
+        const at = this.ctx.currentTime + arrival;
+        this._arrivals.push({ at, impulse: strength * (blast ? .75 : .47) });
+        if (strength > .10) this._quietAt = Math.max(this._quietAt, at + (blast ? 5 : 4));
+      }
+    }
     let when = arrival;
     for (let i = 0; i < count; i++) {
       if (i) when += interval * (.96 + Math.random() * .08);
       this._play(kind, level * volume * (i ? .76 + Math.random() * .16 : 1), pan, when,
-        rate * (.97 + Math.random() * .06), distant, priority, pan, filterSpec);
+        rate * (.97 + Math.random() * .06), distantSample, priority, pan, filterSpec);
     }
     if (distant && burstReports.has(kind) && volume > .033 && this._allow('battle_tail', 1.36)) {
-      this._play('battle_tail', level * volume * .27, -pan * .38, arrival + .19, rate, false, false, -pan * .38,
+      this._play('battle_tail', level * volume * .27 * clamp((dist-125)/32, 0, 1), -pan * .38, arrival + .19, rate, false, false, -pan * .38,
         { type: 'lowpass', frequency: distanceLowpassHz(dist + 90, this.listenerHeight, true), Q: .65 });
     }
     if (valleyReports.has(kind) && dist > 85 && volume >= .04) {
@@ -739,7 +767,6 @@ export class CombatAudio {
   }
 
   playGunfire(pos, weapon = 'rifle') {
-    if (this.ctx) this._quietAt = this.ctx.currentTime + 4;
     if (weapon === 'cannon' || weapon === 'cannon_125mm') this._report('cannon', pos, .89, 620);
     else if (weapon === 'fieldgun' || weapon === 'at_100mm') this._report('fieldgun', pos, .83, 610);
     else if (weapon === 'autocannon' || weapon === 'autocannon_30mm') this._report('autocannon', pos, .53, 480, 3, .095);
@@ -750,7 +777,6 @@ export class CombatAudio {
   }
 
   playExplosion(pos, caliber = 'heavy', flight = 0) {
-    if (this.ctx) this._quietAt = this.ctx.currentTime + 5;
     if (caliber === 'building') this._report('collapse', pos, .81, 565, 1, 0, .16);
     else if (caliber === 'heavy') this._report('heavy', pos, .94, 725, 1, 0, .054 + flight);
     else this._report('medium', pos, .68, 490, 1, 0, .048 + flight);
@@ -934,7 +960,6 @@ export class CombatAudio {
           break;
         }
         case 'CREW_FIRE':
-          this._quietAt = this.ctx.currentTime + 4;
           if (ev.weapon === 'mortar') this._report('tube',pos,.68,460);
           else this._report('fieldgun',pos,.83,610);
           break;
@@ -945,7 +970,6 @@ export class CombatAudio {
             ? flights?.get(ev.x + ',' + ev.z) ?? 0 : 0;
           if (ev.kind === 'vehicle_cookoff') {
             this._report('cookoff', pos, .83, 540, 1, 0, flight + .118);
-            this._quietAt = this.ctx.currentTime + 5;
             break;
           }
           if (ev.kind === 'tank_ap') {
@@ -1059,6 +1083,45 @@ export class CombatAudio {
     this._fireAt = now + durations.firecrackle * .5 / rate;
   }
 
+  _pressureAtTime(now) {
+    const age = Math.max(0, now - this._pressureAt - .35);
+    return this._pressure * Math.exp(-age / 1.65);
+  }
+
+  _mixEnvironment(now) {
+    // Only mix reports admitted by visibility, range, rate and voice checks.
+    // A shell in flight must not change the atmosphere before it arrives.
+    let pending = 0;
+    for (const report of this._arrivals) {
+      if (report.at > now) this._arrivals[pending++] = report;
+      else {
+        const age = Math.max(0,now - report.at - .35);
+        const impulse = report.impulse * Math.exp(-age / 1.65);
+        this._pressure = Math.min(1,this._pressureAtTime(now) + impulse);
+        this._pressureAt = now;
+      }
+    }
+    this._arrivals.length = pending;
+    const amount = this._pressureAtTime(now);
+    // Dip natural ambience as a fight builds, then gradually reveal the
+    // river and leaves. Leave movement, impacts and radio at full clarity.
+    const level = amount < .015 ? 1 : 1 - .79 * amount;
+    if (Math.abs(level - this._bedLevel) > .025 || (level === 1 && this._bedLevel < 1)) {
+      const tau = level < this._bedLevel ? .095 : .45;
+      for (const voice of this._active) {
+        if (voice.dry !== undefined) voice.gain.gain.setTargetAtTime(voice.dry * level, now, tau);
+      }
+      this._bedLevel = level;
+    }
+    // Dense contact leaves a low diffuse return even between bursts. One
+    // soft tail per two seconds, with no new shots or directional information.
+    if (amount > .72 && now >= this._washAt && this._active.size < 20 &&
+        this._allow('battle_tail', 1.36)) {
+      this._play('battle_tail', .092 * amount, 0, .16, .81);
+      this._washAt = now + 2.1;
+    }
+  }
+
   updateMovement(units, faction, camera, isRunning) {
     if (camera) this.setListener(camera.x, camera.z, camera.height, camera.yaw);
     const ctx = this.ctx;
@@ -1069,6 +1132,7 @@ export class CombatAudio {
     if (!running) return;
 
     const now = ctx.currentTime;
+    this._mixEnvironment(now);
     if (now >= this._windAt) {
       this._windSide *= -1;
       const bank = 1 - Math.min(1, Math.abs(this.listenerZ - getRiverZCenter(this.listenerX)) / 126);
