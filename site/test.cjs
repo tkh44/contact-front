@@ -139,7 +139,11 @@ test('shared header and full directory ship on guide, game, study and blog route
     const page = asset(path).toString();
     assert.equal(page.match(/id="signal-index"/g)?.length, 1, path);
     assert.ok(page.includes('popovertarget="signal-index"'), path);
+    assert.doesNotMatch(page.split('id="signal-index"')[0], /href="\/guide\/terrain\//);
+    assert.ok(page.indexOf('>Terrain sight<') > page.indexOf('>Simulation<'));
     assert.ok(page.includes('href="/signal.css"'), path);
+    const row = page.split('class="signal-row"')[1].split('popovertarget=')[0];
+    assert.ok(row.includes('/play/?map=orchard&amp;campaign=hq'), path);
     const menu = page.split('id="signal-index"')[1].split('</div></div></div>')[0];
     for (const href of ['/studio3d/','/gallery/','/audio/','/maps/','/guide/','/studio/#footage','/blog/']) {
       assert.ok(menu.includes('href="'+href+'"'), path + ' missing ' + href);
@@ -152,4 +156,11 @@ test('shared header and full directory ship on guide, game, study and blog route
   assert.equal(studio.match(/<script\b/g).length, 1);
   assert.match(studio, /src="\/studio\/films.js"/);
   assert.match(asset("studio/films.js").toString(), /video.play\(\)/);
+});
+
+test('campaign bookmarks resolve to the same solo HQ used by the header', () => {
+  const redirects = asset('_redirects').toString().trim().split('\n');
+  for (const path of ['/campaign', '/campaign/']) {
+    assert.ok(redirects.includes(path + ' /play/?map=orchard&campaign=hq 301'));
+  }
 });

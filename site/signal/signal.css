@@ -50,7 +50,14 @@
 }
 .signal-row > div a {border-bottom:3px solid transparent;padding-top:3px}
 .signal-row > div a[aria-current] {color:var(--brass);border-color:currentColor}
-.signal-row button {margin-left:auto;gap:.6rem}
+.signal-row .signal-campaign {
+  margin-left:auto;
+  color:var(--brass);
+  font:600 1.22rem/1 var(--display);
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+.signal-row button {gap:.6rem}
 .signal-row button::before {
   content:"";
   width:1.05rem;height:10px;
@@ -89,16 +96,17 @@
   .signal-row {height:4rem;gap:.7rem;justify-content:space-between}
   .signal-home img {width:4.8rem}
   .signal-row > div {font-size:1.05rem;gap:clamp(.6rem,3vw,1.25rem)}
+  .signal-row .signal-campaign {font-size:1.05rem;margin:0}
   .signal-row button {margin:0;font-size:.875rem;gap:.4rem}
   .signal-links {justify-content:space-between;gap:.5rem;font-size:.875rem;min-height:44px}
   #signal-index > div {grid-template-columns:1fr 1fr;font-size:.9rem;gap:.8rem}
   #signal-index {padding:1rem}
 }
-@media(max-width:38rem) {
+@media(max-width:46rem) {
   .signal-row {height:auto;flex-wrap:wrap;gap:0;padding-top:.45rem}
   .signal-row > div {order:1;width:100%;justify-content:space-between}
   .signal-links a:nth-child(n+5) {display:none}
-  .signal-links[aria-label="Field manual"] a:nth-child(n+4) {display:none}
+  .signal-links[aria-label="Field manual"] {gap:.35rem;font-size:clamp(.74rem,3.45vw,.875rem)}
 }
 @media(max-width:22rem) {
   .signal-row > div {font-size:.94rem;letter-spacing:.01em}
@@ -147,4 +155,6 @@ body:has(.signal) .studio-return {display:none}
   .signal-row {height:3rem;flex-wrap:nowrap;padding:0}
   .signal-row > div {order:0;width:auto}
   .signal-row > div a:nth-child(n+2) {display:none}
+  .signal-row .signal-home img {width:3.75rem}
+  .signal-row .signal-campaign {font-size:.95rem}
 }

@@ -16,7 +16,7 @@ test "server markup launches every map without JavaScript" {
     assert !html.contains(".glb")
 }
 
-test "the island updates game and terrain links and restores history" {
+test "the island updates game and tactical map links and restores history" {
     let s = initial("")
     let cmds = web.Cmds.new<Msg>()
     init(mut s, mut cmds)
@@ -25,7 +25,8 @@ test "the island updates game and terrain links and restores history" {
     assert on(mut s, .Axle, web.Event.text(web.EVENT_CLICK, "0,0"), mut cmds)
     let html = render(s)
     assert html.contains("/play/?map=axle")
-    assert html.contains("/guide/terrain/?map=axle")
+    assert html.contains("/maps/?map=axle")
+    assert !html.contains("Terrain sight")
     assert html.contains("/guide/axle.webp")
     assert html.contains("Play Broken Axle")
     assert restore(mut s, "/guide/#laurelgate")

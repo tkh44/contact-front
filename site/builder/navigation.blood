@@ -31,6 +31,11 @@ priv fn navigation(area: str) -> str {
                 primary(mut v, area, "/overview/", "Field manual")
                 primary(mut v, area, "/blog/", "Dev blog")
             }
+            v.a("/play/?map=orchard&campaign=hq") { v =>
+                v.class("signal-campaign")
+                v.aria_label("Single-player campaign")
+                v.text("Campaign")
+            }
             v.button { v =>
                 v.attr("popovertarget", "signal-index")
                 v.text("All pages")
@@ -51,7 +56,6 @@ priv fn navigation(area: str) -> str {
                 } else {
                     menu_link(mut v, "/overview/", "Overview")
                     menu_link(mut v, "/maps/", "Tactical map")
-                    menu_link(mut v, "/guide/terrain/", "Terrain sight")
                     menu_link(mut v, "/textures/", "Materials")
                     menu_link(mut v, "/engine/", "Simulation")
                 }
@@ -92,9 +96,9 @@ priv fn navigation(area: str) -> str {
                 v.div { v =>
                     menu_link(mut v, "/overview/", "Field manual")
                     menu_link(mut v, "/maps/", "Tactical map")
-                    menu_link(mut v, "/guide/terrain/", "Terrain sight")
                     menu_link(mut v, "/textures/", "Materials")
                     menu_link(mut v, "/engine/", "Simulation")
+                    menu_link(mut v, "/guide/terrain/", "Terrain sight")
                 }
                 v.div { v =>
                     menu_link(mut v, "/blog/", "Dev blog")

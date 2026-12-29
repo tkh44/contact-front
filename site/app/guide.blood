@@ -117,12 +117,6 @@ priv fn heading(mut v: web.View<Msg>, m: Mission, s: State) {
             v.class("utility")
             v.text("Tactical map")
         }
-        v.a("/guide/terrain/?map=${m.slug}") { v =>
-            v.id("terrain")
-            v.class("utility")
-            icon(mut v, "0 0 24 24", "1.7", "M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15")
-            v.text("Terrain sight")
-        }
         v.button { v =>
             v.id("manual")
             v.class("utility")
@@ -268,7 +262,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                 }
                 v.a("/play/?map=orchard&campaign=hq") { v =>
                     v.id("campaign")
-                    v.text("Campaign HQ")
+                    v.text("Solo campaign")
                 }
             }
             v.div { v =>

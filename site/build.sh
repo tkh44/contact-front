@@ -72,6 +72,7 @@ cp "$game"/docs/images/battles/{axle-escort,siversk-column,siversk-deployment,si
 cp "$game"/docs/media/clips/{01_map_siversk_flyover,02_cc_deploy_los,03_boarding_mechanized,04_sculpted_squad_cover,05_living_battle_combat,06_studio_showcase}.mp4 dist/assets/studio/clips/
 cp .blood-web/LICENSE dist/assets/blood-web-LICENSE.txt
 ./target/site-build
+cp "$site/signal/_redirects" dist/assets/
 bash "$site/builder/films.sh" "$site" "$game"
 (cd dist/assets && node "$site/signal/assemble.mjs")
 if [[ -d "$site/dist" ]]; then mv "$site/dist" "$work/previous"; fi
