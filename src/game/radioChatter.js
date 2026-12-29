@@ -1,8 +1,10 @@
+import { contactClips } from "./contactCalls.js";
 import { getTerrainTypeAt } from './mapData.js';
 
 // One short transmission per observation batch. Urgent warnings take priority
 // over routine reports, and stale reports never queue behind the cooldown.
 const reports = {
+  CONTACT_DIRECTION: { text:'', urgent:true, cooldown:8 },
   FIRST_CONTACT_ARMOR: { callsign: 'BRAVO-2', text: 'Contact, enemy armor spotted.' },
   FIRST_CONTACT_INFANTRY: { callsign: 'ALPHA-1', text: 'Eyes on hostile infantry.' },
   BOUNDING_COVER: { text: 'Bounding into cover, set!' },
@@ -82,6 +84,7 @@ export class RadioChatter {
   reset() {
     this.simTime = 0;
     this.lastTransmission = -Infinity;
+    this.lastCheckIn = -Infinity;
     this.sequence = 0;
     this.units.clear();
     this.categories.clear();
@@ -109,9 +112,11 @@ export class RadioChatter {
     // A check-in mustn't silence that squad's subsequent distress call.
     // Likewise the first armor sighting and its destruction share a unit ID.
     const repeat = category === 'PINNED_SMOKE' || category === 'VEHICLE_DESTROYED_ENEMY' ? 2 : 16;
-    if (now - this.lastTransmission < (report.urgent ? 2 : 4.5) ||
+    const contact = category === 'CONTACT_DIRECTION';
+    // A shout may interrupt routine traffic, even if the caller just moved.
+    if (now - this.lastTransmission < (contact ? .5 : report.urgent ? 2 : 4.5) ||
         now - (this.categories.get(category) ?? -Infinity) < (report.cooldown ?? 22) ||
-        now - (this.transmitters.get(unitId) ?? -Infinity) < repeat) return;
+        now - (this.transmitters.get(unitId) ?? -Infinity) < (contact ? .5 : repeat)) return;
     this._pending = { category, unitId, unit, event };
   }
 
@@ -134,7 +139,23 @@ export class RadioChatter {
     // Some recordings name a precise location or movement. A report
     // can still be useful as text without inventing an unseen detail.
     let speak = true;
-    if (category === 'ENTER_BUILDING') {
+    if (category === 'CONTACT_DIRECTION') {
+      // Only use the reporting unit's own position and facing. Never expose
+      // a hidden attacker, the incoming trajectory or the AI destination.
+      const number = Number(String(unitId).match(/\d+$/)?.[0]) || 0;
+      const net = side === 'orelia' ? 'KESTREL' : 'ROOK';
+      entry.callsign = number ? net + '-' + String(number).padStart(2,'0') : callsign(unit);
+      entry.x = unit.x;
+      entry.z = unit.z;
+      entry.direction = event.direction;
+      entry.text = 'Contact ' + entry.direction + '! · Squad facing';
+      // A two-way exchange is occasional, and requires a surviving HQ.
+      if (!unit.isOfficer && contactClips[side]?.[number] && this.simTime - this.lastCheckIn >= 45 &&
+          state.units.some(u=>u.faction===side && u.isOfficer && alive(u))) {
+        entry.checkIn = number;
+        this.lastCheckIn = this.simTime;
+      }
+    } else if (category === 'ENTER_BUILDING') {
       const id = event?.buildingId ?? unit?.garrisonBuildingId;
       const building = state.buildings?.find(b=>b.id===id);
       const name = building?.name || event?.buildingName;
@@ -224,7 +245,11 @@ export class RadioChatter {
     for (const ev of events) {
       if (!ev) continue;
       const type = String(ev.type || ev.kind || '').toUpperCase();
-      if (type === 'OFFMAP_INCOMING' ||
+      if (type === 'CONTACT_DIRECTION') {
+        if (ev.faction !== playerFaction || !['left','right','front','rear'].includes(ev.direction)) continue;
+        const u = units.find(unit=>unit.id===ev.unitId && unit.faction===playerFaction);
+        if (u && alive(u) && !u.carrierId && !u.isVehicle && !u.isConvoy) this._offer(type,u,ev);
+      } else if (type === 'OFFMAP_INCOMING' ||
           (type === 'OFFMAP_CALLED' && ev.strikeKind === 'he' && ev.faction !== playerFaction &&
            units.some(u => u.faction === playerFaction && alive(u) && (ev.x - u.x) ** 2 + (ev.z - u.z) ** 2 < 60 ** 2))) {
         this._offer('INCOMING_BARRAGE', null, ev);
