@@ -1,5 +1,6 @@
 // Canvas tactical chart for machines without WebGL. Retain the live camera
 // projection so camera controls, hit tests and the normal HUD remain aligned.
+import { concreteImpact } from './buildingDamage.js';
 import { hudPath } from './hudClip.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import {
@@ -9,7 +10,7 @@ import {
 } from './mapData.js';
 
 import { armorArc, assaultSeconds, canAssaultVehicle, hasContact as visibleEnemy } from './armor.js';
-import { occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, RELAY_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
+import { getUnitDefinition, occupiedSeats, screenedVehicle, AREA_FIRE_SECONDS, RELAY_FIRE_SECONDS, fireSolution, SIM_TICK_RATE, shotBlockPoint } from './simCore.js';
 import { fireProblem, fireDelay } from './fireFeedback.js';
 import { unitLabel } from './unitPlates.js';
 import { mortarSupport } from './fireSupport.js';
@@ -926,7 +927,15 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     else if (!focused && !ordnance && !solution.breachShot) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
     const delay = !problem && !solution.relay && lanes.length===1 && fireDelay(u);
     if (delay) label += '  ·  ' + delay;
-    if (bunker && !smoke && !problem && !solution.relay) label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
+    if (bunker && !smoke && !problem && !solution.relay) {
+      label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
+      if (state.battlefieldVersion>=5 && units.length===1) {
+        const kind=solution.breachShot ? 'thermobaric' : u.modelKey==='tank' && u.ammo>0 ? 'tank_he' :
+          u.crewWeapon==='mortar' ? 'mortar_he' : u.crewWeapon==='gun' ? 'gun_he' : '';
+        const damage=concreteImpact(kind,getUnitDefinition(u.typeId)?.caliberMm,false,0,0);
+        if (damage) label+=' · '+Math.ceil(bunker.hp/damage)+(bunker.hp<=damage ? ' DIRECT HIT' : ' DIRECT HITS');
+      }
+    }
     if (risk) label += '  ·  FRIENDLIES';
     tag(end,label,color,Boolean(risk),gap > 112 ? 19 : gap);
   }

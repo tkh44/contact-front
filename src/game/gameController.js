@@ -1979,7 +1979,7 @@ export function initPlayableGame(rootEl) {
 
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
-        {...operation.options,battlefieldVersion:4,coordinationVersion:1,recoveryVersion:1} : {
+        {...operation.options,battlefieldVersion:soloRules(mapId).battlefieldVersion,coordinationVersion:1,recoveryVersion:1} : {
         ...(mode === 'ai' ? soloRules(mapId) : {}),
         seed,
         playerFaction,
@@ -2480,10 +2480,11 @@ export function initPlayableGame(rootEl) {
           const defender = state.units.find(u=>u.alive && u.faction===playerFaction && u.garrisonBuildingId===b.id);
           const engaged = state.units.some(u=>u.alive && u.faction===playerFaction &&
             (u.breach?.buildingId===b.id || (u.fireOrder && isInsideBuilding(b,u.fireOrder.x,u.fireOrder.z))));
-          if (defender || engaged) {
+          if (defender || engaged || ev.impactFaction === playerFaction) {
             const stage = ev.stage ?? buildingDamageStage(b);
             const advice = defender && stage===3 ? ' · Move out' : '';
-            pushRadio(b.name+' · '+DAMAGE_LABELS[stage]+advice,defender?'danger':'info',ev,defender?.id);
+            const integrity = ev.impactFaction && stage<4 ? ' · '+Math.max(1,Math.round(100*ev.condition))+'%' : '';
+            pushRadio(b.name+' · '+DAMAGE_LABELS[stage]+integrity+advice,defender?'danger':'info',ev,defender?.id);
           }
         }
       } else if (t === 'GRENADE_THROW') {
@@ -2591,8 +2592,6 @@ export function initPlayableGame(rootEl) {
         } else if (playerFaction === 'orelia' ? lost.spottedByOrelia : lost.spottedBySeveria) {
           pushRadio(`Enemy ${lost.shortName} destroyed.`, 'good', lost);
         }
-      } else if (t === 'BUILDING_RUBBLED') {
-        pushRadio('Heavy HE impact — building collapsed into rubble!', 'danger');
       } else if (t === 'ERA_BLAST' && !ev.lightRocket) {
         pushRadio('Reactive ERA brick detonated on armored hull!', 'info');
       } else if (t === 'FLAG_THREAT' && ev.faction === playerFaction) {

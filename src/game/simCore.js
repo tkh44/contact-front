@@ -31,7 +31,7 @@ import { controlsObjective, defaultWindowYaw, planObjectiveDefense } from './obj
 import { resolveObjectiveOrder } from './objectiveOrders.js';
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 export { isInsideBuilding };
-import { buildingCondition, buildingDamageStage, buildingProtection } from './buildingDamage.js';
+import { buildingCondition, buildingDamageStage, buildingProtection, concreteImpact, fractureGateBunkers } from './buildingDamage.js';
 export { buildingCondition, buildingDamageStage, buildingProtection };
 import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { perimeter, bookings } from './garrisonOverflow.js';
@@ -1397,7 +1397,7 @@ function combatRules(opts) {
   return {
     ...(opts.recoveryVersion===1 ? {recoveryVersion:1} : {}),
     ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
-    ...([1,2,3,4].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...([1,2,3,4,5].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     ...(opts.coordinationVersion===1 ? {coordinationVersion:1} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
@@ -1530,6 +1530,7 @@ export function createGameState(opts = {}) {
     events: []
   };
 
+  if (isLaurelGate && state.battlefieldVersion>=5 && opts.campaign?.chapter!==4) fractureGateBunkers(state.buildings);
   if (opts.campaign) prepareCampaign(state, opts.campaign, mapId, SIM_TICK_RATE);
   applyLoadoutToFaction(state, 'orelia', oreliaLoadout, budget);
   if (opts.campaign?.roster) {
@@ -4085,6 +4086,12 @@ function updateMoraleAndStamina(state, unit) {
     unit.suppression = Math.min(unit.suppression, 25);
   }
 
+  // A team that panicked while the shelter was still sound must also get
+  // a fallback order if the roof becomes critical on a later hit.
+  const shelter = state.battlefieldVersion>=5 && unit.moraleState==='Panicked' &&
+    unit.garrisonBuildingId && garrisonSite(state,unit.garrisonBuildingId);
+  const abandon = shelter?.kind==='bunker' && buildingDamageStage(shelter)===3;
+  if (abandon) evacuateBuilding(state,unit,{b:shelter});
   if (unit.moraleState !== prevState) {
     state.events.push({
       type: 'MORALE_CHANGE',
@@ -4110,6 +4117,8 @@ function updateMoraleAndStamina(state, unit) {
         z: unit.z
       });
     }
+  }
+  if (unit.moraleState !== prevState || (abandon && !unit.garrisonBuildingId)) {
     if (unit.moraleState === 'Routed' || unit.moraleState === 'Panicked') {
       unit.fireOrder = null;
       if (unit.garrisonBuildingId && unit.moraleState === 'Routed') {
@@ -5267,7 +5276,7 @@ function civilianBlastDamage(kind,mm,b) {
   return 0;
 }
 
-function damageBuilding(state,b,amount) {
+function damageBuilding(state,b,amount,impactFaction) {
   if (amount<=0 || b.passable || b.state==='rubbled') return;
   const prevStage=buildingDamageStage(b), prevState=b.state;
   b.hp=Math.max(0,b.hp-amount);
@@ -5280,9 +5289,15 @@ function damageBuilding(state,b,amount) {
   else if (stage>=2) b.state='cutaway2';
   state.events.push({
     type:stage===4 ? 'BUILDING_RUBBLED' : 'BUILDING_DAMAGED',
+    ...(impactFaction ? {impactFaction} : {}),
     buildingId:b.id, name:b.name, x:b.x, y:getElevationAt(b.x,b.z,state), z:b.z,
     width:b.width, depth:b.depth, prevState, state:b.state, stage, condition:buildingCondition(b)
   });
+}
+
+function collapseOnTeam(state,u,hit,attacker) {
+  evacuateBuilding(state,u,hit);
+  applyInfantryDamage(state,u,145,55,attacker,0);
 }
 
 function evacuateBuilding(state,u,hit) {
@@ -5442,6 +5457,14 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     const distance=blastDistanceToBuilding(b,x,z);
     if (distance>radius) continue;
     const bunker=b.kind==='bunker';
+    if (bunker && state.battlefieldVersion>=5) {
+      const damage=concreteImpact(kind,caliberMm,attacker?.flight==='jet',distance,radius);
+      damageBuilding(state,b,damage,faction);
+      if (b.garrisonIds.length && (damage || bunkerBlastDamage(kind,caliberMm))) {
+        garrisons.set(b.id,{b,distance});
+      }
+      continue;
+    }
     const damage=bunker ? bunkerBlastDamage(kind,caliberMm) :
       paired ? (attacker.pass===1 ? 2 : 1) : civilianBlastDamage(kind,caliberMm,b);
     if (!damage) continue;
@@ -5456,8 +5479,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     if (!u.alive || u.carrierId) continue;
     const hit=u.garrisonBuildingId && garrisons.get(u.garrisonBuildingId);
     if (hit?.b.state==='rubbled') {
-      evacuateBuilding(state,u,hit);
-      applyInfantryDamage(state,u,145,55,attacker,0);
+      collapseOnTeam(state,u,hit,attacker);
       continue;
     }
     if (hit && !u.isVehicle) {
@@ -6440,12 +6462,25 @@ function updateUnitCombat(state, unit) {
         applyVehicleHit(state, target, unit.x, unit.z, def.mainPen, ifvBurst ? 17 : def.mainDamage, false, unit);
       }
     } else {
-      // Autocannon hits strip exposed firing positions, but a burst cannot
-      // bring down the reinforced shell or repair an already cracked wall.
+      // New Gate battles allow sustained direct hits to finish cracked
+      // concrete. Legacy recordings stop at the original 40% floor.
       if (isLaurelGate && hit && target.garrisonBuildingId) {
         const b=garrisonSite(state,target.garrisonBuildingId);
-        if (b?.kind==='bunker' && b.hp>b.maxHp*.4 && isInsideBuilding(b,ix,iz)) {
-          damageBuilding(state,b,Math.min(b.hp-b.maxHp*.4,2*burstRounds));
+        if (b?.kind==='bunker' && b.state!=='rubbled' && isInsideBuilding(b,ix,iz)) {
+          if (state.battlefieldVersion>=5) {
+            damageBuilding(state,b,2*burstRounds,unit.faction);
+            const hitSite={b};
+            for (const id of [...b.garrisonIds]) {
+              const occupant=state.units.find(u=>u.id===id);
+              if (!occupant?.alive || occupant.garrisonBuildingId!==b.id) continue;
+              if (b.state==='rubbled') {
+                collapseOnTeam(state,occupant,hitSite,unit);
+              } else {
+                occupant.cover=buildingProtection(b);
+                occupant.coverQuality=coverGrade(occupant.cover);
+              }
+            }
+          } else if (b.hp>b.maxHp*.4) damageBuilding(state,b,Math.min(b.hp-b.maxHp*.4,2*burstRounds));
         }
       }
       const burstDamage = (hit ? (ifvBurst ? 22 : 38) : state.mortarVersion>=2 ? 0 : 12) * accMod;

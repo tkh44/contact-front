@@ -11,7 +11,29 @@ export function buildingDamageStage(b) {
   return remaining === 0 ? 4 : remaining < .30 ? 3 : remaining <= .62 ? 2 : remaining < 1 ? 1 : 0;
 }
 
-// Concrete retains more protection than an equally damaged civilian wall.
+// The opening bombardment also cracks the two rifle positions overlooking
+// the bridge and lodge. Apply this only on first contact. The return mission
+// restores the actual structures left by the attack.
+export function fractureGateBunkers(buildings) {
+  for (const b of buildings) {
+    if (b.id !== 'bunker_south_bridge' && b.id !== 'bunker_lodge_gate') continue;
+    b.hp = Math.min(b.hp,270);
+    if (b.hp > 0) b.state = 'cutaway2';
+  }
+}
+
+// Impact energy is separate from the strike's infantry blast radius.
+// A jet formerly inherited the calling side's 82/120 mm mortar profile.
+export function concreteImpact(kind,mm,jet,distance,radius) {
+  const direct = jet ? 115 : kind==='tank_he' || kind==='thermobaric' ? 135 :
+    kind==='gun_he' ? (mm>=120 ? 170 : 90) :
+    kind==='mortar_he' ? (mm>=120 ? 100 : mm>=82 ? 56 : 28) :
+    kind==='strafe' ? 3 : 0;
+  if (!direct || !distance) return direct;
+  const reach = Math.min(radius,jet ? 7 : mm>=100 ? 5 : 3.5);
+  return Math.round(direct * .45 * Math.max(0,1-distance/reach));
+}
+
 // After collapse the ground cover of the rubble is evaluated separately.
 export function buildingProtection(b) {
   const remaining = buildingCondition(b);
