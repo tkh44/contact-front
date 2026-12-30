@@ -7224,6 +7224,7 @@ export function computeStateHash(state) {
     const op = state.campaign;
     mixInt(op.chapter);
     mixInt(op.fuel);
+    if (op.relief) mixInt(1);
     mixInt(op.holdTicks);
     mixInt(op.lostTicks);
     mixInt(op.contact ? 1 : 0);

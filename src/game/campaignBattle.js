@@ -9,31 +9,41 @@ const junction = { map:'orchard', sites:['vl1'], title:'Junction', seconds:20 };
 const convoy = { map:'axle', sites:[], title:'Fuel convoy' };
 const crossing = { map:'siversk', sites:['vl1','vl2'], title:'Steel Span + North Bridgehead', seconds:25 };
 const ford = { map:'siversk', sites:['vl6','vl4'], title:'Rail Trestle + Grain Silo', seconds:25 };
+// New Siversk missions use the existing capture threshold. The column can
+// follow a cleared crossing without an escort sitting on the deck.
+const reliefSpan = {map:'siversk', sites:['vl1','vl3'], route:'Steel Span'};
+const reliefRail = {map:'siversk', sites:['vl6','vl3'], route:'Rail Trestle'};
 const pass = { map:'laurelgate', sites:['vl3','vl5'], title:'Laurel Gate + Citadel', seconds:45 };
 const defense = { map:'laurelgate', sites:['vl3'], title:'Laurel Gate', seconds:90 };
 const lossSeconds = 25;
 
-function mission(chapter, fuel) {
+function mission(chapter, fuel, relief) {
+  if (chapter === 2 && relief) return fuel >= 2 ? reliefSpan : reliefRail;
   return [junction, convoy, fuel >= 2 ? crossing : ford, pass, defense][chapter];
 }
 
-export function campaignSites(chapter, fuel) {
+export function campaignSites(chapter, fuel, relief) {
   // The Fork and either pair of bend + depot remain viable until dispatch.
   if (chapter === 1) return ['vl1','vl2','vl3','vl4','vl5'];
-  return mission(chapter, fuel)?.sites.slice() || [];
+  return mission(chapter, fuel, relief)?.sites.slice() || [];
 }
 
-export function campaignObjective(chapter, fuel) {
-  const goal = mission(chapter, fuel);
+export function campaignObjective(chapter, fuel, relief) {
+  const goal = mission(chapter, fuel, relief);
+  if (goal?.route) return 'Take the '+goal.route+' and Town Square Flats. Win as soon as you own both and the enemy is clear.';
   if (goal === convoy) return 'Unload 2 trucks. If 2 are lost, deliver the last one.';
   if (goal === defense) return 'Defend Laurel Gate for 90s from contact. Enemy wins after 25s in control.';
   return goal ? 'Hold ' + goal.title + ' uncontested for ' + goal.seconds + 's.' : '';
 }
 
+export function reliefSecured(v) {
+  return v.owner === 'orelia' && !v.contested && !v.enemyPresent;
+}
+
 export function campaignProgress(state) {
   if (!state.campaign) return '';
   const { chapter, fuel, holdTicks, lostTicks, contact, tickRate } = state.campaign;
-  const goal = mission(chapter, fuel);
+  const goal = mission(chapter, fuel, state.campaign.relief);
   if (goal === convoy) {
     const { delivered, lost } = state.convoy;
     return delivered + '/' + (lost >= 2 ? 1 : 2) + ' delivered · ' + lost + ' lost';
@@ -41,7 +51,20 @@ export function campaignProgress(state) {
   if (lostTicks) return 'Retake Gate · ' + Math.ceil(lossSeconds - lostTicks/tickRate) + 's left';
   if (goal === defense && !contact) return 'Gate · Attack from west';
   const flags = goal.sites.map(id => state.vls.find(v => v.id === id));
+  if (goal.route) {
+    const [crossing,flats] = flags;
+    if (!reliefSecured(crossing)) {
+      if (crossing.contested || crossing.owner === 'orelia') return 'Clear '+goal.route;
+      return (reliefSecured(flats) ? 'Reopen ' : 'Take ')+goal.route;
+    }
+    if (reliefSecured(flats)) return 'Flats relieved';
+    return flats.contested || flats.owner === 'orelia' ? 'Clear Flats' : 'Relieve Flats';
+  }
   const missing = flags.filter(v => !held(v));
+  if (chapter === 2 && missing.length === 2) {
+    const names = goal === crossing ? ['Span','North'] : ['Trestle','Silo'];
+    return flags.map((v,i)=>(v.contested ? 'Clear ' : v.owner === 'orelia' ? 'Guard ' : 'Take ')+names[i]).join(' · ');
+  }
   if (missing.length === 1) {
     const flag = missing[0];
     return (flag.contested ? 'Clear ' : flag.owner === 'orelia' ? 'Guard ' : 'Take ') + flag.name;
@@ -56,10 +79,12 @@ export function prepareCampaign(state, campaign, mapId, tickRate) {
   const {chapter, fuel = 0} = campaign;
   if (!Number.isInteger(chapter) || ![0,1,2].includes(fuel) || mission(chapter, fuel)?.map !== mapId ||
       state.playerFaction !== 'orelia') throw new Error('Campaign mission does not match this battlefield.');
+  if (campaign.relief !== undefined && (chapter !== 2 || campaign.relief !== true)) throw new Error('Invalid relief orders.');
   if (campaign.slowOrders!==undefined && campaign.slowOrders!==true) throw new Error('Invalid command pace.');
   if (!validContact(campaign)) throw new Error('Invalid returning contact.');
   if (!validShortfall(campaign)) throw new Error('Invalid enemy reserve strength.');
   state.campaign = {chapter, fuel, tickRate, holdTicks:0, lostTicks:0, contact:false};
+  if (campaign.relief) state.campaign.relief = true;
   if (campaign.slowOrders) state.campaign.slowOrders=true;
   if (chapter !== 4) return;
   if (!validHoles(campaign)) throw new Error('Invalid return battlefield.');
@@ -155,7 +180,7 @@ function finish(state, winner, reason) {
 }
 
 export function stepCampaign(state) {
-  const op = state.campaign, goal = mission(op.chapter, op.fuel);
+  const op = state.campaign, goal = mission(op.chapter, op.fuel, op.relief);
   const force = state.units.filter(u => u.alive && u.faction === 'orelia' && !u.isConvoy);
   const active = force.filter(u=>!u.crewOut);
   if (goal === convoy) {
@@ -168,6 +193,15 @@ export function stepCampaign(state) {
     if (lost === 3) return finish(state,'severia','All three fuel trucks were destroyed.');
     if (stranded) return finish(state,'severia',force.length
       ? 'No truck can reach the pump and no engineers remain.' : 'The convoy lost its last escort.');
+    return;
+  }
+  if (goal.route) {
+    const captors = active.filter(u=>u.variant!=='supply');
+    if (!captors.length) return finish(state,'severia','The column lost its last fighting team.');
+    if (captors.every(u=>u.moraleState === 'Routed')) return finish(state,'severia','The column broke and withdrew.');
+    if (goal.sites.every(id=>reliefSecured(state.vls.find(v=>v.id===id)))) {
+      finish(state,'orelia','Town Square Flats relieved. The '+goal.route+' is open to the column.');
+    }
     return;
   }
   if (!active.length || (active.some(u=>u.variant==='engineer') ? force : active).length < goal.sites.length) {

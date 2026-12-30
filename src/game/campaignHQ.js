@@ -32,11 +32,20 @@ function clock(tick) {
   const s = Math.floor(tick / SIM_TICK_RATE);
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-function survey(i, fuel) {
-  const {marks, line} = i === 2 && fuel < 2 ? ford : route[i];
-  return `<div class="hq-frame"><div class="hq-survey" data-map="${missionDefs[i].mapId}" data-ford="${marks === ford.marks}" aria-hidden="true">
+const spanRelief = {marks:[['Steel Span',50,52],['Flats',39,26]], line:'M800 855V340L645 236'};
+const railRelief = {marks:[['Rail Trestle',11,50],['Flats',39,26]], line:'M405 850Q205 741 190 545L190 300L590 233'};
+function survey(i, fuel, relief) {
+  const {marks, line} = i !== 2 ? route[i] : relief ? (fuel < 2 ? railRelief : spanRelief) : fuel < 2 ? ford : route[i];
+  return `<div class="hq-frame"><div class="hq-survey" data-map="${missionDefs[i].mapId}" data-ford="${i === 2 && fuel < 2 && !relief}" aria-hidden="true">
     ${marks ? `<svg viewBox="0 0 1600 900" fill="none">
       <defs><marker id="hq-arrow" orient="auto" markerWidth="8" markerHeight="8" refX="5" refY="4"><path d="M0 0L8 4L0 8L2 4Z" fill="currentColor"/></marker></defs>
+      ${relief ? `<g stroke="#a2efda" stroke-width="6">
+        <path d="M1390 830 Q1450 590 1370 465 T1150 260 L932 249" stroke-dasharray="14 15"/>
+        <path d="M969 224L925 249L968 277"/>
+        <rect x="1324" y="346" width="24" height="114" transform="rotate(-20 1336 403)" fill="#193436"/>
+        <rect x="1034" y="510" width="516" height="72" rx="6" fill="#0e2223" stroke="none"/>
+        <text x="1292" y="560" text-anchor="middle" font-family="sans-serif" font-size="45" font-weight="600" fill="#a2efda" stroke="none">Pontoon · Armor flank</text>
+      </g>` : ''}
       <path d="${line}" stroke="currentColor" stroke-width="7" stroke-dasharray="20 14" marker-end="url(#hq-arrow)" />
     </svg>${marks.map(([name,x,y])=>`<span class="hq-pin" data-align="${x>74?'end':'start'}" style="inset-inline-start:${x}%;inset-block-start:${y}%"><span>${name}</span></span>`).join('')}` : ''}
     </div><span class="hq-negative">OTF &nbsp; / &nbsp; ${number(i)} &nbsp; · &nbsp; ${marks ? 'Air survey' : 'Gate camera'}</span>
@@ -224,6 +233,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     const teamRoll = reports[index] && !reports[index].recorded ? null : rolls[index];
     const locked = selected > campaign.chapter;
     const resumable = checkpoint?.chapter === selected;
+    const relief = selected === 2 && (!resumable || checkpoint.checkpoint?.history?.initialOpts?.campaign?.relief === true);
     const start = past?.start || campaign;
     const fuel = selected === 2 && campaign.chapter < 2 ? 2 : start.fuel;
     const {title} = missionDefs[selected];
@@ -234,20 +244,20 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
     el.querySelectorAll('[data-stage]').forEach(b => b.setAttribute('aria-pressed',+b.dataset.stage === selected));
     let note = '';
     if (past) note = `${past.delivered ? past.delivered + ' delivered · ' : ''}${past.losses} ${past.losses===1?'soldier':'soldiers'} lost · ${past.vehiclesLost} vehicle${past.vehiclesLost===1?'':'s'} lost · +${past.earned} RP`;
-    else if (selected === 2 && locked) note = 'With one delivery, hold the trestle and grain silo instead.';
+    else if (selected === 2 && locked) note = 'With one delivery, enter town by the western Rail Trestle instead.';
     else if (selected === 2) note = fuel === 2 ? 'Extra carrier attached' : campaign.history[1].alternative ? 'Spare fuel sent to Sugarlands · Scouts attached' : 'One delivery · No extra carrier';
     else if (selected === 4) note = start.craters?.length
       ? 'Building damage persists · '+start.craters.length+(start.craters.length===1?' shell hole offers cover.':' shell holes offer cover.')
       : 'Building damage from the assault carries over.';
-    find('.hq-brief').innerHTML = `${survey(selected,fuel)}<div class="hq-copy">
+    find('.hq-brief').innerHTML = `${survey(selected,fuel,relief)}<div class="hq-copy">
       <span class="hq-label">${number(selected)} &nbsp; / &nbsp; ${route[selected].place} · ${past?'Cleared':locked?'Preview':route[selected].action}</span>
       ${home ? `<h2>The column is home</h2>
       <p>The wounded cleared the pass. ${campaign.history[1].delivered} of 3 fuel trucks made their deliveries and ${campaign.roster.length} teams returned. To start over with your original force, retry First light and accept the new result.</p>
       <strong>${campaign.history.reduce((n,r)=>n+r.losses,0)} personnel lost · ${campaign.history.reduce((n,r)=>n+r.vehiclesLost,0)} vehicles lost across five missions</strong>
       ${past.optional ? '<small class="hq-task">'+esc(optionalResult(past))+'</small>' : ''}`
       : `<h2>${esc(title)}</h2>
-      <p>${esc(missionBrief(selected,fuel))}</p>
-      <strong>${esc(campaignObjective(selected,fuel))}</strong>
+      <p>${esc(missionBrief(selected,fuel,relief))}</p>
+      <strong>${esc(campaignObjective(selected,fuel,relief))}</strong>
       <small><b>${esc(commander.name)} · ${esc(commander.style)}</b> · ${esc(commander.brief)}${start.enemyShortfall ? ' '+esc(attritionBrief(start.enemyShortfall)) : ''}</small>
       ${!locked && start.contact ? '<small><b>Intercept</b> '+esc(contactBrief(start.contact,route[selected-1].place))+'</small>' : ''}
       <small class="hq-task"><b>Optional</b> ${esc(optionalOrder(selected))}</small>

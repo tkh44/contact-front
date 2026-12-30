@@ -224,7 +224,7 @@ function assess(ctx) {
   // Both sides know the route. A truck receipt alone cannot tell the
   // commander where to send help. Require an actual contest or sighting.
   const route = state.campaign?.chapter===2 && faction==='severia'
-    ? campaignSites(2,state.campaign.fuel) : [];
+    ? campaignSites(2,state.campaign.fuel,state.campaign.relief) : [];
   const front = {};
   for (const sector of sectors) {
     front[sector] = {sector, enemy:0, friendly:0, urgency:0, losses:t.recentCasualties[sector] || 0,
@@ -1631,6 +1631,22 @@ function planCommands(state, faction, opts = null) {
         }
         continue;
       }
+    }
+
+    // One real MG section covers the north ramp. A spotted flanking
+    // force can draw it back to the Flats, opening the road for armor.
+    // Never pull a pinned team, interrupt a firefight or act on hidden units.
+    if (!isSouth && state.campaign?.relief && u.variant === 'support' &&
+        !t.sectorAssignments[u.id] && myUnits.length > 2) {
+      const flats = state.vls.find(v => v.id === 'vl3');
+      const ramp = state.vls.find(v => v.id === 'vl2');
+      const turned = spottedEnemies.some(e => e.z < -45 && Math.abs(e.x) > 100);
+      if (!u.targetUnitId && !u.autoTargetId && !u.fireOrder && u.ammo) {
+        const fallBack = turned || flats.attacked || flats.contested ||
+          flats.owner === 'orelia' || controlsObjective(state,flats,u);
+        defend(state,fallBack ? flats : ramp,u,cmds);
+      }
+      continue;
     }
 
     // Controlling the farm protects the western approach to the fuel road.

@@ -23,7 +23,10 @@ export const missionDefs = [
     brief:'The wounded are on the road. A Severian column is closing from the west. Press P to position the rear guard in surviving bunkers and trenches. Hold until the last vehicle clears the pass.' }
 ];
 
-export function missionBrief(chapter, fuel) {
+export function missionBrief(chapter, fuel, relief) {
+  if (chapter === 2 && relief) return 'A section is cut off in the Flats. The north bank houses cover the bridge. ' +
+    (fuel === 2 ? 'Screen your carrier with smoke or take armor over the east pontoon and hit the bridge from behind.'
+      : 'Cross at the western trestle on foot. Work through the rail houses toward the Flats.');
   return chapter === 2 && fuel === 1
     ? 'One load is available for the crossing. The spare carrier stays behind. Clear a way through the grain yards so the relief teams can use the old rail crossing on foot.'
     : missionDefs[chapter]?.brief;
@@ -66,7 +69,7 @@ export function campaignOptions(c, chapter=c.chapter) {
   const {mapId,seed} = missionDefs[chapter];
   return {mapId,seed,movementVersion:2,budget:5000,playerFaction:'orelia',autoStartBattle:false,
     oreliaLoadout:[...start.roster.map(u=>u.typeId),...support,...(chapter===0?[]:support)],
-    campaign:structuredClone(start)};
+    campaign:{...structuredClone(start), ...(chapter===2 ? {relief:true} : {})}};
 }
 
 // Only the arriving detachment can be reassigned. Keep its callsign and slot
@@ -74,8 +77,8 @@ export function campaignOptions(c, chapter=c.chapter) {
 const assignments = {
   1: [['ifv','Marten escort','Carry a team under armor alongside the tankers.'],
       ['rifle','Foot escort','Send twelve more riflemen to clear the depots.']],
-  2: [['btr','Steel Span','Fuel the carrier and secure the north bridgehead.'],
-      ['scout','Rail trestle','Send spare fuel to the lodge. Scouts join you to hold the trestle and grain silo.']],
+  2: [['btr','Steel Span','Fuel the carrier. Open the span and relieve the Flats.'],
+      ['scout','Rail trestle','Send spare fuel to the lodge. Take scouts through the trestle to the Flats.']],
   3: [['mortar_medium','Mortar section','Bring an 82 mm mortar to suppress the gate.'],
       ['breach','Breach team','Take another assault team into the bunkers.']]
 };
@@ -331,6 +334,7 @@ function validStart(s) {
 export function validCampaignSetup(opts) {
   const s = opts?.campaign;
   if (!validStart(s) || s.chapter>=missionDefs.length) return false;
+  if (s.relief !== undefined && (s.chapter !== 2 || s.relief !== true)) return false;
   const expected = campaignOptions(s);
   // Older Axle and return-to-Gate checkpoints opened directly in battle.
   const legacyStart = opts.autoStartBattle === true && (s.chapter === 1 || s.chapter === 4);

@@ -80,8 +80,8 @@ export function attachRouteMap(el, campaign, checkpoint) {
     buttons.forEach((button,index)=>button.setAttribute('aria-pressed',index===i));
     const past = campaign.history[i];
     const note = past ? `${past.losses} personnel lost · ${past.vehiclesLost} vehicles lost · +${past.earned} RP` : '';
-    const choices = i===2 && !fuel ? 'Two deliveries · Steel span or rail trestle. One delivery · Rail trestle and grain silo.' :
-      campaignObjective(i,fuel);
+    const choices = i===2 && !fuel ? 'Two deliveries · Steel span or rail trestle. One delivery · Rail Trestle. Both routes lead to Town Square Flats.' :
+      campaignObjective(i,fuel,i===2 && (checkpoint?.chapter!==2 || !!checkpoint.checkpoint?.history?.initialOpts?.campaign?.relief));
     const story = i===2 && fuel ? (fuel===1?'One fuel load is allocated to the crossing. The spare carrier stays behind.':'Two loads arrived. An additional carrier joins your force.') : bearings[i];
     map.querySelector('.op-intel').innerHTML = `<section><h3>0${i+1} &nbsp; / &nbsp; ${missionDefs[i].title}</h3>
       <p>${story}</p><strong>${choices}</strong>${note?`<small>${note}</small>`:''}</section>

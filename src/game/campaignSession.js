@@ -48,6 +48,11 @@ export function openMission(storage, request) {
   const checkpoint = resume && old?.revision === revision && old.chapter === chapter &&
     validateCheckpoint(old.checkpoint);
   if (resume && !checkpoint) throw new Error('Checkpoint unavailable. Restart this chapter from headquarters.');
+  // Rebuild a saved field battle with its recorded objective rules. A new
+  // deployment from the same HQ roster gets the current mission instead.
+  if (checkpoint && chapter === 2 && checkpoint.history.initialOpts.campaign.relief === undefined) {
+    delete options.campaign.relief;
+  }
   if (checkpoint && (checkpoint.history.initialOpts.seed !== options.seed ||
       JSON.stringify(checkpoint.history.initialOpts.campaign) !== JSON.stringify(options.campaign))) {
     throw new Error('Checkpoint roster has changed. Restart this chapter from headquarters.');
