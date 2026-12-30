@@ -64,6 +64,9 @@ async function check(browser, url) {
 (async()=>{
   const url=new URL(process.argv[2] || 'http://127.0.0.1:4173/play/');
   url.searchParams.set('map','siversk');
+  // The counters monkey-patch Three and the HUD in this page's JS realm.
+  url.searchParams.set('renderWorker','0');
+  console.log('Cadence diagnostic uses the main-thread renderer');
   const browser=await chromium.launch({
     executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome-stable',
     args:['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan',

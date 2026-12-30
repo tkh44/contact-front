@@ -53,7 +53,8 @@ async function capture(browser,spec,results,errors) {
   page.on('response',r=>{if(r.status()>=400) fail(r.status()+' '+r.url());});
   page.on('requestfailed',r=>{if(r.failure()?.errorText!=='net::ERR_ABORTED') fail(r.failure()?.errorText+' '+r.url());});
   try {
-    await page.goto(new URL('?map='+map,base).href);
+    // This audit compares DOM panel bounds with private scene and plate records.
+    await page.goto(new URL('?map='+map+'&renderWorker=0',base).href);
     if(side==='severia') await page.click('[data-side=severia]');
     await page.click('#place-battle');
     await page.waitForSelector('#btn-start-battle-now');
@@ -90,7 +91,7 @@ async function main() {
     await Promise.all(Array.from({length:3},async()=>{while(queue.length) await capture(browser,queue.shift(),results,errors);}));
   } finally {await browser.close();}
   const units=results.flatMap(r=>r.units);
-  const summary={expected,views:results.length,centers:units.length,blocked:units.filter(u=>u.issues.length).length,plateWarnings:units.filter(u=>u.warnings.length).length,errors};
+  const summary={renderer:'main-thread',expected,views:results.length,centers:units.length,blocked:units.filter(u=>u.issues.length).length,plateWarnings:units.filter(u=>u.warnings.length).length,errors};
   fs.writeFileSync(path.join(out,'views.json'),JSON.stringify({summary,results},null,2));
   console.log(out,summary);
   if(summary.blocked||errors.length||results.length!==expected) process.exitCode=1;
