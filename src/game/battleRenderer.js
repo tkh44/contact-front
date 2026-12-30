@@ -8,6 +8,8 @@ import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { mapSurround } from './mapSurround.js';
 import { buildSiverskCrossings, buildTrestleFallback } from './siverskCrossings.js';
 import { buildLaurelCamp } from './laurelCamp.js';
+import { roadVerge } from './roadVerge.js';
+import { riverShore } from './riverShore.js';
 import { buildRoadSpan, buildFootbridge } from './laurelBridges.js';
 import { buildAppleRows } from './laurelOrchard.js';
 import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
@@ -1503,12 +1505,12 @@ export class BattleRenderer {
           const old = data[i] / 127.5;
           // Unpainted texels are a sentinel, not a second road. Blending with
           // them makes a visible seam along the outer edge of every shoulder.
-          if (hasSiverskRiver && (d >= 2 || data[i] === 255)) {
+          if (d >= 2 || data[i] === 255) {
             if (d < 2) data[i] = Math.round(d * 127.5);
             continue;
           }
           const minD = Math.min(d, old);
-          const smoothWeight = isLaurelGate || hasSiverskRiver ? clamp((minD - 0.55) / 0.30, 0, 1) : 1.0;
+          const smoothWeight = clamp((minD - 0.55) / 0.30, 0, 1);
           const blend = Math.max(0, 0.78 - Math.abs(d - old)) * smoothWeight;
           const rounded = minD - blend * blend / (4 * 0.78);
           data[i] = Math.max(0, Math.round(rounded * 127.5));
@@ -2140,6 +2142,7 @@ export class BattleRenderer {
             pbrNormalXZ = mix(pbrNormalXZ,(nrMud.xy - .5) * .95,vGroundDetail.x);
           ` : ''}
 
+          ${roadVerge}
           // Dark, compacted hollows, broken clay on the shoulders and
           // streaked surface spoil. Reuse the mud and bark normal samples.
           if (vSoil.x > .0) {
@@ -2378,13 +2381,7 @@ export class BattleRenderer {
             col += vec3(1.45, 0.65, 0.18) * bAtt * (0.35 + bSpec * 1.4);
           }
 
-          float shoreFoam = 1. - smoothstep(.022,.129,abs(vDepth-.145+(crest-.5)*.13));
-          shoreFoam *= smoothstep(.46,.74,ripple) * smoothstep(.36,.75,crest);
-          float shallows = isFord*shoal*smoothstep(-.22,-.13,vDepth);
-          float riffle = smoothstep(.57,.84,.37*h2+.47*crest+.23*chop);
-          float fordFoam = shallows * riffle * (.12+.37*gust);
-          float foam = shoreFoam*.27*(1.-isFord) + fordFoam;
-          col = mix(col,vec3(.57,.61,.56),foam);
+          ${riverShore}
 
           // The low pontoon casts a soft contact strip. Use the same bounds
           // as the approach ramps and let wavelets break the reflected edge.
