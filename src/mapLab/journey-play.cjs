@@ -98,21 +98,22 @@ async function play(b){
     }else await march();
     await go();
     for(let i=0;i<5;i++){
-      if(await wait('#debrief:visible, #dialog[open] .radioStatus',null,14000).then(()=>true,()=>false)){
-        if(await p.isVisible('#debrief'))break;
-        await hit('#ok');
-      }
-      if(await read('#status')==='Live'||long){
-        if(await read('#status')==='Live')await go();
-        if(long){
-          const post=['Lark','Kestrel','Finch','Rook','Bison'][i];
-          await hit('#hillPost');
-          const choice=loc('[aria-label="'+post+' to North road"]');
-          if(await choice.isVisible())await hit('[aria-label="'+post+' to North road"]');
-          else await hit('#ok');
-        }else await march();
-        await go();
-      }
+      // Victory is recorded when the tankers start moving. During
+      // the closing shot orders are locked and the slip is still hidden.
+      await wait('#debrief:visible, #dialog[open] .radioStatus',null,14000).catch(e=>{
+        if(e.name!=='TimeoutError')throw e;
+      });
+      if(await read('#status')==='Live')await go();
+      if(await read('#status')!=='Paused')break;
+      if(await p.isVisible('#dialog .radioStatus'))await hit('#ok');
+      if(long){
+        const post=['Lark','Kestrel','Finch','Rook','Bison'][i];
+        await hit('#hillPost');
+        const choice=loc('[aria-label="'+post+' to North road"]');
+        if(await choice.isVisible())await hit('[aria-label="'+post+' to North road"]');
+        else await hit('#ok');
+      }else await march();
+      await go();
     }
     await done(1,'Follow the tankers');
     await start(2);
