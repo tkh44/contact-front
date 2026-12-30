@@ -1,4 +1,5 @@
 import { bindTerrainChannels, terrainChannels } from './terrainPack.js';
+import { crossingSites, crossingStatus } from './campaignHud.js';
 import { hudPath } from './hudClip.js';
 import { trenchAtPointer, trenchPositions, trenchSpots, trenchTeam } from './trenchOrders.js';
 import { shelterCorner } from './infantryShelter.js';
@@ -4586,10 +4587,12 @@ export class BattleRenderer {
   }
 
   _syncVls(state) {
+    const route = crossingSites(state.campaign);
     const vls = state.vls || [];
     for (const vl of vls) {
       const rec = this._vlRecords.get(vl.id);
       if (!rec) continue;
+      rec.group.visible = !route || route.includes(vl.id);
       rec.owner = vl.owner || null;
       rec.contested = Boolean(vl.contested);
       rec.capture = vl.capture ?? 0;
@@ -7818,11 +7821,14 @@ export class BattleRenderer {
     const roomy = H>=900 && W>=1440;
     ctx.font = roomy ? '700 12px ui-monospace, monospace' : '700 11px ui-monospace, monospace';
     for (const vl of this._vlRecords.values()) {
+      if (!vl.group.visible) continue;
       const scr = this.worldToScreen(vl.x, vl.y + 8.6, vl.z);
       if (!scr.visible || scr.x < 0 || scr.x > W || scr.y < 0 || scr.y > H) continue;
 
-      const label = isAxle ? (vl.name+'  ·  '+convoyLocation(state.vls[vl.index])).toUpperCase() :
-        `${vl.name.toUpperCase()}  +${vl.points}${vl.contested ? '  /  CONTESTED' : ''}`;
+      const label = state?.campaign?.chapter === 2
+        ? (vl.name+'  ·  '+crossingStatus(state.campaign,state.vls[vl.index])).toUpperCase()
+        : isAxle ? (vl.name+'  ·  '+convoyLocation(state.vls[vl.index])).toUpperCase()
+        : vl.name.toUpperCase()+(state?.campaign ? '' : '  +'+vl.points)+(vl.contested ? '  /  CONTESTED' : '');
       const bw = Math.ceil(ctx.measureText(label).width) + 16;
       const bh = roomy ? 22 : 19;
       const box = placePlate(scr,bw,bh+3,4,screen,blocked,[]);

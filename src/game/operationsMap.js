@@ -13,7 +13,8 @@ import { airPlan, drawRun, showStrike, passLabel } from './airSupport.js';
 import { strikeProfile } from './strikeProfile.js';
 import { contactAssaultBlocked, contactAssaultPlan, getUnitDefinition, isInsideBuilding, CRATE_REACH } from './simCore.js';
 import { missionFor } from './mission.js';
-import { objectiveNames } from './commandPlan.js';
+import { crossingSites, crossingStatus } from './campaignHud.js';
+import { objectiveLabel } from './commandPlan.js';
 
 export function mapFireTarget(state, side, x, z) {
   let nearest, distance=9;
@@ -50,7 +51,8 @@ export function drawOperations(ctx, state, controls, project) {
   const scale = Math.min(1.7, Math.max(1, 760 / (controls.displayWidth || width)));
   ctx.font = 'bold ' + Math.round(15 * scale) + 'px system-ui, sans-serif';
   const labels = [];
-  const tasks = missionFor(side).tasks;
+  const route = crossingSites(state.campaign);
+  const tasks = state.campaign ? [] : missionFor(side).tasks;
   // Keep the approach readable behind a single, calibrated firing envelope.
   // The impact preview is still computed for every shooter in a group.
   const support = mortarPreview(state,side,controls.supportOrders || controls.pending,targeting,pointer);
@@ -125,6 +127,7 @@ export function drawOperations(ctx, state, controls, project) {
     ctx.restore();
   }
   for (const [index,vl] of state.vls.entries()) {
+    if (route && !route.includes(vl.id)) continue;
     const [x,y] = project(vl.x,vl.z);
     const color = isAxle && vl.contested ? '#ffac61' : vl.owner === 'orelia' ? '#ffda6c' : vl.owner === 'severia' ? '#ff9989' : '#ffffef';
     const radius = vl.radius*m;
@@ -141,7 +144,10 @@ export function drawOperations(ctx, state, controls, project) {
     const task = isAxle ? 0 : 1 + tasks.findIndex(t => t.vl === index);
     // A label is itself a move target. Keep it off the crate markers
     // and leave room for a right-click, including on narrow maps.
-    const caption=isAxle ? vl.name+' · '+convoyLocation(vl) : objectiveNames[index]+'  '+vl.points+(vl.contested?' !':'');
+    const name = objectiveLabel(index,state.campaign);
+    const caption = route ? name+' · '+crossingStatus(state.campaign,vl)
+      : isAxle ? vl.name+' · '+convoyLocation(vl)
+      : name+(state.campaign ? '' : '  '+vl.points)+(vl.contested?' !':'');
     const hw=(ctx.measureText(caption).width+12+(task?26*scale:0))/2;
     const tx=Math.max(hw+2,Math.min(width-hw-2,x+sign*(radius+hw+6*scale)));
     const ty=[0,-32,32,-64,64].map(d=>y+d*scale).find(cy=>!labels.some(l=>
