@@ -804,6 +804,10 @@
 .game-shell > .sky-controls summary {
   background:#131812ed; padding-inline:1rem; border:1px solid #849177; min-block-size:44px;
 }
-@media (max-height:400px) {
-  .game-shell > .sky-controls > div { max-block-size:70dvh; overflow:auto; }
+@media (pointer:coarse) {
+  .explore-actions[hidden] ~ .sky-controls { display:none; }
+  .explore-actions:has(~ .sky-controls[open]) { visibility:hidden; }
+}
+@media (max-height:440px) {
+  .game-shell > .sky-controls > div { max-block-size:calc(100dvh - 5rem - env(safe-area-inset-top)); overflow:auto; }
 }

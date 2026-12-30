@@ -35,6 +35,7 @@ export function openExplorer(root, params) {
   let hideTimer;
   function hide() {
     clearTimeout(hideTimer);
+    panel.open=false;
     controls.hidden=true;
     maps.hidden=true;
     toggle.setAttribute('aria-expanded','false');
@@ -46,6 +47,14 @@ export function openExplorer(root, params) {
   const sky=viewConditions(params);
   const renderer = new BattleRenderer(canvas, {}, {explore:true,conditions:sky.settings});
   const panel=sky.mount(root.querySelector('.game-shell'),()=>renderer,maps.querySelectorAll('a'));
+  panel.addEventListener('toggle',()=>{
+    if (controls.hidden) return;
+    clearTimeout(hideTimer);
+    if (panel.open) {
+      maps.hidden=true;
+      toggle.setAttribute('aria-expanded','false');
+    } else if (maps.hidden) hideTimer=setTimeout(hide,5000);
+  });
   canvas.addEventListener('pointerdown',()=>{panel.open=false;});
   const touch=bindTouchCamera(canvas, renderer, ()=>{
     if (!controls.hidden) return hide();
@@ -98,7 +107,10 @@ export function openExplorer(root, params) {
   controls.querySelector('[data-reset]').onclick=()=>{ hide(); explore(initial); };
   function key(e) {
     if (renderer.suspended || e.repeat) return;
-    if (e.key==='Escape') leave();
+    if (e.key==='Escape') {
+      if (panel.open) { panel.open=false; return; }
+      leave();
+    }
     if (e.key==='Home') { e.preventDefault(); explore(initial); }
   }
   window.addEventListener('keydown',key);

@@ -56,6 +56,12 @@ async function exercise({map,cfg,player:{run,errors}}) {
   const controls=await run('controls');
   const reset=controls.find(c=>c.label==='Reset');
   assert.ok(reset);
+  const panel=controls.find(c=>c.label==='Conditions');
+  assert.ok(panel,'Conditions should appear with the other map controls');
+  await run('tap '+panel.at.join(' '));
+  await run('expect Restore mission look');
+  await run('tap '+panel.at.join(' '));
+  await run('expect Reset');
   await run('shot');
   await run('tap '+reset.at.join(' '));
   const end=await frame();
