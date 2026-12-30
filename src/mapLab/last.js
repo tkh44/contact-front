@@ -1,3 +1,4 @@
+import {service} from './column.js';
 import {convoy,roadName} from './traffic.js';
 export {lines} from './traffic.js';
 // Last Post uses the same street positions as First Light. The arrival
@@ -47,18 +48,29 @@ export function lastPost(game,{entry={},all,set,announce,finish,move,op,place,fr
   if(![0,1,2].includes(early)||[...absent].some(n=>!names.includes(n)))throw Error('Invalid departure');
   const present=u=>!absent.has(u.call);
   const locals=company.slice(0,2).filter(present);
-  const escorts=company.slice(2,4);
+  const passTeams=[...company.slice(2,8),...company.slice(10)];
+  const escorts=entry.escorts?entry.escorts.map(n=>passTeams.find(u=>u.call===n)):company.slice(2,4);
+  if(escorts.length!==2||new Set(escorts).size!==2||escorts.some(u=>!u||u.isVehicle))throw Error('Invalid foot escort');
+  if(entry.roll){
+    if(entry.roll.length!==20)throw Error('Missing names from the pass');
+    for(const u of passTeams){
+      const r=entry.roll.find(r=>r.call===u.call);
+      service(u,r);
+      if(u.alive===absent.has(u.call))throw Error('Departure count does not match '+u.call);
+    }
+    game.fromPass=true;game.escorts=escorts.map(u=>u.call);
+  }
   const walkers=escorts.slice(0,early).filter(present);
   const late=escorts.slice(early).filter(present);
   const farm=company.slice(8,10).filter(present);
-  const byName=new Map([...company.slice(4,8),...company.slice(10)].map(u=>[u.call,u]));
+  const byName=new Map(passTeams.filter(u=>!escorts.includes(u)).map(u=>[u.call,u]));
   const departure=entry.departure||Array.from(byName.keys()).reverse();
   if(departure.length!==18||new Set(departure).size!==18||departure.some(n=>!byName.has(n)))throw Error('Invalid trunk order');
   const trunk=departure.slice().reverse().map(n=>byName.get(n));
   const first=trunk.find(present);
   if(!first)throw Error('No returning guard');
   // Empty places on the manifest stay empty, even if the first guard fell.
-  const slots=[...company.slice(0,4),...trunk.slice(0,4),...company.slice(8,10),...trunk.slice(4)];
+  const slots=[...company.slice(0,2),...escorts,...trunk.slice(0,4),...company.slice(8,10),...trunk.slice(4)];
   for(let i=0;i<3;i++)wings[i].ids=slots.slice(i*8,i*8+8).map(u=>u.id);
   const order=trunk.filter(present);
   const manifest=company.filter(present);
@@ -97,12 +109,14 @@ export function lastPost(game,{entry={},all,set,announce,finish,move,op,place,fr
     if(game.result||!Number.isInteger(i)||i<0||i>2||!Object.hasOwn(sites,k))return false;
     game.rally[i]=k;return true;
   };
-  game.plan=k=>{
+  game.plan=(k,close=false)=>{
     if(s.tick||game.result||game.orders.length||!['J','R'].includes(k))return false;
     game.rally=['W','O',k];
     game.route(k);
     for(const [i,u] of [...locals,...walkers,first].entries()){
-      const post=u===first?'J':i===1?'M':'W';
+      // On the rear route the first walker screens the gardens.
+      // On the direct route all starting teams reinforce the low wall.
+      const post=close?(k==='R'&&u===walkers[0]?'O':'W'):u===first?'J':i===1?'M':'W';
       const v=sites[post];
       game.command([u.id],v.x,v.z);
     }

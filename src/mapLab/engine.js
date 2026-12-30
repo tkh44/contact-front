@@ -1,3 +1,5 @@
+import {rearGuard,rightOfWay,restoreGround} from './right.js';
+export {mailPath,trunkPath} from './mail-road.js';
 import {march,pass} from './pass.js';
 import {escort,fuelRun} from './anne.js';
 import {morningForce,opening} from './light.js';
@@ -16,7 +18,7 @@ import * as land from './terrain.js';
 import {mapId,mapName} from './scenario.js';
 export {land,mapId,mapName,projectRoutes,hasClearShot,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
 export const plans={
-  gate:march,anne:escort,last:forces,light:morningForce,
+  right:rearGuard,gate:march,anne:escort,last:forces,light:morningForce,
   veyra:[
     ['Line','rifle rifle rifle support command',-161,-119],
     ['Armor','tank tank ifv engineer',-189,-56],
@@ -45,7 +47,7 @@ export const plans={
     ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
   ]
 };
-const blueCount={gate:5,anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
+const blueCount={right:5,gate:5,anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
 export function free(s,x,z,mobility='infantry',pad=4){
   return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
     !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
@@ -74,6 +76,7 @@ export function create(seed=2026,size=0,entry=null){
   const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
     oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
   s.maxTicks=SIM_TICK_RATE*3600;
+  if(mapId==='right')restoreGround(s,entry);
   if(mapId==='gate')s.vls.forEach((v,i)=>v.id='BHASC'[i]);
   if(mapId==='anne'){
     // Axle allocates its own fixed roster, with three working drivers.
@@ -158,11 +161,12 @@ export function battle(seed=2026,size=0,entry=null){
   let visit;
   function undo(){
     // Enemy responses may already be pending on the next simulation tick.
-    const last=queued.findLastIndex(c=>c.faction==='orelia'&&(!game.last||c.userOrder));
+    const last=queued.findLastIndex(c=>c.faction==='orelia'&&(!(game.last||game.right)||c.userOrder));
     if(last<0||!orders.length||orders.at(-1)[0]!==s.tick)return false;
     queued.splice(last,1);orders.pop();return true;
   }
   function command(ids,x,z,type='MOVE',append=false){
+    if(game.right&&!game.confirmed)return false;
     const selected=blue().filter(u=>ids.includes(u.id));
     if(!selected.length||game.result||Math.abs(x)>land.frame[0]||Math.abs(z)>land.frame[1])return false;
     if(game.passAssault&&type==='BOMB'){
@@ -180,7 +184,7 @@ export function battle(seed=2026,size=0,entry=null){
       if(append&&['MOVE','ATTACK_MOVE'].includes(type))cmd.queue=true;
       queued.push(cmd);
     }
-    if(game.last)queued.at(-1).userOrder=true;
+    if(game.last||game.right)queued.at(-1).userOrder=true;
     orders.push([s.tick,ids.slice(),Math.round(x),Math.round(z),type,append]);
     return true;
   }
@@ -188,7 +192,8 @@ export function battle(seed=2026,size=0,entry=null){
   // morale, ammunition, damage and casualty resolution to the game.
   function step(){
     if(game.result)return;
-    if(game.last)game.overrides();
+    if(game.right&&!game.confirmed)return;
+    if(game.last||game.right)game.overrides();
     advance(s,queued);
     if(visit)return visit.step();
     if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
@@ -296,7 +301,10 @@ export function battle(seed=2026,size=0,entry=null){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='gate'){
+  if(mapId==='right'){
+    visit=rightOfWay(game,{entry,all,move,op,place,release,announce,set,finish,free,rallyInfo,crew});
+    record(game,seed,entry,battle);
+  }else if(mapId==='gate'){
     visit=pass(game,{entry:entry||{},all,move,op,place,announce,set,finish,free});
     record(game,seed,entry,battle);
   }else if(mapId==='anne'){

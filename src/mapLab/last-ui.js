@@ -53,6 +53,7 @@ function valleyHud(){
   $('#manifest').textContent=ended?'Read the roll':planning?'Departure roll · '+early+' early':'Column roll';
   $('#retry').hidden=!game.linkup;
   $('#plot').hidden=!planning;
+  $('#closePlan').hidden=!planning||!game.fromPass;
   $('#roads').hidden=!!ada||ended;
   $('#signals').hidden=!!ada||ended;
   $('#vehicles').hidden=!s.tick;
@@ -89,8 +90,8 @@ function lastResult(){
 }
 function homeBriefing(body){
   for(const line of [
-    'Try Junction and Plot the screen. These are starting orders. Incoming Gate, Orchard and Road teams go to W, O and your chosen road. Change their destinations in Orders for arriving teams. Without a plan they muster at A.',
-    'Your last guard from the pass is first back. In Departure roll change the walkers or lead team before issuing orders. Early escorts start at the wall. Late escorts march from the east with the bus.',
+    game.fromPass?'Plot the screen sends Rook to the mill and the lead team to the Junction. Hold the wall keeps them with the locals instead. On the rear route the first early escort covers the orchard. Change individual orders before starting. Incoming Gate, Orchard and Road go to W, O and the chosen lane.':'Try Junction and Plot the screen. These are starting orders. Incoming Gate, Orchard and Road teams go to W, O and your chosen road. Change their destinations in Orders for arriving teams. Without a plan they muster at A.',
+    game.fromPass?'Your departure roll comes from Right of Way. Missing teams leave gaps and surviving teams retain their wounds. The last guard is first back.':'Your last guard from the pass is first back. In Departure roll change the walkers or lead team before issuing orders. Early escorts start at the wall. Late escorts march from the east with the bus.',
     'The mill gives advance warning. Use the orchard and the farm track to get behind the riders. Depot overlooks the road gun. The rear road adds 286 metres but avoids the Junction. Keep troops at W even if you take the long way.',
     'The game pauses for a disabled vehicle, both dispatches and the final recall. Give the signal to resume. Drivers wait under the roof at the fork if the next road closes. Clear it or cover the other lane and switch. Once a driver leaves the fork they finish that leg.',
     'After Six is through, press Bring them in. Use Find to follow the farthest team. Send engineers to any damaged tracks. Smoke can cover a crew at work. The recall stands after a panic unless you give the team a different order.',
@@ -116,9 +117,19 @@ function choose(where,label,values,selected){
   select.value=String(selected);wrap.append(select);where.append(wrap);return select;
 }
 function readDeparture(){
-  const writable=!game.s.tick&&!game.orders.length;
+  const writable=!game.fromPass&&!game.s.tick&&!game.orders.length;
   const end=!!game.result;
   const body=openLedger(writable?'Last out, first back':end?'The sorting room':'Column roll');
+  if(game.fromPass&&!end){
+    addLine(body,'FROM THE PASS   /   '+game.lead.toUpperCase()+' FIRST','pumpSlip');
+    const names=game.manifest.map(u=>u.call);
+    addLine(body,game.escorts.map((n,i)=>n+' · '+(!names.includes(n)?'lost':i<game.early?'walked ahead':'with the bus')).join('   /   '));
+    const absent=game.departure.filter(n=>!names.includes(n));
+    if(absent.length)addLine(body,'Missing at the pass · '+absent.join(', '));
+    if(!game.s.tick&&!game.orders.length)button(body,'Use separate practice roll',()=>{
+      dispatchOrder={early:1};$('#dialog').close();openMap('last');
+    }).className='full';
+  }
   if(writable){
     addLine(body,'The column backed into a timber yard to turn round. Choose the guard that came out last at the pass. It will be first on this road.');
     const guard=choose(body,'Last guard',game.departure.slice().reverse().map(n=>[n,game.manifest.find(u=>u.call===n).name]),game.lead);
@@ -152,7 +163,7 @@ function readDeparture(){
   }
   if(!end&&returnRoll)addLine(body,'From Bell Yard · '+returnRoll.filter(p=>p.state==='Safe').length+' tickets punched','plate');
   if(!end)addLine(body,'Returning by trunk road · first to last','plate');
-  if(!end)addLine(body,game.departure.slice().reverse().join(' → '));
+  if(!end)addLine(body,game.departure.filter(n=>game.manifest.some(u=>u.call===n)).reverse().join(' → '));
   for(let i=0;i<3;i++){
     const w=game.wings[i];
     addLine(body,w.name.toUpperCase(),'plate');
@@ -182,7 +193,7 @@ async function retryAt(key){
     if(!dialog.open||game!==current)return;
     game=fresh;
     selection=0;team=null;mode='MOVE';append=false;mark=null;ghost.clear();effects=[];
-    debt=0;shown='';stops=new Set(key==='bus'?['Send both ambulances']:[]);
+    debt=0;shown='';stops=new Set(key==='clear'?['leave']:key==='bus'?['Send both ambulances']:[]);
     $('#debrief').hidden=true;
     $('#feedback').textContent='Checkpoint restored. Orders paused.';
     zoom=1;cx=0;cz=0;
@@ -208,11 +219,11 @@ function bindVale(){
     $('#feedback').textContent=game.orders.length?'Traffic changed. Your screen keeps its current orders.':'Cover W and '+k+'.';
     hud();draw();
   };
-  $('#plot').onclick=()=>{
-    if(!game.plan(game.lane))return;
+  for(const [button,close] of [['#plot',false],['#closePlan',true]])$(button).onclick=()=>{
+    if(!game.plan(game.lane,close))return;
     intro=0;zoom=1;cx=0;cz=0;
     ghost=engine.projectRoutes(game.s,game.queued);
-    $('#feedback').textContent='Gate to W, Orchard to O, Road to '+game.lane+'. Edit orders or press Start.';
+    $('#feedback').textContent=close?'Hold W. '+(game.lane==='R'&&game.early?'First escort to O. ':'')+'Road will cover '+game.lane+'. Edit orders or press Start.':'Gate to W, Orchard to O, Road to '+game.lane+'. Edit orders or press Start.';
     hud();draw();
   };
   $('#repair').onclick=()=>{if(game.rescue()){game.canRescue=false;playing=true;debt=0;hud();draw()}};

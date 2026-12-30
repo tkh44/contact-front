@@ -1,3 +1,4 @@
+import {personnel} from './column.js';
 // First 18 names also occupy the trunk road home in Last Post. The two
 // specialist attachments are released to district command after this attack.
 export const march=[
@@ -11,7 +12,7 @@ export const march=[
   ['Second gun','at_gun',331,23],['Tractor','recon',349,24],
   ['Relief','ifv rifle rifle',412,60]
 ];
-const calls='Bison Reed Wren Kiln Sable Tern Otter Ash Fox Martin Badger Flint Pipit Swift Elm Ox Dove Heath Post Crane'.split(' ');
+export const calls='Bison Reed Wren Kiln Sable Tern Otter Ash Fox Martin Badger Flint Pipit Swift Elm Ox Dove Heath Post Crane'.split(' ');
 export function pass(game,{entry,all,move,op,place,announce,set,finish,free}){
   const {s,sites,wings,queued}=game;
   for(const [id,name,x,z] of [['Y','Y bridge',281,-63],['M','Mynatt',222,176],['G','Gun line',169,-10]]){
@@ -56,11 +57,7 @@ export function pass(game,{entry,all,move,op,place,announce,set,finish,free}){
       game.command(force.map(u=>u.id),-40,6,'SMOKE');
   };
   function damage(){
-    const roll=force.slice(0,18).map(u=>({
-      call:u.call,type:u.typeId,alive:u.alive&&!u.crewOut&&u.moraleState!=='Routed',
-      hp:u.hp,maxHp:u.maxHp,count:u.aliveCount,ammo:u.ammo,rockets:u.rockets,
-      members:u.soldiers.map(m=>({alive:m.alive,hp:m.hp}))
-    }));
+    const roll=force.slice(0,18).map(personnel);
     return structuredClone({roll,posts:s.fieldPosts,buildings:s.buildings,craters:s.craters,
       lodge:lodge.hp>=lodge.maxHp*.5,shortfall:all.filter(u=>u.faction==='severia'&&!u.isVehicle&&!u.alive).length});
   }

@@ -121,6 +121,8 @@ function dawnPreview(){
   if(game.dawn){
     const absent=game.dawn.roll.filter(u=>!u.alive).map(u=>u.call);
     if(absent.length)addLine(body,'Absent from the column · '+absent.join(', '));
-    addLine(body,'This review keeps the ground report in this tab until you leave the field.');
+    addLine(body,'Carry this ground and the surviving teams into the dawn defense. The crew’s passenger list travels separately.');
+    if(entry&&!returnRoll)button(body,'08 · Find the shift at Bell Yard',()=>{$('#dialog').close();openMap('dusk')}).className='full';
+    button(body,'09 · Hold this ground at dawn',()=>{$('#dialog').close();openMap('right')}).className='full';
   }
 }

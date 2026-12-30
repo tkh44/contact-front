@@ -185,6 +185,7 @@ function readRoll(){
   }else if(game.night)line='The car is at the bottom. Ada is waiting for you at the lower stop. Nobody gets a hole in their ticket until they get there.';
   if(line){const p=document.createElement('p');p.textContent=line;body.append(p)}
   if(finished){
+    if(dawnRecord)button(body,'09 · Back to the pass',()=>{$('#dialog').close();openMap('right')}).className='full';
     button(body,'Take these tickets to 10 · Last Post',()=>{
       $('#dialog').close();openMap('last');
     }).className='full';

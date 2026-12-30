@@ -17,6 +17,7 @@
   <div class="bar"><div><span id="clock">00:00</span><b id="status"></b></div>
    <div><button id="go">Start</button><button id="speed" title="Cycle simulation speed">1×</button><button id="reset">Restart</button></div>
   </div>
+  <section id="onPass" aria-label="Laurel Gate visits" hidden><button id="ascent">07 · Break the Line</button><button id="reverse">09 · Right of Way</button></section>
   <section id="vale" aria-label="Orchard Vale visits" hidden>
    <button id="learn">Quick drill</button><button id="full">01 · First Light</button><button id="homeward">10 · Last Post</button>
   </section>
@@ -42,6 +43,13 @@
  </section>
  <aside>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
+  <section id="exitDesk" hidden>
+    <div id="ground"></div>
+    <div id="plates"></div>
+    <div class="gateRow"><button id="chalk">Choose escorts</button><button id="reserveOrder">Plot defense</button><button id="backAt">Retry</button></div>
+    <div class="gateRow"><button id="tailboard">Last lorry</button><button id="fold">Recall to X</button><button id="findGuard">Find</button></div>
+    <button id="tools">Send engineers</button>
+  </section>
   <section id="passDesk" hidden>
     <div id="archClock"><span id="guardArch">A</span><progress max="1350" aria-label="Joint hold"></progress><span id="guardLodge">C</span></div>
     <div id="gateDispatch"><span id="lodgeState"></span><span id="towState"></span></div>
@@ -66,7 +74,7 @@
       <button id="rear">R · Rear <span>671 m</span></button>
     </div>
     <div id="signals"></div>
-    <button id="plot">Plot the screen</button>
+    <div id="startPlans"><button id="plot">Plot the screen</button><button id="closePlan" hidden>Hold the wall</button></div>
     <div id="vehicles"></div>
   </section>
   <button id="roll" hidden>Shift roll</button><div id="shiftList" aria-label="Night shift roll" hidden></div><button id="recall" hidden>Call in guard</button>

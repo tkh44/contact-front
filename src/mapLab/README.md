@@ -292,3 +292,49 @@ The two flanks preserve the lodge in 16 of 32 attempts. The road does so in 3 of
 ### Handoff to 09
 
 The successful assault snapshots all buildings, posts, shell holes, eighteen named teams and the enemy infantry shortfall. Crane and Post return to district command. This trial keeps the snapshot in the current battle. Remove stale garrison occupants before staging a new defense. No production save, replay, live campaign or controller change. Hardware phone and controller checks remain.
+
+## 09 · Right of Way
+
+Open Laurel Gate → Right of Way for a fresh defense, or finish Break the Line, read Orr’s correction and keep that ground. A Bell Yard return can happen in between. This is a chain within one open tab. Reloading clears the trials.
+
+The lodge is now on the left and the road runs west. Yellow marks the mail cut and blue continues to the trunk exit. Picks leave real gaps. Choose two foot teams and send either, both or neither early. A late escort fights until the two ambulance plates are in and can be lost. Plot defense sends Bridge to the arch and Town to the stripe. Edit orders before starting. Send Ward 4 and Ward 7 together, release any late escort, then send District Six. Drivers wait together under cover if the line closes. The first ambulance past the stripe puts the western group on the road.
+
+Once Six calls in, pick a guard for the last lorry at L and recall everyone else to X. Or walk everyone out and see who gets there last. An explicit move takes a team off recall. Engineers can come back from X or the lorry to repair a hull. The driver waits for all the others. Try it again from either plate call.
+
+**A useful comparison**. Plot both flanks in 07, keep Pine and Saw as the two early walkers in 09, put Heath on the last lorry and try Junction with Hold the wall in 10. Then repeat with Reed and Tern as the escorts, only Tern sent early. Try the rear road with Hold the wall. Tern covers the orchard and Reed arrives with the bus. The choices change the strength and timing of all three wings. No extra units appear to replace a loss.
+
+### Checks
+
+Run from this directory with a separate output folder. The browser runner uses an installed Chrome. Width 390 starts at dawn and tests the retry. Widths 320 and 1440 play three battles, from the pass assault to the final sorting room.
+
+```sh
+node build.mjs "$OUT"
+node right-check.cjs "$OUT" --all
+node right-play.cjs "$OUT" 390 1440 320
+node right-trial.cjs "$OUT" wall 8 2026 2 wings 660
+```
+
+The checks sample 1,265 points on the two roads with four metres of clearance around solid footprints. The gateway roof is passable. They also exercise 20 × 8 team routes, all 480 team and timing combinations, shelter release, 24 m vehicle spacing, arch loss on tick 750, returning an engineer from the lorry, two exact checkpoint restores per column and three linked victories. A choice check covers acceptance and the opening roster. It does not imply a victory.
+
+### Balance notes
+
+Each row uses eight dawn seeds from 2026 through 2033, the first available signal, Heath on the lorry, immediate recall and engineering help when available. For linked starts the approach is fixed at seed 2026. No further player orders. A live battle after 660 seconds is recorded as open. Losses are median personnel casualties across all eight runs in 09.
+
+| Approach | Defense | Early walkers | Won | Lost | Open | Losses |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Fresh | Stay put | Pine | 3 | 0 | 5 | 27.5 |
+| Fresh | Reinforce | Pine | 8 | 0 | 0 | 3 |
+| Fresh | Reinforce | Pine, Saw | 8 | 0 | 0 | 3 |
+| Fresh | Reinforce | Reed, Tern | 8 | 0 | 0 | 4.5 |
+| Flanks | Reinforce | Pine, Saw | 8 | 0 | 0 | 6 |
+| Flanks | Reinforce | Reed, Tern | 8 | 0 | 0 | 5.5 |
+| Road | Reinforce | Pine, Saw | 5 | 1 | 2 | 6 |
+| Road | Reinforce | Reed, Tern | 7 | 0 | 1 | 6 |
+
+The road start exposes two different problems. At 2027 the arch was empty. Someone must go back. At 2031 two tracked vehicles needed help and the last team got out at 745 s. One is a decision, the other a delay. Time the wait with players before shortening either.
+
+### Carry into Last Post
+
+On 2026, with Pine and Saw early, the flanks left 22 teams for the finale including locals. The road left 20. The mill screen brought 21 and 14 home respectively on Junction. Hold the wall brought all 22 and all 20 home. The Tern-only early run lost the yard on both default screens. The rear road with Hold the wall brought 19 of 21 home. The opposing force and its arrival times are identical across the opening plans for a given route until the first ambulance triggers the riders.
+
+07 contributes actual buildings, field posts, craters, troop losses and wounded team members. Night crews replenish ammunition. Two enemy personnel per lost enemy foot team are deducted from the fresh western column, down to two per team. 09 passes surviving soldiers, HP and ammunition to 10, in actual departure order reversed. The practice roll remains available. Disabled components, suppression and other transient states do not carry. Passenger traffic is scripted and protected. Physical phone testing, extreme depletion, player timings, persistent campaign conversion and the production map renderer remain open.

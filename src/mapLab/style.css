@@ -246,3 +246,30 @@ body:has(#passDesk:not([hidden])) #routes{margin-bottom:.55rem}
 @media(max-width:390px){body:has(#passDesk:not([hidden])) #modes{flex-wrap:wrap}body:has(#passDesk:not([hidden])) #groups button{font-size:.72rem;padding-inline:.08rem}}
 button{-webkit-tap-highlight-color:transparent}
 button:enabled:active{filter:brightness(1.2)}
+
+/* Dawn at the pass */
+#onPass:not([hidden]){display:flex;gap:.4rem;margin:0 0 .48rem}
+#onPass button{flex:1;font-size:.82rem;min-height:39px;padding:.32rem .16rem}
+#ground{color:var(--gold);font:600 .8rem/2 ui-monospace,monospace}
+#plates{display:flex;gap:4px;margin:.16rem 0 .45rem}
+#plates div{flex:1;background:#e7d9b7;color:#2d302b;border-left:4px solid #b36949;padding:.3rem;font-size:.83rem;font-weight:700}
+#plates [data-at=in]{background:#a8d7ba;border-color:#409981}
+#plates [data-at=shelter]{background:#ffce75}
+#plates small{display:block;color:#444839;font-size:.72rem;letter-spacing:0}
+#exitDesk .pick,#fold{background:var(--gold);color:var(--ink)}
+#tools{width:100%;color:var(--gold)}
+[data-dawn] :is(.brief,.control){padding-block:.4rem}
+[data-dawn] :is(#orderLabel,.control>small:first-child){display:none}
+[data-dawn] #groups{display:flex;gap:.2rem}
+[data-dawn] #groups button{display:block;text-align:center;flex:auto;min-height:45px;font-size:.82rem;padding:.2rem}
+[data-dawn] #groups span{display:block;font-size:.7rem}
+[data-dawn] #routes{margin-bottom:.5rem}
+[data-dawn] #targets button{font-size:.83rem;padding:.32rem .4rem}
+@media(min-width:851px){#board:has(#onPass:not([hidden])) #camera{height:max(420px,calc(100dvh - 245px))}}
+@media(max-width:850px){#board:has(#onPass:not([hidden])) #camera{height:clamp(235px,75vw,44dvh);min-height:235px}}
+[data-dawn] .ticketRow select{max-width:75%;font-size:.88rem;padding:.55rem .3rem}
+@media(max-width:480px){[data-dawn] #body p{font-size:.89rem;line-height:1.4;margin-block:.6rem}}
+
+#startPlans:has(#closePlan:not([hidden])){display:flex;gap:.5rem;margin:.42rem 0}
+#passage #startPlans:has(#closePlan:not([hidden])) button{flex:1;margin:0;font-size:.89rem;padding:.4rem .22rem}
+#closePlan{color:var(--gold);border-color:var(--gold)}

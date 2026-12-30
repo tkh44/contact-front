@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const fields={
+  right:['09','Right of Way','A fighting departure','Pick two foot teams to take the mail cut to Orchard. Hold the arch and the white stripe until both ambulances and District Six pass the town bridge. Withdraw the remaining teams west on the trunk road.'],
   gate:['07','Break the Line','Twenty teams · Five commands','Guard the arch and the Citadel at the same time for 45 seconds without enemy troops in either circle. Keep the Visitor Lodge at half strength or better if you can. The return passes through the ground you damage.'],
   anne:['02','The Fuel Run','Five teams · Three tankers','Two loads buy a choice at the river. If only one can get through, the valley gets its fuel and you cross on foot.'],
   light:['01','First Light','One section to six teams','Ada needs eyes at the low wall. Each time the road opens, new people join the fight on this same field. You can give orders while paused.'],
@@ -33,15 +34,15 @@ function openMap(key,count=key===id?size:0){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size,id==='gate'?gateOrder:id==='last'?dispatchOrder:entry);
+  game=engine.battle(2026,size,id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?dispatchOrder:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
   $('#individual').open=false;
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
-  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':(id==='last'||id==='light')?'orchard':id));
-  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();hud();draw();
+  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
+  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -49,6 +50,7 @@ function selectWing(i,unit=null){
   $('#feedback').textContent=(unit?picked()[0]?.name:game.wings[i].name)+' selected. Pick a destination.';hud();draw();
 }
 function order(x,z,extend=append){
+  if(game.right&&!game.confirmed){escortRoll();return}
   if(game.result)return;
   const ok=game.command(picked().map(u=>u.id),x,z,mode,extend);
   const label=game.wings[selection].name;
@@ -64,6 +66,7 @@ function order(x,z,extend=append){
 }
 function toggle(){
   if(game.result)return;
+  if(game.right&&!game.confirmed){escortRoll();return}
   playing=!playing;
   if(game.passAssault&&playing)$('#feedback').textContent='Orders underway. Watch A and C.';
   if(game.fuel&&playing)$('#feedback').textContent='Drivers wait for blue bends. Hold stops a truck on the road.';
@@ -96,8 +99,9 @@ function hud(){
     $('#report').textContent='Track hit. Send engineers to repair it or press Start to keep them in position.';
   }
   $('#manual').hidden=!game.manual||!!game.result;$('#manual').textContent=game.manual;
+  if(game.right)dawnHud();
   const smoke=s.factions.orelia.offmap;
-  const queued=game.queued.filter(q=>q.faction==='orelia'&&(!game.last||q.userOrder)).length;
+  const queued=game.queued.filter(q=>q.faction==='orelia'&&(!(game.last||game.right)||q.userOrder)).length;
   $('#undo').disabled=playing||!!game.result||!queued;
   $('#undo').textContent=queued?'Undo order ('+queued+')':'Undo order';
   $('#append').setAttribute('aria-pressed',append);
@@ -124,6 +128,7 @@ function hud(){
     $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders'+
       (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+' vehicles lost':'');
     stationResult();
+    if(game.dawn)dawnRecord=game.dawn;
     if(game.last)lastResult();
     if(game.light)$('#feedback').textContent=game.result==='Victory'?'Read the dispatch slip for the next order.':'Choose a crossing to try again.';
   }
@@ -164,8 +169,11 @@ function label(x,y,text,color='#ffedc0',bg='#10251de8',size=12){
   rect(ctx,x-w/2-5,y-size*.8,w+10,size*1.6,bg);
   ctx.fillStyle=color;ctx.fillText(text,x,y+.3)
 }
-const point=(x,z)=>[(x-cx)*scale+width/2,(z-cz)*scale+height/2];
-const world=(x,y)=>[(x-width/2)/scale+cx,(y-height/2)/scale+cz];
+// Turn the board with the convoy, keeping lettering upright. The same
+// projection applies to hit testing, drag, zoom, previews and combat.
+const facing=()=>game.right?-1:1;
+const point=(x,z)=>[(x-cx)*scale*facing()+width/2,(z-cz)*scale*facing()+height/2];
+const world=(x,y)=>[(x-width/2)/scale*facing()+cx,(y-height/2)/scale*facing()+cz];
 function draw(){
   if(!game)return;
   const {s,sites,markers}=game,[w,h]=engine.land.frame;
@@ -179,10 +187,10 @@ function draw(){
   scale=Math.min(width/(2*w),height/(2*h))*zoom;
   const clamp=(v,lim)=>Math.max(-lim,Math.min(lim,v));
   cx=clamp(cx,Math.max(0,w-width/(2*scale)));cz=clamp(cz,Math.max(0,h-height/(2*scale)));
-  const [left,top]=point(-w,-h);
-  ctx.drawImage(base,left,top,w*scale*2,h*scale*2);
+  const [left,top]=point(-w*facing(),-h*facing());
   ctx.save();ctx.beginPath();ctx.rect(left,top,2*w*scale,2*h*scale);ctx.clip();
-  ctx.save();ctx.translate(...point(0,0));ctx.scale(scale,scale);
+  ctx.save();ctx.translate(...point(0,0));ctx.scale(scale*facing(),scale*facing());
+  ctx.drawImage(base,-w,-h,2*w,2*h);
   for(const b of s.buildings){
     if(b.fixed)continue;
     ctx.save();ctx.translate(b.x,b.z);ctx.rotate(b.rotY||0);
@@ -207,7 +215,8 @@ function draw(){
   if(game.last)trafficOverlay();
   if(game.light)morningOverlay();
   if(game.fuel)parishOverlay();
-  if(game.passAssault)gateDetails(ctx,game);
+  if(game.passAssault||game.right)gateDetails(ctx,game);
+  if(game.right)dawnRoads();
   if(id==='yard'||id==='shift'){
     const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
     rect(ctx,-17,off-41,16,34,'#423d36');rect(ctx,-15,off-39,12,30,'#ecbc59');
@@ -223,14 +232,14 @@ function draw(){
     const [x,y]=point(v.x,v.z),r=v.radius*scale,held=game.held(v.id);
     const color=game.ada&&v.id!=='P'?'#a2a59c':held?'#8ad9fc':v.contested?'#ff886a':markers.includes(v.id)?'#ffdf7f':'#f8f1d8';
     ctx.setLineDash([5,3]);dot(ctx,x,y,r,held?'#0b77ac30':'#fff3a41f',color,2);ctx.setLineDash([]);
-    const title=(game.last||game.light||game.fuel||game.passAssault)&&scale<.68?v.id:v.id+'  '+v.name;
+    const title=(game.last||game.light||game.fuel||game.passAssault||game.right)&&scale<.68?v.id:v.id+'  '+v.name;
     const font=width<500?10:12;
     ctx.font='bold '+font+'px system-ui';
     const half=ctx.measureText(title).width/2+5;
     let labelX=x>=left&&x<=left+2*w*scale?
       Math.min(left+2*w*scale-half-2,Math.max(left+half+2,x)):x;
-    let labelY=(game.last&&v.id==='P'||game.light&&v.id==='D')?y+r+9:y-r-10;
-    if(game.last||game.light||game.fuel||game.passAssault){
+    let labelY=(game.right&&v.id==='X'||game.last&&v.id==='P'||game.light&&v.id==='D')?y+r+9:y-r-10;
+    if(game.last||game.light||game.fuel||game.passAssault||game.right){
       for(const other of siteLabels){
         if(Math.abs(other.y-labelY)<19&&Math.abs(other.x-labelX)<other.half+half+5){
           labelX=other.x+(other.half+half+5)*(labelX>=other.x?1:-1);
@@ -273,7 +282,7 @@ function draw(){
     if(focus)dot(ctx,x,y,r+4,'#14282044','#fffbd7',1.8);
     ctx.save();ctx.translate(x,y);
     if(u.isVehicle){
-      ctx.rotate(-u.hullYaw);rect(ctx,-r,-1.3*r,2*r,2.6*r,ink);rect(ctx,-r+1,-1.3*r+1,2*r-2,2.6*r-2,col);
+      ctx.rotate(-u.hullYaw+(game.right?Math.PI:0));rect(ctx,-r,-1.3*r,2*r,2.6*r,ink);rect(ctx,-r+1,-1.3*r+1,2*r-2,2.6*r-2,col);
       stroke(ctx,[[0,-r*.6],[0,r*1.9]],ink,2);
     }else{
       dot(ctx,0,0,r,ink,col,1.7);
@@ -287,6 +296,7 @@ function draw(){
     else dot(ctx,...point(e.x,e.z),Math.max(2,scale*(s.tick-e.born)*1.1),'#ffca5d80','#e27031')
   }
   if(game.last)trafficLabels();
+  if(game.right)dawnTraffic();
   const badges=game.fuel?driverLabels():[];
   truckMarkers=badges;
   if(game.fuel)pumpBanners();
@@ -297,16 +307,16 @@ function draw(){
   if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
-    const dy=(game.last||game.light||game.fuel||game.passAssault?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
+    const dy=(game.last||game.light||game.fuel||game.passAssault||game.right?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
       claimed.every(p=>Math.abs(p[0]-x)>p[2]+23||Math.abs(p[1]-y-d)>16));
-    if(dy===undefined&&(!selected||game.last||game.light||game.fuel||game.passAssault))return;
+    if(dy===undefined&&(!selected||game.last||game.light||game.fuel||game.passAssault||game.right))return;
     const offset=dy??19;
     if(game.fuel&&Math.abs(offset)>25)stroke(ctx,[[x,y],[x,y+offset]],'#173948cd',1.2);
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
   if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
-  if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault){
+  if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault||game.right){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||i===selection)continue;
@@ -333,14 +343,14 @@ field.onpointermove=e=>{
   if(!press||press.id!==e.pointerId)return;
   const dx=e.offsetX-press.x,dy=e.offsetY-press.y;
   if(Math.hypot(dx,dy)>5)press.drag=true;
-  if(press.drag){following=false;morningHud();cx=press.cx-dx/scale;cz=press.cz-dy/scale;draw()}
+  if(press.drag){following=false;morningHud();cx=press.cx-dx/scale*facing();cz=press.cz-dy/scale*facing();draw()}
 };
 field.onpointercancel=()=>press=null;
 field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
   const click=!press.drag;press=null;if(!click)return;
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
-  if((game.visit||game.last||game.light||game.fuel||game.passAssault)&&!site&&mode==='MOVE'&&!append){
+  if((game.visit||game.last||game.light||game.fuel||game.passAssault||game.right)&&!site&&mode==='MOVE'&&!append){
     const distance=u=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
@@ -388,10 +398,11 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault)?8:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right)?8:1;hud()};
 $('#roll').onclick=readRoll;
 function showPoint(v){
   if(game.light)return game.visibleSite(v.id);
+  if(game.right&&game.clearAt)return 'XL'.includes(v.id);
   if(game.last)return !game.ada||v.id==='P';
   if(id==='shift')return 'HLP'.includes(v.id);
   if(id==='dusk')return 'WTS'.includes(v.id)||v.id==='P'&&game.latch;
@@ -414,6 +425,7 @@ $('#manual').onclick=()=>{
     if(!lowMotion.matches)departure=performance.now();
     $('#report').textContent='Two bells. Six patients aboard.';
   }
+  if(game.right&&game.confirmed&&!game.result){playing=true;debt=0}
   if(game.last&&!game.manual&&!game.result){playing=true;debt=0}
   hud();draw();
 };
@@ -423,6 +435,7 @@ $('#guide').onclick=()=>{
   if(game.light)streetJournal(body);
   if(game.fuel)parishBrief(body);
   if(game.passAssault)passBrief(body);
+  if(game.right)rightBrief(body);
   const roster=size?game.wings.filter(w=>w.friendly).length+' formations · '+size+' teams per side':fields[id][2];
   for(const text of [roster,fields[id][3],
     'Choose a formation and tap a named site or open ground. Move keeps going under fire. Advance stops to engage. Fire aims from the current position. Select individual teams to leave a guard behind.',
@@ -451,25 +464,27 @@ $('#guide').onclick=()=>{
 };
 $('#ok').onclick=()=>$('#dialog').close();
 function switchMap(next,newSize){
-  if((!game.result&&(game.s.tick||game.queued.some(q=>q.faction==='orelia')))||(entry&&next==='shift')){
+  if((!game.result&&(game.confirmed||game.s.tick||game.queued.some(q=>q.faction==='orelia')))||(entry&&next==='shift')){
     playing=false;hud();if(!confirm('Discard this trial and start '+fields[next][1]+'?'))return;
   }
   openMap(next,newSize);return true;
 }
 $('#reset').onclick=()=>{if(!departure)switchMap(id)};
 $('#again').onclick=()=>{
-  if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
+  if(game.right&&game.result==='Withdrawal'&&game.ward)retryAt(game.clearAt?'clear':'ward');
+  else if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
   else if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
   else if(game.light&&game.result==='Withdrawal'&&game.window)retryAt(game.sign?'sign':'window');
   else openMap(id);
 };
 $('#next').onclick=()=>{
+  if(game.right&&game.transfer){finishRoll();return}
   if(game.passAssault&&game.result==='Victory'){dawnPreview();return}
   if(game.fuel&&game.result==='Victory'&&(!game.allocation||game.allocation==='foot')){roadReport();return}
   if(game.last&&game.result==='Victory'){readDeparture();return}
   if(game.receipt){openMap('dusk');return}
   const ids=$$('nav button').map(b=>b.dataset.id);
-  openMap(ids[(ids.indexOf(isStation(id)?'yard':id==='estate'?'veyra':(id==='last'||id==='light')?'orchard':id)+1)%ids.length]);
+  openMap(ids[(ids.indexOf(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id)+1)%ids.length]);
 };
 for(const b of $$('nav button'))b.onclick=()=>{if(b.getAttribute('aria-pressed')!=='true')switchMap(b.dataset.id)};
 for(const b of $$('[data-mode]'))b.onclick=()=>{
@@ -494,6 +509,7 @@ function loop(now){
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();game.step();debt--;ticks++;
       if(game.light)morningCamera();
+      if(game.right&&pauseDawn()){playing=false;debt=0}
       if(game.last&&pauseAtSignal()){playing=false;debt=0}
       if(practice&&game.recall&&!game.result){
         practice=false;playing=false;debt=0;
