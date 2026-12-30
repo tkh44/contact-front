@@ -631,9 +631,31 @@ export function extractSoldierRigTemplate(gltf, faction = 'orelia') {
   });
   if (!skinnedMesh) return null;
 
+  // The field GLBs key every joint translation on every frame. Most are
+  // export noise under one micrometre from rest. Remove only linear tracks
+  // that remain within tolerance across *all* clips, preserving real motion
+  // and crossfades (especially hips and weapon mount). Keep source clips intact.
+  const fixed = new Set(), moving = new Set();
+  for (const clip of animations) {
+    for (const track of clip?.tracks || []) {
+      const name = track.name;
+      if (!name.endsWith('.position') || moving.has(name)) continue;
+      const node = rigRoot.getObjectByName(name.slice(0,-9));
+      const rest = node?.position.toArray();
+      if (!node?.isBone || track.getValueSize() !== 3 ||
+          track.getInterpolation() !== THREE.InterpolateLinear ||
+          !track.values.every((value,i)=>Math.abs(value-rest[i%3]) <= 1e-6)) {
+        moving.add(name);
+        fixed.delete(name);
+      } else fixed.add(name);
+    }
+  }
   const clipMap = new Map();
   for (const clip of animations) {
-    if (clip?.name) clipMap.set(clip.name, clip);
+    if (!clip?.name) continue;
+    const tracks = clip.tracks.filter(track=>!fixed.has(track.name));
+    clipMap.set(clip.name, tracks.length===clip.tracks.length ? clip :
+      new THREE.AnimationClip(clip.name,clip.duration,tracks,clip.blendMode));
   }
 
   return {

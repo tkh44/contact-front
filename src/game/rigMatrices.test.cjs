@@ -40,3 +40,48 @@ for (const faction of ['orelia','severia']) test(faction+' retained matrices exa
     for(const rig of [normal,cached]) disposeSoldierRig(rig);
   }
 });
+
+for (const faction of ['orelia','severia']) test(faction+' optimized clips preserve every joint, socket and muzzle through blends',async t=>{
+  const data=fs.readFileSync(path.resolve(__dirname,'../../assets/models/field_'+faction+'.glb'));
+  const gltf=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+  const template=extractSoldierRigTemplate(gltf,faction);
+  const original={...template,clipMap:new Map(gltf.animations.map(clip=>[clip.name,clip]))};
+  const names=['idle','walk','sprint','crouch_idle','crouch_aim','crawl','pinned_duck','idle','death'];
+  let maxError=0;
+  for (const [name,clip] of template.clipMap) {
+    assert.ok(clip.tracks.length < original.clipMap.get(name).tracks.length);
+    assert.ok(clip.tracks.some(track=>track.name==='hips.position'));
+    assert.ok(clip.tracks.some(track=>track.name==='weapon_mount.position'));
+  }
+  for(const role of ['rifle','gunner','atgm']) {
+    const pair=[createSoldierRig(original,faction,role),createSoldierRig(template,faction,role)];
+    trackRigMatrices(pair[1]);
+    const matrices=pair.map(rig=>{
+      const world=[];
+      rig.root.traverse(node=>world.push(node.matrixWorld.elements));
+      return world;
+    });
+    for (let frame=0;frame<30*names.length;frame++) {
+      const stance=names[Math.floor(frame/30)];
+      for (const rig of pair) {
+        rig.root.position.set(frame*.03,-.9,72);
+        rig.root.scale.setScalar(2.3);
+        rig.root.rotation.y=frame*.007;
+        updateSoldierRig(rig,{dt:1/60,camHeight:45,stance,lean:.015,aimYaw:.58,
+          speed:stance==='walk'?2:stance==='sprint'?4:0,braced:frame<20,firing:frame===4,
+          reloadProgress:(frame%30)/30,alive:stance!=='death'});
+        rig.root.updateMatrixWorld(true);
+        if(frame===16) rig.skeleton.computeBoneTexture();
+        rig.skeleton.update();
+      }
+      for(let i=0;i<matrices[0].length;i++) {
+        for(let j=0;j<16;j++) maxError=Math.max(maxError,Math.abs(matrices[0][i][j]-matrices[1][i][j]));
+      }
+      const [a,b]=pair.map(rig=>rig.skeleton.boneMatrices);
+      for(let i=0;i<a.length;i++) maxError=Math.max(maxError,Math.abs(a[i]-b[i]));
+    }
+    for(const rig of pair) disposeSoldierRig(rig);
+  }
+  t.diagnostic('Maximum matrix entry difference '+maxError);
+  assert.ok(maxError<=.00002);
+});
