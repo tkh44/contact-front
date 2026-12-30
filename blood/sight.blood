@@ -103,3 +103,25 @@ test "paired bounds include exact tangents and preserve index order" {
     assert candidates(bounds, 1.0, 2.0, 1.0, 2.0) == 2
     assert candidates(bounds, 2.0, 3.0, -3.0, -2.0) == 0
 }
+
+/// Upper bound only. Two observers per group, stored as x,x,z,z,r²,r².
+/// The caller still checks each surviving sight line in original unit order.
+@export("observers")
+pub fn observers(pairs: [f64], x: f64, z: f64) -> u32 {
+    let tx = std.simd.f64x2.splat(x)
+    let tz = std.simd.f64x2.splat(z)
+    let mask: u32 = 0
+    for i in 0..(pairs.len() / 6) {
+        let p = i * 6
+        let dx = tx - std.simd.f64x2.load_slice(pairs, p)
+        let dz = tz - std.simd.f64x2.load_slice(pairs, p + 2)
+        let reaches = dx * dx + dz * dz <= std.simd.f64x2.load_slice(pairs, p + 4)
+        mask = mask | (std.simd.boolx2.bitmask(reaches) << (i << 1).to_u32())
+    }
+    mask
+}
+
+test "observers include range ties and reject negative padding" {
+    let group: [f64; 12] = [3.0, 4.0, 4.0, 3.0, 25.0, 24.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]
+    assert observers(group, 0.0, 0.0) == 5
+}

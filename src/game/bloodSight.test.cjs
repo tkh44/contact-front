@@ -116,3 +116,27 @@ for (const map of ['orchard','axle','siversk','laurelgate']) {
     compare(a,{x:-478,z:-320});
   });
 }
+
+test('SIMD observer masks include the last bit, ties and newly moved viewers', async () => {
+  const {createBloodSight} = await loadSight('orchard', null);
+  const {packObservers} = createBloodSight(encoded, new Float32Array(2), new Uint8Array(3));
+  const observers=Array.from({length:33}, (_,i)=>({x:i*10, z:0, radius:5}));
+  const range=u=>u.radius;
+  assert.equal(packObservers(observers,range),null);
+  observers.pop();
+  const mask=packObservers(observers,range);
+  assert.equal(mask(313,4)>>>0,0x80000000);
+  assert.equal(mask(313,4.0000001),0);
+  assert.equal(mask(305,0)>>>0,0xc0000000);
+  for (let n=32;n>0;n--) {
+    observers[0].x+=1;
+    const packed=packObservers(observers,range);
+    for (let i=0;i<=320;i++) {
+      const x=i+.25, z=i%5;
+      const expected=observers.reduce((m,u,j)=>m|((u.x-x)**2+(u.z-z)**2<=u.radius**2?1<<j:0),0);
+      assert.equal(packed(x,z),expected);
+    }
+    observers.pop();
+  }
+  assert.equal(packObservers(observers,range),null);
+});

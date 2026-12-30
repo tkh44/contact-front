@@ -48,6 +48,8 @@ const cast = typeof __SIGHT_WASM__ === 'string' &&
   cols === 481 && rows === 321 && minX === -480 && minZ === -320 && CELL === 2 && WOOD_DEPTH === 22
   ? createBloodSight(__SIGHT_WASM__, currentHeights, mapWoods, INITIAL_BUILDINGS) : null;
 
+export const packObservers = cast?.packObservers;
+
 // A battle fixes the layout. Damage, occupants and rubble remain dynamic.
 const layouts = new WeakMap();
 export const buildingCandidates = cast?.candidates ? (buildings,x1,x2,z1,z2) => {

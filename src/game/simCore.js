@@ -77,7 +77,7 @@ import {
   normalizeMobilityType,
   createInitialMapObjects
 } from './mapData.js';
-import { terrainObstruction, buildingCandidates } from './terrainSight.js';
+import { terrainObstruction, buildingCandidates, packObservers } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
   crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
 import { recordShellCrater } from './shellCraters.js';
@@ -3702,11 +3702,19 @@ function refreshOfficerAuras(state) {
   }
 }
 
+function opticalRange(viewer) {
+  return (viewer.sightRange || 190) * (componentInfo(viewer)?.sight ?? 1);
+}
+
+function maximumSight(viewer) {
+  return opticalRange(viewer) + (viewer.garrisonBuildingId ? 35 : 0);
+}
+
 function hasLineOfSight(state, viewer, target, targetCache = null) {
   const dx = target.x - viewer.x;
   const dz = target.z - viewer.z;
   const distSq = dx * dx + dz * dz;
-  let maxSight = (viewer.sightRange || 190) * (componentInfo(viewer)?.sight ?? 1);
+  let maxSight = opticalRange(viewer);
   // Upper-bound distance rejection before canWatch/watching/getTerrainTypeAt:
   // effectiveSight = maxSight * (1 - conceal) is strictly <= maxSight (and <= maxSight + 35 in buildings).
   const upperSight = viewer.garrisonBuildingId ? maxSight + 35 : maxSight;
@@ -3958,28 +3966,27 @@ function refreshSpotting(state) {
     }
   }
 
-  const spotCache = { creeping: false, hasConceal: false, baseConceal: 0 };
-  for (let ti = 0; ti < severiaUnits.length; ti++) {
-    const target = severiaUnits[ti];
-    spotCache.creeping = target.order === 'SNEAK' && canEnter(target);
-    spotCache.hasConceal = false;
-    for (let vi = 0; vi < oreliaUnits.length; vi++) {
-      if (hasLineOfSight(state, oreliaUnits[vi], target, spotCache)) {
-        target.spottedByOrelia = true;
-        target.lastKnownPos.orelia = { x: target.x, z: target.z, tick: state.tick };
-        break;
-      }
-    }
-  }
+  spotTargets(state, oreliaUnits, severiaUnits, 'orelia', 'spottedByOrelia');
+  spotTargets(state, severiaUnits, oreliaUnits, 'severia', 'spottedBySeveria');
+}
 
-  for (let ti = 0; ti < oreliaUnits.length; ti++) {
-    const target = oreliaUnits[ti];
+function spotTargets(state, viewers, targets, faction, flag) {
+  const spotCache = { creeping: false, hasConceal: false, baseConceal: 0 };
+  const inRange = targets.length >= 4 ? packObservers?.(viewers, maximumSight) : null;
+  for (const target of targets) {
+    let mask = inRange?.(target.x, target.z);
+    if (mask === 0) continue;
     spotCache.creeping = target.order === 'SNEAK' && canEnter(target);
     spotCache.hasConceal = false;
-    for (let vi = 0; vi < severiaUnits.length; vi++) {
-      if (hasLineOfSight(state, severiaUnits[vi], target, spotCache)) {
-        target.spottedBySeveria = true;
-        target.lastKnownPos.severia = { x: target.x, z: target.z, tick: state.tick };
+    // Preserve observer order and the full JS rules for every possible hit.
+    for (let vi = 0; mask == null ? vi < viewers.length : mask; vi++) {
+      if (mask) {
+        vi = 31 - Math.clz32(mask & -mask);
+        mask &= mask - 1;
+      }
+      if (hasLineOfSight(state, viewers[vi], target, spotCache)) {
+        target[flag] = true;
+        target.lastKnownPos[faction] = { x: target.x, z: target.z, tick: state.tick };
         break;
       }
     }
