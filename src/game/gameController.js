@@ -5,7 +5,8 @@ import { AID_SECONDS } from './casualtyAid.js';
 import { ROUT_RALLY_RANGE } from './rally.js';
 import { missionDefs, missionBrief } from './campaign.js';
 import { optionalOrder, optionalResult, optionalSite, optionalStatus } from './campaignGoals.js';
-import { campaignObjective, campaignProgress, campaignSites } from './campaignBattle.js';
+import { crossingSites, crossingStatus } from './campaignHud.js';
+import { campaignObjective, campaignProgress, campaignSites, reliefSecured } from './campaignBattle.js';
 import { serviceDebrief } from './serviceRecord.js';
 import { mountCampaignHQ } from './campaignHQ.js';
 import { fieldSave, openMission, transferMission, takeTransfer } from './campaignSession.js';
@@ -52,7 +53,7 @@ import { openingOrders, openings, gateDefensePlans } from './openingOrders.js';
 import { drawOrderTerrain, relaySeconds } from './fieldMap.js';
 import { drawOperations, mapFireTarget } from './operationsMap.js';
 import { showOrderEditor, relocate } from './orderEditor.js';
-import { CommandPlan, idleUnits, objectiveNames, orderProblems, situation } from './commandPlan.js';
+import { CommandPlan, idleUnits, objectiveLabel, objectiveNames, orderProblems, situation } from './commandPlan.js';
 import {
   MAP_BOUNDS,
   setupZoneFor,
@@ -1118,7 +1119,7 @@ export function initPlayableGame(rootEl) {
       const action = cmd.flight==='strafe' ? 'Strafe' : cmd.flight==='jet' ? 'Airstrike' :
         cmd.orderType || cmd.strikeKind || (cmd.cmd === 'DEPLOY_PLACE' ? 'Deploy' : 'Smoke');
       const flag=cmd.objectiveId && state.vls.find(v=>v.id===cmd.objectiveId);
-      const label = cmd.trenchId ? 'OCCUPY TRENCH' : flag ? 'HOLD ' + objectiveNames[state.vls.indexOf(flag)].toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
+      const label = cmd.trenchId ? 'OCCUPY TRENCH' : flag ? 'HOLD ' + objectiveLabel(state.vls.indexOf(flag),state.campaign).toUpperCase() : action === 'SMOKE_FIRE' ? 'MORTAR SMOKE' : action === 'FIRE' ? cmd.targetUnitId ? 'FOCUS FIRE' : 'AREA FIRE'
         : action.replaceAll('_', ' ').toUpperCase();
       const group = action === 'SEEK_COVER' ? getSelectedOwnUnits().filter(canEnter) : null;
       const destination = group ? seekCoverPoints(state,group,cmd.x,cmd.z).values().next().value || cmd : redirected || cmd;
@@ -1993,7 +1994,8 @@ export function initPlayableGame(rootEl) {
 
       if (!checkpoint && mode === 'ai' && state.phase === 'deploy') {
         // Record the same command as a manual formation change. Combat stays at tick zero.
-        formation ??= deploymentPlans(playerFaction,state.campaign?.chapter)[0].id;
+        formation ??= state.campaign?.relief && state.campaign.fuel === 1
+          ? 'plan_west' : deploymentPlans(playerFaction,state.campaign?.chapter)[0].id;
         const setup = [{cmd:'APPLY_DEPLOY_PRESET',faction:playerFaction,presetId:formation}];
         replayRecorder?.record(1,setup);
         state = stepGameState(state,setup);
@@ -2005,7 +2007,7 @@ export function initPlayableGame(rootEl) {
         for (const id of checkpoint.committed) committed.add(id);
         pushRadio(practice ? 'Practice · Original preserved. Give orders and press Space.' : 'Saved battle restored. Press Space to resume.', 'good');
       } else if (operation) {
-        pushRadio(campaignObjective(operation.chapter,state.campaign.fuel) + (paused ? ' · Space to begin' : ''),'good');
+        pushRadio(campaignObjective(operation.chapter,state.campaign.fuel,state.campaign.relief) + (paused ? ' · Space to begin' : ''),'good');
       } else pushRadio(
         autoStartBattle
           ? isAxle ? 'Take the Fork, clear one bend, then secure its pump. Right-click a flag to hold it.' : mode === 'ai' ? `${missionFor(playerFaction).callsign} · ${missionFor(playerFaction).heading}. Press P for opening plans.` : 'Right-click an objective to send the selected unit.'
@@ -2043,7 +2045,7 @@ export function initPlayableGame(rootEl) {
     const own = state.units.filter(u => !u.isConvoy && u.faction === playerFaction);
     gateOverview = null;
     const lead = (isAxle && state.phase === 'deploy' && own.find(u => canEnter(u) && isInSetupZone(playerFaction, u.x, u.z))) ||
-      ((isOrchard || isAxle) && own.find(u => u.variant === 'scout')) || own.find(u => u.modelKey === 'tank') || own[0];
+      ((isOrchard || isAxle || (state.campaign?.relief && state.campaign.fuel === 1)) && own.find(u => u.variant === 'scout')) || own.find(u => u.modelKey === 'tank') || own[0];
     if (lead) {
       selectedUnitIds.add(lead.id);
       primarySelectedId = lead.id;
@@ -2293,7 +2295,9 @@ export function initPlayableGame(rootEl) {
     if (wasDeploying && state.phase === 'battle' && mode !== 'replay') {
       if (guide) paused = true;
       else if (isAxle) pushRadio('Escort ready · Choose a truck and a delivery road.', 'good');
-      pushRadio(mapName + ' · Battle started.', 'good');
+      pushRadio(state.campaign?.chapter === 2
+        ? campaignObjective(2,state.campaign.fuel,state.campaign.relief)
+        : mapName + ' · Battle started.', 'good');
     }
     if (wasDeploying && state.phase === 'battle' && gateOverview && mode !== 'replay') {
       // Leave a manually panned, zoomed or rotated deployment view alone.
@@ -2591,10 +2595,22 @@ export function initPlayableGame(rootEl) {
       } else if (t === 'ERA_BLAST' && !ev.lightRocket) {
         pushRadio('Reactive ERA brick detonated on armored hull!', 'info');
       } else if (t === 'FLAG_THREAT' && ev.faction === playerFaction) {
+        const route = crossingSites(state.campaign);
+        if (route && !route.includes(ev.vlId)) continue;
         pushRadio(ev.name + ' under attack. Click to locate.', 'danger', ev);
         audio.playRadioClick('alert');
       } else if (t === 'VL_CAPTURED') {
+        const route = crossingSites(state.campaign);
+        if (route && !route.includes(ev.vlId)) continue;
         if (isAxle && ev.faction==='severia' && !ev.prevOwner && state.tick<10*SIM_TICK_RATE) continue;
+        if (route && state.campaign.relief && ev.faction === 'orelia' && !state.done &&
+            route.slice(0,2).includes(ev.vlId)) {
+          const captured = state.vls.find(v=>v.id===ev.vlId);
+          const order = ev.vlId === route[0] ? 'Crossing open. Push into Town Square Flats.'
+            : 'Flats secure. Open the '+(state.campaign.fuel===1 ? 'Rail Trestle.' : 'Steel Span.');
+          pushRadio(reliefSecured(captured) ? order : 'Clear '+captured.name+'.', 'good', ev);
+          continue;
+        }
         const who = ev.faction === 'orelia' ? 'Orelia (OTF)' : 'Severia (SGA)';
         pushRadio(`${who} secured ${ev.vlName || ev.name || 'Victory Location'}!`, ev.faction === playerFaction ? 'good' : 'danger', ev);
       } else if (t === 'RESERVE_COMMITTED') {
@@ -2790,12 +2806,16 @@ export function initPlayableGame(rootEl) {
 
     const vls = getVls(state);
     // Keep flag buttons mounted during a capture so a pointer release is never lost.
-    const vlKey = vls.map(v => v.id).join('|');
+    const route = crossingSites(state.campaign);
+    const vlKey = (route || vls.map(v => v.id)).join('|');
     if (vlBarEl.dataset.key !== vlKey) {
       vlBarEl.dataset.key = vlKey;
-      vlBarEl.style.setProperty('--flags',vls.length);
-      vlBarEl.innerHTML = vls
-        .map((vl, idx) => {
+      const flags = route ? route.map(id=>vls.find(v=>v.id===id)) : vls;
+      vlBarEl.style.setProperty('--flags',flags.length);
+      vlBarEl.setAttribute('aria-label',route ? 'Campaign objectives and optional order' : isAxle ? 'Convoy locations' : 'Victory Locations');
+      vlBarEl.innerHTML = flags
+        .map(vl => {
+          const idx = vls.indexOf(vl);
           const ownerClass = vl.owner === 'orelia' ? 'owner-orelia' : vl.owner === 'severia' ? 'owner-severia' : '';
           return `
             <button
@@ -2805,7 +2825,7 @@ export function initPlayableGame(rootEl) {
               title="${vl.name} (${vl.contested ? 'Contested' : vl.owner || 'Neutral'}) · Click to view · Right-click to secure from nearby cover"
             >
               <span class="hud-vl-dot"></span>
-              <span>${objectiveNames[idx]}</span><b></b>
+              <span>${objectiveLabel(idx,state.campaign)}</span><b></b>
             </button>`;
         })
         .join('');
@@ -2825,7 +2845,7 @@ export function initPlayableGame(rootEl) {
         }, uiSignal);
       });
     }
-    const focusSites = state.campaign && !isAxle && campaignSites(state.campaign.chapter,state.campaign.fuel);
+    const focusSites = state.campaign && !isAxle && campaignSites(state.campaign.chapter,state.campaign.fuel,state.campaign.relief);
     const bonus = state.campaign && optionalSite(state.campaign.chapter);
     const task = state.campaign && optionalStatus(state);
     const taskInfo = task && 'Optional · '+optionalOrder(state.campaign.chapter)+' · '+task.label;
@@ -2834,7 +2854,8 @@ export function initPlayableGame(rootEl) {
       const status = flagStatus(vl,playerFaction);
       const required = !!focusSites && focusSites.includes(vl.id);
       btn.classList.toggle('mission-site', required);
-      const label = isAxle ? (vl.reserveWarning || vl.flankWarning ? convoyLocation(vl) : status || convoyLocation(vl))
+      const label = route ? crossingStatus(state.campaign,vl)
+        : isAxle ? (vl.reserveWarning || vl.flankWarning ? convoyLocation(vl) : status || convoyLocation(vl))
         : bonus === vl.id ? (vl.contested ? 'Fight' : task.met ? 'Bonus ✓' : 'Bonus')
         : focusSites ? (vl.contested ? 'Fight' : required ?
           vl.guarded && vl.owner === 'orelia' ? 'Held' : vl.owner === 'orelia' ? 'Guard' : 'Take' : '—')
@@ -2905,7 +2926,7 @@ export function initPlayableGame(rootEl) {
       scoreOreliaEl.title = missionDefs[chapter].title;
       scoreSeveriaEl.title = isAxle ? 'Two deliveries restore the carrier. One allows a fallback.' : 'Orelia';
       territory.textContent = campaignProgress(state);
-      territory.title = campaignObjective(chapter,fuel)+'\n'+taskInfo;
+      territory.title = campaignObjective(chapter,fuel,state.campaign.relief)+'\n'+taskInfo;
       delete territory.dataset.trend;
     }
     territory.setAttribute('aria-label',state.campaign ? territory.title : 'Battle progress');
@@ -3295,7 +3316,7 @@ export function initPlayableGame(rootEl) {
           <strong style="font-size: var(--text-sm);">${primary.isOfficer ? 'Command team' : primary.name}</strong>
           <div class="muted" style="font-family: var(--font-mono); font-size: 0.68rem;">
             ${boarding ? 'BOARDING ' + formatCallsign(boarding) : primary.fireOrder?.relay && primary.faction===playerFaction ? assistedStatus(primary).toUpperCase() : (sniperStatus || weaponStatus(primary)).toUpperCase() || (primary.fireOrder ? primary.fireOrder.targetUnitId ? 'FOCUS FIRE' : 'SUPPRESSING'
-              : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveNames[flagIndex].toUpperCase() : primary.faction===playerFaction && !primary.isOfficer && primary.inOfficerAura ? ' · +'+RECOVERY_BONUS+'% RECOVERY' : ''}
+              : primary.firingRevealTicks > 0 && !primary.holdFire ? 'ENGAGING' : orderName(primary.order).toUpperCase())}${primary.holdFire ? ' · AMBUSH (HOLD FIRE)' : ''}${primary.garrisonBuildingId ? ' · GARRISONED' : ''}${flagIndex>=0 ? ' · HOLDING '+objectiveLabel(flagIndex,state.campaign).toUpperCase() : primary.faction===playerFaction && !primary.isOfficer && primary.inOfficerAura ? ' · +'+RECOVERY_BONUS+'% RECOVERY' : ''}
           </div>
         </div>
         <span class="badge" style="border-color: ${moraleColor}; color: ${moraleColor};">${moraleName.toUpperCase()}</span>
@@ -3938,7 +3959,9 @@ export function initPlayableGame(rootEl) {
     }
 
     // Victory locations
+    const route = crossingSites(state.campaign);
     for (const vl of getVls(state)) {
+      if (route && !route.includes(vl.id)) continue;
       const [mx, my] = worldToMini(vl.x, vl.z);
       ctx.strokeStyle =
         vl.owner === 'orelia' ? '#f2bf30' : vl.owner === 'severia' ? '#e04242' : '#d2d6dc';
@@ -4485,7 +4508,7 @@ export function initPlayableGame(rootEl) {
       if (state.campaign) {
         const {chapter,fuel} = state.campaign;
         const brief = briefingModalEl.querySelector('.muted');
-        brief.textContent = missionBrief(chapter,fuel) + ' ' + campaignObjective(chapter,fuel)
+        brief.textContent = missionBrief(chapter,fuel,state.campaign.relief) + ' ' + campaignObjective(chapter,fuel,state.campaign.relief)
           + ' Optional · '+optionalOrder(chapter)+' · '+optionalStatus(state).label;
         return;
       }
@@ -4832,7 +4855,14 @@ export function initPlayableGame(rootEl) {
     const sStats = state.factions?.severia?.stats || {};
     const pendingResult = operation?.result && !operation.accepted;
     const canReplay = reportReplay && !mismatch && !pendingResult;
-    const history = isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
+    const route = crossingSites(state.campaign);
+    const history = route ? {choices:[],html:`<section class="swing-review" aria-label="Campaign objectives">
+      ${route.slice(0,2).map(id=>{
+        const vl = vls.find(v=>v.id===id);
+        const held = state.campaign.relief ? reliefSecured(vl) : vl.owner==='orelia' && vl.guarded && !vl.contested;
+        return `<div class="review-heading"><strong>${vl.name}</strong><span>${held ? 'Secured' : 'Unsecured'}</span></div>`;
+      }).join('')}
+    </section>`} : isAxle ? {choices:[],html:`<section class="convoy-report" aria-label="Delivery log">
       ${state.units.filter(u=>u.isConvoy).map(u=>`<div><b>${u.shortName}</b><span>${u.route==='west'?'West Depot':u.route==='east'?'East Silos':'At farm'}</span><strong data-status="${u.convoyStatus}">${u.convoyStatus}</strong></div>`).join('')}
     </section>`} : reviewPanel(state, SIM_TICK_RATE, formatClock, canReplay);
     const vehicles = withVehicleLosses(history, state, {
@@ -4849,7 +4879,7 @@ export function initPlayableGame(rootEl) {
       <div class="game-modal-card review-card" role="dialog" aria-modal="true" aria-label="After-Action Report">
         <div class="card-meta">
           <span class="badge ${winner === 'orelia' ? 'badge-orelia' : winner === 'severia' ? 'badge-severia' : 'badge-accent'}">
-            ${practice ? 'PRACTICE' : 'AFTER-ACTION REPORT'} · ${missionFor(playerFaction).operation.toUpperCase()}
+            ${practice ? 'PRACTICE' : 'AFTER-ACTION REPORT'} · ${state.campaign ? 'OPERATION RELIEF' : missionFor(playerFaction).operation.toUpperCase()}
           </span>
           <span class="badge">${duration}</span>
         </div>

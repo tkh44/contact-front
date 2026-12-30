@@ -19,12 +19,17 @@
   background:#181f1c; color:#ffd467; border:1px solid currentColor; padding:.8rem 1rem;
 }
 .campaign-field .hud-tug-track { display:none }
-.campaign-field #hud-score-severia { color:var(--paper) !important }
+.campaign-field #hud-score-severia { display:none }
 .campaign-field #territory { grid-column:1/-1; text-align:start; color:var(--brass); white-space:normal; line-height:1.15 }
-.campaign-field #hud-phase-badge { grid-area:1/2; justify-self:end; margin-inline-end:3.1rem; font-size:.64rem }
+.campaign-field #hud-phase-badge { grid-area:1/2; justify-self:end; font-size:.64rem }
 .campaign-field #hud-phase-badge::before { display:none }
 .campaign-field .hud-score-bar { grid-template-columns:auto 1fr auto; gap:.6rem }
 .campaign-field #hud-clock { justify-self:start }
+.campaign-field #hud-clock::before {
+  content:'ELAPSED ';
+  font:500 .64rem/1.1 var(--readout);
+  color:var(--fg-muted);
+}
 .campaign-outcome {
   background:oklch(28% .027 175);
   padding:.8rem 1rem;
