@@ -1,0 +1,234 @@
+import {createGameState,stepGameState,projectRoutes,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
+import {getSpeedMultiplierAt,getElevationAt} from '../game/mapData.js';
+import {soloRules} from '../game/soloRules.js';
+import * as land from './terrain.js';
+import {mapId,mapName} from './scenario.js';
+export {land,mapId,mapName,projectRoutes,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
+export const plans={
+  veyra:[
+    ['Line','rifle rifle rifle support command',-161,-119],
+    ['Armor','tank tank ifv engineer',-189,-56],
+    ['Screen','scout rifle atgm',-177,139],
+    ['Guns','mortar_light field_gun',-122,171],
+    ['Vanguard','rifle support rifle ifv scout rifle',-34,-187],
+    ['Escort','recon rifle rifle support',85,-163],
+    ['Arsenal','rifle support rifle',162,-128]
+  ],
+  plain:[
+    ['West','rifle support scout rifle',-245,213],
+    ['Center','tank tank rifle engineer',-34,231],
+    ['East','tank ifv rifle scout',260,210],
+    ['Terrace','rifle support scout',-257,-74],
+    ['Silo','rifle rifle atgm',-19,-195],
+    ['Track','ifv rifle scout',261,-76],
+    ['Reserve','tank rifle support',78,-240]
+  ],
+  yard:[
+    ['Brake','rifle',46,-106],['Line','scout',34,-89],['Watch','rifle',65,-70],
+    ['Patrol','rifle scout',154,-60]
+  ],
+  orchard:[
+    ['Lark','rifle',20,76],['Rook','support',-44,91],['Finch','scout',-149,131],
+    ['Bison','tank',-118,132],['Kestrel','command',-6,125],['Ember','mortar_light',41,124],
+    ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
+  ]
+};
+const blueCount={veyra:4,plain:3,yard:3,orchard:6};
+export function free(s,x,z,mobility='infantry',pad=4){
+  return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
+    !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
+    !s.buildings.some(b=>b.hp>0&&isInsideBuilding(b,x,z,pad));
+}
+export function place(s,u,x,z){
+  Object.assign(u,{x,z,y:getElevationAt(x,z,s)});
+  for(const a of u.soldiers){a.worldX=x+a.offsetX;a.worldZ=z+a.offsetZ;}
+}
+export function create(seed=2026){
+  const rows=plans[mapId], split=blueCount[mapId];
+  const load=(lo,hi,p)=>rows.slice(lo,hi).flatMap(row=>row[1].split(' ').map(t=>p+t));
+  const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
+    oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
+  s.maxTicks=SIM_TICK_RATE*3600;
+  let k=0;
+  const wings=rows.map(([name,types,x,z],i)=>{
+    const ids=[], roster=types.split(' ');
+    for(let j=0;j<roster.length;j++){
+      const u=s.units[k++];
+      if(!u||u.typeId.slice(4)!==roster[j])throw Error('Roster mismatch '+name+' '+u?.typeId);
+      let dx=x+(roster.length>1?(j%3-1)*16:0),dz=z+Math.floor(j/3)*15;
+      let ok=false;
+      for(let offset=0;offset<=55&&!ok;offset+=5)for(let a=0;a<8;a++){
+        const px=dx+offset*Math.cos(a*Math.PI/4),pz=dz+offset*Math.sin(a*Math.PI/4);
+        if(free(s,px,pz,u,6)&&s.units.slice(0,k-1).every(b=>Math.hypot(px-b.x,pz-b.z)>=10)){
+          place(s,u,px,pz);ok=true;break;
+        }
+      }
+      if(!ok)throw Error('Blocked deployment '+name);
+      ids.push(u.id);
+    }
+    return {name,ids,friendly:i<split};
+  });
+  return {s,wings};
+}
+
+const friendly=u=>u.faction==='orelia';
+const near=(u,v)=>Math.hypot(u.x-v.x,u.z-v.z)<=v.radius;
+const op=(ids,point,orderType='MOVE',faction='orelia')=>({
+  cmd:'ORDER_UNITS',unitIds:ids,orderType,faction,x:point.x,z:point.z
+});
+const crew=(u,n)=>{
+  u.soldiers=u.soldiers.slice(0,n);
+  u.maxCount=u.aliveCount=n;
+  u.maxHp=u.hp=n*100;
+  u.maxAmmo=u.ammo=Math.min(n*30,u.ammo);
+  if(u.medicIndex>=n)delete u.medicIndex;
+};
+export function battle(seed=2026){
+  const {s,wings}=create(seed);
+  const sites=Object.fromEntries(s.vls.map(v=>[v.id,v]));
+  const all=s.units.slice(), queued=[],history=[],orders=[];
+  const available=u=>u.alive&&!u.crewOut&&u.moraleState!=='Routed';
+  const inPlay=w=>s.units.filter(u=>wings[w].ids.includes(u.id)&&available(u));
+  const blue=()=>s.units.filter(u=>friendly(u)&&available(u));
+  const count=(v,side=true)=>s.units.filter(u=>available(u)&&friendly(u)===side&&near(u,sites[v])).length;
+  const held=v=>count(v)>0&&!count(v,false);
+  const any=v=>count(v)>0;
+  const move=(i,v,how='ATTACK_MOVE')=>{
+    const group=inPlay(i);
+    if(group.length)queued.push(op(group.map(u=>u.id),sites[v],how,group[0].faction));
+  };
+  const announce=text=>history.push({time:Math.floor(s.timeSec||0),text});
+  const release=(...ids)=>{
+    for(const i of ids){
+      for(const u of all)if(wings[i].ids.includes(u.id)&&!s.units.includes(u))s.units.push(u);
+    }
+  };
+  const game={s,wings,sites,blue,held,any,history,orders,phase:0,goal:'',result:'',counter:0,
+    markers:[],manual:'',message:'', queued, step,command,action,inPlay};
+  const set=(phase,goal,markers,msg)=>{
+    Object.assign(game,{phase,goal,markers:[...markers],counter:0});
+    announce(msg);
+  };
+  function finish(won,text){
+    game.result=won?'Victory':'Withdrawal';game.message=text;announce(text);
+  }
+  function command(ids,x,z,type='MOVE'){
+    const selected=blue().filter(u=>ids.includes(u.id));
+    if(!selected.length||game.result||Math.abs(x)>land.frame[0]||Math.abs(z)>land.frame[1])return false;
+    if(type==='SMOKE'){
+      if(!s.factions.orelia.offmap.smoke||s.factions.orelia.offmap.smokeCooldown>0||queued.some(q=>q.strikeKind))return false;
+      queued.push({cmd:'CALL_OFFMAP',strikeKind:'smoke',faction:'orelia',x,z});
+    }else{
+      if(type!=='STOP'&&!free(s,x,z,'infantry',0))return false;
+      queued.push(op(selected.map(u=>u.id),{x,z},type));
+    }
+    orders.push([s.tick,ids.slice(),Math.round(x),Math.round(z),type]);
+    return true;
+  }
+  // The exercise owns the objective test. Leave movement, fire, spotting,
+  // morale, ammunition, damage and casualty resolution to the game.
+  function step(){
+    if(game.result)return;
+    stepGameState(s,queued.splice(0));
+    if(s.done){
+      s.done=false;s.phase='battle';s.winner=null;s.winReason=null;
+      s.factions.severia.routed=false;
+    }
+    if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
+    if(mapId==='veyra')fortress();
+    if(mapId==='plain')harvest();
+    if(mapId==='yard')railway();
+    if(mapId==='orchard')firstLight();
+  }
+  function action(){
+    if(!game.manual||game.result)return;
+    game.manual='';
+    if(mapId==='yard'){
+      game.sent=s.tick;release(3);
+      set(2,'Bring every pair to the lower stop','S','Six aboard. The car descends. The railway crew walk down.');
+      move(3,'P','MOVE');
+    }else if(mapId==='orchard'){
+      game.wagon=s.tick;release(4,5,8);move(8,'J');
+      set(3,'Hold the Junction for 20 seconds','J','The wagon is through. Kestrel and Ember join you. Watch the mill.');
+    }
+  }
+  function fortress(){
+    if(s.tick===2)move(4,'A','MOVE');
+    if(s.tick===30*16){
+      move(5,'A','MOVE');announce('Tracks in the colonnade. The arsenal reserve is going west.');
+    }
+    if(!game.pursuit&&!any('A')&&count('A',false)&&s.timeSec>12){
+      game.pursuit=true;move(4,'B','MOVE');move(5,'A');
+      announce('They followed us. Hold the stables and send armor through the gardens.');
+    }
+    if(!game.gardens&&any('C')){
+      game.gardens=true;announce('Coach gate in sight. The arsenal is due north.');
+    }
+    if(!game.turned&&any('D')){
+      game.turned=true;move(6,'D');announce('Vesk is turning his guns. Bring the line back through the west arcade.');
+    }
+    game.cut=count('B',false)&&!any('B')?(game.cut||0)+1:0;
+    if(game.cut===30)announce('Stables exposed. Re-enter B before the road closes.');
+    if(game.cut>=30*25)return finish(false,'Vesk held the stables for 25 seconds.');
+    if(['A','B','D'].every(held))finish(true,game.pursuit?'The pursuit is cut off. The north gate opens.':'The court held. Your wing has the arsenal.');
+  }
+  function harvest(){
+    const first=game.markers.find(any);
+    if(!game.committed&&first){
+      game.committed=first;move(6,first,'MOVE');
+      announce('Enemy reserve moving on '+sites[first].name+'. Its old position is open.');
+    }
+    if(game.markers.filter(held).length>=2)finish(true,'Two assembly points open. The column can reach the river.');
+  }
+  function railway(){
+    if(!game.latch&&!game.sent&&any('P')){
+      game.latch=true;announce('Eda has wedged the parcel gate. The landing will stay open.');
+    }
+    if(!game.phase&&any('L'))set(1,'Send the car from the brake house','H','Two bells. Return one pair to the brake house.');
+    if(game.phase===1)game.manual=any('H')?'Send car · Six aboard':'';
+    if(game.sent){
+      if(!game.latch&&!game.detour&&any('T')){
+        game.detour=true;announce('The switchback is open. Call the guard down.');
+      }
+      if(!game.latch&&!game.detour){
+        game.goal='Open the west switchback first';game.markers=['T'];
+        return;
+      }
+      game.goal='Bring every pair to the lower stop';game.markers=['S'];
+      for(const u of blue())if(!u.safe&&near(u,sites.S)){
+        u.safe=true;game.safe+=u.aliveCount;
+        s.units=s.units.filter(x=>x!==u);
+        announce(game.safe+' of six railway workers at the bus.');
+      }
+      if(!blue().length)finish(true,game.safe+' punched tickets. District Six departs.');
+    }
+  }
+  function firstLight(){
+    if(game.phase===0&&any('W')){
+      game.bus=s.tick;release(1,6);
+      set(1,'Cross to the mill window','M','Rook is here. Let one team cover the other. Reach the window.');
+    }else if(game.phase===1&&any('M')){
+      release(2,3,7);
+      set(2,'Scout the blind bend','B','Finch and Bison report. Get eyes on the bend, then wave the wagon through.');
+    }else if(game.phase===2){
+      game.manual=any('B')?'Wave the wagon through':'';
+    }else if(game.phase===3){
+      game.counter=held('J')?game.counter+1:0;
+      if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
+    }
+  }
+  if(mapId==='orchard'){
+    s.units=[];release(0);
+    set(0,'Move Lark to the low wall','W','Ada cannot see around the hedge. Select Lark and tap the wall.');
+  }else if(mapId==='yard'){
+    for(const u of all)crew(u,2);
+    s.units=s.units.filter(friendly);
+    game.safe=0;sites.T={id:'T',name:'Switchback',x:-186,z:84,radius:21};
+    set(0,'Restore the line at the red box','L','One bell. Send a pair to L. Open P before dispatch for a shorter return.');
+  }else if(mapId==='plain'){
+    set(0,'Control any two assembly areas','WNE','Choose your attack. The reserve will move toward the first fight.');
+  }else{
+    set(0,'Control North Court, Stables and Arsenal','ABD','Fall back to B. Draw the column south, then strike D through the gardens.');
+  }
+  return game;
+}

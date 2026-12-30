@@ -1,0 +1,31 @@
+// Private, opt-in campaign trials. The shipping build never loads this file.
+import {build} from 'esbuild';
+import {dirname,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+const here = dirname(fileURLToPath(import.meta.url));
+const out = resolve(process.argv[2] || 'dist/map-lab');
+await mkdir(out,{recursive:true});
+const lab = name => resolve(here,name);
+const files = {scenario:'scenario.js',orchardData:'terrain.js'};
+// One instance per battlefield. Each owns its own simCore navigation caches.
+const bundle = await build({
+  entryPoints:[lab('engine.js')],bundle:true,write:false,format:'iife',
+  globalName:'trial',platform:'browser',target:'es2022',minify:true,
+  plugins:[{name:'lab-only-terrain',setup(b){
+    b.onResolve({filter:/^\.\/(scenario|orchardData)\.js$/},args=>{
+      if (args.resolveDir!==resolve(here,'../game')) return;
+      return {path:lab(files[args.path.slice(2,-3)])};
+    });
+  }}]
+});
+const source = 'function loadField(fieldKey) {\n'+bundle.outputFiles[0].text+'\nreturn trial;\n}';
+await writeFile(resolve(out,'sim.cjs'),source+'\nmodule.exports=loadField;');
+if (!process.argv.includes('--sim')){
+  const read = name=>readFile(lab(name),'utf8');
+  const [styles, paint, ui] = await Promise.all([read('style.css'),read('paint.js'),read('client.js')]);
+  const client = paint+'\n'+ui;
+  const html=(await read('index.html')).replace('/*style*/',()=>styles)
+    .replace('/*sim*/',()=>source).replace('/*interface*/',()=>client);
+  await writeFile(resolve(out,'index.html'),html);
+}

@@ -1,0 +1,55 @@
+:root{--gold:#ffd37b;--paper:#f3eedf;--pale:#afc5ba;--line:#3f544a;--ink:#0d201b;--blue:#72cffe;background:#0e201b;color:var(--paper);font:16px/1.45 system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body,h1,h2,p,ol{margin:0}body{background:linear-gradient(120deg,#1c312a,#0c201a 62%);min-height:100dvh}
+button,summary{font-size:.9rem;line-height:1.2;font-family:inherit;font-weight:600;background:#243d34;color:inherit;cursor:pointer;min-height:43px;border:1px solid #52685c;padding:.4rem .75rem;touch-action:manipulation;border-radius:3px}
+button:disabled{opacity:.52;cursor:default}
+button[aria-pressed=true],#go,#manual,#next,#ok{color:var(--ink);background:var(--gold);border-color:var(--gold)}
+button:focus-visible,summary:focus-visible{outline:3px solid white;outline-offset:1px}
+header,nav,main,.bar,.bar>div,#groups,#targets,#modes,#key{display:flex;align-items:center}
+header{padding:.35rem max(2.4vw,(100vw - 1530px)/2);gap:1.2rem;background:#0c1c18;border-bottom:1px solid var(--line)}
+header b{font-size:1.22rem;letter-spacing:-.04em;white-space:nowrap}
+header span,small,#clock,#status,#key{font:500 .78rem/1.4 ui-monospace,monospace;letter-spacing:.06em;color:var(--gold)}
+nav{gap:.1rem;margin-left:auto}nav button{border:0;border-bottom:3px solid transparent;background:none;border-radius:0;min-height:50px}
+nav button[aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:transparent}
+main{max-width:1600px;padding:1.1rem 2.4vw;margin:auto;align-items:flex-start;gap:clamp(.8rem,2vw,2.3rem)}
+#board{flex:1;min-width:0}
+.bar,.bar>div,#groups,#modes,#targets{gap:.4rem}
+.bar{justify-content:space-between;margin-bottom:.7rem}.bar>div:first-child{gap:1rem}
+#clock{font-size:1.25rem;color:white}#status{text-transform:uppercase}
+#camera{height:max(440px,calc(100dvh - 193px));position:relative;overflow:hidden;isolation:isolate;border:1px solid #52685c;background:repeating-linear-gradient(45deg,#132720 0 9px,#182b23 9px 10px)}
+#field{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#zoom{position:absolute;bottom:10px;right:10px;display:flex;gap:3px}
+#zoom button{background:#0d201be8;min-width:40px;padding:0;font-size:1.18rem}#zoom #fit{font-size:.83rem}
+#key{color:var(--pale);gap:1.25rem;margin-top:.7rem;text-transform:uppercase;font-size:.72rem}
+#key span{display:flex;align-items:center;gap:.45rem}#key span:last-child{margin-left:auto}i{display:inline-block;width:10px;height:10px;background:var(--blue);border-radius:50%}#key span:nth-child(2) i{background:#fe8669}#key span:nth-child(3) i{background:var(--gold);border-radius:0}
+aside{width:clamp(355px,30vw,450px)}.brief{padding:.8rem 0 1.15rem;border-bottom:1px solid var(--line)}
+h1,h2{letter-spacing:-.045em;font-size:clamp(2.15rem,3vw,3rem);line-height:1.04;margin:.35rem 0 1rem}
+#goal{font-size:1.13rem}#report,#feedback,ol{color:var(--pale);margin-top:.55rem}
+#report{min-height:3em}#manual{margin-top:.8rem;width:100%}
+.control{padding:1rem 0 .25rem}.control small{display:block;text-transform:uppercase;margin-bottom:.5rem}
+#groups,#targets{display:grid;grid-template-columns:repeat(2,1fr)}
+#groups button,#targets button,#teams button{display:flex;align-items:center;justify-content:space-between;gap:.4rem;text-align:left}
+#groups button{min-height:51px;font-size:1rem}#groups button span{font:500 .87rem ui-monospace,monospace}
+#groups button[aria-pressed=true],#teams button[aria-pressed=true]{background:var(--blue);border-color:var(--blue)}
+#modes{margin:.78rem 0 1.2rem;gap:.23rem}#modes button{padding:.3rem .4rem;flex:auto;font-size:.83rem}
+#targets button{background:#192f28;border-color:var(--line);justify-content:flex-start;gap:.6rem}#targets button b{color:var(--gold);font:600 .88rem monospace}#targets .ours b{color:var(--blue)}#targets .red b{color:#ffa28d}
+#feedback{font: .88rem/1.4 ui-monospace,monospace;min-height:2.8em}
+summary{border-width:1px 0 0;padding:.9rem 0;background:none;border-color:var(--line);font-size:.94rem}
+ol{list-style:none;padding:0 0 .9rem;font-size:.94rem}li+li{margin-top:.6rem}
+#teams button{width:100%;margin:.4rem 0}
+dialog,#debrief{background:#10251f;color:var(--paper);border:1px solid #8a9d87;width:min(92%,490px);padding:1.55rem;box-shadow:0 12px 54px #0007}
+dialog::backdrop{background:#0009}dialog p,#debrief p{margin:.75rem 0 1rem;color:#dfebdf}
+.close{float:right}dialog h2,#debrief h2{font-size:1.84rem;line-height:1.12;padding-right:2.5rem}
+#debrief{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#debrief button+button{margin-left:.6rem}
+@media(hover:hover){button:not(:disabled):hover,summary:hover{filter:brightness(1.2);border-color:var(--gold)}}
+@media(max-width:1050px){header span{display:none}header{gap:.5rem}#key{gap:.6rem;font-size:.63rem}}
+@media(max-width:850px){header{justify-content:space-between;padding:.2rem 3vw;flex-wrap:wrap;gap:0}header b{font-size:.97rem}nav{order:3;flex-basis:100%;justify-content:space-between}nav button{font-size:clamp(.71rem,3.16vw,.9rem);padding:.2rem;min-height:40px}#guide{min-height:38px;background:none;border:0;color:var(--gold);padding:0}
+main{display:flex;flex-direction:column;gap:.45rem;padding:.5rem 3vw 2rem;max-width:670px}#board,aside{width:100%}
+.bar{margin-bottom:.4rem}.bar>div{gap:.25rem}.bar>div:first-child{gap:.5rem}.bar button{min-height:38px;padding:.33rem .6rem}.bar #status{font-size:.68rem}#clock{font-size:1.02rem}
+#camera{height:min(95vw,53dvh);min-height:262px}#zoom{bottom:3px;right:3px}#zoom button{min-width:32px;min-height:34px}
+#key,.brief h1,.brief small,.control>small:first-child{display:none}
+.brief{padding:.15rem 0 .6rem}#goal{font-size:1rem}#report{min-height:auto;font-size:.91rem;margin-top:.25rem}
+.control{padding-top:.48rem}#groups,#targets{gap:.28rem}#groups{display:flex;flex-wrap:wrap}#groups button{flex:1;display:block;text-align:center;padding:.38rem .22rem;min-height:42px;font-size:.82rem}
+#groups button span{display:block;font-size:.72rem}#modes{margin:.42rem 0 .66rem}#modes button{min-height:40px;padding:.3rem .15rem;font-size:.79rem}
+#targets button{min-height:40px}.control small{font-size:.67rem}#feedback{font-size:.78rem}
+}
