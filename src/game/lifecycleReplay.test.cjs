@@ -345,6 +345,7 @@ test('seekReplay in-place resync preserves unit rigs, un-chars rewound wrecks, r
   const vlBeaconMat = new THREE.MeshBasicMaterial({ color: 0xaab6c4 });
   const vlGemMat = new THREE.MeshStandardMaterial({ color: 0xaab6c4, emissive: 0xaab6c4 });
   r._vlRecords.set('vl_1', {
+    group: new THREE.Group(),
     id: 'vl_1',
     ringMat: vlRingMat,
     fillMat: vlFillMat,
@@ -379,7 +380,10 @@ test('seekReplay in-place resync preserves unit rigs, un-chars rewound wrecks, r
     u.spottedBySeveria = true;
   }
 
+  r._syncVls({...baseState,campaign:{chapter:2,relief:true,fuel:2}});
+  assert.equal(r._vlRecords.get('vl_1').group.visible, false);
   r.syncState(baseState, { replayMode: true, playerFaction: 'orelia' });
+  assert.equal(r._vlRecords.get('vl_1').group.visible, true);
   assert.equal(resetCalls, 0);
 
   const tankUnit = baseState.units.find((u) => u.isVehicle);

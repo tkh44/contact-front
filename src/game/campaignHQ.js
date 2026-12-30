@@ -32,16 +32,16 @@ function clock(tick) {
   const s = Math.floor(tick / SIM_TICK_RATE);
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-const spanRelief = {marks:[['Steel Span',50,52],['Flats',39,26]], line:'M800 855V340L645 236'};
-const railRelief = {marks:[['Rail Trestle',11,50],['Flats',39,26]], line:'M405 850Q205 741 190 545L190 300L590 233'};
+const spanRelief = {marks:[['Steel Span',50,52],['Flats',39,30]], line:'M800 855V340L645 274'};
+const railRelief = {marks:[['Rail Trestle',11,50],['Flats',39,30]], line:'M405 850Q205 741 190 545L190 300L590 271'};
 function survey(i, fuel, relief) {
   const {marks, line} = i !== 2 ? route[i] : relief ? (fuel < 2 ? railRelief : spanRelief) : fuel < 2 ? ford : route[i];
   return `<div class="hq-frame"><div class="hq-survey" data-map="${missionDefs[i].mapId}" data-ford="${i === 2 && fuel < 2 && !relief}" aria-hidden="true">
     ${marks ? `<svg viewBox="0 0 1600 900" fill="none">
       <defs><marker id="hq-arrow" orient="auto" markerWidth="8" markerHeight="8" refX="5" refY="4"><path d="M0 0L8 4L0 8L2 4Z" fill="currentColor"/></marker></defs>
       ${relief ? `<g stroke="#a2efda" stroke-width="6">
-        <path d="M1390 830 Q1450 590 1370 465 T1150 260 L932 249" stroke-dasharray="14 15"/>
-        <path d="M969 224L925 249L968 277"/>
+        <path d="M1390 830 Q1450 590 1370 465 T1150 260 L932 276" stroke-dasharray="14 15"/>
+        <path d="M969 249L925 276L968 299"/>
         <rect x="1324" y="346" width="24" height="114" transform="rotate(-20 1336 403)" fill="#193436"/>
         <rect x="1034" y="510" width="516" height="72" rx="6" fill="#0e2223" stroke="none"/>
         <text x="1292" y="560" text-anchor="middle" font-family="sans-serif" font-size="45" font-weight="600" fill="#a2efda" stroke="none">Pontoon · Armor flank</text>

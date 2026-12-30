@@ -30,7 +30,7 @@ export function campaignSites(chapter, fuel, relief) {
 
 export function campaignObjective(chapter, fuel, relief) {
   const goal = mission(chapter, fuel, relief);
-  if (goal?.route) return 'Take the '+goal.route+' and Town Square Flats. Win as soon as you own both and the enemy is clear.';
+  if (goal?.route) return 'Take the '+goal.route+' and Town Square Flats. Win as soon as both are yours and clear of enemies.';
   if (goal === convoy) return 'Unload 2 trucks. If 2 are lost, deliver the last one.';
   if (goal === defense) return 'Defend Laurel Gate for 90s from contact. Enemy wins after 25s in control.';
   return goal ? 'Hold ' + goal.title + ' uncontested for ' + goal.seconds + 's.' : '';
