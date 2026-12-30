@@ -42,6 +42,16 @@
   <div id="key"><span><i></i>Friendly</span><span><i></i>Enemy</span><span><i></i>Objective</span><span>Drag to pan</span></div>
  </section>
  <aside>
+  <section id="frontPanel" aria-label="Draw a front" hidden>
+   <div class="frontHead"><strong id="frontStrength"></strong><button id="frontAll">All wings</button></div>
+   <div id="frontGroups" aria-label="Include these formations"></div>
+   <div id="frontReport" role="status"></div><p id="frontWaiting" hidden></p>
+   <div class="frontRow"><button id="ranks">Two ranks</button><button id="reverseFront">Turn about</button>
+    <button id="frontMode">Move</button><button id="frontAppend">Add leg</button></div>
+   <div id="across"></div>
+   <div class="frontRow"><button id="discardFront">Cancel</button><button id="sendFront" disabled>Queue front</button></div>
+   <p>Drag across open ground or tap both ends. Squares mark vehicles. The arrows show how teams will face when they arrive.</p>
+  </section>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
   <section id="wheelDesk" hidden>
     <div class="gateRow"><button id="council">Battle plans</button><button id="intercept">Three tractors</button><button id="backToYard">Retry</button></div>
@@ -100,6 +110,7 @@
   </section>
   <button id="roll" hidden>Shift roll</button><div id="shiftList" aria-label="Night shift roll" hidden></div><button id="recall" hidden>Call in guard</button>
   <section class="control"><small>Formation</small><div id="groups"></div>
+   <button id="drawFront" hidden>Draw a front</button>
    <div id="modes"><button data-mode="MOVE">Move</button><button data-mode="ATTACK_MOVE">Advance</button><button data-mode="FIRE">Fire</button><button data-mode="SMOKE">Smoke</button><button data-mode="BOMB" hidden>Strike</button><button data-mode="STOP">Halt</button></div>
    <div id="routes"><button id="append" aria-pressed="false">Add waypoint</button><button id="undo" disabled>Undo order</button></div>
    <small id="orderLabel">Order to a site or tap the map</small><div id="targets"></div><div id="feedback" role="status"></div>

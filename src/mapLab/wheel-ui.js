@@ -92,6 +92,7 @@ function wheelHud(){
 function wheelBrief(body){
   addLine(body,'15.10   /   VEYRA\nTwo carriers left of the horse. One right. Another one coming under the arch.','pumpSlip');
   addLine(body,'The bronze hoof in A is all the shelling left. The outer wall has collapsed into the ditch. Nobody can cross it or the ruin at the center. Give the enemy the court if you want them to chase you south.');
+  addLine(body,'When the escort returns, draw a front across the North Court. At 18 send Reserve with Line up the arcade. At 24 try calling Mobile from the arsenal instead. Leave troops at both B and D. You can reverse the arrows to keep guns facing the pursuit as you fall back.');
   addLine(body,'Three unarmed tractors are parked at D in addition to the combat teams. Stop any two to keep a gun off the carriage road in 07. Open Three tractors to see the stolen dispatch slip. You have two air strikes to spend anywhere inside the walls.');
 }
 function serials(body,slip){

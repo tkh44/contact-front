@@ -20,6 +20,7 @@ let id,engine,game,base,playing=false,rate=1,selection,mode,zoom=1,cx=0,cz=0,sca
 let truckMarkers=[],siteLabels=[],ghost=new Map(),effects=[],mark=null,press=null,debt=0,shown='',lastTick=0,team=null;
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function openMap(key,count=key===id?size:0){
+  clearFront();press=null;
   if(key==='dusk'&&!entry)key='shift';
   if(key==='shift')entry=null;
   if(key==='shift'||key==='dusk')returnRoll=null;
@@ -43,6 +44,7 @@ function openMap(key,count=key===id?size:0){
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
+  $('#key span:last-child').textContent=game.align?'Right-drag a front':'Drag to pan';
   routeHeader();
   $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();hud();draw();
 }
@@ -71,6 +73,7 @@ function order(x,z,extend=append){
   hud();draw();
 }
 function toggle(){
+  if(frontage)return;
   if(game.result)return;
   if(game.right&&!game.confirmed){escortRoll();return}
   if(game.estate)hoofIntro=0;
@@ -112,8 +115,10 @@ function hud(){
   if(game.plain)plainHud();
   if(game.estate)wheelHud();
   if(journey.on)journeyHud();
+  $('#drawFront').hidden=!game.align||!!game.result;
+  if(frontage)$('#go').disabled=true;
   const smoke=s.factions.orelia.offmap;
-  const queued=game.queued.filter(q=>q.faction==='orelia'&&(!(game.last||game.right)||q.userOrder)).length;
+  const queued=game.queued.filter(q=>q.faction==='orelia'&&(!q.frontPart||q.frontPart===1)&&(!(game.last||game.right)||q.userOrder)).length;
   $('#undo').disabled=playing||!!game.result||!queued;
   $('#undo').textContent=queued?'Undo order ('+queued+')':'Undo order';
   $('#append').setAttribute('aria-pressed',append);
@@ -273,7 +278,7 @@ function draw(){
     }
     siteLabels.push({v,x:labelX,y:labelY,half,font,title,color});
   }
-  const chosen=picked(),alive=s.units.filter(u=>u.alive&&!u.auxiliary&&!u.isConvoy&&(u.faction==='orelia'||u.spottedByOrelia));
+  const chosen=frontage?frontage.groups.flatMap(game.frontReady):picked(),alive=s.units.filter(u=>u.alive&&!u.auxiliary&&!u.isConvoy&&(u.faction==='orelia'||u.spottedByOrelia));
   const trails=new Set();
   for(const u of alive){
     if(u.faction!=='orelia')continue;
@@ -342,16 +347,18 @@ function draw(){
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
-  if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
+  if(!frontage&&chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
   if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
-      if(!w.friendly||i===selection)continue;
+      if(!w.friendly||!frontage&&i===selection)continue;
       const unit=game.inPlay(i)[0];
-      if(unit)wingLabel(unit,w.name,false);
+      if(unit)wingLabel(unit,w.name,!!frontage?.groups.includes(i));
     }
   }
-  if(mark&&mark.mode!=='STOP'&&s.tick-mark.t<95)dot(ctx,...point(mark.x,mark.z),10,'#ffffff20','#ffffff',2);
+  if(!playing&&game.align)frontQueue();
+  if(frontage)frontMarks();
+  if(!frontage&&mark&&mark.mode!=='STOP'&&s.tick-mark.t<95)dot(ctx,...point(mark.x,mark.z),10,'#ffffff20','#ffffff',2);
   ctx.restore();
 }
 function focusScale(f,x=width/2,y=height/2){
@@ -361,8 +368,11 @@ function focusScale(f,x=width/2,y=height/2){
 }
 field.onwheel=e=>{intro=0;e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)};
 field.oncontextmenu=e=>e.preventDefault();
+$('#drawFront').onclick=()=>beginFront();
+field.oncontextmenu=e=>{if(game.align)e.preventDefault()};
 field.onpointerdown=e=>{
   if(press||game.result)return;
+  if(e.button===2&&game.align)beginFront(true);
   field.setPointerCapture(e.pointerId);
   press={x:e.offsetX,y:e.offsetY,cx,cz,id:e.pointerId};
 };
@@ -370,12 +380,24 @@ field.onpointermove=e=>{
   if(!press||press.id!==e.pointerId)return;
   const dx=e.offsetX-press.x,dy=e.offsetY-press.y;
   if(Math.hypot(dx,dy)>5)press.drag=true;
+  if(frontage){
+    if(press.drag){
+      frontage.a=world(press.x,press.y).map(Math.round);
+      markFront(e.offsetX,e.offsetY,true,true);
+    }
+    return;
+  }
   if(press.drag){following=false;morningHud();cx=press.cx-dx/scale*facing();cz=press.cz-dy/scale*facing();draw()}
 };
-field.onpointercancel=()=>press=null;
+field.onpointercancel=()=>{
+  if(frontage&&press?.drag){delete frontage.a;delete frontage.b;surveyLine()}
+  press=null;
+};
 field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
-  const click=!press.drag;press=null;if(!click)return;
+  const click=!press.drag;press=null;
+  if(frontage){markFront(e.offsetX,e.offsetY,!click);return}
+  if(!click)return;
   if(game.plain&&deploying){
     const area=engine.pads.find(([a,b])=>{const [x,y]=point(a,b);return Math.hypot(x-e.offsetX,y-e.offsetY)<19});
     const [x,z]=area||world(e.offsetX,e.offsetY);
@@ -524,6 +546,11 @@ for(const b of $$('[data-mode]'))b.onclick=()=>{
 };
 window.addEventListener('keydown',e=>{
   if($('#dialog').open||$('#atlas').open||e.repeat||e.target.closest('select'))return;
+  if(frontage){
+    if(e.key==='Escape')$('#discardFront').click();
+    if(/^[1-6]$/.test(e.key))$('#frontGroups').children[+e.key-1]?.click();
+    return;
+  }
   if(e.code==='Space'&&!e.target.closest('button,summary')){e.preventDefault();toggle()}
   if(/^[1-6]$/.test(e.key))$('#groups').children[+e.key-1]?.click()
 });

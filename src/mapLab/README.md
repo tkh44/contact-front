@@ -537,3 +537,59 @@ node last-play.cjs "$OUT" 320 1440
 ```
 
 The two --record calls place test fixtures in the external output directory. The check compares all preview rows, including arrival order and time, against these two fresh runs and exercises the 64 possible ticket patterns as a display check. A zero-survivor draw is a data test. The descent still requires a survivor. Malformed names, duplicates, unknown statuses and incomplete arrival rolls are rejected. The browser check uses disposable tabs at 320, 390, 844 landscape, 1280 and 1440 widths. It reads the samples, switches the cast, opens both real logs across the set of tabs, reads every note and checks that the stored reports are unchanged. The ten-battle browser script reaches the same ending without loading any fixtures.
+
+## Drawing a front · Harvest Plain and Fort Veyra Estate
+
+Select a wing and choose Draw a front. A right drag on desktop goes directly to planning. Time stops. Pick more wings, choose one or two ranks and either draw a line across open ground or tap both ends. The named locations find a nearby line when the center is obstructed. You can still move that line before you commit. Squares mark vehicles. The arrows indicate facing on arrival. Turn about changes facing while keeping teams in their places.
+
+Move prioritizes the destination. Advance permits engagement on the way. Add leg extends the current orders. Queue the front and issue another, undo the whole last front with one press, or start the clock. Changing a single wing’s destination breaks the gold line. Escape or Cancel drops an uncommitted sketch. No time passes while you draw.
+
+Try two opposite decisions.
+
+* At 18 per side on Harvest Plain, select West, Draw a front, add Center and switch to One rank. Choose Terraces and queue the ten teams. Select East and repeat with Mobile at the Racecourse for eight more. Resume when the first reserve turns, or call one wing off and take the empty road.
+* At Fort Veyra start the retreat and wait for the arsenal signal. Keep Screen in the stables. Try Line and Reserve across North Court at 18. At 24 leave Reserve behind and send Line and Mobile. The assault starts from both sides of the keep. You still need teams at D and B.
+
+### What the command guarantees
+
+The tool sets positions and facing at the destination. Route selection and all travel, contact, morale and suppression belong to the simulation. Teams may arrive at different times, break or stop to engage. There is no formation lock or synchronized march. Panicked and immobilized teams stay behind and appear on the panel. At least two maneuverable teams are required. Original wings remain selectable after a combined move.
+
+Before committing, preview the ordinary commands against the pending queue. Reject a frontage across the keep, a blocked rank, a slot that loses its facing or a projected destination over five metres away. A two-rank front places the rows 20 metres apart. The minimum spacing within a rank is 14 metres. A named location uses 18 metres and tests each axis at offsets up to 48 metres. On uneven ground this can leave outer teams outside a capture circle.
+
+### Reproduce
+
+```sh
+node front-check.cjs "$OUT"
+node front-play.cjs "$OUT"
+for n in 18 24
+do
+  node front-trial.cjs "$OUT" plain 8 "$n" 2026 point,line,rank,screen
+  node front-trial.cjs "$OUT" estate 8 "$n" 2026 point,line,rank
+done
+```
+
+The geometry check samples 1,780 accepted paths on the plain and 1,960 on the estate at intervals of half a metre or less. It tests eight bearings and rank combinations per location at four force settings, plus reversed headings, the keep, outer wall, queued moves, support, undo, shaken and disabled teams, first-tick destinations and exact checkpoint reconstruction on both fields. The screen check covers pointer and touch input at five sizes, including a pause during play.
+
+### 112 comparisons
+
+Eight scripts per row, seeds 2026 through 2033. A win is completion before the observation stops at 440 seconds on Harvest Plain and 810 seconds at Fort Veyra. Neither limit is a player deadline. Time is the median in seconds over wins. Casualties and vehicles are engine counters summed across all eight attempts.
+
+| Map | Teams | Order | Wins | Time | Casualties | Vehicles |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Plain | 18 | Point | 4 | 111 | 80 | 17 |
+| Plain | 18 | One rank | 8 | 107 | 15 | 9 |
+| Plain | 18 | Two ranks | 3 | 131 | 99 | 11 |
+| Plain | 18 | Screen | 2 | 101.5 | 72 | 21 |
+| Plain | 24 | Point | 7 | 81 | 44 | 33 |
+| Plain | 24 | One rank | 5 | 74 | 160 | 27 |
+| Plain | 24 | Two ranks | 6 | 81 | 82 | 44 |
+| Plain | 24 | Screen | 7 | 86 | 58 | 31 |
+| Veyra | 18 | Point | 8 | 440 | 43 | 3 |
+| Veyra | 18 | One rank | 8 | 436 | 69 | 4 |
+| Veyra | 18 | Two ranks | 8 | 463 | 42 | 2 |
+| Veyra | 24 | Point | 7 | 368 | 206 | 23 |
+| Veyra | 24 | One rank | 6 | 364 | 208 | 23 |
+| Veyra | 24 | Two ranks | 7 | 363 | 209 | 23 |
+
+Point sends independent wings to the objective center. One and two ranks use the named line placement with the same forces. On the plain each plan aims at the outer two sites. Screen adds a 600 m staging line in the field before the final push. At the estate every run uses the same retreat, changing only the final march to A. At 18 Reserve goes back with Line. At 24 Mobile goes instead. A redirection or intervention after first contact could change any of these results.
+
+I would teach the 18-team flank on the plain. Let players discover the limits of that approach with a larger army. At the fort give them a choice between the faster single rank at 18 and the more compact two ranks. On seed 2030 a panicked rifle team blocked the entire draft in an early build. The current planner names it and orders the remaining teams. At 24 the single rank still failed to finish by the cutoff. The compact formation succeeded at 647 seconds. On 2033 none of the three scripts finished within the observation window. A useful human test is whether a commander recognizes the need to send help from B.

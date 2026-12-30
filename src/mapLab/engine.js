@@ -1,3 +1,4 @@
+import {fronts} from './front.js';
 import {recovery,engines} from './recovery.js';
 import {openCountry} from './harvest.js';
 export {rail,railPoint,pads} from './harvest.js';
@@ -171,7 +172,8 @@ export function battle(seed=2026,size=0,entry=null){
     // Enemy responses may already be pending on the next simulation tick.
     const last=queued.findLastIndex(c=>c.faction==='orelia'&&(!(game.last||game.right)||c.userOrder));
     if(last<0||!orders.length||orders.at(-1)[0]!==s.tick)return false;
-    queued.splice(last,1);orders.pop();return true;
+    const span=queued[last].frontPart||1;
+    queued.splice(last-span+1,span);orders.pop();return true;
   }
   function command(ids,x,z,type='MOVE',append=false){
     if(game.right&&!game.confirmed)return false;
@@ -323,9 +325,11 @@ export function battle(seed=2026,size=0,entry=null){
     game.safe=0;sites.T={id:'T',name:'Switchback',x:-186,z:84,radius:21};
     set(0,'Restore the line at the red box','L','One bell. Send a pair to L. Open P before dispatch for a shorter return.');
   }else if(mapId==='plain'){
+    fronts(game,{free,projectRoutes,op});
     visit=openCountry(game,{size,enemy,move,any,set,announce,finish,free,place});
     record(game,seed,null,(seed)=>battle(seed,size));
   }else if(mapId==='estate'){
+    fronts(game,{free,projectRoutes,op});
     recovery(game,{all,op,announce});
     record(game,seed,null,seed=>battle(seed,size));
     set(0,'Keep B. Take D for 15s. Return to A.','ABD','Only a bronze hoof is left of the horse. Pull back to the stables or defend the court.');

@@ -88,6 +88,8 @@ function countryBrief(body){
   addLine(body,'Only W, N and E count. Put a living team inside any two circles at once and keep enemies out. Ground you leave empty is up for grabs.');
   addLine(body,'Before you give orders, use Deploy wings to move a formation into the blue strip. Place Center near the westernmost stake to get tanks to the terraces sooner. Done returns the map to movement orders.');
   addLine(body,'The reserve moves when you enter the first circle. You can turn back immediately. At eighteen teams a second group covers the next circle. At twenty-four a third goes to the remaining one. Orders appear on the board. Dust follows the actual column.');
+  addLine(body,'Draw a front pauses the clock. Pick several wings, then drag a line, tap both ends or choose a site. Right-drag on desktop opens the same tool. A longer line spreads out fire and leaves gaps. An arrow shows where your teams will face when they get there.');
+  addLine(body,'At 18 try West and Center in one rank across Terraces. Queue it. Select East, add Mobile in Draw a front and send that rank to the Racecourse. The enemy has to pick a side first.');
   addLine(body,'R, K and Q mark the racecourse. G is the western copse. Finch and Wick are the valley teams attached to West and East. They have a job on the farm road after this battle.');
 }
 function raceCard(){
