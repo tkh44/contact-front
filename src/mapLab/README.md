@@ -202,3 +202,47 @@ Both scripts below send Bison through the hives. They order the first five teams
 ### Before production
 
 Moving the final two teams up to wagon dispatch gave more time for free command. The script can still finish in two minutes. Check first-time player decisions and the value of smoke before sizing a 13–18 minute chapter. The bus, survey wagon and exit tankers are staged traffic. They do not take damage. The Junction fight uses live simulation. Test the camera on a physical phone, keyboard, controller and Safari. Checkpoints and the dispatch slip are temporary. There is no change to campaign saves.
+
+## 02 · The Fuel Run
+
+Choose **Saint Anne**. The church clock is upside down in the lead driver's mirror. He can see the depot roof from the ditch. The two other trucks are at the Fork. All three are live, unarmed fuel vehicles using the existing Broken Axle roads, damage, driving and pump logic. The altered starting positions, escort, patrol, recovery and end conditions belong to this trial.
+
+**Follow the branch from the book.** At rest, choose Recover tanker. Send Lark to West Depot. Send Finch to the Cottage under the white sheets, then Otter and Kestrel to East Silos. Give Two the east road. Start. If Spanner falls back, order recovery again when the crew steadies. Let Lark get close before releasing One at about 01:30. If you lose a load, dispatch Three along the safer route. Try each quartermaster decision on a separate run.
+
+**Take a different risk.** Send Finch to the Cottage, the other three escorts east and both mobile trucks after them. Can you break the patrol before the flares? Or send Lark to the bend, everyone else except Spanner to West Depot, and wait until about 01:25 before dispatching Two and Three west. You can pass the first tanker. The driver's entry in the closing report will say whether he still needs a tow.
+
+**Watch the road.** A blue objective stays yours until threatened. Drivers wait for the Fork and the bend, then commit. Hold stops a driver. Before commitment you can send them the other way. Use Road report to see which stop is closed. The red line is an estimate from the last patrol sighting. At x 221 a steady patrol can signal a carrier from the east. Both travel across the map. Pause to reorganize. An 18-second pump keeps partial progress under attack. The second receipt buys a carrier at Siversk or scouts and a generator for the mountain service. If the rest of the convoy is irrecoverable, a single receipt forces a foot crossing. No remaining delivery and no receipt means withdrawal.
+
+### Checks
+
+```sh
+node src/mapLab/anne-check.cjs "$OUT"
+node src/mapLab/anne-play.cjs "$OUT" 390 1440 320
+for plan in east split cover west west85
+do
+  node src/mapLab/anne-trial.cjs "$OUT" "$plan" 24 2026 0 420
+done
+for delay in 30 60 135
+do
+  node src/mapLab/anne-trial.cjs "$OUT" east 24 2026 "$delay" 420
+done
+```
+
+anne-check tests 25 escort destinations and all five truck centerlines at intervals up to 25 cm with 1.7 m building clearance. One has 258 m left. Two and Three drive 458 / 480 m west or 443 / 465 m east. It tests a suppressed repair, a panicked retreat followed by a fresh order, staging and changing roads, 32 combinations of road control with no escort, a closed pump at 60 ticks, release at 540, handover, one-load and dry endings, both spending decisions, the patrol signal, its interception and a replay from approach with the original battle intact. The browser check uses the visible controls for the three different roads and retries. To target the private review, set LAB_URL to its base link without a map suffix. Keep it private.
+
+### Timing comparison
+
+Each row uses seeds 2026–2049 and a 420-second cutoff. A live run still has a possible delivery. Fixed scripts do not adapt when the original plan stalls. Medians include both full and one-load finishes. The two split plans divert Three to an open western bend or east after a loss. The other plans leave One in the ditch even if their two drivers are lost. Intact means no destroyed hull at a two-load finish.
+
+| Plan | Two | One | Still live | Intact | Median seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| east · immediate | 24 | 0 | 0 | 24 | 124 |
+| east · wait 30 s | 3 | 0 | 21 | 3 | 153 |
+| east · wait 60 s | 13 | 0 | 11 | 13 | 184 |
+| east · wait 135 s | 15 | 0 | 9 | 15 | 258 |
+| west · together | 3 | 0 | 21 | 3 | 193 |
+| west85 · escort leads by 85 s | 24 | 0 | 0 | 24 | 233 |
+| split · Kestrel west, send One upon repair | 19 | 5 | 0 | 6 | 165.5 |
+| cover · Kestrel east, One waits until 90 s | 21 | 0 | 3 | 13 | 164 |
+
+Of the tested east runs, the 30-second delay was the riskiest. A much later assault can engage the defenders before the trucks arrive. The early east rush is very reliable and the 30-second penalty is steep. Test whether first-time players can read the danger in time. The short run times still fall below the proposed 10–15 minutes. The choice is a local receipt for review, with no river or shelter effects yet. A retained objective can support a driver after the last guard falls. The trial does not predict future losses, clear a physical wreck or tow an armored escort. Test field readability, hardware controls and Safari before production.

@@ -4,7 +4,7 @@
 <title>Contact Front · Field trials</title><style>/*style*/</style></head>
 <body>
 <header><b>CONTACT FRONT</b><span>FIELD TRIALS</span><nav aria-label="Battlefield">
-<button data-id="orchard">Orchard Vale</button><button data-id="plain">Harvest Plain</button>
+<button data-id="orchard">Orchard Vale</button><button data-id="anne">Saint Anne</button><button data-id="plain">Harvest Plain</button>
 <button data-id="yard">Bell Yard</button><button data-id="veyra">Fort Veyra</button></nav>
 <label id="strength" hidden><span>Forces</span>
  <select id="size" aria-label="Starting teams per side">
@@ -42,6 +42,11 @@
  </section>
  <aside>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
+  <section id="pumps" hidden>
+    <div id="roadbook"><span>West via F · M · W</span><span>East via F · C · E</span></div>
+    <div id="drivers"></div>
+    <div id="consignment"><button id="radio">Road report</button><button id="forkRetry" hidden>Retry approach</button></div>
+  </section>
   <section id="exercise" hidden>
     <div id="gauge"><span id="sight"></span><progress id="coverTime" value="0" max="120" aria-label="Quiet interval"></progress></div>
     <div id="lessonTools"><button id="frame">Follow action</button><button id="reviewLight">Field notes</button><button id="againRoad">Retry a crossing</button></div>

@@ -193,3 +193,30 @@ main:has(#passage:not([hidden])) h1{font-size:clamp(1.4rem,2.1vw,2rem)}
 .streetPaper{color:#302b21;background:#f1e4c9;padding:.8rem 1rem;margin:.9rem 0 1rem;border-top:3px double #9c6837;border-bottom:3px double #9c6837}
 #body .streetPaper p{color:#302b21;margin:.5rem 0;font:1.02rem/1.45 Georgia,serif}
 #body .streetPaper .plate{font:600 .77rem/1.5 monospace;letter-spacing:.07em;color:#873a24}
+
+/* Saint Anne */
+#pumps{margin:.4rem 0}
+#roadbook,#consignment,.driver{display:flex;gap:.32rem;align-items:center}
+#roadbook{justify-content:space-between;color:var(--gold);font:600 .8rem/1.7 ui-monospace,monospace}
+.driver{margin:.28rem 0}
+.driver>div{flex:1;line-height:1.25;font-size:.87rem}
+.driver small{display:block;letter-spacing:0;font-size:.72rem;color:var(--pale)}
+.driver button{width:24%;font-size:.82rem;padding:.35rem .2rem;background:#123542}
+.driver button[data-job="fix"]{width:calc(48% + .32rem);background:var(--gold);color:var(--ink)}
+#consignment button{flex:1;padding:.36rem .3rem;font-size:.83rem}
+#drivers .driver[data-done="delivered"]>div{color:#92edb6}
+#drivers .driver[data-done="lost"]>div{color:#ff9981}
+#body .pumpSlip{background:#ebe4c8;color:#372f26;padding:1rem;font:600 .9rem/1.6 ui-monospace,monospace;white-space:pre-line;border-left:4px solid #bc6244}
+@media(max-width:420px){nav button{font-size:clamp(.69rem,3.2vw,.81rem);padding-inline:.11rem}#roadbook{font-size:.74rem}}
+@media(min-width:851px){
+  body:has(#pumps:not([hidden])) :is(.brief,.control){padding-block:.42rem}
+  body:has(#pumps:not([hidden])) :is(.control>small,#groups span){display:none}
+  body:has(#pumps:not([hidden])) #groups{display:flex;gap:.2rem}
+  body:has(#pumps:not([hidden])) #groups button{font-size:.84rem;min-height:42px;padding:.25rem;flex:auto;justify-content:center}
+  body:has(#pumps:not([hidden])) #routes{margin-bottom:.5rem}
+}
+@media(max-width:850px){
+  body:has(#pumps:not([hidden])) #camera{height:clamp(245px,77vw,46dvh);min-height:245px}
+  body:has(#pumps:not([hidden])) #groups span{display:none}
+  body:has(#pumps:not([hidden])) #groups button{padding-inline:.1rem;font-size:.77rem}
+}

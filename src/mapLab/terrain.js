@@ -1,3 +1,4 @@
+import * as parish from '../game/axleData.js';
 import {morningMap} from './light.js';
 import {valley} from './last.js';
 import {station} from './night.js';
@@ -89,7 +90,8 @@ const estate=estateMap({block,ruin,post,grove,house,path,inside});
 const shift=station(yard,{ruin,post,path});
 const last=valley(original,post);
 const light=morningMap(original,post);
-const region=({light,last,shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
+const anne={...parish,frame:[480,320],barriers:[]};
+const region=({anne,light,last,shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
 export const {buildings,forests,objectives,isCourtyard,elevation,barriers,frame}=region;
 export const roads=[...barriers,...region.roads];
 export const props=region.props||[];

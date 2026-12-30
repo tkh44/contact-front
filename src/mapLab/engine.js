@@ -1,3 +1,4 @@
+import {escort,fuelRun} from './anne.js';
 import {morningForce,opening} from './light.js';
 export {convoy} from './traffic.js';
 import {record} from './return-log.js';
@@ -14,7 +15,7 @@ import * as land from './terrain.js';
 import {mapId,mapName} from './scenario.js';
 export {land,mapId,mapName,projectRoutes,hasClearShot,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
 export const plans={
-  last:forces,light:morningForce,
+  anne:escort,last:forces,light:morningForce,
   veyra:[
     ['Line','rifle rifle rifle support command',-161,-119],
     ['Armor','tank tank ifv engineer',-189,-56],
@@ -43,7 +44,7 @@ export const plans={
     ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
   ]
 };
-const blueCount={light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
+const blueCount={anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
 export function free(s,x,z,mobility='infantry',pad=4){
   return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
     !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
@@ -69,6 +70,12 @@ export function create(seed=2026,size=0){
   const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
     oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
   s.maxTicks=SIM_TICK_RATE*3600;
+  if(mapId==='anne'){
+    // Axle allocates its own fixed roster, with three working drivers.
+    const force=rows.map(([,type],i)=>s.units.find(u=>u.typeId===(i<split?'otf_':'sga_')+type));
+    s.units=force.concat(s.units.filter(u=>u.isConvoy));
+    s.vls.forEach((v,i)=>v.id='FWEMC'[i]);
+  }
   let k=0;
   const wings=rows.map(([name,types,x,z],i)=>{
     const ids=[], roster=types.split(' ');
@@ -116,9 +123,9 @@ export function battle(seed=2026,size=0,entry=null){
   const all=s.units.slice(), queued=[],history=[],orders=[];
   const available=u=>u.alive&&!u.crewOut&&u.moraleState!=='Routed';
   const inPlay=w=>s.units.filter(u=>wings[w].ids.includes(u.id)&&available(u));
-  const blue=()=>s.units.filter(u=>friendly(u)&&available(u));
+  const blue=()=>s.units.filter(u=>!u.isConvoy&&friendly(u)&&available(u));
   const count=(v,side=true)=>s.units.filter(u=>available(u)&&friendly(u)===side&&near(u,sites[v])).length;
-  const held=v=>count(v)>0&&!count(v,false);
+  const held=v=>mapId==='anne'?sites[v].owner==='orelia'&&!sites[v].attacked:count(v)>0&&!count(v,false);
   const any=v=>count(v)>0;
   const enemy=wings.filter(w=>w.friendly).length;
   const move=(i,v,how='ATTACK_MOVE')=>{
@@ -275,7 +282,10 @@ export function battle(seed=2026,size=0,entry=null){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='light'){
+  if(mapId==='anne'){
+    visit=fuelRun(game,{op,place,announce,set,finish});
+    record(game,seed,null,battle);
+  }else if(mapId==='light'){
     visit=opening(game,{all,release,move,announce,set,finish,hasClearShot,getElevationAt});
     record(game,seed,null,battle);
   }else if(mapId==='last'){

@@ -47,7 +47,7 @@ function survey(engine){
     for(let a=0;a<6.25;a+=Math.PI/6)rect(c,x+Math.cos(a)*(r-3)-2,z+Math.sin(a)*(r-3)-2,4,4,'#ead8af');
   };
   rect(c,-w,-h,2*w,2*h,'#a9ad78');
-  if(id==='plain'||(id==='orchard'||id==='last'||id==='light')){
+  if(id==='plain'||id==='anne'||(id==='orchard'||id==='last'||id==='light')){
     c.save();c.rotate(-.18);
     for(let x=-w-100;x<w+80;x+=99)for(let z=-h-120;z<h+110;z+=113){
       rect(c,x,z,97,110,['#c7b274','#b2ad65','#8f9e61','#ad995c','#beb886'][Math.floor(rand()*5)]);
@@ -103,6 +103,7 @@ function survey(engine){
     stroke(c,pts,kind==='asphalt'?'#d5c891':'#c7b989',kind==='asphalt'?1:r*.66,kind==='asphalt'?[6,5]:[]);
   }
   c.lineCap='butt';
+  if(id==='anne')parishArt(c,tree,scatter);
   if(id==='estate')curtain({c,tree,wall,tower,scatter,crater,rand});
   if(id==='veyra'){
     const ring=[[-210,-272],[210,-272],[272,-210],[272,210],[210,272],[-210,272],[-272,210],[-272,-210]];
