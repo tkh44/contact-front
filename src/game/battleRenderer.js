@@ -1,3 +1,4 @@
+import { hudPath } from './hudClip.js';
 import { trenchAtPointer, trenchPositions, trenchSpots, trenchTeam } from './trenchOrders.js';
 import { shelterCorner } from './infantryShelter.js';
 import { serviceYards, townPaving, towpath } from './siverskTown.js';
@@ -7355,7 +7356,16 @@ export class BattleRenderer {
     }
   }
 
-  worldToScreen(wx, wy, wz) {
+  worldToScreen(wx, wy, wz, forPath=false) {
+    if (forPath) {
+      const v = (this._hudVertex ??= new THREE.Vector4()).set(wx,wy,wz,1)
+        .applyMatrix4(this.activeCamera.matrixWorldInverse)
+        .applyMatrix4(this.activeCamera.projectionMatrix);
+      const width=this._viewW||960, height=this._viewH||600;
+      const z=v.z/v.w;
+      return { x:(1+v.x/v.w)*width/2,y:(1-v.y/v.w)*height/2,z,
+        visible:v.w>0 && z>=-1 && z<=1,clip:v.toArray(),width,height };
+    }
     this._tmpProj.set(wx, wy, wz).project(this.activeCamera);
     const visible = this._tmpProj.z >= -1 && this._tmpProj.z <= 1;
     return {
@@ -7389,20 +7399,17 @@ export class BattleRenderer {
     // shell's effect if it lands on the aim point. Follow bank/deck heights.
     let top = center.y;
     const ring = (radius, dashed) => {
-      ctx.beginPath();
-      let complete = true, connected = false;
       const steps = this.camHeight > 180 ? 36 : 72;
-      for (let i=0; i<=steps; i++) {
+      const points = [];
+      for (let i=0; i<steps; i++) {
         const a = i * Math.PI * 2 / steps;
         const wx = x + radius*Math.cos(a), wz = z + radius*Math.sin(a);
-        const p = this.worldToScreen(wx,this._surfaceY(wx,wz),wz);
-        if (!p.visible) { connected = complete = false; continue; }
-        if (dashed && p.y < top) top = p.y;
-        if (connected) ctx.lineTo(p.x,p.y);
-        else ctx.moveTo(p.x,p.y);
-        connected = true;
+        const p = this.worldToScreen(wx,this._surfaceY(wx,wz),wz,true);
+        if (p.visible && dashed && p.y < top) top = p.y;
+        points.push(p);
       }
-      if (complete) {
+      hudPath(ctx,points,true);
+      if (points.every(p=>p.visible)) {
         ctx.fillStyle = color + (dashed ? '14' : '29');
         ctx.fill();
       }
@@ -7444,24 +7451,22 @@ export class BattleRenderer {
     for (const radius of [def.minRange,def.mainRange]) {
       if (!radius) continue;
       ctx.strokeStyle = radius === def.minRange ? '#ff9e77dc' : '#91f8d1d0';
-      ctx.beginPath();
-      let joined = false;
+      const points = [];
+      const flush = () => {
+        if (points.length>1) {
+          hudPath(ctx,points);
+          ctx.stroke();
+        }
+        points.length = 0;
+      };
       const steps = radius < 100 ? 64 : 144;
       for (let i=0; i<=steps; i++) {
         const a = i*2*Math.PI/steps;
         const x = crew.x + radius*Math.cos(a), z = crew.z + radius*Math.sin(a);
-        if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
-          joined = false;
-          continue;
-        }
-        const p = this.worldToScreen(x,this._surfaceY(x,z)+.35,z);
-        if (p.visible) {
-          if (joined) ctx.lineTo(p.x,p.y);
-          else ctx.moveTo(p.x,p.y);
-        }
-        joined = p.visible;
+        if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) flush();
+        else points.push(this.worldToScreen(x,this._surfaceY(x,z)+.35,z,true));
       }
-      ctx.stroke();
+      flush();
     }
     ctx.restore();
   }
@@ -7481,14 +7486,13 @@ export class BattleRenderer {
     };
     const drawPath = (rec, path, color, dashed, label) => {
       const start = rec.root.position;
-      const from = this.worldToScreen(start.x, start.y + .6, start.z);
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
+      const points = [this.worldToScreen(start.x, start.y + .6, start.z,true)];
       let end;
       for (const wp of path) {
-        end = this.worldToScreen(wp.x, this._surfaceY(wp.x,wp.z) + .4,wp.z);
-        ctx.lineTo(end.x, end.y);
+        end = this.worldToScreen(wp.x, this._surfaceY(wp.x,wp.z) + .4,wp.z,true);
+        points.push(end);
       }
+      hudPath(ctx,points);
       ctx.setLineDash(dashed ? [6,5] : []);
       ctx.strokeStyle = 'rgba(10,14,18,.55)';
       ctx.lineWidth = 3;
@@ -7498,7 +7502,7 @@ export class BattleRenderer {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(end.x, end.y, 4, 0, Math.PI * 2);
+      if (end.visible) ctx.arc(end.x, end.y, 4, 0, Math.PI * 2);
       ctx.stroke();
       if (end.visible && label) tag(end, label, color);
     };
@@ -7576,14 +7580,14 @@ export class BattleRenderer {
       }
     }
     tacticalPreview(ctx,state,own,this.targetingMode,preview && (trenchHint ? {...hover,trenchHint} : hover),planned,
-      (x,z) => this.worldToScreen(x,this._surfaceY(x,z)+.45,z),tag,!this.replayMode);
+      (x,z) => this.worldToScreen(x,this._surfaceY(x,z)+.45,z,true),tag,!this.replayMode);
     // Orders borrowed from the support bar remain visible during planning
     // even though the player kept their maneuver group selected.
     const shooters = !this.targetingMode && planned.length ? own.concat(state.units.filter(u =>
       u.faction === this.playerFaction && u.alive && u.crewWeapon === 'mortar' && !this.selectedUnitIds.has(u.id) &&
       planned.some(c => (c.orderType === 'FIRE' || c.orderType === 'SMOKE_FIRE') && c.unitIds?.includes(u.id)))) : own;
     drawFireLanes(ctx,state,shooters,planned,fireAim,
-      (x,z,y) => this.worldToScreen(x,(y ?? this._surfaceY(x,z))+.5,z),tag,this.playerFaction,this.screenSuggestion,support);
+      (x,z,y) => this.worldToScreen(x,(y ?? this._surfaceY(x,z))+.5,z,true),tag,this.playerFaction,this.screenSuggestion,support);
     const sneak = this.targetingMode === 'SNEAK';
     const fast = this.targetingMode === 'FAST_MOVE' || sneak;
     if (selected.length && preview && !(this.targetingMode==='ASSAULT' && (enemy ? target.unitData.garrisonBuildingId : hover.buildingId)) &&
@@ -7677,7 +7681,7 @@ export class BattleRenderer {
       const elapsed = performance.now()*.001;
       const project = (x,z) => {
         const y = this._surfaceY(x,z)+.35;
-        const p = this.worldToScreen(x,y,z);
+        const p = this.worldToScreen(x,y,z,true);
         if (!p.visible && this.activeCamera.isPerspectiveCamera) {
           // Points behind the eye project backwards through the field. Keep
           // these offscreen on the near side of a long fan or approach line.
@@ -7711,7 +7715,7 @@ export class BattleRenderer {
       side:this.playerFaction, selected:this.selectedUnitIds,
       drag:this._rightDrag, hoverId:this._hoverWorld.buildingId, targeting:this.targetingMode,
       pending:planned, showFloors:this.cutawayAll || this.targetingMode==='ASSAULT'
-    },(x,z,h)=>this.worldToScreen(x,this._surfaceY(x,z)+h,z),
+    },(x,z,h)=>this.worldToScreen(x,this._surfaceY(x,z)+h,z,true),
       (p,label,color,risk,gap)=>tags.push({p,label,color,risk,gap}));
     if (isAxle && state) drawConvoyRoad(ctx,this,state);
     this._drawRoutes(ctx,tags,planned);

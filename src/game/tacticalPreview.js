@@ -1,3 +1,4 @@
+import { hudPath as path } from './hudClip.js';
 import { wreckAt } from './wreckCover.js';
 import { mapId } from './scenario.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
@@ -30,13 +31,13 @@ export function plannedRoutes(state, pending, proposal) {
 }
 
 function perimeter(ctx,project,center,radius,color) {
-  ctx.beginPath();
+  const points=[];
   for (let i=0; i<=48; i++) {
     const angle = i*Math.PI/24;
     const p = project(center.x+radius*Math.cos(angle),center.z+radius*Math.sin(angle));
-    if (i) ctx.lineTo(p.x,p.y);
-    else ctx.moveTo(p.x,p.y);
+    points.push(p);
   }
+  path(ctx,points,true);
   ctx.fillStyle = color+'10';
   ctx.fill();
   ctx.setLineDash([6,5]);
@@ -226,14 +227,6 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag,can
     if (planned) tag(project(officer.x,officer.z),'RALLY PLANNED',color,false,35);
     ctx.restore();
   }
-}
-
-// All tactical ground geometry uses the same terrain projector in both renderers.
-function path(ctx, points, closed = false) {
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
-  if (closed) ctx.closePath();
 }
 
 function stroke(ctx, color, width) {

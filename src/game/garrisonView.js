@@ -1,3 +1,4 @@
+import { hudPath } from './hudClip.js';
 import { buildingControlsObjective, defaultWindowYaw } from './objectiveDefense.js';
 import { objectiveNames } from './commandPlan.js';
 import { garrisonSites, GARRISON_CAPACITY, WATCH_HALF_ANGLE, flankSight, buildingIntel, buildingLabel, canEnter } from './garrison.js';
@@ -18,19 +19,17 @@ function drawWatch(ctx,state,b,yaw,project) {
   // Bright sector = priority watch. Trace the other openings against
   // terrain too, so a rear approach never looks like an absolute blind spot.
   const survey = (from,to,steps,primary) => {
-    ctx.beginPath();
-    if (primary) ctx.moveTo(start.x,start.y);
+    const arc = primary ? [start] : [];
     const reach = primary ? 82 : Math.min(82,flankSight(b));
     for (let i=0;i<=steps;i++) {
       const a = yaw + from + (to-from)*i/steps;
       const x=b.x+Math.sin(a)*reach, z=b.z+Math.cos(a)*reach;
       const p=shotBlockPoint(state,origin,{x,z,y:getElevationAt(x,z)}) || {x,z};
       const screen=project(p.x,p.z,.45);
-      if (i===0 && !primary) ctx.moveTo(screen.x,screen.y);
-      else ctx.lineTo(screen.x,screen.y);
+      arc.push(screen);
     }
+    hudPath(ctx,arc,primary);
     if (primary) {
-      ctx.closePath();
       ctx.fillStyle=mint+'13';
       ctx.fill();
     }
