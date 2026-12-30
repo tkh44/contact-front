@@ -19,7 +19,7 @@ let size=0,append=false,practice=false;
 let id,engine,game,base,playing=false,rate=1,selection,mode,zoom=1,cx=0,cz=0,scale=1,width=0,height=0;
 let truckMarkers=[],siteLabels=[],ghost=new Map(),effects=[],mark=null,press=null,debt=0,shown='',lastTick=0,team=null;
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
-function openMap(key,count=key===id?size:0){
+function openMap(key,count=key===id?size:0,road=false){
   leaveShow();clearFront();press=null;
   if(key==='dusk'&&!entry)key='shift';
   if(key==='shift')entry=null;
@@ -36,7 +36,7 @@ function openMap(key,count=key===id?size:0){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size,id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?{...dispatchOrder,district:districtRoll}:entry);
+  game=engine.battle(2026,size,key==='light'?{through:road}:id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?{...dispatchOrder,district:districtRoll}:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
@@ -448,7 +448,7 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river||game.plain)?8:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river||game.plain||game.through)?8:1;hud()};
 $('#roll').onclick=readRoll;
 function showPoint(v){
   if(game.river)return true;
@@ -519,13 +519,13 @@ $('#guide').onclick=()=>{
   $('#dialog').showModal();
 };
 $('#ok').onclick=()=>$('#dialog').close();
-function switchMap(next,newSize){
+function switchMap(next,newSize,road=false){
   if((!game.result&&(game.confirmed||game.past?.length||game.s.tick||game.queued.some(q=>q.faction==='orelia')))||(entry&&next==='shift')){
     playing=false;hud();if(!confirm('Discard this trial and start '+fields[next][1]+'?'))return;
   }
-  openMap(next,newSize);return true;
+  openMap(next,newSize,road);return true;
 }
-$('#reset').onclick=()=>{if(show)seekTo(0);else if(!departure)switchMap(id)};
+$('#reset').onclick=()=>{if(show)seekTo(0);else if(!departure)switchMap(id,size,game.through)};
 $('#watchWheel').onclick=()=>showWheel(size);
 $('#again').onclick=()=>{
   if(game.last&&game.result==='Withdrawal'&&game.busAt)retryAt('bus');
@@ -534,10 +534,16 @@ $('#again').onclick=()=>{
   else if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
   else if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
   else if(game.light&&game.result==='Withdrawal'&&game.window)retryAt(game.sign?'sign':'window');
-  else openMap(id);
+  else openMap(id,size,game.through);
 };
 $('#next').onclick=()=>{
   if(journey.on&&chapterEnd())return;
+  if(game.through&&game.result==='Victory'){
+    const body=openLedger('The third windscreen');
+    streetJournal(body);
+    button(body,'02 · Follow the tankers',()=>{$('#dialog').close();openMap('anne')}).className='full';
+    return;
+  }
   if(game.veyra){rangerOrder();return}
   if(game.plain&&game.result==='Victory'){raceCard();return}
   if(game.river&&game.result==='Victory'){exchange();return}

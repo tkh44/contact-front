@@ -26,7 +26,7 @@ export function record(game,seed,entry,start){
     if(g.right)return key==='ward'?g.ward:key==='clear'?g.clearAt:0;
     if(g.passAssault)return key==='arch'?g.breach:key==='train'?g.convoyAt:0;
     if(g.fuel)return key==='approach'?g.approach:0;
-    if(g.light)return key==='window'?g.window:key==='sign'?g.sign:0;
+    if(g.light)return key==='bend'?g.bendAt:key==='window'?g.window:key==='sign'?g.sign:0;
     return key==='link'?g.linkup:key==='bus'?g.busAt:0;
   };
   game.retry=async(key,pause)=>{

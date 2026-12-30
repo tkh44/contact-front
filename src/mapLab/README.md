@@ -626,3 +626,64 @@ node watch-trial.cjs "$OUT" 24 8
 The reference test compares thirteen points with uninterrupted play, including the road marks, unit positions, health, morale, ammo, individual soldiers, damage to the field, queued fire and the tank record. It also tests cancellation, takeover, a replay from the switchboard and a different return order. Timings in watch.js are specific to these two plays. Rerun the checks after any change to engine, seed, map or orders. The browser check watches both battles, takes over at the switchboard and follows the orders above. The smaller screens test jumps, cancellation, field controls and exit.
 
 For seeds 2026–2033 each Close the wheel script won six of eight by 810 seconds. All sixteen could issue the tank order. At 18, four runs completed a tank circuit and two of those won. At 24, six completed a circuit and four of those won. All four unfinished battles had a complete circuit. Keep the objective on the road. Making the tour compulsory would punish commanders who take the court early. Treat the terrain choice, the 80-second interval and the 24-team losses as playtest questions. The eight 24-team simulations accumulated 242 casualties and 28 lost vehicles, compared with 33 casualties and five vehicles at 18. These are different opposing forces and plans. A single scripted comparison does not isolate the effect of scale.
+
+## First Light · Two roads
+
+Open **Orchard Vale → 01 · Two roads**. This is a candidate replacement for the short Junction fight. The ten-chapter route still uses **01 · First Light** for comparison. Both use the same street, forces, simulation and first three tasks. Two roads adds a third retry point. No restart at the survey wagon.
+
+* Watch Ada in the mirror. Give Lark one order at the low wall. Put smoke on the mill with Rook or put the two sections under the apple tree. Move Bison to the hives. Add the sheets as a waypoint. Wave the survey wagon through when its driver signals.
+* Keep somebody at J. Send Bison up the asphalt to N **or** send Kestrel around to the east at P and keep the tank in the village. N is a shorter road. The armored car checks it before coming down the hill. The east route goes between the houses, past the depot and around by the grain platform.
+* The corporal counts twenty unbroken seconds of clear control at J. The first truck also needs a signal from the hill. Occupy one exit with a fit team and keep the enemy out. Any order works. If the far team is driven off before the twentieth second you can send another, even to the opposite road. An enemy in J or the loss of the last fit friendly team there breaks the count. With both exits free and guarded the column takes the shorter one. One remaining team cannot deliver both signals.
+* **Assign guard** pauses the field. Select a team and an exit. The resulting move goes in the ordinary order queue. You can undo it. The picker keeps the last team at J in place. You can still move it with the ordinary controls. **Change guard** names the assignment in trouble. A pinned team or disabled tank can be replaced without removing its orders. If you were late sending help, use **Retry a crossing → Before the wagon**. You keep the field just as the bend cleared. Wave the wagon through again.
+* The guards and Junction are live. The three trucks are staged after victory. They always arrive at the start of Saint Anne. Check the blue mirror on the dispatch slip at the end and in the next briefing. The closing shot skips on reduced motion.
+
+The new order tests whether a player can give one team a different job and keep the rest together. The camera pulls back from Ada’s seat as the force grows. The street becomes the point from which the player sends people away. This is our second pass on the change of task in the opening RTS references above. The returning army eventually has to give the same street up.
+
+### Road tests
+
+Run from this directory after the build. For a hosted review, set LAB_URL to the private base without a suffix. Never paste a key on the board.
+
+```sh
+node through-check.cjs "$OUT"
+node through-play.cjs "$OUT" 390 320
+node through-play.cjs "$OUT" 1440 844
+for plan in base mass north platform northleader platformleader northadapt platformadapt applebase applenorthleader appleplatformleader
+do
+  node through-trial.cjs "$OUT" "$plan" 64 2026 450 vary
+done
+```
+
+The rule check sampled truck routes at 2,051 positions with a four-metre margin and checked 24 orders for the six teams. It tests separate challenges at the hill and the Junction, losing the signal, the twenty-second cap, a tie at both exits and the last team. Two untouched battles on seed 2026 reproduce the first variable-delay trial on each road. Each restores all three crossings including soldiers, casualties, ammunition and pending orders. Bison signaled from N at tick 3,199 and Kestrel from P at 6,436. The browser check issues orders through the visible controls, opens the dispatch slip and tries either continuing to 02 or retrying the sign.
+
+| Plan | Wins | Withdrawals | Still live at 450 s | Seconds | Seconds after wagon | Share after wagon |
+|---|---:|---:|---:|---:|---:|---:|
+| base · short chapter | 57 | 4 | 3 | 116 | 45 | 40% |
+| mass · all five to J | 0 | 0 | 64 | — | — | — |
+| north · Bison | 45 | 0 | 19 | 113 | 48 | 42% |
+| platform · Bison | 53 | 0 | 11 | 130 | 64 | 49% |
+| northleader · Kestrel | 40 | 0 | 24 | 182.5 | 114.5 | 64% |
+| platformleader · Kestrel | 54 | 3 | 7 | 200 | 130.5 | 66% |
+| northadapt · replace guard | 53 | 1 | 10 | 115 | 49 | 44% |
+| platformadapt · replace guard | 55 | 0 | 9 | 130 | 64 | 49% |
+| applebase · short chapter | 52 | 9 | 3 | 141.5 | 64 | 46% |
+| applenorthleader | 19 | 6 | 39 | 193 | 117 | 61% |
+| appleplatformleader | 39 | 8 | 17 | 216 | 135 | 65% |
+
+Each row uses seeds 2026–2089, a common four-decision delay sequence of 0–15 seconds for each seed and the 450-second cutoff. The first eight rows use smoke at Mill House. The last three send both teams to the apple tree and Finch to the ditch. Everyone sends Bison through the hives. After dispatch the five mobile teams move at once. Ember remains back. Repeat orders every 45 seconds. The adaptive plans keep a surviving guard already in the circle, otherwise try to replace Bison with the next available team. The time columns are independent medians among wins only. They exclude all menu time and the closing shot.
+
+The long order is worth a human test. The player has a reason to split up. In 61 of 64 mass runs the player cleared J with nobody on the hill and the drivers stayed put. But losing Bison early can still strand a script at the sheets. A held Junction can mean a long wait for Kestrel, and some scripts keep ordering a lost guard to advance. Compare real recovery rates before changing the campaign route. Check if a newcomer can read the hill markers, spot broken teams, use a different guard and keep the tank working while infantry take the long road. A scripted three minutes on the clock gives no estimate of a novice’s play time.
+
+### When the guard stops
+
+Use the same trial syntax and substitute these plans. This checks the public guard roster every 45 simulated seconds. It tries a fresh team if none is still on the way or posted. It also leaves the team at J alone if J is already held. The limit is 450 seconds. A win change reflects both adjustments.
+
+| First guard | Repeat same orders | Replace on same road | Change road for relief |
+| --- | ---: | ---: | ---: |
+| Bison north | 45 | 58 | 56 |
+| Bison to platform | 53 | 59 | — |
+| Kestrel north | 40 | 57 | — |
+| Kestrel to platform | 54 | 56 | 58 |
+
+Each count is out of 64. Use northrelief, platformrelief, northleaderrelief, platformleaderrelief, northreliefswitch and platformleaderreliefswitch. Across the four same-road plans, 38 of 256 results changed from incomplete or lost to won, none went the other way. Same-road relief lost two battles outright, both in the third row. Other unfinished trials remained live. No statistical or human difficulty claim follows.
+
+Timing matters. In browser trials an order issued after the survey sign went up sometimes left a succession of guards stopped even after thirteen minutes. The report checks movement over fifteen seconds in a three-metre circle. It can flag a voluntary stop. It cannot diagnose the reason for every stop or guarantee a move will finish. A fresh order, smoke or a different approach can help. The first four-team checkpoint and the new bend checkpoint give the player a way out. The regular browser script sends the guard before the sign. Set LATE=1 to stress a delayed order. Test the late approach and recovery with human players before making it the campaign default.

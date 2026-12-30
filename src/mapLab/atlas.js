@@ -36,6 +36,10 @@ function startBook(){
   readBook();
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  if(window.trialMap==='road'||location.hash==='#road'){
+    openMap('light',0,true);
+    return;
+  }
   if(window.trialMap==='wheel'||location.hash==='#wheel'){
     showWheel(Number(window.trialSize));
     return;

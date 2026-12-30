@@ -1,3 +1,4 @@
+export {fuelLanes} from './through.js';
 import {fronts} from './front.js';
 import {recovery,engines} from './recovery.js';
 import {openCountry} from './harvest.js';
@@ -311,8 +312,8 @@ export function battle(seed=2026,size=0,entry=null){
     visit=fuelRun(game,{op,place,announce,set,finish});
     record(game,seed,null,battle);
   }else if(mapId==='light'){
-    visit=opening(game,{all,release,move,announce,set,finish,hasClearShot,getElevationAt});
-    record(game,seed,null,battle);
+    visit=opening(game,{through:entry?.through===true,all,release,move,announce,set,finish,hasClearShot,getElevationAt});
+    record(game,seed,entry,battle);
   }else if(mapId==='last'){
     visit=lastPost(game,{entry:entry||{},all,set,announce,finish,move,op,place,free,rallyInfo});
     record(game,seed,entry,battle);

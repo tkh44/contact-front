@@ -1,3 +1,4 @@
+import {throughRoad} from './through.js';
 // The red gate, mailbox and three crossroads use the same coordinates
 // as the return to Orchard. Keep a single game state until the last horn.
 export function morningMap(original,post){
@@ -21,7 +22,7 @@ export const morningForce=[
 
 const fit=u=>u.alive&&!u.crewOut&&!['Routed','Panicked'].includes(u.moraleState);
 const distance=(u,v)=>Math.hypot(u.x-v.x,u.z-v.z);
-export function opening(game,{all,release,move,announce,set,finish,hasClearShot,getElevationAt}){
+export function opening(game,{through,all,release,move,announce,set,finish,hasClearShot,getElevationAt}){
   const {s,sites}=game;
   const [,,,,,,picket,gun]=all;
   const look=(x,z)=>({x,z,y:getElevationAt(x,z,s)});
@@ -29,6 +30,7 @@ export function opening(game,{all,release,move,announce,set,finish,hasClearShot,
   const underFire=(u,p)=>fit(u)&&u.ammo>0&&!u.abandoned&&
     !['Pinned','Cowering'].includes(u.moraleState)&&distance(u,p)<218&&hasClearShot(s,u,p);
   const at=k=>game.blue().some(u=>fit(u)&&distance(u,sites[k])<=sites[k].radius);
+  const drive=through?throughRoad(game,{move,announce,finish,fit,all}):null;
   const reason=(u,p)=>!u.alive||u.abandoned||!u.ammo?'Silenced':!fit(u)?'Broken':
     !hasClearShot(s,u,p)?'Screened':distance(u,p)>=218?'Displaced':'Pinned';
   s.units=[];release(0);
@@ -79,6 +81,7 @@ export function opening(game,{all,release,move,announce,set,finish,hasClearShot,
     }
     if(!game.manual&&crisis(gun,bend)){
       game.cuts.push(game.condition);
+      if(through)game.bendAt=s.tick;
       game.manual='Wave the wagon through';
       game.goal='The driver can see the bend';
       announce('Up goes the sheet. Signal the survey wagon when you’re ready.');
@@ -91,7 +94,8 @@ export function opening(game,{all,release,move,announce,set,finish,hasClearShot,
     game.manual='';game.wagon=s.tick;
     release(4,5,9,10);move(9,'G','MOVE');move(10,'E','MOVE');
     s.factions.orelia.offmap.smoke=2;
-    scene(3,'Take the Junction · 20 clear seconds','BJGE','Kestrel and Ember come up behind the wagon. Two wings on the ridge. The gap between them is yours.');
+    if(through)scene(3,'Hold J for 20s and guard N or P','JNP','Kestrel and Ember are yours. Put a team up the road to signal the tankers. One clear exit is enough.');
+    else scene(3,'Take the Junction · 20 clear seconds','BJGE','Kestrel and Ember come up behind the wagon. Two wings on the ridge. The gap between them is yours.');
     return true;
   }
   function roadSign(){
@@ -101,11 +105,13 @@ export function opening(game,{all,release,move,announce,set,finish,hasClearShot,
     move(9,'G','MOVE');move(10,'E','MOVE');
     const held=game.counter;
     checkpoint();
-    scene(4,'Hold the Junction for 20 clear seconds','JGE','Two men unload a box of arrows. The top one says SIVERSK. The one underneath it says MAIL.');
+    if(through)scene(4,'Hold J for 20s and guard N or P','JNP','Two men unload a box of arrows. One says SIVERSK. Under it lies MAIL.');
+    else scene(4,'Hold the Junction for 20 clear seconds','JGE','Two men unload a box of arrows. The top one says SIVERSK. The one underneath it says MAIL.');
     game.counter=held;
   }
   function crossroads(){
     const t=s.tick-game.wagon-360;
+    if(drive)return drive(t);
     if(t===30*7){move(9,'J','MOVE');move(10,'J','MOVE')}
     if(t===0)move(11,'J','MOVE');
     if(t===30*6&&game.inPlay(11).length)announce('Engines on the north road. The corporal still has his hand up.');
@@ -122,7 +128,7 @@ export function opening(game,{all,release,move,announce,set,finish,hasClearShot,
       finish(true,'Three tankers clear the Junction. The column is yours.');
     }
   }
-  game.visibleSite=k=>['W','WMA','ADHBSM','JGEWMBN','JGEWMBN','J'][game.phase].includes(k);
+  game.visibleSite=k=>through&&game.phase>=3?(game.phase===5?game.markers.includes(k):'JNPGEW'.includes(k)):['W','WMA','ADHBSM','JGEWMBN','JGEWMBN','J'][game.phase].includes(k);
   function step(){
     if(!game.blue().length)return finish(false,'Nobody can give Ada the signal. Retry from the last crossing.');
     if(game.phase===0)wall();

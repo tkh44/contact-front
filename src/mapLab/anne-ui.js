@@ -77,6 +77,7 @@ function parishHud(){
 }
 function parishBrief(body){
   addLine(body,'08.10   /   THE CHURCH CLOCK','pumpSlip');
+  addLine(body,'A sliver of blue glass, low in the ditch. One has his mirror tilted until the church tower hangs upside down in it.');
   addLine(body,'“Still got the load?”\n“Yes.”\n“Still got the road?”\nThere is a considerable pause. “Some of it.”');
   addLine(body,'Choose the escorts before you start. Recover tanker sends Spanner to One. They work automatically while stationary near the wheel. Fire can interrupt the lift. After a retreat, order recovery again to resume. Order One west after the horn stops.');
   addLine(body,'The others can pass One. Once a bend turns blue the drivers leave the Fork and commit to that road. West is long. Give the escort a head start. The east patrol can signal a carrier when it reaches the silos. Try to beat them there.');
