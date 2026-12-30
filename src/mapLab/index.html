@@ -32,6 +32,9 @@
       <button aria-label="Look at Gardens" data-sector="C">C</button>
       <button aria-label="Look at Arsenal" data-sector="D">D</button>
     </div>
+   <div id="seeking" hidden>
+    <div><b id="seekLabel">Replaying the battle</b><progress id="seekProgress" max="100" value="0"></progress><button id="leaveSeek">Cancel</button></div>
+   </div>
    <canvas id="field" aria-label="Battle map. Use the named destination buttons to order a formation without the map."></canvas>
    <div id="act" hidden></div>
    <div id="tally" hidden></div>
@@ -42,6 +45,26 @@
   <div id="key"><span><i></i>Friendly</span><span><i></i>Enemy</span><span><i></i>Objective</span><span>Drag to pan</span></div>
  </section>
  <aside>
+  <section id="show" aria-labelledby="nowTitle" hidden>
+   <div class="showHead"><small>06   /   FORT VEYRA</small><button id="guideLines" aria-pressed="true">Route</button></div>
+   <h1 id="nowTitle">The Wheel</h1>
+   <div id="nowStory" aria-live="polite"></div>
+   <div id="jump" aria-label="Go to a moment in the battle">
+    <button>Fall back</button><button>Turn east</button><button>Arsenal</button><button>Return</button>
+   </div>
+   <div class="scrubLine"><input type="range" id="scrub" aria-label="Battle time" min="0" value="0"><span id="runtime"></span></div>
+   <div id="takeDesk">
+    <button id="watchOther">Watch 24</button><button id="take">Take command</button>
+   </div>
+   <div id="decision" hidden></div>
+   <div id="lens"><button id="bothSidesView" aria-pressed="true">Both sides</button><span>Taking command restores normal sight.</span></div>
+   <div id="dispatches">
+    <div class="showHead"><small>THE SWITCHBOARD</small><span id="watchTeams"></span></div>
+    <div id="watchNews" role="status"></div>
+    <div id="watchTugs"></div><div id="roundTrip"></div>
+   </div>
+   <p id="program"></p>
+  </section>
   <section id="frontPanel" aria-label="Draw a front" hidden>
    <div class="frontHead"><strong id="frontStrength"></strong><button id="frontAll">All wings</button></div>
    <div id="frontGroups" aria-label="Include these formations"></div>
@@ -54,9 +77,11 @@
   </section>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
   <section id="wheelDesk" hidden>
+    <button id="watchWheel" hidden>Watch the maneuver</button>
     <div class="gateRow"><button id="council">Battle plans</button><button id="intercept">Three tractors</button><button id="backToYard">Retry</button></div>
     <div id="park"><span></span><span></span><span></span></div>
     <div id="dispatchClock"></div>
+    <button id="completeWheel" hidden>Close the wheel</button>
     <div id="returnRoad" class="gateRow"><button id="retake">Retake A</button><button id="relieve">Bring Reserve too</button></div>
   </section>
    <section id="plainDesk" hidden>

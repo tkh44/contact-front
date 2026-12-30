@@ -20,7 +20,7 @@ let id,engine,game,base,playing=false,rate=1,selection,mode,zoom=1,cx=0,cz=0,sca
 let truckMarkers=[],siteLabels=[],ghost=new Map(),effects=[],mark=null,press=null,debt=0,shown='',lastTick=0,team=null;
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function openMap(key,count=key===id?size:0){
-  clearFront();press=null;
+  leaveShow();clearFront();press=null;
   if(key==='dusk'&&!entry)key='shift';
   if(key==='shift')entry=null;
   if(key==='shift'||key==='dusk')returnRoll=null;
@@ -73,6 +73,11 @@ function order(x,z,extend=append){
   hud();draw();
 }
 function toggle(){
+  if(show){
+    if(show.pending)return;
+    if(game.result){showWheel(size);playing=true;hud();return}
+    playing=!playing;debt=0;hud();return;
+  }
   if(frontage)return;
   if(game.result)return;
   if(game.right&&!game.confirmed){escortRoll();return}
@@ -88,6 +93,7 @@ function button(parent,txt,go){
   const b=document.createElement('button');b.textContent=txt;b.onclick=go;parent.append(b);return b;
 }
 function hud(){
+  if(show){watchHud();return}
   const {s,wings,markers,history,sites}=game;
   if(!picked().length&&!game.result){
     team=null;
@@ -251,6 +257,7 @@ function draw(){
   for(const c of s.craters)dot(ctx,c.x,c.z,c.radius||3,'#4f3d2c98','#b08c5f',1);
   for(const sm of s.smokes)dot(ctx,sm.x,sm.z,sm.radius||18,'#dbded2c4');
   ctx.restore();
+  if(show?.route)drawManeuver();
   if(id==='veyra'||id==='estate')label(...point(0,0),'KEEP  ×','#eddcc2','#392e22ef',width<550?10:13);
   siteLabels=[];
   for(const v of Object.values(sites)){
@@ -278,10 +285,10 @@ function draw(){
     }
     siteLabels.push({v,x:labelX,y:labelY,half,font,title,color});
   }
-  const chosen=frontage?frontage.groups.flatMap(game.frontReady):picked(),alive=s.units.filter(u=>u.alive&&!u.auxiliary&&!u.isConvoy&&(u.faction==='orelia'||u.spottedByOrelia));
+  const chosen=frontage?frontage.groups.flatMap(game.frontReady):picked(),alive=s.units.filter(u=>u.alive&&!u.auxiliary&&!u.isConvoy&&(u.faction==='orelia'||u.spottedByOrelia||show?.both));
   const trails=new Set();
   for(const u of alive){
-    if(u.faction!=='orelia')continue;
+    if(show||u.faction!=='orelia')continue;
     const route=ghost.get(u.id)||u.waypoints;
     if(!route.length)continue;
     const selected=chosen.includes(u);
@@ -356,6 +363,7 @@ function draw(){
       if(unit)wingLabel(unit,w.name,!!frontage?.groups.includes(i));
     }
   }
+  if(show?.both)labelPursuit(claimed);
   if(!playing&&game.align)frontQueue();
   if(frontage)frontMarks();
   if(!frontage&&mark&&mark.mode!=='STOP'&&s.tick-mark.t<95)dot(ctx,...point(mark.x,mark.z),10,'#ffffff20','#ffffff',2);
@@ -372,7 +380,7 @@ $('#drawFront').onclick=()=>beginFront();
 field.oncontextmenu=e=>{if(game.align)e.preventDefault()};
 field.onpointerdown=e=>{
   if(press||game.result)return;
-  if(e.button===2&&game.align)beginFront(true);
+  if(!show&&e.button===2&&game.align)beginFront(true);
   field.setPointerCapture(e.pointerId);
   press={x:e.offsetX,y:e.offsetY,cx,cz,id:e.pointerId};
 };
@@ -396,6 +404,7 @@ field.onpointercancel=()=>{
 field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
   const click=!press.drag;press=null;
+  if(show)return;
   if(frontage){markFront(e.offsetX,e.offsetY,!click);return}
   if(!click)return;
   if(game.plain&&deploying){
@@ -472,6 +481,7 @@ $('#manual').onclick=()=>{
   hud();draw();
 };
 $('#guide').onclick=()=>{
+  if(show){showBrief();return}
   playing=false;hud();$('#heading').textContent=fields[id][1];
   const body=$('#body');body.replaceChildren();
   if(game.plain)countryBrief(body);
@@ -515,7 +525,8 @@ function switchMap(next,newSize){
   }
   openMap(next,newSize);return true;
 }
-$('#reset').onclick=()=>{if(!departure)switchMap(id)};
+$('#reset').onclick=()=>{if(show)seekTo(0);else if(!departure)switchMap(id)};
+$('#watchWheel').onclick=()=>showWheel(size);
 $('#again').onclick=()=>{
   if(game.last&&game.result==='Withdrawal'&&game.busAt)retryAt('bus');
   else if(game.estate&&game.result==='Withdrawal'&&game.regrouped)retryAt('yard');
@@ -546,6 +557,11 @@ for(const b of $$('[data-mode]'))b.onclick=()=>{
 };
 window.addEventListener('keydown',e=>{
   if($('#dialog').open||$('#atlas').open||e.repeat||e.target.closest('select'))return;
+  if(show){
+    if(e.key==='Escape'&&show.pending)stopSeeking();
+    if(e.code==='Space'&&!e.target.closest('button,input')){e.preventDefault();toggle()}
+    return;
+  }
   if(frontage){
     if(e.key==='Escape')$('#discardFront').click();
     if(/^[1-6]$/.test(e.key))$('#frontGroups').children[+e.key-1]?.click();
@@ -566,9 +582,9 @@ function loop(now){
     debt+=dt*rate*engine.SIM_TICK_RATE/1000;
     let ticks=0;
     while(debt>=1&&ticks<14&&!game.result){
-      ghost.clear();game.step();debt--;ticks++;
+      ghost.clear();if(show)playWheel(game,size);else game.step();debt--;ticks++;
       if(game.light)morningCamera();
-      if(game.estate&&stopOnBell()){playing=false;debt=0}
+      if(!show&&game.estate&&stopOnBell()){playing=false;debt=0}
       if(game.plain&&game.commitAt===game.s.tick&&!game.result){playing=false;debt=0;harvestReady()}
       if(game.river&&game.call===game.s.tick&&!game.result){playing=false;debt=0;firstCall()}
       if(game.right&&pauseDawn()){playing=false;debt=0}

@@ -31,11 +31,33 @@ export function recovery(game,{all,op,announce}){
     send(5,'CD');send(4,which==='guard'?'B':'CD');
     game.opening=which;return true;
   }
-  function countermarch(withReserve){
+  // The two original tanks can keep going after the eastern swing.
+  // The carrier stays at D. This is a series of ordinary player orders.
+  game.circuit=game.inPlay(1).filter(u=>u.typeId==='otf_tank').map(u=>({id:u.id,times:[]}));
+  game.readyToTurn=()=>game.inPlay(1).filter(u=>u.typeId==='otf_tank'&&!u.immobilized&&
+    u.moraleState!=='Panicked'&&distance(u,game.sites.D.x,game.sites.D.z)<=game.sites.D.radius);
+  game.northDetachment=()=>game.inPlay(1).filter(u=>{
+    if(u.typeId!=='otf_tank'||u.immobilized||u.moraleState==='Panicked')return false;
+    const p=u.waypoints.at(-1)||u,d=game.sites.D;
+    return distance(p,d.x,d.z)<=d.radius;
+  });
+  game.longTurn=()=>{
+    if(!game.recall||game.result||game.wings[5]?.name!=='Mobile'||game.backAt||game.followAt)return false;
+    const ids=game.northDetachment().map(u=>u.id);
+    const v=game.sites.A;
+    if(!ids.length||!game.command(ids,v.x,v.z,'MOVE',true))return false;
+    game.followAt=s.tick+2400;game.followOrder=game.orders.at(-1);
+    return true;
+  };
+  function countermarch(withReserve,flank=false){
     if(!game.recall||game.result||game.backAt===s.tick&&game.orders.length>=game.backOrders)return false;
+    const detachment=flank?game.readyToTurn().map(u=>u.id):[];
+    if(flank&&!detachment.length)return false;
+    if(flank)game.screenedGallery=game.command(detachment,30,-483,'SMOKE');
     let moved=send(0,'A');
     if(send(5,'A'))moved=true;
     if(withReserve&&send(4,'A'))moved=true;
+    if(flank&&game.command(detachment,game.sites.A.x,game.sites.A.z,'MOVE'))moved=true;
     if(moved){game.backAt=s.tick;game.backOrders=game.orders.length}
     return moved;
   }
@@ -58,6 +80,12 @@ export function recovery(game,{all,op,announce}){
     announce(a.call+' running for the service ramp.');
   }
   function step(){
+    for(const v of game.circuit){
+      const to=game.sites['BCDA'[v.times.length]];
+      if(!to)continue;
+      const u=s.units.find(a=>a.id===v.id);
+      if(u?.alive&&!u.crewOut&&distance(u,to.x,to.z)<=to.radius)v.times.push(s.tick);
+    }
     // The east watch raises the alarm when someone enters its ground, or
     // when the first bomb lands among the sheds. Fire in A is too far away.
     if(!game.alarm&&(

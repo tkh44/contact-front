@@ -173,7 +173,10 @@ export function battle(seed=2026,size=0,entry=null){
     const last=queued.findLastIndex(c=>c.faction==='orelia'&&(!(game.last||game.right)||c.userOrder));
     if(last<0||!orders.length||orders.at(-1)[0]!==s.tick)return false;
     const span=queued[last].frontPart||1;
-    queued.splice(last-span+1,span);orders.pop();return true;
+    queued.splice(last-span+1,span);
+    const popped=orders.pop();
+    if(game.followOrder===popped){delete game.followAt;delete game.followOrder}
+    return true;
   }
   function command(ids,x,z,type='MOVE',append=false){
     if(game.right&&!game.confirmed)return false;

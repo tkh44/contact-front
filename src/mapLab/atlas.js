@@ -36,6 +36,10 @@ function startBook(){
   readBook();
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  if(window.trialMap==='wheel'||location.hash==='#wheel'){
+    showWheel(Number(window.trialSize));
+    return;
+  }
   if(window.trialMap==='fare'||location.hash==='#fare'){
     openMap('last');
     showFare(fareExample(false),'preview');

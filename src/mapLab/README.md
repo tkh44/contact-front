@@ -593,3 +593,36 @@ Eight scripts per row, seeds 2026 through 2033. A win is completion before the o
 Point sends independent wings to the objective center. One and two ranks use the named line placement with the same forces. On the plain each plan aims at the outer two sites. Screen adds a 600 m staging line in the field before the final push. At the estate every run uses the same retreat, changing only the final march to A. At 18 Reserve goes back with Line. At 24 Mobile goes instead. A redirection or intervention after first contact could change any of these results.
 
 I would teach the 18-team flank on the plain. Let players discover the limits of that approach with a larger army. At the fort give them a choice between the faster single rank at 18 and the more compact two ranks. On seed 2030 a panicked rifle team blocked the entire draft in an early build. The current planner names it and orders the remaining teams. At 24 the single rank still failed to finish by the cutoff. The compact formation succeeded at 647 seconds. On 2033 none of the three scripts finished within the observation window. A useful human test is whether a commander recognizes the need to send help from B.
+
+## Watch the Wheel · a battle you can take over
+
+Open index.html#wheel, then press Watch. The private review links use .wheel or .wheel.24. Switch between 18 and 24 at the foot of the viewer. From a fresh standalone 18 or 24 Estate use Watch the maneuver. The demonstration is separate from the campaign map and writes no reports. It runs the current simulation at seed 2026 with ordinary player orders. The controls start at 8× speed. The speed is a target and busy devices may run slower.
+
+* Gold arrows show intent. The short trails follow the actual last fifteen seconds of motion. Route hides both. Both sides includes the enemy for review. Toggle to Field view to see only contacts in sight. Take command immediately restores the regular spotting rules.
+* Jump to any chapter or move the time slider. Reconstruct the requested tick in another battle, swapping it in only when ready. Cancel keeps the previous position. On slower devices the longest jump takes several seconds.
+* Return takes you to the instant the arsenal switchboard falls. No counterattack has been ordered. Take command pauses at 1×. You have the actual surviving teams and may issue independent orders, draw a front, use the line buttons or retry from a report. Once you take over, all future demonstration orders stop. To watch again restart the exercise.
+
+### The circuit
+
+The original retreat put tanks through B, C and D and returned infantry to A from B. The demonstration follows one of the original tanks back to A as well. Each tank records entry into the four objective circles in order. A tank starts in the northwestern sector, just outside A. The opposing guns can prevent a return. The case on the back of the rubbing is only printed when a vehicle actually comes all the way round.
+
+| Teams | Switchboard | Tank 2 at B | C | D | Back at A | Plan after the bell |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 18 | 05:24 | 01:27 | 03:15 | 05:00 | 06:59 | Screen the gallery and send the two tanks west from D. Line and Reserve come north. |
+| 24 | 04:43 | 01:27 | 03:15 | 06:51 | 08:38 | The mobile wing reached the switchboard first. Keep the tanks on their route through D. Call Line and Mobile at 06:03. |
+
+The buttons issue ordinary commands. At 18, Close the wheel sends eligible original tanks that are inside the arsenal. It spends a smoke call if one is ready. At 24 it adds a leg for original tanks still bound for D or already inside, then pauses for a second decision after eighty seconds. The player can call the return earlier. A plan that arrives sooner can leave a wing behind. At 24, sending Line and Mobile immediately won in 06:03 with three vehicles lost. Completing the tank circuit took 08:38 and cost four. No distinction or victory condition depends on the circuit.
+
+### Reproduce
+
+```sh
+node watch-check.cjs "$OUT"
+node watch-play.cjs "$OUT" 390 320
+node watch-play.cjs "$OUT" 1440 844
+node watch-trial.cjs "$OUT" 18 8
+node watch-trial.cjs "$OUT" 24 8
+```
+
+The reference test compares thirteen points with uninterrupted play, including the road marks, unit positions, health, morale, ammo, individual soldiers, damage to the field, queued fire and the tank record. It also tests cancellation, takeover, a replay from the switchboard and a different return order. Timings in watch.js are specific to these two plays. Rerun the checks after any change to engine, seed, map or orders. The browser check watches both battles, takes over at the switchboard and follows the orders above. The smaller screens test jumps, cancellation, field controls and exit.
+
+For seeds 2026–2033 each Close the wheel script won six of eight by 810 seconds. All sixteen could issue the tank order. At 18, four runs completed a tank circuit and two of those won. At 24, six completed a circuit and four of those won. All four unfinished battles had a complete circuit. Keep the objective on the road. Making the tour compulsory would punish commanders who take the court early. Treat the terrain choice, the 80-second interval and the 24-team losses as playtest questions. The eight 24-team simulations accumulated 242 casualties and 28 lost vehicles, compared with 33 casualties and five vehicles at 18. These are different opposing forces and plans. A single scripted comparison does not isolate the effect of scale.

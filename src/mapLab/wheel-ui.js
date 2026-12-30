@@ -9,6 +9,13 @@ function wheelStart(){
   $('#council').onclick=wheelCouncil;
   $('#backToYard').onclick=wheelRetry;
   $('#intercept').onclick=wiretap;
+  $('#completeWheel').onclick=()=>{
+    if(size!==24){sendBack(size===18,true);return}
+    if(!game.longTurn())return;
+    ghost=engine.projectRoutes(game.s,game.queued);
+    $('#feedback').textContent='Tanks via D. Start when ready. In 80 seconds you can call Line and Mobile.';
+    hud();draw();
+  };
   $('#retake').onclick=()=>sendBack(false);
   $('#relieve').onclick=()=>sendBack(true);
   if(!lowMotion.matches){hoofIntro=performance.now();zoom=4;cx=-412;cz=-409}
@@ -49,6 +56,10 @@ function wheelCouncil(){
   addLine(body,'You can change any part of an opening. The four camera buttons move your view without giving orders.');
 }
 function stopOnBell(){
+  if(game.followAt===game.s.tick&&!game.backAt&&!game.result){
+    $('#feedback').textContent='Call Line and Mobile now or change your orders.';
+    return true;
+  }
   if(!signalStops||game.result||game.recall===game.s.tick)return false;
   if(game.s.tick!==game.alarm&&game.s.tick!==game.regrouped)return false;
   const yard=game.regrouped===game.s.tick;
@@ -64,15 +75,17 @@ function wheelRetry(){
     if(t&&(!game.result||t<game.s.tick))button(body,time(t/30)+' · '+name,()=>retryAt(key)).className='full';
   }
 }
-function sendBack(withReserve){
-  if(!game.countermarch(withReserve))return;
+function sendBack(withReserve,flank=false){
+  if(!game.countermarch(withReserve,flank))return;
   ghost=engine.projectRoutes(game.s,game.queued);
-  $('#feedback').textContent='Return plotted. Screen stays at B. Armor keeps D. Review and press Start.';
+  $('#feedback').textContent=flank?
+    'Tanks west to A. Keep a guard at D. '+(game.screenedGallery?'Smoke plotted over the gallery.':'No smoke available.'):'Return plotted. Screen stays at B. Armor keeps D. Review and press Start.';
   hud();draw();
 }
 function wheelHud(){
   const {s,column,regrouped,alarm,recall,nextTruck,result}=game;
   $('#backToYard').hidden=![regrouped,alarm,recall].some(t=>t&&(!result||t<s.tick));
+  $('#watchWheel').hidden=journey.on||!size||size<18||!!(s.tick||playing||game.orders.length);
   $('#council').hidden=!!(s.tick||playing||game.orders.length);
   $('#returnRoad').hidden=!recall||!!result||playing;
   $('#relieve').hidden=size<18||!game.inPlay(4).length;
@@ -80,6 +93,14 @@ function wheelHud(){
   $('#relieve').textContent='Include Reserve';
   if(recall&&!playing&&!result)$('#report').textContent='The escort is turning back. Hold D and B. Pick a force for A or give your own orders.';
   $('#retake').disabled=$('#relieve').disabled=game.backAt===s.tick&&game.orders.length>=game.backOrders;
+  const loop=$('#completeWheel');
+  loop.hidden=!recall||!!result||playing||(size===24?
+    !!game.followAt||!!game.backAt||!game.northDetachment().length:!game.readyToTurn().length);
+  if(game.followAt&&!game.backAt&&!result){
+    $('#report').textContent=game.followAt>s.tick?'Tanks ordered via D. Next call in '+Math.ceil((game.followAt-s.tick)/30)+' seconds.':'The tanks have a head start. Send Line and Mobile to A or change the plan.';
+  }
+  loop.disabled=$('#retake').disabled;
+  loop.textContent=size===24?'Close the wheel · tanks first':'Close the wheel · tanks west from D';
   const stopped=column.filter(a=>['Hit','Taken'].includes(a.state)).length;
   $$('#park span').forEach((item,i)=>{
     const a=column[i];item.textContent=(i+1)+' · '+motorStatus[a.state];item.dataset.state=a.state;
@@ -93,6 +114,8 @@ function wheelBrief(body){
   addLine(body,'15.10   /   VEYRA\nTwo carriers left of the horse. One right. Another one coming under the arch.','pumpSlip');
   addLine(body,'The bronze hoof in A is all the shelling left. The outer wall has collapsed into the ditch. Nobody can cross it or the ruin at the center. Give the enemy the court if you want them to chase you south.');
   addLine(body,'When the escort returns, draw a front across the North Court. At 18 send Reserve with Line up the arcade. At 24 try calling Mobile from the arsenal instead. Leave troops at both B and D. You can reverse the arrows to keep guns facing the pursuit as you fall back.');
+  if(size===24)addLine(body,'Close the wheel keeps the original tanks moving via D, then west toward the court. An 80-second head start gives them room. At the next pause send Line and Mobile to A. If you want them to go sooner, you can send them at any time.');
+  else addLine(body,'Close the wheel becomes available when at least one of the original tanks is inside D and ready. It sends tanks west from the arsenal and Line north from the stables. Reserve goes too at 18. Check the guard at D. If there is smoke left it covers the gallery.');
   addLine(body,'Three unarmed tractors are parked at D in addition to the combat teams. Stop any two to keep a gun off the carriage road in 07. Open Three tractors to see the stolen dispatch slip. You have two air strikes to spend anywhere inside the walls.');
 }
 function serials(body,slip){
@@ -129,6 +152,9 @@ function rangerOrder(){
   addLine(body,'“You’re standing on him.”','pumpSlip');
   hoofPrint(body);
   addLine(body,'Someone has taken a rubbing of the hoof for the boy at the stand. On the other side of the paper are the orders for the gun train.');
+  for(const [i,tank] of game.circuit.entries()){
+    if(tank.times.length===4)addLine(body,'Tank '+(i+1)+' · full circuit from the court\n'+tank.times.map((t,k)=>'BCDA'[k]+' '+time(t/30)).join('  '),'plate');
+  }
   serials(body,game.veyra);
   button(body,'07 · Break the Line',()=>{
     gateOrder={support:gateOrder.support,...structuredClone(game.veyra)};

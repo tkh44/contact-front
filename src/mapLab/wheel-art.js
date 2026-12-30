@@ -51,7 +51,7 @@ function wheelMarks(){
   for(const a of column){
     // Plot parked positions from the slip. Track a moving vehicle only in sight.
     const {u,state}=a;
-    if(a.end||state==='Moving'&&!u.spottedByOrelia)continue;
+    if(a.end||state==='Moving'&&!u.spottedByOrelia&&!show?.both)continue;
     if(!detail&&state==='Parked')continue;
     const [x,y]=point(state==='Parked'?a.x:u.x,state==='Parked'?a.z:u.z);
     ctx.save();ctx.translate(x,y);ctx.rotate(-u.hullYaw);
