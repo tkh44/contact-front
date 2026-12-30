@@ -56,6 +56,54 @@ async function test(b,width){
     };
     await tap('#hillPost');await capture('roster');await tap('#ok');
     await guard(first);await tap('#undo');assert(await item('#undo').isDisabled());
+    if(process.env.RADIO){
+      for(const u of ['Lark','Rook','Finch','Bison','Kestrel'])await send(u,'Junction');
+      await pause();await expect('#dialog[open] .radioStatus','No guard assigned',45000);
+      assert.equal(await read('#status'),'Paused');assert.match(await read('#junctionTime'),/Clear/);
+      const call=await read('#clock');
+      await capture('radio');
+      assert.equal(await read('#clock'),call);
+      await tap('#body button','Keep waiting');await expect('#status','Live');
+      await page.waitForFunction(c=>document.querySelector('#clock').textContent!==c,call);
+      await pause();assert.equal(await read('#status'),'Paused');
+      await tap('#hillPost');
+      await tap('#body button','radio calls');
+      await expect('#body button','calls · Off');await tap('#ok');
+      await tap('#hillPost');await expect('#body button','calls · Off');
+      await tap('#body button','radio calls');await expect('#body button','calls · On');
+      const ready=await item('.guardRow button[aria-label$="North road"]').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label')));
+      const name=(ready.find(n=>n.startsWith('Bison'))||ready[0]).split(' ')[0];
+      await tap('[aria-label="'+name+' to North road"]');assert.equal(await read('#status'),'Paused');
+      await tap('#undo');assert(await item('#undo').isDisabled());
+      if(process.env.RADIO==='dark'){
+        for(const u of ['Lark','Rook','Finch','Bison','Kestrel']){
+          if(await item('#groups button',u).count())await send(u,'Low wall');
+        }
+        await pause();await expect('#dialog[open] .radioStatus','Both signals out',45000);
+        await capture('lost-junction');await tap('#body button','Find the Junction');
+        assert.equal(await choose('#frame'),'false');
+        assert.equal(await read('#status'),'Paused');
+        console.log(width,await read('#clock'),'lost both flags, camera found Junction');
+        assert.deepEqual(errors,[]);return;
+      }
+      await guard(name,'North road');await capture('relief');
+      console.log(width,'First tanker at',call,'sent',name,'after waiting, muting and undo');
+      await pause();
+      await expect('#debrief:visible, #dialog[open] .radioStatus',null,45000);
+      console.log(width,await read('#status'),await read('#clock'),await read('#report'));
+      if(await item('#dialog').isVisible()){
+        await capture('second-call');
+        if((await read('#heading')).includes('went dark')){
+          await tap('#body button','Find the Junction');
+          assert.equal(await choose('#frame'),'false');
+          assert.equal(await read('#status'),'Paused');
+        }else await tap('#ok');
+      }
+      await tap('#againRoad');await tap('#body button','Before the wagon');await expect('#manual','Wave');
+      assert.equal(await read('#status'),'Paused');
+      assert.equal(await item('#groups button').count(),4);assert.deepEqual(errors,[]);
+      return;
+    }
     let last='';
     const attack=async()=>{
       await tap('#hillPost');
@@ -85,7 +133,10 @@ async function test(b,width){
     };
     await attack();await capture('orders');await pause();
     for(let i=0;i<5;i++){
-      if(await item('#debrief').waitFor({timeout:9250}).then(()=>true,()=>false))break;
+      if(await item('#debrief:visible, #dialog[open] .radioStatus').waitFor({timeout:9250}).then(()=>true,()=>false)){
+        if(await item('#debrief').isVisible())break;
+        await tap('#ok');await attack();await pause();continue;
+      }
       if(await read('#status')==='Live'){
         await pause();await capture('hill');
         await attack();await pause();
@@ -93,6 +144,7 @@ async function test(b,width){
     }
     if(!await item('#debrief').waitFor({timeout:12000}).then(()=>true,()=>false)||await read('#status')==='Withdrawal'){
       console.log(width,await read('#clock'),'retrying initial signal',await read('#status'));
+      if(await item('#dialog').isVisible())await tap('#ok');
       await tap('#againRoad');await tap('#body button','Before the wagon');await expect('#manual','Wave');
       assert.equal(await read('#status'),'Paused');
       assert.equal(await item('#groups button').count(),4);await tap('#manual');

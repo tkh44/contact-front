@@ -87,6 +87,38 @@ function reserve(){
   assert.equal(g.result,'Victory');assert.equal(g.guard,'Kestrel');
   console.log('Last duty, undo, disabled armor, lost guard and replacement passed');
 }
+function driver(){
+  const g=create(),l=g.blue()[0];
+  assert(!g.driverCall());assert(!a.battle().driverCall);
+  at(g,l,'W');g.step();g.inPlay(6)[0].ammo=0;g.step();
+  g.inPlay(7)[0].abandoned=true;g.step();
+  assert(g.action());
+  const tank=g.inPlay(3)[0],escort=g.inPlay(4)[0];
+  g.s.units=g.blue();at(g,l,'J');g.counter=599;
+  const to=t=>{while(g.s.tick<t)g.step()};
+  to(179);assert(!g.driverCall());
+  to(180);assert.equal(g.driverCall().key,'empty');
+  assert.equal(g.orders.length,0);
+  const {x,z}=g.sites.P;
+  assert(g.command([escort.id],x,z));to(210);assert(!g.driverCall());
+  escort.order='FALLBACK';
+  assert.equal(g.rollCall()[4].problem,'falling back');
+  assert(g.command([escort.id],x,z));assert(!g.rollCall()[4].problem);
+  assert(g.undo());assert.equal(g.rollCall()[4].problem,'falling back');
+  escort.order='IDLE';escort.waypoints=[];
+  assert.equal(g.rollCall()[4].problem,'needs new orders');
+  to(1109);assert(!g.driverCall());
+  to(1140);assert.equal(g.driverCall()?.lead.name,'Kestrel');
+  escort.alive=false;
+  to(1170);assert.equal(g.driverCall().lead.problem,'lost');
+  assert(g.command([tank.id],x,z));to(1200);assert(!g.driverCall());
+  assert.equal(g.orders.length,2);
+  tank.immobilized=true;to(1230);assert.equal(g.driverCall().lead.out,'immobile');
+  at(g,l,'W');g.step();assert(!g.driverCall());
+  to(2129);assert(!g.bothDark());to(2160);assert(g.bothDark());
+  g.s.units=g.blue();at(g,l,'J');to(2190);assert(!g.bothDark());
+  console.log('Driver sees empty hill, fallback, fresh orders, undo, idle, loss, second guard, disabled tank and lost Junction');
+}
 const snapshot=g=>structuredClone([g.s.tick,g.goal,g.phase,g.counter,g.stages,g.cuts,g.firstGuard,g.both,g.through,
   g.queued,g.orders,g.history,g.s.stats,g.s.smokes,g.s.factions.orelia.offmap,
   g.s.units.map(u=>[u.id,u.hp,u.x,u.z,u.ammo,u.order,u.waypoints,u.morale,u.suppression,u.soldiers.map(m=>m.hp)])]);
@@ -127,4 +159,4 @@ async function run(k){
   const last=snapshot(g);g.step();assert.deepEqual(snapshot(g),last);
   console.log(g.guard,k,s.tick,'unbroken, three crossings restored');
 }
-(async()=>{roads();rules();reserve();await run('N');await run('P')})().catch(e=>{console.error(e.message.slice(0,360),e.stack.split('\n')[1]);process.exitCode=1});
+(async()=>{roads();rules();reserve();driver();await run('N');await run('P')})().catch(e=>{console.error(e.message.slice(0,360),e.stack.split('\n')[1]);process.exitCode=1});

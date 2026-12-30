@@ -98,9 +98,12 @@ async function play(b){
     }else await march();
     await go();
     for(let i=0;i<5;i++){
-      if(await wait('#debrief',null,14000).then(()=>true,()=>false))break;
-      if(await read('#status')==='Live'){
-        await go();
+      if(await wait('#debrief:visible, #dialog[open] .radioStatus',null,14000).then(()=>true,()=>false)){
+        if(await p.isVisible('#debrief'))break;
+        await hit('#ok');
+      }
+      if(await read('#status')==='Live'||long){
+        if(await read('#status')==='Live')await go();
         if(long){
           const post=['Lark','Kestrel','Finch','Rook','Bison'][i];
           await hit('#hillPost');

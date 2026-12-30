@@ -679,12 +679,12 @@ Use the same trial syntax and substitute these plans. This checks the public gua
 
 | First guard | Repeat same orders | Replace on same road | Change road for relief |
 | --- | ---: | ---: | ---: |
-| Bison north | 45 | 58 | 56 |
+| Bison north | 45 | 57 | 57 |
 | Bison to platform | 53 | 59 | — |
 | Kestrel north | 40 | 57 | — |
-| Kestrel to platform | 54 | 56 | 58 |
+| Kestrel to platform | 54 | 56 | 57 |
 
-Each count is out of 64. Use northrelief, platformrelief, northleaderrelief, platformleaderrelief, northreliefswitch and platformleaderreliefswitch. Across the four same-road plans, 38 of 256 results changed from incomplete or lost to won, none went the other way. Same-road relief lost two battles outright, both in the third row. Other unfinished trials remained live. No statistical or human difficulty claim follows.
+Each count is out of 64. Use northrelief, platformrelief, northleaderrelief, platformleaderrelief, northreliefswitch and platformleaderreliefswitch. Across the four same-road plans, 37 of 256 results changed from incomplete or lost to won, none went the other way. Same-road relief lost two battles outright, both in the third row. Other unfinished trials remained live. No statistical or human difficulty claim follows.
 
 Timing matters. In browser trials an order issued after the survey sign went up sometimes left a succession of guards stopped even after thirteen minutes. The report checks movement over fifteen seconds in a three-metre circle. It can flag a voluntary stop. It cannot diagnose the reason for every stop or guarantee a move will finish. A fresh order, smoke or a different approach can help. The first four-team checkpoint and the new bend checkpoint give the player a way out. The regular browser script sends the guard before the sign. Set LATE=1 to stress a delayed order. Test the late approach and recovery with human players before making it the campaign default.
 
@@ -859,3 +859,37 @@ node journey-play.cjs "$OUT" 1440 --long --read
 ```
 
 The paired check tests every combination of filed chapter counts, rejects a log from the other route and checks memory fallback. The long simulation at seed 2026 reached the hill with Bison at tick 2793. A platform attempt issuing the same movement every 45 seconds lost Kestrel and was still waiting at 450 seconds. The relief plan checks the guards, leaves one at J and posts Lark at tick 7711. Both district teams reached F by tick 10574. The fast return ended at 10872, while tank 2 closed the circuit at 15546 in the other run. These times describe specific scripted orders. A new player still has to spot a stopped guard, recognize a threatened farm and notice the moment to send the second wave.
+
+## The first tanker calls
+
+In Two roads or the long campaign, send everyone to J. Five seconds after twenty clear seconds the first driver wants to know which road to take. Choose a team and a post. The clock stays paused until Start. Keep waiting resumes immediately. You can mute these interruptions under Assign guard for this attempt.
+
+The driver checks once per second. A guard lost, immobilized or without a crew triggers a call as soon as J is clear. If the only guards are pinned, falling back, idle, stopped or contested, the driver waits thirty seconds. A second guard making progress prevents a call. Each set of guard orders can interrupt only once. If the previously cleared junction falls and neither post is held for thirty seconds, one separate call offers a camera jump back to J. No radio action scouts the map, moves a team automatically or enters the campaign log.
+
+### Repeat the test
+
+```sh
+node through-check.cjs "$OUT"
+RADIO=1 node through-play.cjs "$OUT" 390 1440
+RADIO=dark node through-play.cjs "$OUT" 375
+LATE=1 node through-play.cjs "$OUT" 844 1280
+for delay in 0 16 45
+do
+  for plan in wait north platform
+  do
+    node radio-trial.cjs "$OUT" 2026 32 "$delay" "$plan"
+  done
+done
+```
+
+The script sends Kestrel directly to P and four teams to J after the indicated delay from waving through the wagon. It checks orders every 45 seconds. Relief orders use only the roster, with Lark first in line. It can send more than one replacement. The limit is 450 seconds from the red gate. It makes no adjustment for a lost junction call.
+
+| Response to the driver | Finished out of 96 | Median clock among wins |
+| --- | ---: | ---: |
+| Keep waiting | 86 | 184.5 s |
+| Send a fresh team north | 89 | 185 s |
+| Send a fresh team to the platform | 89 | 185 s |
+
+A twelve-second grace period flagged 15 of 86 eventual wins. At thirty seconds that fell to seven. Both settings reached six of the ten failures. One other attack failed before clearing J. Three runs are the same opening loss of Bison at seed 2040 before the delayed orders could begin. These are paired script tests across 32 seeds. The differences are small. In particular there is no reason to force either road. Ask first-time players whether they can tell a lost guard from a lost junction and whether the interruption helps. Recheck with manual stops, the other camera and earlier smoke.
+
+The older relief table above was rerun after adding fallback and lost-order recognition. Its scripts check at forty-five second intervals with different delays and issue different orders. Keep the two comparisons separate.

@@ -52,7 +52,7 @@ export function throughRoad(g,{move,announce,finish,fit,all}){
     if(t===30*110&&!g.counter)announce('Regroup behind the wall. Smoke J and come in from two sides. Keep a team for the far signal.');
   }
   const update=signalDuty(g,all);
-  return t=>{update();attack(t);approach()};
+  return t=>{attack(t);approach();update()};
 }
 
 // The driver sees friendly orders and only the public contest state of
@@ -73,9 +73,15 @@ function signalDuty(g,all){
     const held=inside(u,'J')&&standing(u);
     const out=!u.alive?'lost':u.crewOut?'crew out':!standing(u)?u.moraleState.toLowerCase():u.immobilized?'immobile':'';
     const same=lane&&last.get(u.id)?.lane===lane?last.get(u.id):null;
-    const slow=same&&s.tick-same.tick>=450;
+    const issued=order?.[0];
+    const fresh=issued===s.tick;
+    const slow=!fresh&&same&&s.tick-same.tick>=450;
+    const retreat=lane&&!fresh&&(['FALLBACK','REVERSE'].includes(u.order)||
+      ['FALLBACK','REVERSE'].includes(u.waypoints.at(-1)?.orderType));
+    const dropped=lane&&!fresh&&!u.waypoints.length&&u.order==='IDLE';
     const arrived=lane&&inside(u,lane)&&standing(u);
     const problem=arrived?(g.posted(lane)?'':'post contested'):out||(
+      retreat?'falling back':dropped?'needs new orders':
       ['Pinned','Cowering'].includes(u.moraleState)?u.moraleState.toLowerCase():slow?'stopped for 15s':'');
     return {name:g.wings[i].name,i,lane,at:arrived,problem,out,held,when:order?.[0]??-1,
       detail:lane?Math.ceil(Math.hypot(u.x-sites[lane].x,u.z-sites[lane].z)):0};
@@ -86,9 +92,29 @@ function signalDuty(g,all){
     for(const r of rows)r.stay=keep.length===1&&r.held;
     return rows;
   };
+  // A read-only cue for the player. Only sample when the crossing
+  // is open. A second guard making progress cancels the call.
+  let blocked=null,darkSince=null;
+  g.bothDark=()=>!g.result&&darkSince!=null&&s.tick-darkSince>=900;
+  g.driverCall=()=>!g.result&&g.counter===600&&blocked?.ready?blocked:null;
+  function checkPost(){
+    if(g.both&&!g.result&&!g.posted('J')&&!g.posted('N')&&!g.posted('P')){
+      darkSince??=s.tick;
+    }else darkSince=null;
+    if(g.counter<600||g.result){blocked=null;return}
+    const list=g.rollCall().filter(r=>r.lane).sort((a,b)=>b.when-a.when);
+    if(list.some(r=>!r.problem)){blocked=null;return}
+    const lead=list[0];
+    const key=list.map(r=>r.i+'-'+r.when).join(',')||'empty';
+    const tick=key===blocked?.key?blocked.tick:s.tick;
+    const hard=lead&&['crew out','immobile','lost'].includes(lead.out);
+    const ready=!!hard||s.tick-tick>=(lead?30:5)*30;
+    blocked={key,tick,ready,lead};
+  }
   return ()=>{
     // Reissuing the same destination cannot hide a stranded guard.
     if(s.tick%30)return;
+    checkPost();
     for(const u of g.blue()){
       const {lane}=destination(u);
       const prior=last.get(u.id);

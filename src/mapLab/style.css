@@ -378,3 +378,7 @@ button:enabled:active{filter:brightness(1.2)}
  #farmName{font-size:.8rem}
  #rideDesk p,#farmFirst{font-size:.8rem}
 }
+
+#dialog .radioLine{font:italic 1.12rem/1.33 Georgia,serif;margin-bottom:.5rem}
+#dialog .radioStatus{color:var(--gold);font:600 .87rem/1.45 monospace;margin:.5rem 0}
+@media(max-width:420px){#dialog:has(.radioLine){padding:1rem}#dialog:has(.radioLine) p{margin:.45rem 0;font-size:.94rem}}

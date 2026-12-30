@@ -596,6 +596,7 @@ function loop(now){
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();if(show)playWheel(game,size);else game.step();debt--;ticks++;
       if(game.light)morningCamera();
+      if(game.through)callFromRoad();
       if(stopAtMark(game)){
         playing=false;debt=0;lampHud();deskReset();
         $('#followPair').scrollIntoView({block:'nearest'});

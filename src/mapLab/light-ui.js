@@ -1,7 +1,9 @@
 // Follow the crossing until the player takes the camera. The director
-// never stops the battle or changes an existing order.
+// never changes orders. The optional radio check can pause at J.
+let answered=new Set(),radio=true;
 let following=true,convoyEnd=0,settled=-1;
 function morningStart(){
+  answered.clear();radio=true;
   convoyEnd=0;following=true;settled=-1;
   $('#full').setAttribute('aria-pressed',id==='light'&&!game.through);
   $('#road').setAttribute('aria-pressed',!!game.through);
@@ -60,13 +62,14 @@ function morningBrief(body){
     'The moment you wave the wagon through, two more teams arrive. Ember is a mortar team. Kestrel brings two fresh smoke calls. Hold J for twenty continuous seconds. Your opponent can reset that clock.',
     ...(game.through?[
       'The last task takes two signals. Keep a team at J and put a second at the top of the hill. N is straight up the asphalt. P is the long turn past the depot.',
+      'Once J is clear, the first driver calls if nobody is heading up the hill. Keep waiting runs the battle. Picking a team queues a move while paused. You can turn off radio pauses in Assign guard.',
       'The drivers go once J has been clear for twenty seconds and either signal post has a friendly guard and no enemy. Take them in either order. If both posts are manned, the drivers take the short road. The trucks are safe behind the hedge until you finish.'
     ]:[]),
     'You keep the same clock, damage, ammunition and orders across the crossings. Dragging or zooming takes over the camera. Follow action gets it back. Retry a crossing replays your orders up to the point you choose.'
   ])addLine(body,text);
 }
 function bindMorning(){
-  $('#hillPost').onclick=pickGuard;
+  $('#hillPost').onclick=()=>pickGuard();
   $('#full').onclick=()=>{if(id!=='light'||game.through)switchMap('light')};
   $('#road').onclick=()=>{if(!game.through)switchMap('light',0,true)};
   $('#frame').onclick=()=>{
@@ -250,14 +253,42 @@ function signalHud(){
   const assignments=game.rollCall().filter(r=>r.lane).sort((a,b)=>b.when-a.when);
   const lead=assignments.find(r=>!r.problem)||assignments[0];
   if(lead?.problem){
-    $('#report').textContent=lead.name+' to '+lead.lane+' · '+lead.problem+'. Send another team or try the other road.';
+    $('#report').textContent=lead.name+' to '+lead.lane+' · '+lead.problem+(game.both&&!game.posted('J')?'. Get back to J. The drivers need both signals.':'. Send another team or try the other road.');
     $('#hillPost').textContent='Change guard';
   }else if(lead&&clear){
     $('#report').textContent=lead.name+' heading to '+lead.lane+' · '+lead.detail+' m from the post. Keep the Junction clear.';
   }else if(clear)$('#report').textContent='Leave someone at the Junction. Send another team up the north road or around to the platform.';
 }
-function pickGuard(){
-  const body=openLedger('Guard the hill');
+function callFromRoad(){
+  if(!radio||game.result||game.s.tick%30||$('#dialog').open)return;
+  if(game.bothDark()&&!answered.has('dark')){
+    answered.add('dark');debt=0;press=null;
+    const body=openLedger('The junction went dark');
+    addLine(body,'“I saw the first flag come down. Can you put somebody back on that corner?”','radioLine');
+    addLine(body,'Paused  ·  '+time(game.s.timeSec)+'  /  Both signals out','radioStatus');
+    addLine(body,'Hold J for twenty seconds again. A guard on either hill road can signal while you retake it.');
+    button(body,'Find the Junction',()=>{
+      $('#dialog').close();following=false;zoom=2.4;cx=game.sites.J.x;cz=game.sites.J.z;
+      deskReset();hud();draw();
+    }).className='full';
+    button(body,'Keep waiting',()=>{$('#dialog').close();toggle()}).className='full';
+    retryBend(body);
+    return;
+  }
+  const call=game.driverCall();
+  if(!call||answered.has(call.key))return;
+  answered.add(call.key);debt=0;press=null;
+  pickGuard(call);
+}
+function pickGuard(call){
+  const body=openLedger(call?'The first tanker':'Guard the hill');
+  if(call){
+    const r=call.lead;
+    addLine(body,r?'“I’ve got your man at the junction. Who am I looking for up the hill?”':
+      '“That’s three engines running down here. Which way are we going?”','radioLine');
+    addLine(body,'Paused  ·  '+time(game.s.timeSec)+'  /  '+(r?r.name+' to '+r.lane+' · '+r.problem:'No guard assigned'),'radioStatus');
+    button(body,'Keep waiting',()=>{$('#dialog').close();toggle()}).className='full';
+  }
   addLine(body,'Leave someone at J. N goes straight up the asphalt. P is the long road past the grain store. Choose a team and an exit to queue a move.');
   for(const r of game.rollCall()){
     const row=document.createElement('div');row.className='guardRow';body.append(row);
@@ -265,7 +296,7 @@ function pickGuard(){
     const label=document.createElement('div');
     label.textContent=r.name;
     const sub=document.createElement('small');
-    sub.textContent=r.problem&&!r.out?note+' · '+r.problem:note;
+    sub.textContent=!r.problem||r.out?note:note==='Ready'?r.problem:note+' · '+r.problem;
     label.append(sub);row.append(label);
     if(r.out||r.stay)continue;
     for(const k of ['N','P']){
@@ -276,7 +307,16 @@ function pickGuard(){
       b.setAttribute('aria-label',r.name+' to '+game.sites[k].name);
     }
   }
+  const toggleCalls=button(body,'',()=>{radio=!radio;refresh()});
+  const refresh=()=>{
+    toggleCalls.setAttribute('aria-pressed',radio);
+    toggleCalls.textContent='Pause for radio calls · '+(radio?'On':'Off');
+  };
+  toggleCalls.className='full';refresh();
   addLine(body,'Replacements get their own orders. The first guard keeps its orders. A pinned team may need a fresh move once it recovers.');
+  retryBend(body);
+}
+function retryBend(body){
   if(game.bendAt&&game.s.tick-game.wagon>1800){
     button(body,'Retry before the wagon · '+time(game.bendAt/30),()=>retryAt('bend')).className='full';
     addLine(body,'This discards all orders after the bend cleared. Signal the wagon again and send your guard early.');
