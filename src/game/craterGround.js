@@ -126,8 +126,24 @@ const directions=Array.from({length:12},(_,i)=>[Math.cos(i*Math.PI/6),-Math.sin(
 export function fitRing(ground,data,index,root,matrix) {
   const m=matrix.elements, start=index*24;
   const x=root.x+m[12], z=root.z+m[14];
-  const reach=1.145*Math.max(Math.hypot(m[0],m[2]),Math.hypot(m[8],m[10]));
+  const reach=1.145*Math.sqrt(Math.max(m[0]*m[0]+m[2]*m[2],m[8]*m[8]+m[10]*m[10]));
   if(!ground.near(x,z,reach)) return false;
+  // One moving squad member invalidates the whole formation buffer.
+  // Reuse the other members' samples only if every input still matches.
+  // The ground texture version advances on impact, eviction and replay seeks.
+  const records=data.fits??=[];
+  const fit=records[index]??={heights:new Float32Array(24)};
+  const version=ground.texture.version;
+  if(fit.ground===ground && fit.version===version && fit.x===x && fit.z===z &&
+     fit.y===root.y && fit.lift===m[13] && fit.scale===m[5] &&
+     fit.a===m[0] && fit.b===m[2] && fit.c===m[8] && fit.d===m[10]) {
+    data.array.set(fit.heights,start);
+    return true;
+  }
+  fit.ground=ground;
+  fit.version=version;
+  fit.x=x; fit.z=z; fit.y=root.y; fit.lift=m[13]; fit.scale=m[5];
+  fit.a=m[0]; fit.b=m[2]; fit.c=m[8]; fit.d=m[10];
   for(let i=0;i<12;i++) {
     const [cos,sin]=directions[i];
     const dx=m[0]*cos+m[8]*sin, dz=m[2]*cos+m[10]*sin;
@@ -136,8 +152,9 @@ export function fitRing(ground,data,index,root,matrix) {
     for(let j=0;j<2;j++) {
       const radius=j ? 1.145 : .58;
       const y=ground.sample(x+dx*radius,z+dz*radius);
-      data.array[start+i+j*12]=(y-root.y-m[13]+.09)/m[5];
+      fit.heights[i+j*12]=(y-root.y-m[13]+.09)/m[5];
     }
   }
+  data.array.set(fit.heights,start);
   return true;
 }
