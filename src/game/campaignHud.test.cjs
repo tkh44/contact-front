@@ -24,3 +24,16 @@ test('Siversk HUD keeps the assigned crossing first and farm optional for each r
     assert.equal(crossingStatus(relief,{...empty,id:'vl7'}),'Bonus');
   }
 });
+
+test('hidden Siversk markers leave ordinary move orders alone',()=>{
+  const {markObjective} = require('./objectiveOrders.js');
+  const state = {phase:'battle',campaign:{chapter:2,fuel:1,relief:true},
+    vls:Array.from({length:7},(_,i)=>({id:'vl'+(i+1),x:i*50,z:0,radius:20}))};
+  const aim = x=>markObjective(state,{cmd:'ORDER_UNITS',orderType:'MOVE',x,z:0}).objectiveId;
+  assert.equal(aim(0),undefined);
+  assert.equal(aim(100),'vl3');
+  assert.equal(aim(250),'vl6');
+  assert.equal(aim(300),'vl7');
+  delete state.campaign;
+  assert.equal(aim(0),'vl1');
+});

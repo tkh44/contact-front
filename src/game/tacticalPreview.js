@@ -2,10 +2,10 @@ import { hudPath as path } from './hudClip.js';
 import { wreckAt } from './wreckCover.js';
 import { mapId } from './scenario.js';
 import { controlsObjective, planObjectiveDefense } from './objectiveDefense.js';
-import { flagAt } from './objectiveOrders.js';
+import { flagAt, fieldObjective } from './objectiveOrders.js';
 import { trenchAtPointer } from './trenchOrders.js';
 import { EARTHWORKS, workAvailable, earthworkAt, earthworkPoint, traverse } from './earthworks.js';
-import { objectiveNames } from './commandPlan.js';
+import { objectiveLabel } from './commandPlan.js';
 import { garrisonSite, canEnter, WATCH_HALF_ANGLE } from './garrison.js';
 import * as SimCore from './simCore.js';
 import { BRIDGE_BOUNDS, PONTOON_BOUNDS, setupZoneFor, getElevationAt, isOnFord, isWaterAt } from './mapData.js';
@@ -147,7 +147,7 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag,can
         if (p.visible===false) continue;
         mark(ctx,p,color,7);
       }
-      const name=objectiveNames[state.vls.indexOf(flag)];
+      const name=objectiveLabel(state.vls.indexOf(flag),state.campaign);
       const house=orders.length===1 && garrisonSite(state,orders[0].buildingId);
       tag(center,house ? name+' · '+house.name : 'Secure '+name+' · Take positions',color,false,45);
       ctx.restore();
@@ -165,10 +165,10 @@ export function tacticalPreview(ctx,state,group,mode,aim,pending,project,tag,can
       return;
     }
     if (work && group.some(canEnter)) {
-      const index=state.vls.findIndex(v=>controlsObjective(state,v,work));
+      const index=state.vls.findIndex(v=>fieldObjective(state,v) && controlsObjective(state,v,work));
       const label=(work.kind==='ditch'?'Drainage ditch · Medium cover':
         work.kind==='trench'?(aim.trenchHint || 'Trench')+' · High cover':'Crater · High cover')+
-        (index>=0 ? ' · Holds '+objectiveNames[index] : '');
+        (index>=0 ? ' · Holds '+objectiveLabel(index,state.campaign) : '');
       outlineWork(ctx,work,project,color,true);
       tag(project(work.x,work.z),label,color,false,33);
       return;
