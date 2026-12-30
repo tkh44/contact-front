@@ -1,6 +1,6 @@
 // Both shifts are offered alongside the earlier compressed trial. Dusk takes
 // the exact dispatch receipt, which stays in this page for retries only.
-let entry=null,departure=null;
+let entry=null,departure=null,returnRoll=null;
 const lowMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const isStation=k=>['yard','shift','dusk'].includes(k);
 function stationHud(){
@@ -51,6 +51,7 @@ function stationResult(){
     $('#result').textContent='05  /  UPPER WARD EMPTY';
     $('#losses').textContent='Orr writes “Hill clear.” The shift is still up there. '+(game.latch?'Gate open.':'Gate shut.');
   }else if(game.night){
+    if(game.result==='Victory')returnRoll=game.members();
     const absent=game.members().filter(p=>p.state==='Lost').map(p=>p.name);
     $('#losses').textContent=game.safe+' of 6 at the bus. '+(absent.length?'Missing · '+absent.join(', '):'');
     if(game.result!=='Victory')$('#losses').textContent='Retry from the afternoon roll. No new names are added.';
@@ -183,5 +184,10 @@ function readRoll(){
     line='The nurse counts six patients. Sava relays the receipt. At the post office Orr writes HILL CLEAR in green ink. Hours later, Ada looks at the back bench and asks who sent the car.';
   }else if(game.night)line='The car is at the bottom. Ada is waiting for you at the lower stop. Nobody gets a hole in their ticket until they get there.';
   if(line){const p=document.createElement('p');p.textContent=line;body.append(p)}
+  if(finished){
+    button(body,'Take these tickets to 10 · Last Post',()=>{
+      $('#dialog').close();openMap('last');
+    }).className='full';
+  }
   $('#dialog').showModal();$('#dialog').scrollTop=0;
 }

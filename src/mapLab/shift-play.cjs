@@ -11,7 +11,7 @@ const url=process.env.LAB_URL?process.env.LAB_URL+'.shift':pathToFileURL(resolve
  const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/opt/google/chrome/chrome'});
  try{
   const errors=[];
-  await Promise.all([390,1440,320].map(async width=>{
+  await Promise.all((process.argv.includes('--through')?[1440]:[390,1440,320]).map(async width=>{
     const phone=width<700,open=width===1440;
     const p=await b.newPage({isMobile:phone,hasTouch:phone,viewport:{width,height:phone?844:942},
       reducedMotion:width===320?'reduce':'no-preference'});
@@ -68,6 +68,10 @@ const url=process.env.LAB_URL?process.env.LAB_URL+'.shift':pathToFileURL(resolve
     assert.equal(await p.locator('.passenger.Lost').count(),lost);
     assert.match(await p.innerText('#body'),open?/spell Rina Sol/:/fare he owes/);
     await p.screenshot({path:resolve(folder,'roll'+width+'.jpg'),quality:90});
+    if(process.argv.includes('--through')){
+      await hit('#body button','Take these tickets');
+      return require('./last-play.cjs')(b,width,errors,p);
+    }
     await hit('#ok');
     await hit('#again');
     assert.equal(await p.textContent('#clock'),'00:00');

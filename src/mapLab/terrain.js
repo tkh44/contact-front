@@ -1,3 +1,4 @@
+import {valley} from './last.js';
 import {station} from './night.js';
 import {estateMap} from './estate.js';
 import * as original from '../game/orchardData.js';
@@ -85,7 +86,8 @@ const orchard={...original,barriers:[],frame:[237,158],objectives:[
 ]};
 const estate=estateMap({block,ruin,post,grove,house,path,inside});
 const shift=station(yard,{ruin,post,path});
-const region=({shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
+const last=valley(original,post);
+const region=({last,shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
 export const {buildings,forests,objectives,isCourtyard,elevation,barriers,frame}=region;
 export const roads=[...barriers,...region.roads];
 export const props=region.props||[];

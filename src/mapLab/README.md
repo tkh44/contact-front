@@ -126,3 +126,47 @@ The first check exercises solo operation, invalid receipts, a routed straggler, 
 | W, T, S | 8 | 0 | 232 |
 
 These scripts measure one fixed patrol pattern. A memorized delay can beat it. Human review should test whether first-time players can read the gate, reason about coverage and recognize the value of waiting for Watch before the car goes.
+
+## Last Post · return to Orchard Vale
+
+Choose **Orchard Vale → 10 · Last Post**. The camera pulls back from the street in First Light to the full 960 × 640 m valley. The same low wall allows the driver to see the bend. To see a specific railway shift in the ending, finish the linked night and use **Read the tickets → Take these tickets to 10**. A standalone visit leaves the passenger count unspecified.
+
+**Try it in five minutes.** Choose a road. Plot the screen, go to 8× and start. A track hit pauses for a decision. Send engineers to repair under fire or leave them in place and resume. Use smoke to protect a repair. When the road is clear, send both ambulances. When the bus arrives, wave Six through. Once she is in, find the farthest guard and bring them in. Read the ending.
+
+**Try it again with a different departure.** Before giving the first order, open Departure roll. The last guard at the pass becomes the first team on the road home. Choose whether Pine and Saw walk ahead or accompany the bus. Two locals, those two escorts, two valley teams and the eighteen returning teams form three commands of eight. A missing unit leaves its slot empty. The combat roster and the passenger roll never share slots.
+
+**Make your own screen.** Gate guards the wall. Orchard can take the mill for early warning or work round the side. Road screens the chosen route. Set destinations for incoming teams separately. Without an opening plan the main column musters at A. Use individual orders to split the commands. Changing the traffic lane leaves existing combat orders alone. Keeping a team at W counts as covering the receiving yard. A lone team can secure the road and then move to the wall. A hostile return cancels that clearance.
+
+**Let go.** Once Six is through, the objectives disappear except for P. Recall orders survive momentary panic. Explicit individual orders replace the recall. Engineers already back in the yard can go back out to a damaged vehicle. The trial ends on the last living guard, an uncontested loss of the receiving yard for 25 seconds before Six gets in, elimination or a full rout. An immobilized crew with no surviving engineer outside or in the yard can also lose the attempt. Retry from column linkup or bus arrival. Each checkpoint replays the actual decisions up to that point into a new battle, in memory.
+
+### Checks
+
+```sh
+node src/mapLab/last-check.cjs "$OUT" --all
+node src/mapLab/last-play.cjs "$OUT"
+node src/mapLab/shift-play.cjs "$OUT" --through
+node src/mapLab/last-trial.cjs "$OUT" Rcover 8 2026 1 650
+```
+
+last-check exercises wheel clearance, 0–2 early escorts, reversed departures, absent units, interrupted closure, a lone survivor, a panicked guard, a full rout and a split dispatch. The 385 m and 671 m marked roads plus the 46 m queue pass a 6 m wide sample every 25 cm with a 50 cm transverse step. Along the nearby foot cut at z 62 the wheeled multiplier is zero from x 53 to 95. In 176 staggered convoy tests Ward 7 arrived ahead of Ward 4 in 45. The bus follows the second arrival. The same test checks a real combat victory, arrival identities, separation, the contents of both retries and the integrity of the previous attempt.
+
+last-play uses Chrome with visible controls and optional width arguments. At 390 it drives the rear route and retries linkup. At 1440 it drives the Junction and retries the bus. The 320 run uses reduced motion. The linked run starts at Bell Yard, carries three names marked missing to the post office, and checks the closing scene. These checks are separate from human playtesting.
+
+last-trial accepts plan, count, first seed, early escort count and cutoff. Here are eight runs per row on seeds 2026–33. Every script uses Plot the screen, sends engineers as needed, signals when clear and recalls after Six. The cover variant also orders the Orchard teams back to W at 02:32. A finish is a victory within 650 simulated seconds. Casualties are the engine counter across all runs. Time is the median over wins.
+
+| Road | Early walkers | Orchard returns to W | Finished | Lost | Still live | Median casualties | Median seconds |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| J | 0 | No | 5 | 2 | 1 | 28.5 | 510 |
+| J | 1 | No | 6 | 2 | 0 | 15 | 397 |
+| J | 2 | No | 5 | 3 | 0 | 14.5 | 350 |
+| J | 1 | Yes | 7 | 1 | 0 | 15.5 | 375 |
+| R | 1 | No | 2 | 2 | 4 | 14 | 443.5 |
+| R | 0 | Yes | 2 | 6 | 0 | 19.5 | 440 |
+| R | 1 | Yes | 7 | 1 | 0 | 13 | 428 |
+| R | 2 | Yes | 7 | 1 | 0 | 13.5 | 389 |
+
+At seed 2029 the Junction cover plan got all 24 teams in. The rear road is sensitive to the timing of the withdrawal and how many walkers were sent early. The extra distance can buy an opportunity to regroup or cost the player the wall. The scripts do not adapt to an unexpected blockage.
+
+### Limits before production
+
+Departure roll stands in for mission 09. Incoming units have trial equipment and health. The escort choice still needs the cost of removing those people from Laurel Gate. Contact Front simulates the battle. Civil traffic follows fixed safe legs and checks the next road at a shelter. Units do not physically collide with the ambulances and enemy fire cannot damage the patients. Final traffic, passenger history, handling an abandoned hull, replay compatibility, the 3D camera, controller and physical phone tests need work. The current duration is far below the proposed 25–35 minute chapter. Time human runs including decisions and compare them with the 09 withdrawal before expanding this map.

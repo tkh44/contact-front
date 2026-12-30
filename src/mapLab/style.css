@@ -129,3 +129,36 @@ main{display:flex;flex-direction:column;gap:.45rem;padding:.5rem 3vw 2rem;max-wi
 .passenger.Safe span{margin-left:auto}
 .passenger.Lost{background:#dbc1ab;color:#743a2f}
 #body .life{margin:.3rem 0 .9rem;font:.91rem/1.4 system-ui}
+
+/* The two visits to Orchard share the same destination controls. */
+#vale:not([hidden]),#roads:not([hidden]),#passage .pair{display:flex;gap:.4rem;margin:.38rem 0}
+#vale button,#roads button,#passage .pair button{flex:1;min-height:40px;padding:.35rem .4rem;font-size:.86rem}
+#vale button[aria-pressed=true]{background:#514328;border-color:#d4b276;color:#ffe8b1}
+#roads button span{display:block;font:500 .78rem monospace;margin-top:.2rem}
+#tally{position:absolute;top:.5rem;left:.5rem;font:600 .79rem/1.3 monospace;color:#ffecb5;border:1px solid #958562;background:#182119eb;padding:.4rem .6rem;pointer-events:none}
+#signals{font:500 .82rem/1.4 monospace;color:var(--pale)}
+#passage{padding:.32rem 0;border-bottom:1px solid var(--line)}
+#plot,#repair{width:100%;margin:.48rem 0 0}
+#plot,#come,#repair{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+#vehicles:not([hidden]){display:flex;gap:.26rem}
+#vehicles>div{flex:1;margin:.48rem 0;background:#19352c;padding:.45rem .18rem;text-align:center;color:#e4e6d9;font-weight:650;font-size:.76rem}
+#vehicles span{display:block;color:#c0d2c6;font:500 .77rem/1.4 monospace}
+#vehicles .arrived{background:#34553c}
+#vehicles .wait{background:#814628}
+#inbound label,.ticketRow{display:flex;align-items:center;justify-content:space-between;margin:.38rem 0;gap:.5rem}
+#inbound select,.ticketRow select{background:#183027;border:1px solid #7a9285;padding:.6rem;color:inherit;font:inherit;max-width:60%}
+#body .full{width:100%;margin:.4rem 0}
+#body .plate{font:500 .88rem/1.45 monospace;color:var(--gold);margin:.25rem 0}
+#body .picked{color:var(--blue)}
+#board:has(#vale:not([hidden])) #camera{height:max(390px,calc(100dvh - 248px))}
+@media(max-width:850px){
+ #board:has(#vale:not([hidden])) #camera{height:min(90vw,44dvh);min-height:220px}
+ #vale button,#roads button,#passage .pair button{font-size:.8rem}
+ #tally{font-size:.68rem;top:.2rem;left:.2rem;padding:.25rem .4rem}
+ #passage .pair{margin:.25rem 0}
+ #passage #vehicles>div{margin:.3rem 0}
+ #passage #plot{margin:.32rem 0 .1rem}
+}
+
+main:has(#passage:not([hidden])) h1{font-size:clamp(1.4rem,2.1vw,2rem)}
+#passage .pair:has(button[hidden]+button[hidden]){margin:0}

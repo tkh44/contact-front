@@ -1,14 +1,19 @@
+export {convoy} from './traffic.js';
+import {record} from './return-log.js';
+import {forces,lines,lastPost} from './last.js';
+export {lines};
 import {railwayVisit} from './night.js';
 import {deployment,wheel} from './estate.js';
 import {roster,sizes} from './columns.js';
 export {sizes};
-import {createGameState,stepGameState,projectRoutes,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
+import {createGameState,stepGameState,projectRoutes,rallyInfo,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
 import {getSpeedMultiplierAt,getElevationAt} from '../game/mapData.js';
 import {soloRules} from '../game/soloRules.js';
 import * as land from './terrain.js';
 import {mapId,mapName} from './scenario.js';
 export {land,mapId,mapName,projectRoutes,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
 export const plans={
+  last:forces,
   veyra:[
     ['Line','rifle rifle rifle support command',-161,-119],
     ['Armor','tank tank ifv engineer',-189,-56],
@@ -37,7 +42,7 @@ export const plans={
     ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
   ]
 };
-const blueCount={veyra:4,plain:3,yard:3,orchard:6};
+const blueCount={last:3,veyra:4,plain:3,yard:3,orchard:6};
 export function free(s,x,z,mobility='infantry',pad=4){
   return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
     !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
@@ -137,7 +142,7 @@ export function battle(seed=2026,size=0,entry=null){
   let visit;
   function undo(){
     // Enemy responses may already be pending on the next simulation tick.
-    const last=queued.findLastIndex(c=>c.faction==='orelia');
+    const last=queued.findLastIndex(c=>c.faction==='orelia'&&(!game.last||c.userOrder));
     if(last<0||!orders.length||orders.at(-1)[0]!==s.tick)return false;
     queued.splice(last,1);orders.pop();return true;
   }
@@ -153,6 +158,7 @@ export function battle(seed=2026,size=0,entry=null){
       if(append&&['MOVE','ATTACK_MOVE'].includes(type))cmd.queue=true;
       queued.push(cmd);
     }
+    if(game.last)queued.at(-1).userOrder=true;
     orders.push([s.tick,ids.slice(),Math.round(x),Math.round(z),type,append]);
     return true;
   }
@@ -160,6 +166,7 @@ export function battle(seed=2026,size=0,entry=null){
   // morale, ammunition, damage and casualty resolution to the game.
   function step(){
     if(game.result)return;
+    if(game.last)game.overrides();
     advance(s,queued);
     if(visit)return visit.step();
     if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
@@ -267,7 +274,10 @@ export function battle(seed=2026,size=0,entry=null){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='shift'||mapId==='dusk'){
+  if(mapId==='last'){
+    visit=lastPost(game,{entry:entry||{},all,set,announce,finish,move,op,place,free,rallyInfo});
+    record(game,seed,entry,battle);
+  }else if(mapId==='shift'||mapId==='dusk'){
     for(const u of all)crew(u,2);
     visit=railwayVisit(game,{dusk:mapId==='dusk',entry,set,announce,finish,op});
   }else if(mapId==='orchard'){

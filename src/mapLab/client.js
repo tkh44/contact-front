@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const fields={
+  last:['10','Last Post','Three columns · 24 teams','You are back at the hedge. District Six and two ambulances are coming down the east road. Choose a route and plot a screen. You need eyes at the low wall and a guard on the road when you wave them through. Once Six clears, call every living team back to the post yard.'],
   orchard:['01','First Light','One section to six teams','Ada needs a clear sightline past the hedge. Move Lark to the low wall. Rook will join you for the next bound. Reach the window, scout the blind bend and signal the survey wagon through. Hold the Junction for twenty clear seconds.'],
   plain:['03','Open Country','Three wings · Twelve teams','Control two of the three assembly areas at once. A team inside an uncontested circle holds it. The reserve moves to the first site you enter. Send tanks around the racecourse, ride the central highway or approach through the western trees.'],
   shift:['05','Two Bells · Day shift','Six reservists · Three pairs','The car carries six patients. You are the six workers staying behind. Send a pair to L. One operator at H can then release the brake. Wedge P open first if you want to use the parcel steps at night. Press Send car to commit the shift. The car cannot come back.'],
@@ -16,6 +17,7 @@ const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0
 function openMap(key,count=key===id?size:0){
   if(key==='dusk'&&!entry)key='shift';
   if(key==='shift')entry=null;
+  if(key==='shift'||key==='dusk')returnRoll=null;
   departure=null;
   id=key;engine=loadField(key);base=survey(engine);
   const fort=key==='estate'||key==='veyra';
@@ -28,15 +30,15 @@ function openMap(key,count=key===id?size:0){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size,entry);
+  game=engine.battle(2026,size,id==='last'?dispatchOrder:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
   $('#individual').open=false;
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
-  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id));
-  $('#debrief').hidden=true;hud();draw();
+  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='last'?'orchard':id));
+  $('#debrief').hidden=true;valleyStart();hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -67,8 +69,8 @@ function hud(){
     team=null;
     if(!picked().length)selection=Math.max(0,wings.findIndex((w,i)=>w.friendly&&game.inPlay(i).length));
   }
-  stationHud();
-  $('#go').textContent=playing?'Pause':'Start';$('#go').disabled=!!game.result;
+  stationHud();valleyHud();
+  $('#go').textContent=game.result?'Ended':playing?'Pause':'Start';$('#go').disabled=!!game.result;
   $('#status').textContent=game.result||(!playing?'Paused':'Live');
   $('#speed').textContent=rate+'×';$('#clock').textContent=time(s.timeSec||0);
   const estate=id==='estate';
@@ -80,9 +82,12 @@ function hud(){
   $('#report').textContent=estate&&practice&&!s.tick?
     'Review the blue routes. Line falls back to B. Armor turns through C to D. Start when ready. The switchboard will pause the drill.':
     history.at(-1).text;
+  if(game.last&&!game.result&&!playing&&game.canRescue&&!game.manual&&!game.ada){
+    $('#report').textContent='Track hit. Send engineers to repair it or press Start to keep them in position.';
+  }
   $('#manual').hidden=!game.manual||!!game.result;$('#manual').textContent=game.manual;
   const smoke=s.factions.orelia.offmap;
-  const queued=game.queued.filter(q=>q.faction==='orelia').length;
+  const queued=game.queued.filter(q=>q.faction==='orelia'&&(!game.last||q.userOrder)).length;
   $('#undo').disabled=playing||!!game.result||!queued;
   $('#undo').textContent=queued?'Undo order ('+queued+')':'Undo order';
   $('#append').setAttribute('aria-pressed',append);
@@ -102,6 +107,7 @@ function hud(){
     $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders'+
       (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+' vehicles lost':'');
     stationResult();
+    if(game.last)lastResult();
   }
   const visible=wings.map((w,i)=>w.friendly?game.inPlay(i):[]);
   const list=Object.values(sites).filter(v=>id!=='orchard'||markers.includes(v.id))
@@ -180,6 +186,7 @@ function draw(){
     }
   }
   if(game.visit)nightOverlay();
+  if(game.last)trafficOverlay();
   if(id==='yard'||id==='shift'){
     const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
     rect(ctx,-17,off-41,16,34,'#423d36');rect(ctx,-15,off-39,12,30,'#ecbc59');
@@ -193,15 +200,24 @@ function draw(){
   for(const v of Object.values(sites)){
     if(id==='orchard'&&!markers.includes(v.id)||!showPoint(v))continue;
     const [x,y]=point(v.x,v.z),r=v.radius*scale,held=game.held(v.id);
-    const color=held?'#8ad9fc':v.contested?'#ff886a':markers.includes(v.id)?'#ffdf7f':'#f8f1d8';
+    const color=game.ada&&v.id!=='P'?'#a2a59c':held?'#8ad9fc':v.contested?'#ff886a':markers.includes(v.id)?'#ffdf7f':'#f8f1d8';
     ctx.setLineDash([5,3]);dot(ctx,x,y,r,held?'#0b77ac30':'#fff3a41f',color,2);ctx.setLineDash([]);
-    const title=v.id+'  '+v.name;
+    const title=game.last&&scale<.68?v.id:v.id+'  '+v.name;
     const font=width<500?10:12;
     ctx.font='bold '+font+'px system-ui';
     const half=ctx.measureText(title).width/2+5;
-    const labelX=x>=left&&x<=left+2*w*scale?
+    let labelX=x>=left&&x<=left+2*w*scale?
       Math.min(left+2*w*scale-half-2,Math.max(left+half+2,x)):x;
-    siteLabels.push({v,x:labelX,y:y-r-10,half,font,title,color});
+    let labelY=game.last&&v.id==='P'?y+r+9:y-r-10;
+    if(game.last){
+      for(const other of siteLabels){
+        if(Math.abs(other.y-labelY)<19&&Math.abs(other.x-labelX)<other.half+half+5){
+          labelX=other.x+(other.half+half+5)*(labelX>=other.x?1:-1);
+        }
+      }
+      if(Math.abs(labelX-x)>10)stroke(ctx,[[x,y],[labelX,labelY]],color,1);
+    }
+    siteLabels.push({v,x:labelX,y:labelY,half,font,title,color});
   }
   const chosen=picked(),alive=s.units.filter(u=>u.alive&&(u.faction==='orelia'||u.spottedByOrelia));
   const trails=new Set();
@@ -212,8 +228,10 @@ function draw(){
     const selected=chosen.includes(u);
     const wing=game.wings.find(w=>w.ids.includes(u.id));
     // Show one representative trace per formation at command-map scale.
-    if(zoom<1.35&&!team&&trails.has(wing))continue;
-    trails.add(wing);
+    const end=route.at(-1);
+    const trailKey=game.last?wing.name+':'+Math.round(end.x/40)+','+Math.round(end.z/40):wing;
+    if(zoom<1.35&&!team&&trails.has(trailKey))continue;
+    trails.add(trailKey);
     const path=[point(u.x,u.z),...route.map(p=>point(p.x,p.z))];
     if(!selected){stroke(ctx,path,'#0b4563bd',1.65,[5,4]);continue}
     stroke(ctx,path,'#0c263b',3.5);
@@ -247,20 +265,21 @@ function draw(){
     if(e.type==='TRACER')stroke(ctx,[point(e.fromX,e.fromZ),point(e.toX,e.toZ)],e.faction==='orelia'?'#fff8c4':'#ff603f',1.5);
     else dot(ctx,...point(e.x,e.z),Math.max(2,scale*(s.tick-e.born)*1.1),'#ffca5d80','#e27031')
   }
+  if(game.last)trafficLabels();
   for(const a of siteLabels)label(a.x,a.y,a.title,a.color,'#12251eeb',a.font);
   const claimed=siteLabels.map(({x,y,half})=>[x,y,half]);
   if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
-    const dy=[19,-19,34,-34].find(d=>y+d>8&&y+d<height-9&&
+    const dy=(game.last?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
       claimed.every(p=>Math.abs(p[0]-x)>p[2]+23||Math.abs(p[1]-y-d)>16));
-    if(dy===undefined&&!selected)return;
+    if(dy===undefined&&(!selected||game.last))return;
     const offset=dy??19;
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
   if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
-  if(size||id==='estate'||game.visit){
+  if(size||id==='estate'||game.visit||game.last){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||i===selection)continue;
@@ -275,7 +294,7 @@ function focusScale(f,x=width/2,y=height/2){
   const [wx,wz]=world(x,y),n=Math.max(1,Math.min(id==='estate'?6:4,zoom*f));
   cx=wx-(wx-cx)*zoom/n;cz=wz-(wz-cz)*zoom/n;zoom=n;draw();
 }
-field.onwheel=e=>{e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)};
+field.onwheel=e=>{intro=0;e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)};
 field.oncontextmenu=e=>e.preventDefault();
 field.onpointerdown=e=>{
   if(press||game.result)return;
@@ -293,7 +312,7 @@ field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
   const click=!press.drag;press=null;if(!click)return;
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
-  if(game.visit&&!site&&mode==='MOVE'&&!append){
+  if((game.visit||game.last)&&!site&&mode==='MOVE'&&!append){
     const distance=u=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
@@ -340,9 +359,10 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&id==='estate'?8:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last')?8:1;hud()};
 $('#roll').onclick=readRoll;
 function showPoint(v){
+  if(game.last)return !game.ada||v.id==='P';
   if(id==='shift')return 'HLP'.includes(v.id);
   if(id==='dusk')return 'WTS'.includes(v.id)||v.id==='P'&&game.latch;
   return v.id!=='T'||game.markers.includes('T');
@@ -364,6 +384,7 @@ $('#manual').onclick=()=>{
     if(!lowMotion.matches)departure=performance.now();
     $('#report').textContent='Two bells. Six patients aboard.';
   }
+  if(game.last&&!game.manual&&!game.result){playing=true;debt=0}
   hud();draw();
 };
 $('#guide').onclick=()=>{
@@ -390,6 +411,7 @@ $('#guide').onclick=()=>{
       const p=document.createElement('p');p.textContent=text;body.append(p);
     }
   }
+  if(game.last)homeBriefing(body);
   fieldNotes(body);
   $('#dialog').showModal();
 };
@@ -403,9 +425,10 @@ function switchMap(next,newSize){
 $('#reset').onclick=()=>{if(!departure)switchMap(id)};
 $('#again').onclick=()=>openMap(id);
 $('#next').onclick=()=>{
+  if(game.last&&game.result==='Victory'){readDeparture();return}
   if(game.receipt){openMap('dusk');return}
   const ids=$$('nav button').map(b=>b.dataset.id);
-  openMap(ids[(ids.indexOf(isStation(id)?'yard':id==='estate'?'veyra':id)+1)%ids.length]);
+  openMap(ids[(ids.indexOf(isStation(id)?'yard':id==='estate'?'veyra':id==='last'?'orchard':id)+1)%ids.length]);
 };
 for(const b of $$('nav button'))b.onclick=()=>{if(b.getAttribute('aria-pressed')!=='true')switchMap(b.dataset.id)};
 for(const b of $$('[data-mode]'))b.onclick=()=>{
@@ -422,11 +445,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){playing=fa
 function loop(now){
   const dt=Math.min(100,Math.max(0,now-lastTick));lastTick=now;
   if(departure)departureFrame();
+  if(intro)pullBack(now);
   if(playing){
     debt+=dt*rate*engine.SIM_TICK_RATE/1000;
     let ticks=0;
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();game.step();debt--;ticks++;
+      if(game.last&&pauseAtSignal()){playing=false;debt=0}
       if(practice&&game.recall&&!game.result){
         practice=false;playing=false;debt=0;
         zoom=1;cx=0;cz=0;
@@ -440,6 +465,7 @@ function loop(now){
   requestAnimationFrame(loop)
 }
 new ResizeObserver(draw).observe(field);
+bindVale();
 openMap(Object.hasOwn(fields,window.trialMap)?window.trialMap:'veyra',Number(window.trialSize));
 requestAnimationFrame(loop);
 

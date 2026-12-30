@@ -17,6 +17,9 @@
   <div class="bar"><div><span id="clock">00:00</span><b id="status"></b></div>
    <div><button id="go">Start</button><button id="speed" title="Cycle simulation speed">1×</button><button id="reset">Restart</button></div>
   </div>
+  <section id="vale" aria-label="Orchard Vale visits" hidden>
+   <button id="learn">01 · First Light</button><button id="homeward">10 · Last Post</button>
+  </section>
   <section id="fort" aria-label="Fort Veyra scale" hidden>
     <button id="compact">Compact · 640 m</button><button id="estate">Estate · 1,440 m</button>
   </section>
@@ -29,6 +32,7 @@
       <button aria-label="Look at Arsenal" data-sector="D">D</button>
     </div>
    <canvas id="field" aria-label="Battle map. Use the named destination buttons to order a formation without the map."></canvas>
+   <div id="tally" hidden></div>
    <div id="trip" hidden></div><div id="beam" hidden></div>
    <div id="zoom"><button id="closer" aria-label="Zoom in">+</button><button id="farther" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
    <div id="debrief" hidden><small id="result"></small><h2 id="message"></h2><p id="losses"></p><div><button id="again">Play again</button><button id="next">Next field</button></div></div>
@@ -37,11 +41,24 @@
  </section>
  <aside>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
+  <section id="passage" hidden>
+    <div class="pair"><button id="locate" hidden></button><button id="come" hidden>Bring them in</button></div>
+    <button id="repair" hidden></button>
+    <div class="pair"><button id="manifest">Departure roll</button><button id="retry" hidden>Checkpoints</button></div>
+    <div id="roads">
+      <button id="direct">J · Junction <span>385 m</span></button>
+      <button id="rear">R · Rear <span>671 m</span></button>
+    </div>
+    <div id="signals"></div>
+    <button id="plot">Plot the screen</button>
+    <div id="vehicles"></div>
+  </section>
   <button id="roll" hidden>Shift roll</button><div id="shiftList" aria-label="Night shift roll" hidden></div><button id="recall" hidden>Call in guard</button>
   <section class="control"><small>Formation</small><div id="groups"></div>
    <div id="modes"><button data-mode="MOVE">Move</button><button data-mode="ATTACK_MOVE">Advance</button><button data-mode="FIRE">Fire</button><button data-mode="SMOKE">Smoke</button><button data-mode="STOP">Halt</button></div>
    <div id="routes"><button id="append" aria-pressed="false">Add waypoint</button><button id="undo" disabled>Undo order</button></div>
    <small id="orderLabel">Order to a site or tap the map</small><div id="targets"></div><div id="feedback" role="status"></div>
+   <details id="rallies" hidden><summary>Orders for arriving teams</summary><div id="inbound"></div></details>
    <details id="individual"><summary>Individual teams</summary><div id="teams"></div></details>
   </section>
   <details><summary>Field reports</summary><ol id="log"></ol></details>

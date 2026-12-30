@@ -47,7 +47,7 @@ function survey(engine){
     for(let a=0;a<6.25;a+=Math.PI/6)rect(c,x+Math.cos(a)*(r-3)-2,z+Math.sin(a)*(r-3)-2,4,4,'#ead8af');
   };
   rect(c,-w,-h,2*w,2*h,'#a9ad78');
-  if(id==='plain'||id==='orchard'){
+  if(id==='plain'||(id==='orchard'||id==='last')){
     c.save();c.rotate(-.18);
     for(let x=-w-100;x<w+80;x+=99)for(let z=-h-120;z<h+110;z+=113){
       rect(c,x,z,97,110,['#c7b274','#b2ad65','#8f9e61','#ad995c','#beb886'][Math.floor(rand()*5)]);
@@ -123,7 +123,7 @@ function survey(engine){
     stroke(c,[[-260,0],[-110,0]],'#3a3526ac',1,[6,5]);
     stroke(c,[[112,0],[260,0]],'#3a3526ac',1,[6,5]);
   }
-  if(id==='orchard'){
+  if((id==='orchard'||id==='last')){
     // Street furniture and the district pickup landmark.
     for(const z of [48,52,56,60,64])rect(c,-33,z,4,3.8,'#635543');
     rect(c,-31,47,1,21,'#f1d5ae');
