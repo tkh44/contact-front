@@ -47,7 +47,7 @@ function stationHud(){
 function stationResult(){
   if(!game.visit)return;
   if(game.receipt){
-    entry=game.receipt;
+    entry=game.shelter===undefined?game.receipt:{...game.receipt,shelter:game.shelter};
     $('#result').textContent='05  /  UPPER WARD EMPTY';
     $('#losses').textContent='Orr writes “Hill clear.” The shift is still up there. '+(game.latch?'Gate open.':'Gate shut.');
   }else if(game.night){
@@ -92,6 +92,7 @@ function nightOverlay(){
     rect(ctx,-51,123,25,10,'#eedab3');rect(ctx,-51,128,25,5,'#bd5b3a');
     for(let x=-49;x<=-33;x+=5)rect(ctx,x,124,4,3,'#33494c');
   }
+  shelterLights(ctx);
   for(const x of [[-164,-128],[-102,-20],...game.latch?[]:[[-128,-102]]]){
     const a=[[x[0],79],[x[1],79]];
     stroke(ctx,a,'#302f2d',10);stroke(ctx,a,'#b59b77',6,[6,2]);
@@ -165,6 +166,7 @@ function readRoll(){
   const list=game.members();
   const finished=game.night&&game.result==='Victory';
   $('#heading').textContent=finished?'Ada’s fare box':game.sent?'Six received':'The night shift';
+  if(game.shelter!==undefined)addLine(body,game.shelter?'MOUNTAIN SERVICE   /   Generator running. The receiving room has light. The car can still go down only once.':'MOUNTAIN SERVICE   /   One hand lamp in the receiving room. The winding gear is out.','pumpSlip');
   const notes=['Rina keeps the square key on a bootlace.','Olek writes departure times on his cuff.',
     'Tavi can hear a loose pulley from the laundry.','Eda asked for a handrail here two years ago.',
     'Jan has been playing both sides of a game of chess.','Petar takes the middle seat so he can see out the front.'];

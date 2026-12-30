@@ -1,3 +1,6 @@
+import {crossingForce,crossingRoster,river} from './river.js';
+export {EARTHWORKS} from '../game/earthworks.js';
+export {ROAD_SEGMENTS,INITIAL_PROPS,INITIAL_FORESTS,getRiverZCenter,getRiverHalfWidth,getTerrainTypeAt} from '../game/mapData.js';
 import {rearGuard,rightOfWay,restoreGround} from './right.js';
 export {mailPath,trunkPath} from './mail-road.js';
 import {march,pass} from './pass.js';
@@ -18,7 +21,7 @@ import * as land from './terrain.js';
 import {mapId,mapName} from './scenario.js';
 export {land,mapId,mapName,projectRoutes,hasClearShot,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
 export const plans={
-  right:rearGuard,gate:march,anne:escort,last:forces,light:morningForce,
+  siversk:crossingForce,right:rearGuard,gate:march,anne:escort,last:forces,light:morningForce,
   veyra:[
     ['Line','rifle rifle rifle support command',-161,-119],
     ['Armor','tank tank ifv engineer',-189,-56],
@@ -47,7 +50,7 @@ export const plans={
     ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
   ]
 };
-const blueCount={right:5,gate:5,anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
+const blueCount={siversk:3,right:5,gate:5,anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
 export function free(s,x,z,mobility='infantry',pad=4){
   return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
     !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
@@ -60,6 +63,7 @@ export function place(s,u,x,z){
 export function create(seed=2026,size=0,entry=null){
   const key=['shift','dusk'].includes(mapId)?'yard':mapId==='estate'?'veyra':mapId;
   const {rows,split}=roster(key,plans[key],blueCount[key],size);
+  if(mapId==='siversk')crossingRoster(rows,entry?.allocation??'armor');
   if(mapId==='gate'&&entry?.support==='breach'){
     rows[4]=['Attached','atgm breach',-369,51];
   }
@@ -301,7 +305,10 @@ export function battle(seed=2026,size=0,entry=null){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='right'){
+  if(mapId==='siversk'){
+    visit=river(game,{entry,op,set,announce,finish});
+    record(game,seed,entry,battle);
+  }else if(mapId==='right'){
     visit=rightOfWay(game,{entry,all,move,op,place,release,announce,set,finish,free,rallyInfo,crew});
     record(game,seed,entry,battle);
   }else if(mapId==='gate'){

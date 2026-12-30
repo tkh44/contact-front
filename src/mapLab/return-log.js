@@ -20,6 +20,7 @@ export function record(game,seed,entry,start){
     };
   }
   const checkpoint=(g,key)=>{
+    if(g.river)return key==='market'?g.call:0;
     if(g.right)return key==='ward'?g.ward:key==='clear'?g.clearAt:0;
     if(g.passAssault)return key==='arch'?g.breach:key==='train'?g.convoyAt:0;
     if(g.fuel)return key==='approach'?g.approach:0;

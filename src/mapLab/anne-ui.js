@@ -111,8 +111,10 @@ function roadReport(){
     foot:'ONE LOAD   /   FOOT CROSSING\n“The bus?” Ada asks. Orr folds the bridge plan back up. “You wait for the road like everybody else.”'
   };
   addLine(body,story[game.allocation],'pumpSlip');
-  addLine(body,'This order stays on this sheet for review. The next map uses its own roster.');
+  rememberFuel();
+  addLine(body,'Your signed order will be waiting at Siversk after Harvest Plain. You can also inspect the river now.');
   button(body,'03 · Open Country',()=>{$('#dialog').close();openMap('plain')}).className='full';
+  button(body,'04 · Inspect the crossing',()=>{$('#dialog').close();openMap('siversk')}).className='full';
 }
 
 function parishArt(c,tree,scatter){

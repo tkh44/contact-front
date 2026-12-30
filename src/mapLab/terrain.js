@@ -94,7 +94,7 @@ const light=morningMap(original,post);
 const anne={...parish,frame:[480,320],barriers:[]};
 const gate={...park,barriers:[],frame:[480,320],roads:[...park.roads,...park.trails]};
 export {park};
-const region=({right:gate,gate,anne,light,last,shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
+const region=({siversk:{barriers:[],frame:[480,320],roads:[]},right:gate,gate,anne,light,last,shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
 export const {buildings,forests,objectives,isCourtyard,elevation,barriers,frame}=region;
 export const roads=[...barriers,...region.roads];
 export const props=region.props||[];

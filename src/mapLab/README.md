@@ -245,7 +245,7 @@ Each row uses seeds 2026–2049 and a 420-second cutoff. A live run still has a 
 | split · Kestrel west, send One upon repair | 19 | 5 | 0 | 6 | 165.5 |
 | cover · Kestrel east, One waits until 90 s | 21 | 0 | 3 | 13 | 164 |
 
-Of the tested east runs, the 30-second delay was the riskiest. A much later assault can engage the defenders before the trucks arrive. The early east rush is very reliable and the 30-second penalty is steep. Test whether first-time players can read the danger in time. The short run times still fall below the proposed 10–15 minutes. The choice is a local receipt for review, with no river or shelter effects yet. A retained objective can support a driver after the last guard falls. The trial does not predict future losses, clear a physical wreck or tow an armored escort. Test field readability, hardware controls and Safari before production.
+Of the tested east runs, the 30-second delay was the riskiest. A much later assault can engage the defenders before the trucks arrive. The early east rush is very reliable and the 30-second penalty is steep. Test whether first-time players can read the danger in time. The short run times still fall below the proposed 10–15 minutes. The signed choice changes the river assignment and the receiving shelter in this tab. A retained objective can support a driver after the last guard falls. The trial does not predict future losses, clear a physical wreck or tow an armored escort. Test field readability, hardware controls and Safari before production.
 
 ## 07 · Break the Line
 
@@ -291,7 +291,7 @@ The two flanks preserve the lodge in 16 of 32 attempts. The road does so in 3 of
 
 ### Handoff to 09
 
-The successful assault snapshots all buildings, posts, shell holes, eighteen named teams and the enemy infantry shortfall. Crane and Post return to district command. This trial keeps the snapshot in the current battle. Remove stale garrison occupants before staging a new defense. No production save, replay, live campaign or controller change. Hardware phone and controller checks remain.
+The successful assault snapshots all buildings, posts, shell holes, eighteen named teams and the enemy infantry shortfall. Crane and Post return to district command. The snapshot stays in the tab. The defense removes stale garrison occupants before deploying. No production save, replay, live campaign or controller change. Hardware phone and controller checks remain.
 
 ## 09 · Right of Way
 
@@ -338,3 +338,45 @@ The road start exposes two different problems. At 2027 the arch was empty. Someo
 On 2026, with Pine and Saw early, the flanks left 22 teams for the finale including locals. The road left 20. The mill screen brought 21 and 14 home respectively on Junction. Hold the wall brought all 22 and all 20 home. The Tern-only early run lost the yard on both default screens. The rear road with Hold the wall brought 19 of 21 home. The opposing force and its arrival times are identical across the opening plans for a given route until the first ambulance triggers the riders.
 
 07 contributes actual buildings, field posts, craters, troop losses and wounded team members. Night crews replenish ammunition. Two enemy personnel per lost enemy foot team are deducted from the fresh western column, down to two per team. 09 passes surviving soldiers, HP and ammunition to 10, in actual departure order reversed. The practice roll remains available. Disabled components, suppression and other transient states do not carry. Passenger traffic is scripted and protected. Physical phone testing, extreme depletion, player timings, persistent campaign conversion and the production map renderer remain open.
+
+## 04 · Across the River
+
+Choose **Siversk** for a separate trial. Open **Field orders** to try either branch. To bring a signed receipt, finish Saint Anne, make the fuel decision and inspect the crossing. The practice selector keeps a copy of the original assignment while the tab stays open.
+
+| Saint Anne order | Assigned site | East wing | Receiving room |
+| --- | --- | --- | --- |
+| Second carrier | Steel Span | Two carriers and two rifle teams | Hand lamp |
+| Scouts and generator | Rail Trestle | One carrier, two rifles and a scout | Lit windows |
+| One load | Rail Trestle | One carrier and two rifles | Hand lamp |
+
+**First call.** Play Crossing first. One wing stops on the crossing and the others approach the Flats. At the first capture the telephone rings through to one site and the simulation pauses. Study the market order. The opposing reserve has to cross the intervening ground. Dust at the bakery means someone actually reached the turn. Keep the crossing or meet the reserve there. If you leave it open the enemy can cut your line. Only the control markers tell you what is secure. A dashed red route is a report of orders, with no extra spotting or targeting privileges.
+
+**Try it in reverse.** Choose Flats first. On the armor order the two vehicle wings bypass the center on the pontoon and the western wing climbs out of the ford. When Sava calls, click Center → S to send the center back to the span. On the rail order hold Rail at the farm until Sava calls. Give Rail → T, resume and see how long the reserve takes to turn. Both buttons issue ordinary editable orders. Retry call restores the actual first capture, including any pending enemy orders. Listen to Exchange after victory, then answer Bell Yard. If you sent the generator, look at the receiving shelter on both visits. It lights the room but cannot mend the winding gear.
+
+### Checks
+
+```sh
+node src/mapLab/river-check.cjs "$OUT" --all
+node src/mapLab/river-play.cjs "$OUT" 320 390 1440
+node src/mapLab/river-trial.cjs "$OUT" lamp flats 8 2026 525
+node --test src/game/campaignRelief.test.cjs
+```
+
+The review uses the original Siversk geometry, crossing restrictions, seven capture areas, buildings, earthworks and control rules. The active test is the existing relief condition. One team may move off a captured site and take the other. A single enemy on a blue site blocks victory, including infantry in qualifying cover. The pontoon, ramp, grain yard and optional farm never replace the assignment. Older campaign objectives and saves remain untouched.
+
+The simulation checks cover 308 legal team-to-location route previews across three orders, both capture sequences with exact retries, hostiles in friendly territory, victory on the first qualifying tick, one survivor, rout, farm and a real counterattack at tick 2,289. The browser test takes a signed carrier or generator order through the visible controls, tries the one-load branch, restores the signed order, reaches Exchange and confirms the light at Bell Yard by day and at night.
+
+### First-pass balance
+
+Eight seeds per row (2026–33). The two plans run at default simulation speed in simulation time. At a Flats-first call the script sends Center to S or Rail to T. No other intervention. A fight still active at 525 s is recorded as open. Loss medians include all eight starts and time medians include wins only.
+
+| Order | First capture | Wins | Open | First site interrupted | Personnel lost | Vehicles lost | Seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Carrier | Span | 8 | 0 | 0 | 4.5 | 1 | 174 |
+| Carrier | Flats | 8 | 0 | 0 | 6 | 2 | 215.5 |
+| Generator | Trestle | 4 | 4 | 5 | 23 | 1 | 127.5 |
+| Generator | Flats | 8 | 0 | 0 | 7 | 1 | 181 |
+| One load | Trestle | 5 | 3 | 3 | 4 | 1 | 119 |
+| One load | Flats | 7 | 1 | 1 | 6.5 | 0.5 | 177 |
+
+The printed run sends the generator uphill. Try the Flats first, then repeat with the rail attack. Check whether the bakery route is legible and whether the player can recover the trestle after sending a wing away. The small sample is a tuning signal. A close check on 2029 found the enemy reaching the captured rail crossing. Test how long a human needs, especially on the slower flanks. Scripted completion times are well under the book’s 16–22 minute budget. The farm is an end-of-battle report only. The driver waits for vehicle clearance in the story. No separate bus simulation or cross-battle logistics for this section yet. The shelter has a visual and narrative change only. Physical phone testing remains.

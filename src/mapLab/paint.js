@@ -64,6 +64,7 @@ function survey(engine){
     }
   }
   if(id==='gate'||id==='right')mountainRelief(c,land.park,rand);
+  if(id==='siversk')riverPlain(c,rand,tree,engine);
   if(id==='estate')courtGround({c,tree,rand});
   if(id==='veyra'){
     rect(c,-w,-h,2*w,2*h,'#463f32');
@@ -91,12 +92,12 @@ function survey(engine){
     rect(c,-27,-54,37,20,'#927b5f');
   }
   for(let j=0;j<13000;j++)rect(c,(rand()*2-1)*w,(rand()*2-1)*h,rand()*3,1,rand()>.48?'#39341a22':'#f9e9ad38');
-  for(const f of land.forests)for(let i=0;i<f.radius*2.1;i++){
+  for(const f of id==='siversk'?engine.INITIAL_FORESTS:land.forests)for(let i=0;i<f.radius*2.1;i++){
     const a=rand()*Math.PI*2,d=Math.sqrt(rand())*f.radius;
     tree(f.x+d*Math.cos(a),f.z+d*Math.sin(a),rand()*5+4)
   }
   c.lineCap='round';
-  for(const road of land.roads){
+  for(const road of id==='siversk'?engine.ROAD_SEGMENTS:land.roads){
     const {x1,z1,x2,z2,halfWidth:r,kind}=road;if(kind==='water')continue;
     const pts=[[x1,z1],[x2,z2]];
     stroke(c,pts,'#55442b99',2*r+3);stroke(c,pts,kind==='asphalt'?'#716e5c':'#dcca98',2*r);
@@ -105,6 +106,7 @@ function survey(engine){
   }
   c.lineCap='butt';
   if(id==='gate'||id==='right')mountainMarks(c,land.park);
+  if(id==='siversk')crossings(c,rand,engine);
   if(id==='anne')parishArt(c,tree,scatter);
   if(id==='estate')curtain({c,tree,wall,tower,scatter,crater,rand});
   if(id==='veyra'){

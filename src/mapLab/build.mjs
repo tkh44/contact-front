@@ -24,7 +24,7 @@ await writeFile(resolve(out,'sim.cjs'),source+'\nmodule.exports=loadField;');
 if (!process.argv.includes('--sim')){
   const read = name=>readFile(lab(name),'utf8');
   const [styles, paint, ui] = await Promise.all([read('style.css'),read('paint.js'),read('client.js')]);
-  const client = (await read('right-ui.js'))+'\n'+(await read('pass-ui.js'))+'\n'+(await read('pass-art.js'))+'\n'+(await read('anne-ui.js'))+'\n'+(await read('light-ui.js'))+'\n'+(await read('last-ui.js'))+'\n'+(await read('visit-ui.js'))+'\n'+(await read('estate-art.js'))+'\n'+paint+'\n'+ui;
+  const client = (await read('river-ui.js'))+'\n'+(await read('river-art.js'))+'\n'+(await read('right-ui.js'))+'\n'+(await read('pass-ui.js'))+'\n'+(await read('pass-art.js'))+'\n'+(await read('anne-ui.js'))+'\n'+(await read('light-ui.js'))+'\n'+(await read('last-ui.js'))+'\n'+(await read('visit-ui.js'))+'\n'+(await read('estate-art.js'))+'\n'+paint+'\n'+ui;
   const html=(await read('index.html')).replace('/*style*/',()=>styles)
     .replace('/*sim*/',()=>source).replace('/*interface*/',()=>client);
   await writeFile(resolve(out,'index.html'),html);

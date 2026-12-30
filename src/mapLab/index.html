@@ -5,7 +5,7 @@
 <body>
 <header><b>CONTACT FRONT</b><span>FIELD TRIALS</span><nav aria-label="Battlefield">
 <button data-id="orchard">Orchard Vale</button><button data-id="anne">Saint Anne</button><button data-id="plain">Harvest Plain</button>
-<button data-id="yard">Bell Yard</button><button data-id="veyra">Fort Veyra</button><button data-id="gate">Laurel Gate</button></nav>
+<button data-id="siversk">Siversk</button><button data-id="yard">Bell Yard</button><button data-id="veyra">Fort Veyra</button><button data-id="gate">Laurel Gate</button></nav>
 <label id="strength" hidden><span>Forces</span>
  <select id="size" aria-label="Starting teams per side">
   <option value="0">Original</option><option value="14">14 vs 14</option>
@@ -43,6 +43,12 @@
  </section>
  <aside>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
+   <section id="switchboard" hidden>
+     <div id="wires"><button id="spanWire"></button><div id="splice" aria-hidden="true"></div><button id="flatWire"></button></div>
+     <div id="marketReport"></div>
+     <div class="gateRow"><button id="allocation">Orders</button><button id="decide">First call</button><button id="interrupt">Retry call</button></div>
+     <div id="approaches" class="gateRow"><button id="rush">Crossing first</button><button id="square">Flats first</button></div>
+   </section>
   <section id="exitDesk" hidden>
     <div id="ground"></div>
     <div id="plates"></div>
