@@ -20,6 +20,7 @@ if (workerData?.role === 'simulation') {
       assert.deepEqual(await once(client,'exit'), [0]);
     });
   }
+  test('row and cover changes publish atomically, including retained firing angles', compactFrames);
   test('boot, timeout, duplicate requests, invalid frames, disposal and late replies', failures);
 }
 
@@ -206,4 +207,46 @@ function failures(t) {
   assert.ok(client.failed && endpoint.stopped);
   assert.equal(retries,5);
   assert.deepEqual(state,initial);
+}
+
+
+function compactFrames(t) {
+  const {createLiveSimulation} = require('./liveSimulation.js');
+  const {createGameState} = require('./simCore.js');
+  const state = createGameState({seed:2026,autoStartBattle:true});
+  const unit = state.units[0];
+  const position = {coverYaw:1.2};
+  unit.microCoverCache = {spots:[position]};
+  let endpoint;
+  class Mock {
+    constructor() { endpoint=this; }
+    postMessage() {}
+    terminate() {}
+    send(data) { this.onmessage({data}); }
+  }
+  globalThis.window={Worker:Mock,location:new URL('https://example.test/')};
+  t.after(()=>delete globalThis.window);
+  const frame={mapId:state.mapId,seed:2026,phase:'battle',tick:1,events:[]};
+  const packet={type:'frame',frame,aiCommands:[],updates:[0,{x:42},null],angles:[0,0,0.5]};
+  for (const overridden of [
+    {angles:[0,0,.2,0,99,1]}, {angles:[0,0,Infinity]}, {angles:[0,0]},
+    {updates:[0,{x:42},null,-1,{},null]}, {updates:[0,{}]}
+  ]) {
+    const client=createLiveSimulation(state,null);
+    endpoint.send({type:'ready',tick:0});
+    const before=structuredClone(state);
+    client.step([],()=>assert.fail('invalid frame was accepted'),()=>{});
+    endpoint.send({...packet,...overridden});
+    assert.ok(client.failed);
+    assert.deepEqual(state,before);
+  }
+  const client=createLiveSimulation(state,null);
+  endpoint.send({type:'ready',tick:0});
+  client.step([],()=>{},error=>assert.fail(error));
+  endpoint.send(packet);
+  assert.equal(state.tick,1);
+  assert.equal(unit.x,42);
+  assert.equal(position.coverYaw,0.5);
+  assert.equal(unit.microCoverCache.spots[0],position);
+  client.dispose();
 }

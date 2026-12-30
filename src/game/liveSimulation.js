@@ -11,6 +11,27 @@ export function battleRows(state) {
   ];
 }
 
+function validAngles(angles, rows) {
+  if (!Array.isArray(angles) || angles.length%3) return false;
+  for (let i=0; i<angles.length; i+=3) {
+    if (!Number.isInteger(angles[i]) || !Number.isInteger(angles[i+1]) ||
+        !rows[angles[i]]?.microCoverCache?.spots?.[angles[i+1]] ||
+        !(angles[i+2] === null || Number.isFinite(angles[i+2]))) return false;
+  }
+  return true;
+}
+
+// Triples avoid allocating an extra array for every changed soldier.
+function validUpdates(updates, rows) {
+  if (!Array.isArray(updates) || updates.length%3) return false;
+  for (let i=0; i<updates.length; i+=3) {
+    if (!Number.isInteger(updates[i]) || !rows[updates[i]] ||
+        !updates[i+1] || typeof updates[i+1] !== 'object' ||
+        (updates[i+2] != null && !Array.isArray(updates[i+2]))) return false;
+  }
+  return true;
+}
+
 function validFrame(data, state, rows) {
   const frame = data?.frame;
   return data?.type === 'frame' && frame?.tick === state.tick + 1 &&
@@ -18,19 +39,18 @@ function validFrame(data, state, rows) {
     (frame.phase === 'battle' || frame.phase === 'ended') &&
     Array.isArray(frame.events) && Array.isArray(data.aiCommands) &&
     !frame.units && !frame.buildings && !frame.vls && !frame.fieldPosts &&
-    Array.isArray(data.updates) && data.updates.every(update => {
-      if (!Array.isArray(update)) return false;
-      const [index, fields, removed] = update;
-      return Number.isInteger(index) && rows[index] && fields && typeof fields === 'object' &&
-        (!removed || Array.isArray(removed));
-    });
+    validAngles(data.angles, rows) &&
+    validUpdates(data.updates, rows);
 }
 
-function publish(state, rows, {frame, updates}) {
+function publish(state, rows, {frame, updates, angles}) {
   // BattleRenderer treats a new root as a new match. Keep retained entities,
   // original arrays and the replay checkpoint's nonenumerable .state getter.
-  for (const [index, fields, removed] of updates) {
-    const row = rows[index];
+  for (let i=0; i<angles.length; i+=3) {
+    rows[angles[i]].microCoverCache.spots[angles[i+1]].coverYaw = angles[i+2];
+  }
+  for (let i=0; i<updates.length; i+=3) {
+    const row = rows[updates[i]], fields = updates[i+1], removed = updates[i+2];
     if (removed) for (const key of removed) delete row[key];
     Object.assign(row, fields);
   }
