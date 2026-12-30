@@ -109,7 +109,9 @@ function printFare(canvas,plate,roll=[]){
   }
   c.save();c.scale(2,2);
   skyline();
-  if(plate==='platform'){
+  if(['tankers','race','flats','incline','keep','lodge','arch'].includes(plate)){
+    printValley(plate,{c,box,dot,rule,path,rect,print,rand,fig,bus,poplar,ink,cream,paper,orange,red,oak,green,blue,mist,dust,coal},roll);
+  }else if(plate==='platform'){
     const night='#0e202d',slate='#264250',dusk='#486775',aqua='#6d8d90',lamp='#ffc26b';
     box(0,0,720,240,slate);
     dot(498,44,24,24,cream);

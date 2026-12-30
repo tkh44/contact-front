@@ -34,11 +34,26 @@ async function play(b){
     assert.equal(await p.locator('#legList button').count(),10);
     assert.deepEqual(errors,[]);
   };
+  const checkReading=async n=>{
+    if(!process.argv.includes('--read'))return;
+    await hit('#readStory');await wait('#storyTitle',null,9000);
+    await p.selectOption('#editions','3');
+    assert.equal(await p.locator('#leafNav button').count(),n);
+    if(phone)await p.selectOption('#turnTo',String(n-1));
+    else await hit('#leafNav button:nth-child('+n+')');
+    assert.match(await read('#fieldStamp'),/Your report/);
+    const note=await read('#ordersReceived');
+    if(n===8)assert.match(note,phone?/6 of 6/:/3 of 6/);
+    if(n===10)assert.match(await read('#reading'),phone?/on wages/:/Rina Sol/);
+    await shot('book'+n);await hit('#backToAtlas');await atlas(n);
+    assert((await read('#chosenLeg')).includes(note));
+    console.log('Read without changing',n,'filed chapters');
+  };
   const start=async n=>{
     const stamp=String(n).padStart(2,'0')+'   /';
     await wait('#routeName',stamp,20000);
     if(n>1&&[3,4,6,7,8,9,10].includes(n)){
-      await p.reload();await atlas(n-1);await shot('atlas'+n);await hit('#followRoute');await wait('#routeName',stamp,20000);
+      await p.reload();await atlas(n-1);await checkReading(n-1);await shot('atlas'+n);await hit('#followRoute');await wait('#routeName',stamp,20000);
     }
     assert.equal(await p.isVisible('header nav'),false);
     assert.equal(await read('#clock'),'00:00');
@@ -153,11 +168,11 @@ async function play(b){
     assert.equal(await p.locator('.fareTray .stamped').count(),phone?6:3);
     await hit('.turnFare');await shot('lastGuard');assert.match(await read('.fareLead'),/closes the red gate/);
     await hit('.turnFare');await hit('.turnFare');assert.match(await read('#body'),/One foot still here/);
-    await hit('#body button','Campaign report');await atlas(10);await shot('closed');
+    await hit('#body button','Campaign report');await atlas(10);await checkReading(10);await shot('closed');
     await p.reload();await atlas(10);await hit('#legList button[data-key=shift]');
     await hit('#chosenLeg button','Restart here');await atlas(10);
     accept=true;await hit('#chosenLeg button','Restart here');await start(5);
-    await hit('#routeBook');await atlas(4);console.log('Log intact, cancelled and confirmed rollback passed');
+    await hit('#routeBook');await atlas(4);await checkReading(4);console.log('Log intact, cancelled and confirmed rollback passed');
   }catch(e){
     await shot('failed').catch(()=>{});
     console.error('Error',e.message.replace(/#[\w-]{25,}/g,'#…').slice(0,230),errors.slice(0,2));

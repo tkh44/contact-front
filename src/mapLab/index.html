@@ -183,7 +183,7 @@
 </main>
 <dialog id="atlas" aria-labelledby="atlasTitle">
   <div id="atlasBar"><div><small>CONTACT FRONT   /   CAMPAIGN</small><h2 id="atlasTitle">Two Bells</h2></div>
-    <button id="atlasClose">Back to field</button>
+    <button id="readStory">Read story</button><button id="atlasClose">Back to field</button>
   </div>
   <div id="itinerary">
     <div id="district">
@@ -196,6 +196,35 @@
     <div id="legList" aria-label="All ten missions"></div>
   </div>
   <div id="atlasFoot"><div id="filing"></div><button id="followRoute">Start at Orchard</button></div>
+</dialog>
+<dialog id="folio" aria-labelledby="storyTitle">
+ <div id="mast"><strong>Two Bells</strong><span>CONTACT FRONT   /   DISTRICT SIX</span>
+   <select id="editions" aria-label="Compare runs"></select>
+   <button id="backToAtlas">Map</button>
+ </div>
+ <div id="insideBook">
+   <div id="leafNav" aria-label="Chapters"></div>
+   <div id="leafScroll" tabindex="0" aria-label="Illustrated story">
+     <article id="leaf">
+       <div id="folioIndex"><span id="chapterStamp"></span><select id="turnTo" aria-label="Choose a chapter"></select></div>
+       <h2 id="storyTitle" aria-live="polite"></h2>
+       <canvas width="1440" height="480" role="img" id="storyArt"></canvas>
+       <div id="reading"></div>
+       <div id="playReport">
+         <div id="fieldStamp"></div>
+         <p id="ordersReceived"></p>
+         <div id="extraFields"></div>
+         <details><summary>About this run</summary><p id="sourceRun"></p></details>
+       </div>
+     </article>
+   </div>
+ </div>
+ <div id="turnPage">
+   <button id="priorLeaf">Previous</button>
+   <span id="folioCounter"></span>
+   <button id="storyField"></button>
+   <button id="nextLeaf">Next</button>
+ </div>
 </dialog>
 <dialog id="dialog"><form method="dialog"><button class="close">Close</button></form><small>CONTACT FRONT &nbsp; / &nbsp; PLAYTEST</small><h2 id="heading"></h2><div id="body"></div><button id="ok">Back to the map</button></dialog>
 <script>/*sim*/</script><script>/*interface*/</script>

@@ -568,7 +568,7 @@ for(const b of $$('[data-mode]'))b.onclick=()=>{
   else{$('#feedback').textContent=b.textContent+' · choose a destination.';hud()}
 };
 window.addEventListener('keydown',e=>{
-  if($('#dialog').open||$('#atlas').open||e.repeat||e.target.closest('select'))return;
+  if($('#dialog').open||$('#atlas').open||$('#folio').open||e.repeat||e.target.closest('select'))return;
   if(show){
     if(e.key==='Escape'&&show.pending)stopSeeking();
     if(e.code==='Space'&&!e.target.closest('button,input')){e.preventDefault();toggle()}

@@ -16,7 +16,7 @@ function until(g,pred,max=900){
   assert(pred(g),JSON.stringify([g.s.tick,g.goal,g.result,g.history.at(-1)]));
 }
 function complete(g){until(g,g=>g.result==='Victory')}
-function run({order='lamp',open=false,bomb=false}){
+function run({order='lamp',open=false,bomb=false,middle=false}){
   let rows=[];
   function file(g,key,size=0){
     assert.equal(chapters[rows.length][0],key);
@@ -63,7 +63,10 @@ function run({order='lamp',open=false,bomb=false}){
   const gate=start('gate',rows[5].parcel);
   assert(gate.plot('wings'));complete(gate);file(gate,'gate');
   const night=start('dusk',rows[4].parcel);assert.equal(night.latch,open);
-  if(open)for(let i=0;i<3;i++)carried(night,i,'S');
+  if(middle){
+    carried(night,2,'S');until(night,g=>g.s.tick===600);
+    carried(night,0,'PS');carried(night,1,'PS');
+  }else if(open)for(let i=0;i<3;i++)carried(night,i,'S');
   else {carried(night,1,'WTS');until(night,g=>g.safe);assert(night.recallGuard())}
   complete(night);file(night,'dusk');
   const departure=start('right',rows[6].parcel);
@@ -96,9 +99,10 @@ function run({order='lamp',open=false,bomb=false}){
   assert(!validBook(rows.slice(1)));assert(!validBook(rows.concat(rows[9])));
   assert.equal(rows[4].parcel.shelter,order==='lamp');
   assert.equal(rows[5].parcel.disabled,bomb?1:2);
-  assert.equal(rows[7].parcel.filter(p=>p.state==='Safe').length,open?3:6);
+  assert.equal(rows[7].parcel.filter(p=>p.state==='Safe').length,middle?5:open?3:6);
+  if(middle)assert.equal(rows[7].parcel[5].state,'Lost');
   if(process.argv.includes('--record')){
-    const name=open?'rush.json':'drain.json';
+    const name=middle?'middle.json':open?'rush.json':'drain.json';
     require('node:fs').writeFileSync(resolve(out,name),JSON.stringify(rows));
   }
   // Only the review namespace is permitted here. Simulate a bad log,
@@ -123,4 +127,4 @@ function run({order='lamp',open=false,bomb=false}){
   assert.deepEqual([...new Set(keys)],[key]);
   console.log('Complete',JSON.stringify(rows).length,'characters');
 }
-run(process.argv.includes('--alternate')?{order:'armor',open:true,bomb:true}:{});
+run(process.argv.includes('--middle')?{open:true,middle:true}:process.argv.includes('--alternate')?{order:'armor',open:true,bomb:true}:{});

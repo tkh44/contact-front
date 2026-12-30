@@ -802,3 +802,28 @@ done
 ```
 
 The automated checks compare the first engagement with the original battle, undo a friendly order without cancelling the enemy push, compare three restored farm calls and final states, check road closure and retry, and inspect health, counts and the substitute assigned in Last Post. The evidence covers this private simulation. It still needs first-time players, device tests and the shipping renderer.
+
+## Reading the battle · illustrated road book
+
+Open `#book` or **Two Bells → Read story**. A numbered link such as `#book.6` goes to a particular page. Each is a scene, an original printed view of the ground, and a field report from a completed battle. The clock in the report counts active simulation time. The time above the title belongs to the story. Switch runs at the top. **Practice** goes to a fresh attempt. The additional buttons on 01, 03, 06, 08 and 10 open the extended fights, the films, the railway clock and the ticket comparison.
+
+1. **The late one** is the central story. Repair a fuel truck, light the receiving room, go round the racecourse, wedge the gate and stop two tractors. Send Watch to the bus, wait twenty seconds and send Brake and Line via P. Only Petar’s ticket remains.
+2. **The long walk** draws the reserve west. Finch is lost on the plain. Leave the gate shut. Use the drain and call the others down when the first pair reaches the bus. All six tickets get punched.
+3. **The rush** sends the fuel to the second carrier. One tractor is stopped. All three railway pairs go directly to the stop through the open gate. Only Tavi, Jan and Petar make the bus. Swift closes the gate at Orchard.
+
+Each example comes from a different series of orders. These are three possible stories. Use the timed crossing exercise to isolate one decision. Dialogue is dramatized. The examples store only the details needed to print the pages. Their practice buttons open separate attempts with standard starting rosters, including a fresh pass for 09. The gate and the river assignment follow the selected example. No example writes to a campaign.
+
+Once a chapter is filed, **Your run** prints only completed chapters, from the current tab. Its practice fields use your earlier reports. Cancel a switch to return to the same waiting orders. The desk stores nothing additional. Page illustrations reuse the palette of the fare box. The bridge, broken lodge and six windows of the bus respond to the reports.
+
+```sh
+node build.mjs "$OUT"
+node journey-check.cjs "$OUT" --middle --record
+node journey-check.cjs "$OUT" --record
+node journey-check.cjs "$OUT" --alternate --record
+node folio-check.cjs "$OUT"
+node folio-play.cjs "$OUT" 390 1440 320 844
+node journey-play.cjs "$OUT" 390 --read
+node journey-play.cjs "$OUT" 1440 --read
+```
+
+The checks compare all 30 printed reports against fresh simulations and all 63 nonempty ticket combinations against the passenger dialogue. The two complete browser runs use different orders. Reading a partial log must preserve the chapter count, the report contents and the ability to restart at 05.

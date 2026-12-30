@@ -32,10 +32,22 @@ function chapterEnd(){
   if(game.visit){readRoll();return true}
   return false;
 }
+function openLamp(number){
+  const previous=workDay(loadField,number!==1);
+  entry={...previous.receipt,rehearsal:{day:previous.tick,gap:number===23?23:20}};
+  openMap('dusk');
+}
 function startBook(){
   readBook();
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  $('#readStory').onclick=()=>openFolio();
+  if(window.trialMap==='book'||location.hash.split('.')[0]==='#book'){
+    const n=Number(window.trialSize||location.hash.split('.')[1]);
+    openMap('light');
+    openFolio(Number.isInteger(n)&&n>=1&&n<=10?n-1:0);
+    return;
+  }
   if(window.trialMap==='farm'||location.hash.split('.')[0]==='#farm'){
     const n=Number(window.trialSize||location.hash.split('.')[1]);
     openMap('plain',n===24?24:18,true);
@@ -43,9 +55,7 @@ function startBook(){
   }
   if(window.trialMap==='lamp'||location.hash.split('.')[0]==='#lamp'){
     const number=Number(window.trialSize||location.hash.split('.')[1]);
-    const previous=workDay(loadField,number!==1);
-    entry={...previous.receipt,rehearsal:{day:previous.tick,gap:number===23?23:20}};
-    openMap('dusk');
+    openLamp(number);
     return;
   }
   if(window.trialMap==='road'||location.hash==='#road'){
