@@ -52,6 +52,12 @@ function startBook(){
     openFolio(Number.isInteger(n)&&n>=1&&n<=10?n-1:0);
     return;
   }
+  if(window.trialMap==='walk'||location.hash.split('.')[0]==='#walk'){
+    const n=Number(window.trialSize||location.hash.split('.')[1]);
+    openMap('plain',n===24?24:18,true);
+    stopWheat();walkField();
+    return;
+  }
   if(window.trialMap==='farm'||location.hash.split('.')[0]==='#farm'){
     const n=Number(window.trialSize||location.hash.split('.')[1]);
     openMap('plain',n===24?24:18,true);

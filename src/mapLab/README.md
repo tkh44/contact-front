@@ -893,3 +893,21 @@ The script sends Kestrel directly to P and four teams to J after the indicated d
 A twelve-second grace period flagged 15 of 86 eventual wins. At thirty seconds that fell to seven. Both settings reached six of the ten failures. One other attack failed before clearing J. Three runs are the same opening loss of Bison at seed 2040 before the delayed orders could begin. These are paired script tests across 32 seeds. The differences are small. In particular there is no reason to force either road. Ask first-time players whether they can tell a lost guard from a lost junction and whether the interruption helps. Recheck with manual stops, the other camera and earlier smoke.
 
 The older relief table above was rerun after adding fallback and lost-order recognition. Its scripts check at forty-five second intervals with different delays and issue different orders. Keep the two comparisons separate.
+
+## Survey · Harvest Plain
+
+Open #walk or #walk.24 to inspect the District Ride before deploying. The same Survey button beside Fit works in both Harvest Plain battles. The clean print shows no teams. Pick any patch of the print for the nearest landmark, or use the four names underneath. On a fresh field, Plot this plan lays down an editable opening and keeps the clock paused. Mid-battle, surveying pauses the clock and leaves existing orders in place.
+
+Read the west by its stepped vines and the dry cut. Follow the paved road to the four grain bins. The red stand and white rail mark the long tank turn. Look for the bicycle under the flag before reading the owner's card. Two faint wheel marks at the southern junction become the district exit. Only the existing groves and buildings provide cover. The striping, storage bins, wheel marks and flagpoles are illustrative. The damaged roofs and missing rail sections reflect the current battle. The simulation bundle matches the previous build byte for byte.
+
+Try this with a new player. Before touching the map, have them point out a covered approach, a wide route for armor and where someone might leave the field. Then plot Once round from the racecourse and watch where the rail breaks. Can the player find the road back to the farm after the first reserve arrives?
+
+```sh
+node walk-play.cjs "$OUT" 390x844 1440x960 320x568 844x390 768x1024 568x320 1280x720
+node harvest-check.cjs "$OUT"
+node district-check.cjs "$OUT"
+node harvest-play.cjs "$OUT" 390 1440 320
+node district-play.cjs "$OUT" 390 1440
+```
+
+The walkthrough checks all four map taps, keyboard isolation, both ways to plot the opening, a second inspection after giving orders and a third after starting. The route back leaves twelve orders at 18 teams and thirteen at 24. A layout test cannot tell us which landmark a new player recognizes.

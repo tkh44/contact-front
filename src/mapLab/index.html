@@ -39,7 +39,7 @@
    <div id="act" hidden></div>
    <div id="tally" hidden></div>
    <div id="trip" hidden></div><div id="beam" hidden></div>
-   <div id="zoom"><button id="closer" aria-label="Zoom in">+</button><button id="farther" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
+   <div id="zoom"><button id="walkGround" aria-haspopup="dialog" hidden>Survey</button><button id="closer" aria-label="Zoom in">+</button><button id="farther" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
    <div id="debrief" hidden><small id="result"></small><h2 id="message"></h2><p id="losses"></p><div><button id="again">Play again</button><button id="next">Next field</button></div></div>
   </div>
   <div id="key"><span><i></i>Friendly</span><span><i></i>Enemy</span><span><i></i>Objective</span><span>Drag to pan</span></div>
@@ -181,6 +181,23 @@
  </aside>
  </div>
 </main>
+<dialog id="walk" aria-labelledby="walkName">
+ <div id="walkBar"><div><small id="walkTime"></small><h2 id="walkName"></h2></div>
+ <button id="walkDone" autofocus>Back to field</button></div>
+ <div id="walkGrid">
+  <div id="walkPlate">
+    <div id="walkBox"><canvas id="contactSheet" role="img"></canvas><div id="walkMark" hidden></div></div>
+    <div id="walkChoices" role="group" aria-label="Inspect a landmark"></div>
+  </div>
+  <div id="walkNote">
+    <div id="walkIndex"></div>
+    <canvas role="img" id="walkLens" width="800" height="360"></canvas>
+    <section aria-live="polite"><h3 id="walkTitle"></h3><p id="walkLine"></p>
+    <div id="walkIdea"><strong></strong><span></span></div></section>
+    <div id="walkButtons"><button id="walkClear">Clear mark</button><button id="walkPlans">Battle plans</button></div>
+  </div>
+ </div>
+</dialog>
 <dialog id="atlas" aria-labelledby="atlasTitle">
   <div id="atlasBar"><div><small>CONTACT FRONT   /   CAMPAIGN</small><h2 id="atlasTitle">Two Bells</h2></div>
     <button id="readStory">Read story</button><button id="atlasClose">Back to field</button>

@@ -68,6 +68,13 @@ function plainHud(){
     s.tick?columns.length?columns.map(c=>c.name+' → '+c.k+(c.arrival?' in':'')).join('   '):'No reserve movement':
     game.blue().length+' teams · '+game.wings.filter(w=>w.friendly).length+' wings · '+(size===24?'Three reserves':size===18?'Two reserves':'One reserve');
 }
+function plotHarvest(key,title){
+  if(!game.plan(key))return;
+  if($('#walk').open)$('#walk').close();
+  if($('#dialog').open)$('#dialog').close();
+  ghost=engine.projectRoutes(game.s,game.queued);
+  $('#feedback').textContent=title+' · Edit the routes or press Start.';hud();draw();
+}
 function plansAtDawn(){
   const body=openLedger('How far round?');
   addLine(body,'“The whole way.”\nThe race card is still up outside the grandstand.','pumpSlip');
@@ -78,16 +85,13 @@ function plansAtDawn(){
     ['draw','Draw them west','West and Center advance together. The other wings wait. When the reserve commits, choose Turn east to leave W under smoke and attack N and E.']
   ];
   for(const [key,title,copy] of options){
-    button(body,title,()=>{
-      if(!game.plan(key))return;
-      $('#dialog').close();ghost=engine.projectRoutes(game.s,game.queued);
-      $('#feedback').textContent=title+' · Edit the routes or press Start.';hud();draw();
-    }).className='full';
+    button(body,title,()=>plotHarvest(key,title)).className='full';
     addLine(body,copy);
   }
 }
 function countryBrief(body){
   addLine(body,'10.20   /   HARVEST PLAIN\nHeavy engines behind the elevator. The grandstand is still standing.','pumpSlip');
+  addLine(body,'Survey shows the ground without troops. Tap a place to inspect it. Before your first order you can plot its opening and edit the routes while paused.');
   addLine(body,'Only W, N and E count. Put a living team inside any two circles at once and keep enemies out. Ground you leave empty is up for grabs.');
   if(game.longPlain)farmBrief(body);
   addLine(body,'Before you give orders, use Deploy wings to move a formation into the blue strip. Place Center near the westernmost stake to get tanks to the terraces sooner. Done returns the map to movement orders.');

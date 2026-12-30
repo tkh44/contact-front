@@ -47,7 +47,8 @@ function survey(engine){
     for(let a=0;a<6.25;a+=Math.PI/6)rect(c,x+Math.cos(a)*(r-3)-2,z+Math.sin(a)*(r-3)-2,4,4,'#ead8af');
   };
   rect(c,-w,-h,2*w,2*h,'#a9ad78');
-  if(id==='plain'||id==='anne'||(id==='orchard'||id==='last'||id==='light')){
+  if(id==='plain')countryGround(c,rand,engine);
+  if(id==='anne'||(id==='orchard'||id==='last'||id==='light')){
     c.save();c.rotate(-.18);
     for(let x=-w-100;x<w+80;x+=99)for(let z=-h-120;z<h+110;z+=113){
       rect(c,x,z,97,110,['#c7b274','#b2ad65','#8f9e61','#ad995c','#beb886'][Math.floor(rand()*5)]);
@@ -55,13 +56,6 @@ function survey(engine){
       for(let i=0;i<8;i++)tree(x+rand()*100,z+rand()*3,2+rand()*3);
     }
     c.restore();
-    if(id==='plain'){
-      for(const i of [-1,1])for(let j=1;j<9;j++){
-        stroke(c,[[-480,i*105+50+j*5],[480,-i*105+50+j*5]],'#64573c5c',1);
-      }
-      for(let i=0;i<4;i++)stroke(c,[[-248+i*5,-260],[-164+i*5,280]],i%2?'#617141':'#848664',5);
-      c.beginPath();c.ellipse(282,8,89,138,-.31,0,Math.PI*2);c.strokeStyle='#d6b977';c.lineWidth=11;c.stroke();
-    }
   }
   if(id==='gate'||id==='right')mountainRelief(c,land.park,rand);
   if(id==='siversk')riverPlain(c,rand,tree,engine);
@@ -97,7 +91,8 @@ function survey(engine){
     tree(f.x+d*Math.cos(a),f.z+d*Math.sin(a),rand()*5+4)
   }
   c.lineCap='round';
-  for(const road of id==='siversk'?engine.ROAD_SEGMENTS:land.roads){
+  if(id==='plain')harvestRoads(c,engine,rand);
+  else for(const road of id==='siversk'?engine.ROAD_SEGMENTS:land.roads){
     const {x1,z1,x2,z2,halfWidth:r,kind}=road;if(kind==='water')continue;
     if(id==='estate'){carriage(c,road);continue}
     const pts=[[x1,z1],[x2,z2]];
@@ -108,7 +103,7 @@ function survey(engine){
   c.lineCap='butt';
   if(id==='gate'||id==='right')mountainMarks(c,land.park);
   if(id==='siversk')crossings(c,rand,engine);
-  if(id==='plain')countryArt(c,rand,tree,engine);
+  if(id==='plain')countryArt(c,engine);
   if(id==='anne')parishArt(c,tree,scatter);
   if(id==='estate')curtain({c,scatter,rand});
   if(id==='veyra'){

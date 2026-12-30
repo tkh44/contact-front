@@ -33,6 +33,7 @@ function openMap(key,count=key===id?size:0,road=false){
   $('#compact').setAttribute('aria-pressed',key==='veyra');
   $('#estate').setAttribute('aria-pressed',key==='estate');
   size=large&&engine.sizes.includes(count)?count:0;append=false;
+  $('#walkGround').hidden=key!=='plain';
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
@@ -224,6 +225,7 @@ function draw(){
   ctx.drawImage(base,-w,-h,2*w,2*h);
   for(const b of s.buildings){
     if(b.fixed)continue;
+    if(game.plain){farmRoof(ctx,b);continue}
     if(game.estate){estateRoof(ctx,b);continue}
     ctx.save();ctx.translate(b.x,b.z);ctx.rotate(b.rotY||0);
     const a=b.width/2,d=b.depth/2;
@@ -380,6 +382,7 @@ function focusScale(f,x=width/2,y=height/2){
 }
 field.onwheel=e=>{intro=0;e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)};
 field.oncontextmenu=e=>e.preventDefault();
+$('#walkGround').onclick=walkField;
 $('#drawFront').onclick=()=>beginFront();
 field.oncontextmenu=e=>{if(game.align)e.preventDefault()};
 field.onpointerdown=e=>{
@@ -568,7 +571,7 @@ for(const b of $$('[data-mode]'))b.onclick=()=>{
   else{$('#feedback').textContent=b.textContent+' · choose a destination.';hud()}
 };
 window.addEventListener('keydown',e=>{
-  if($('#dialog').open||$('#atlas').open||$('#folio').open||e.repeat||e.target.closest('select'))return;
+  if($('#walk').open||$('#dialog').open||$('#atlas').open||$('#folio').open||e.repeat||e.target.closest('select'))return;
   if(show){
     if(e.key==='Escape'&&show.pending)stopSeeking();
     if(e.code==='Space'&&!e.target.closest('button,input')){e.preventDefault();toggle()}
