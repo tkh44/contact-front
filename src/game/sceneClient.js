@@ -51,10 +51,12 @@ class SceneClient {
     const quality = new URLSearchParams(location.search).get('quality');
     if (quality) url.searchParams.set('quality',quality);
     const worker = this.worker = new Worker(url,{type:'module',name:'scene-'+mapId});
-    worker.onerror = worker.onmessageerror = e=>{
+    const fail = e=>{
       e.preventDefault();
       this.fallback(e.message || 'Worker message error');
     };
+    worker.addEventListener('error',fail);
+    worker.addEventListener('messageerror',fail);
     worker.onmessage = ({data})=>this.receive(data);
     this.surface = layer(this.canvas.parentElement,'battle-scene-canvas','1');
     this.hudCanvas = layer(this.canvas.parentElement,'battle-hud-overlay-canvas','2');
