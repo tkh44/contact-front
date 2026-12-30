@@ -205,6 +205,7 @@ export function initPlayableGame(rootEl) {
   let state = null;
   let live = null;
   let inFlight = false;
+  let bootOrder = null;
   let runLocally = false;
   let selectedUnitIds = new Set();
   let primarySelectedId = null;
@@ -2099,6 +2100,7 @@ export function initPlayableGame(rootEl) {
   function stopLive() {
     live?.dispose();
     live = null;
+    bootOrder = null;
     inFlight = false;
   }
 
@@ -2144,9 +2146,11 @@ export function initPlayableGame(rootEl) {
     const local = pendingLocalCmds.slice();
     accumulator -= dt;
     inFlight = true;
+    if (local.length && !owner.ready) bootOrder = {deadline:performance.now() + 125, count:local.length};
     owner.step(local, (next, ai) => {
       if (owner !== live) return;
       inFlight = false;
+      bootOrder = null;
       state = next;
       plan.drain(local.length);
       const cmds = recordSoloTick(state.tick, local, ai, true);
@@ -2168,7 +2172,7 @@ export function initPlayableGame(rootEl) {
     });
   }
 
-  function advanceOneSimTick(resign = false) {
+  function advanceOneSimTick(resign = false, orderCount) {
     if (!state || state.phase === 'ended' || state.done) return;
 
     const wasDeploying = state.phase === 'deploy';
@@ -2234,7 +2238,7 @@ export function initPlayableGame(rootEl) {
       // Solo battle
       const aiFaction = playerFaction === 'orelia' ? 'severia' : 'orelia';
       const aiCmds = !resign && state.phase === 'battle' ? computeAiCommands(state, aiFaction) || [] : [];
-      const local = resign ? [{cmd:'RESIGN',faction:playerFaction}] : plan.drain();
+      const local = resign ? [{cmd:'RESIGN',faction:playerFaction}] : plan.drain(orderCount);
       cmds = recordSoloTick(state.tick + 1, local, aiCmds, !wasDeploying);
       state = stepGameState(state, cmds);
       coachFirstEngagement();
@@ -2615,6 +2619,19 @@ export function initPlayableGame(rootEl) {
 
     let advanced = false;
     if (state && !paused && !state.done) {
+      // A pause can require a new worker while its script is still downloading.
+      // Commit the already-budgeted tick from the last acknowledged state. Drop
+      // the speculative owner first so late replies cannot repeat a plan.
+      if (bootOrder && nowMs >= bootOrder.deadline && inFlight && !live.ready && mode === 'ai' &&
+          state.phase === 'battle' && pendingLocalCmds.length) {
+        const {count} = bootOrder;
+        stopLive();
+        advanceOneSimTick(false, count);
+        updateRoster();
+        syncRendererFull();
+        prepareLive();
+        return;
+      }
       if (state.phase==='battle' && nowMs>=nextMovementAudio && !document.hidden && !mp.waitingForPeer) {
         // Activate the voice bus before dispatching the first events on resume.
         audio.updateMovement(state.units,playerFaction,null,true,state.pendingStrikes,state.tick);
