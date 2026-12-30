@@ -42,7 +42,7 @@ export function unitLabel(u) {
 }
 
 export function describeTransportBadge(view, u, own) {
-  if (!own || u.isConvoy || !(u.seats > 0)) return null;
+  if (!own || u.isConvoy || u.crewOut || !(u.seats > 0)) return null;
   const {seats, passengerId} = u;
   if (!passengerId) {
     return {loaded:false, seats, occupied:0, passengerId:null, passengerName:null, text:`0/${seats}`};
@@ -387,7 +387,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
       const {reserved}=boardingQueue(state,u,view.plannedOrders || undefined);
       if (reserved>0) transportBadge.reserved=reserved;
     }
-    const warning = u.immobilized || u.stunnedTicks || u.assaultTicks || pressureNames[u.moraleState] ||
+    const warning = u.immobilized || (own && u.towingId) || u.stunnedTicks || u.assaultTicks || pressureNames[u.moraleState] ||
       (own && (u.breach || u.boardTargetId || u.abandoned || u.suppression>55 || transportBadge?.reserved));
     // Only friendly contacts may use private fire orders or recent damage.
     // Keep their marker through short gaps between bursts, even in Focus.
@@ -432,7 +432,9 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     // The useful moment to move is when the opposing squad is pinned.
     // Keep that visible at tactical zoom, without revealing hidden orders.
     const pressure = pressureNames[u.moraleState];
-    const action = u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
+    const action = own && u.crewOut ? 'Crew out'
+      : own && u.towingId ? 'Towing'
+      : u.assaultTicks ? (own ? 'Charge ' : 'Assault ')+Math.ceil(assaultSeconds(u)-u.assaultTicks/SIM_TICK_RATE)+'s'
       : u.immobilized ? 'Tracks out' + (u.stunnedTicks ? ' · Stun '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '') : u.stunnedTicks ? 'Stunned '+Math.ceil(u.stunnedTicks/SIM_TICK_RATE)+'s' : '';
     const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.assaultSupport?.hold || (u.assaultSupport && u.order==='IDLE') ? 'Covering' : u.abandoned ? (u.crewWeapon==='gun' ? '' : 'Crew') : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.boardTargetId ? 'Boarding' : u.holdFire ? 'Ambush' : '');
     const aiming = !alert && !compact && scoutSniper(state,u,view.playerFaction) && scoutAiming(u);

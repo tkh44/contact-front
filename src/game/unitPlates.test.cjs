@@ -571,6 +571,18 @@ test('embarking removes a visible squad plate and preserves vehicle alerts along
   }
 });
 
+test('a crewless carrier stops advertising seats and the tractor marks a live tow', async () => {
+  const view = await projectedView(90);
+  const carrier = addPlateRecord(view,{...vehicle,immobilized:true,crewOut:true});
+  carrier.selected=true;
+  const {pips}=paintPlates(view);
+  assert.equal(view._plateHits[0].label,'IFV · Crew out');
+  assert.equal(pips.length,0);
+  carrier.unitData={...vehicle,towingId:'orelia_7'};
+  paintPlates(view);
+  assert.equal(view._plateHits[0].label,'IFV · Towing');
+});
+
 test('enemy transports disclose no capacity or occupants even with live passenger data', async () => {
   for (const height of [45,260]) {
     const view = await projectedView(height);
