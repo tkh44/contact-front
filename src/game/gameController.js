@@ -1970,7 +1970,7 @@ export function initPlayableGame(rootEl) {
 
       // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
-        {...operation.options,battlefieldVersion:4,coordinationVersion:1} : {
+        {...operation.options,battlefieldVersion:4,coordinationVersion:1,recoveryVersion:1} : {
         ...(mode === 'ai' ? soloRules(mapId) : {}),
         seed,
         playerFaction,
