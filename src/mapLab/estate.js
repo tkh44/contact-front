@@ -65,7 +65,8 @@ export function wheel(game,{size,enemy,move,count,announce,finish}){
     game.pursuit=s.tick;send(0,'B');
     announce('Vesk took the bait. His first column is coming down the west arcade.');
   }
-  if(game.pursuit&&!game.regrouped&&held('B')&&blue().filter(u=>u.x<-200&&u.z>280).length>=6){
+  if(game.pursuit&&!game.regrouped&&held('B')&&
+    [...game.inPlay(0),...game.inPlay(1)].some(u=>u.x<-200&&u.z>280)){
     game.regrouped=s.tick;
     announce('The stable yard is filling up. Leave a screen here. There is room for armor through the coach doors.');
   }
@@ -97,9 +98,13 @@ export function wheel(game,{size,enemy,move,count,announce,finish}){
       announce('The switchboard is ours. Their escort is doubling back. Push up from the stables while the court is open.');
     }
   }
+  game.watch();
   game.cut=count('B',false)&&!any('B')?(game.cut||0)+1:0;
   if(game.cut===1)announce('The stable yard is empty. Get a team back inside B.');
   if(game.cut>=30*60)return finish(false,'The stable exits are blocked. The column has to leave the estate.');
-  if(game.recall&&held('A')&&held('B')&&held('D'))
+  if(game.recall&&held('A')&&held('B')&&held('D')){
+    if(game.openRoad){game.waitingOnRamp=true;return}
+    game.veyra=game.roll();
     finish(true,game.pursuit?'Back at the bronze hoof. The hospital road is open.':'The court never fell. The hospital road is open.');
+  }else game.waitingOnRamp=false;
 }

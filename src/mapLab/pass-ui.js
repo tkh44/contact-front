@@ -41,7 +41,8 @@ function passHud(){
   if(game.result==='Withdrawal'&&game.breach)$('#again').textContent='Retry arch';
 }
 function passBrief(body){
-  addLine(body,'17.25    /    RANGER STATION\nTHREE RECOVERY TRACTORS\nARCH CLEAR BY FIRST LIGHT\nKEEP THE MASONRY','pumpSlip');
+  if(game.tractors)serials(body,game);
+  addLine(body,'17.25    /    RANGER STATION\nARCH CLEAR BY FIRST LIGHT\nKEEP THE MASONRY','pumpSlip');
   addLine(body,'Vesk needs the road tonight. Tomorrow you need it in reverse. Use View from dawn to see the westbound run. A is the arch. C is the Citadel. The long roof inside C belongs to the Visitor Lodge. At 180 points or better, the drivers get a warm room. All thirty passengers are sheltered below the platform either way.');
   addLine(body,'Plot main road concentrates the Gate and Highline forces at A. Plot two flanks sends one column over Y bridge and the other down the Mynatt trail. Both plans spend a strike on the road gun and smoke at the arch. Edit them before starting or issue your own orders.');
   addLine(body,'Keep one team inside each flag for 45 seconds together. A renewed contest at either resets the clock. Use smoke to mask the crossing or strike an occupied building at the cost of tomorrow’s cover. Pull back the armor if the gate stalls. Send foot teams around by Highline.');
@@ -50,11 +51,19 @@ function chooseSupport(){
   const body=openLedger(game.s.tick?'Ranger station':'Orders at the pass');
   if(!game.s.tick){
     const support=choose(body,'Attachment',[['mortar','Medium mortar'],['breach','Breach team']],game.support);
-    const tractors=choose(body,'Tractors disabled at Veyra',[['0','None'],['1','One'],['2','Two'],['3','Three']],String(game.disabled));
-    addLine(body,'Post brings anti-armor weapons either way. With the mortar, Crane stays at the inn. With the breach kit, Crane moves up to the arch. Changing orders resets the starting deployment. The tractor count stands in for the previous battle.');
+    const tractors=game.tractors?null:choose(body,'Tractors disabled at Veyra',[['0','None'],['1','One'],['2','Two'],['3','Three']],String(game.disabled));
+    addLine(body,'Post brings anti-armor weapons either way. With the mortar, Crane stays at the inn. With the breach kit, Crane moves up to the arch. Changing orders resets the starting deployment.');
+    if(game.tractors)addLine(body,'Using the actual return from Fort Veyra. Changing attachments keeps that return.');
+    else addLine(body,'Practice count. Play the estate to bring back the three serial numbers.');
     button(body,'Set field orders',()=>{
-      gateOrder={support:support.value,disabled:Number(tractors.value)};
+      gateOrder={support:support.value,...(game.tractors?{tractors:game.tractors,disabled:game.disabled}:{disabled:Number(tractors.value)})};
       $('#dialog').close();openMap('gate');
+    }).className='full';
+  }
+  if(!game.s.tick&&fortSlip){
+    button(body,game.tractors?'Try a practice count':'Restore Veyra return',()=>{
+      gateOrder={support:game.support,...(game.tractors?{disabled:game.disabled}:fortSlip)};
+      $('#dialog').close();openMap('gate');chooseSupport();
     }).className='full';
   }
   addLine(body,'With every tractor running, the gun leaves the lodge on first contact. Disable one and it waits until you reach the stone bridge. Disable two and it stays at the Citadel. It cannot fire on the road. Stop the tractor before it drops the gun.');
@@ -67,7 +76,7 @@ function passLabels(){
   if(!t.spottedByOrelia)return;
   const stop=point(-12,6);
   stroke(ctx,[[x,y],stop],'#be4128',2,[5,6]);
-  label(x,y+18,'Gun train','#fff','#8e3c26',11);
+  label(x,y+18,t.call||'Gun train','#fff','#8e3c26',11);
 }
 // Pair two surveyed maps, with the same roof and wall damage. The lower
 // plate is oriented in the direction of tomorrow's march.

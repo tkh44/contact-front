@@ -199,6 +199,7 @@ async function retryAt(key){
     $('#feedback').textContent='Checkpoint restored. Orders paused.';
     zoom=1;cx=0;cz=0;
     if(game.plain)harvestReady();
+    if(game.estate){practice=!!game.opening&&!game.recall;hoofIntro=0}
     if(game.light){morningStart();selection=key==='window'?2:0}
     dialog.close();hud();draw();
   }catch(e){

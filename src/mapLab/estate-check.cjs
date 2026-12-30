@@ -63,7 +63,7 @@ assert(moving.every((u,i)=>times.get(u.id).length===(i<5?1:4)));
 for(const size of [0,14,18,24]){
   const trial=m.battle(2026,size);
   assert.equal(trial.blue().length,size||14);
-  assert.equal(trial.s.units.length-trial.blue().length,size||13);
+  assert.equal(trial.s.units.filter(u=>!u.auxiliary).length-trial.blue().length,size||13);
   assert.equal(new Set(trial.s.units.map(u=>u.id)).size,trial.s.units.length);
   for(const unit of trial.s.units)assert(m.free(trial.s,unit.x,unit.z,unit,4));
   for(const [x,z] of [[0,0],[623,623],[649,0],[0,-650],[-650,-126],[120,671]]){

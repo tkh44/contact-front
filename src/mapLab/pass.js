@@ -1,3 +1,4 @@
+import {receive} from './recovery.js';
 import {personnel} from './column.js';
 // First 18 names also occupy the trunk road home in Last Post. The two
 // specialist attachments are released to district command after this attack.
@@ -36,6 +37,7 @@ export function pass(game,{entry,all,move,op,place,announce,set,finish,free}){
     place(s,gun,412,-57);
   }
   Object.assign(game,{passAssault:true,disabled,support,lodge,tow,gun,tractor,damage});
+  receive(game,entry,tractor);
   Object.assign(s.factions.orelia.offmap,{he:2,smoke:4});
   set(0,'Guard Arch and Citadel together for 45s','AC','“Keep the masonry.” The arch is our way home at dawn. The lodge will take the wounded.');
   game.plot=axis=>{

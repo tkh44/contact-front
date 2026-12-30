@@ -323,3 +323,30 @@ button:enabled:active{filter:brightness(1.2)}
   [data-plain] #groups:has(button:nth-child(5)) button{min-width:27%;font-size:.77rem}
   [data-plain] #routes{margin-bottom:.4rem}
 }
+
+/* The estate and its recovery section */
+#wheelDesk{margin:.6rem 0}
+#park{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.28rem;margin-top:.5rem}
+#park span{background:#223a32;padding:.36rem 0;text-align:center;font:600 .76rem/1.3 ui-monospace,monospace;color:var(--pale)}
+#park [data-state=Moving],#park [data-state=Clear]{color:#ffd393;background:#513d25}
+#park [data-state=Taken],#park [data-state=Hit]{color:#aee1f7;background:#14445c}
+#dispatchClock{color:var(--pale);font-size:.86rem;margin:.25rem 0}
+#returnRoad button{border-color:#c29d5c;color:var(--gold)}
+[data-wheel] #groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
+[data-wheel] #groups:has(button:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}
+[data-wheel] #groups button{min-width:0;display:block;min-height:45px;font-size:.86rem;text-align:center;padding:.26rem .08rem}
+[data-wheel] #groups button span{display:block;font-size:.73rem}
+[data-wheel] #modes{gap:.2rem}
+[data-wheel] #modes button{padding-inline:.15rem;font-size:.8rem}
+[data-wheel] #routes{margin-bottom:.55rem}
+@media(max-width:850px){
+  [data-wheel] #board #camera{height:clamp(260px,93vw,45dvh);min-height:260px}
+  [data-wheel] #groups button{font-size:.8rem}
+  [data-wheel] #park span{font-size:.67rem}
+  [data-wheel] #modes{display:grid;grid-template-columns:repeat(3,1fr)}
+  [data-wheel] #groups:has(button:nth-child(5)) button{display:flex;gap:.25rem;font-size:.76rem;justify-content:center}
+  [data-wheel] #groups:has(button:nth-child(5)) button span{font-size:.65rem}
+}
+@media(max-width:375px){
+  [data-wheel] #groups:has(button:nth-child(5)) button{display:block}
+}

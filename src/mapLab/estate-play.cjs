@@ -21,7 +21,7 @@ const address=process.env.LAB_URL?process.env.LAB_URL+'.estate':pathToFileURL(re
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
     await press('#guide');await press('#body summary');
     await p.selectOption('#body select','24');
-    assert.equal(await p.locator('.stat b').last().textContent(),'8 / 8');
+    assert.equal(await p.locator('.stat b').last().textContent(),'6 / 8');
     assert(await p.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await press('#ok');
     await p.selectOption('#size','24');

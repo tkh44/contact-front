@@ -78,6 +78,8 @@ The move that pays off at 24 is expensive at 18. The larger enemy has a second a
 
 ### Checks
 
+The first estate study below predates the three additional vehicles. Its win counts are historical. Use The recovery section at the end for the current orders and results.
+
 ```sh
 node src/mapLab/estate-check.cjs "$OUT"
 node src/mapLab/estate-play.cjs "$OUT"
@@ -100,7 +102,7 @@ Of 80 battles, seven ended in withdrawal, all in the 24-team wheel with no extra
 
 world.js replaces only the lab bundle's imports of mapData from game modules. It supplies the estate’s symmetric limits and clamps. The ordinary game module still owns the other four fields and the terrain functions. The estate uses exactly 32 buildings including 16 keep segments and four corner ruins. One extra building would exceed the simulation’s 32-bit mask. A production port must address that limit, verify setup zones, placement, collision, visibility and camera behavior, and remeasure the enlarged route cache in the 3D client. The illustrated breaches sit over impassable terrain. Paving, troughs, garden beds and fences are landmarks. Buildings and designated groves govern collision and cover.
 
-The call to the escort depends on uncontested presence at D. The separate switchboard building, recovery tractors, optional results at Laurel Gate, route-specific road closure, campaign saves and persistent damage between missions remain production work. The east patrol reacts to contact and timing. There is no dedicated tower observer. The first prototype’s target duration of 25–35 minutes needs re-evaluation with people. Avoid lengthening the mission by slowing the tanks.
+The call to the escort depends on uncontested presence at D. A separate switchboard building, route-specific road closure and campaign saves remain production work. The updated trial passes the tractor return to Laurel Gate in memory. The east patrol reacts to contact and timing. There is no dedicated tower observer. The first prototype’s target duration of 25–35 minutes needs re-evaluation with people. Avoid lengthening the mission by slowing the tanks.
 
 ## Bell Yard twice · Upper Ward and the Night Shift
 
@@ -257,7 +259,7 @@ Choose **Laurel Gate**. Before giving an order, open **View from dawn**. First y
 
 **Try the main road next.** Highline goes to the arch. Mynatt cuts in via the shoulder. On the default seed, the road push blows the roof off the lodge. Read Orr’s correction at the end of the battle. Retry the arch or, if the second gun got far enough, go back to its journey through the pass.
 
-**Change the briefing.** Field orders lets you replace Crane’s mortar with a breach team. Crane then moves toward the arch while Post brings anti-armor weapons to the inn. The selector for Veyra tractors is a stand-in for the count disabled in 06. With none disabled, a second gun leaves the Citadel on first contact. With one disabled it waits for the column to reach the stone bridge. With two or three disabled it stays behind the lodge. A hit on the moving tractor can take the gun out of the battle. The moving gun uses an unarmed recon vehicle for the tractor. The gun itself leaves the active roster until deployment and cannot fire or take a separate hit in transit.
+**Change the briefing.** Field orders lets you replace Crane’s mortar with a breach team. Crane then moves toward the arch while Post brings anti-armor weapons to the inn. The practice selector is available before the first estate victory. Afterward, Field orders uses the actual Veyra return and offers an explicit practice override. With none disabled, a second gun leaves the Citadel on first contact. With one disabled it waits for the column to reach the stone bridge. With two or three disabled it stays behind the lodge. A hit on the moving tractor can take the gun out of the battle. The moving gun uses an unarmed recon vehicle for the tractor. The gun itself leaves the active roster until deployment and cannot fire or take a separate hit in transit.
 
 ### Evidence
 
@@ -421,3 +423,54 @@ Victories by 440 seconds. Each cell uses eight fixed starts, seeds 2026 through 
 At 18 the ride won all eight but took a median 215 seconds with median losses of 23.5 people. At 24 the two feints both won four. Starting forward cut median winning time from 222 to 193 seconds. Median personnel losses across all eight rose from 20.5 to 32.5. Keep forward deployment optional. Try a human-controlled feint at 14 before tuning the reserve or teaching it as the recommended opening. An early probe without armor stalled outside the circle. The default uses two wings.
 
 The six retry checks cover both feints on the review seed and the racecourse at every strength. They compare positions, personnel, ammo, contacts, orders, broken rails and final control, then read the muster at Last Post. Browser checks use the visible controls including a failed placement, undo, retry, the race card and the farm roll. Remaining work includes human timings, signaling the cost of a feint and a full campaign sequence through the intervening missions.
+
+## The recovery section · 06 into 07
+
+Recommended first visit at 18 per side. Open Fort Veyra → Estate → Battle plans. Choose the three report pauses. Plot the retreat. Try 4× or 8× and use the A–D camera controls to follow the withdrawing line and the first engine. At the recall, try **Include Reserve**. Line, Reserve and any Mobile wing push for the court. Screen holds B and Armor keeps D. **Line to A** leaves Reserve behind. At 24 teams Mobile also returns from the east. You can edit the orders or choose teams yourself. The switchboard pause occurs on any plotted opening. Free play runs without automatic stops. Retry can return to the first withdrawing formation at B, the arsenal alarm or the recall. Replaying orders is local to this tab.
+
+A rubbing of the hoof answers the question at the racecourse. Read orders at victory to see the return and open Laurel Gate with it. Field orders can change attachments without discarding the tractor record. A practice count is available for comparisons. Restore Veyra return switches back.
+
+### Contact and escape
+
+Three unarmed vehicles join the defenders in addition to the fighting strength. They use the same wheeled vehicle class as the recovery tractor in 07. They have no ammunition, hold fire and cannot hold an objective for either side. The stolen carbon copy shows their initial bays. The map stops tracking a moving vehicle once sight is lost. The status strip gives the intercepted dispatch reports.
+
+* An approach within 305 m of the arsenal center, an explosion within 330 m or damage to a tractor sounds the alarm. The first leaves immediately. The other two depart 45 and 90 seconds after the alarm. A strike on bay one risks warning the rest.
+* Routes converge at a covered service ramp inside the east wall. A tractor must come within 12 m of the mouth to escape. No unit crosses the perimeter. A wreck, abandoned vehicle, immobilized axle or routed crew counts as stopped.
+* The switchboard stops only parked tractors. The last moving driver must reach the ramp or be stopped. Guard all three yards until the issue is settled. A player never has to visit C. The direct northern attack is legal.
+* Each serial, departure tick, resolution tick, health and outcome travels to 07. The first surviving vehicle takes the tow, with the same hull health. Zero stopped sends it on contact. One stopped delays it until the bridge. Two or three keep the second gun at the Citadel. The crew, visibility and component state are reset at the new field. The second gun still fights when stationary.
+
+### Current evidence
+
+From src/mapLab with OUT set to an external directory, run
+
+```sh
+node build.mjs "$OUT"
+node estate-check.cjs "$OUT"
+node wheel-check.cjs "$OUT"
+node estate-play.cjs "$OUT"
+node wheel-play.cjs "$OUT" 390 1440 320
+for n in 0 14 18 24; do
+  for p in relay north; do node estate-trial.cjs "$OUT" "$n" "$p" 8 2026 900; done
+done
+for n in 18 24; do
+  for p in leave simple; do node estate-trial.cjs "$OUT" "$n" "$p" 8 2026 900; done
+done
+for n in 0 18; do
+  for p in relay_1 relay_23; do node estate-trial.cjs "$OUT" "$n" "$p" 8 2026 900; done
+done
+```
+
+Each cell counts completed objectives at 900 seconds or sooner in eight fixed trials, seeds 2026–33. The scripts call the same opening and return actions as the interface. The four openings and returns below produced 52 wins, 9 withdrawals and 35 active battles at cutoff across 96 runs. Every living unit was checked against the outer walls and keep at every tick.
+
+| Plan | 14 vs 13 | 14 each | 18 each | 24 each |
+| --- | ---: | ---: | ---: | ---: |
+| north · hold A, armor directly to D | 5 | 3 | 2 | 0 |
+| simple · Reserve to D through C | — | — | 3 | 0 |
+| leave · Reserve remains at B | — | — | 2 | 7 |
+| relay · Reserve at B, then to A on recall | 8 | 8 | 8 | 6 |
+
+Relay with no Reserve sends only Line back. At 18 the median personnel loss fell from 11.5 to 1.5 compared with leaving Reserve in the stables. At 24 it rose from 23 to 29. The extra enemy armor is visible on the western approach when spotted. These are scripted outcomes. They do not establish human difficulty.
+
+The last 32 runs use the relay plan with air support. All finished the mission. At both strengths, one opening strike on bay one stopped the lead driver four times, with the other two escaping every time. Strikes on bays two and three eight seconds apart stopped both in four runs per strength. A raid can cost the chance to capture a parked vehicle. Keep it optional.
+
+Remaining production issues include bespoke recovery models and weapons data, timing with human commanders, the 32-building collision limit, complete component persistence and the readability of the east ramp at low zoom. These checks exercise the overhead trial only.

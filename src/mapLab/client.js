@@ -43,7 +43,7 @@ function openMap(key,count=key===id?size:0){
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
-  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();hud();draw();
+  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -72,6 +72,7 @@ function order(x,z,extend=append){
 function toggle(){
   if(game.result)return;
   if(game.right&&!game.confirmed){escortRoll();return}
+  if(game.estate)hoofIntro=0;
   if(game.plain){deploying=false;plainIntro=0;zoom=game.s.tick?zoom:1}
   playing=!playing;
   if(game.passAssault&&playing)$('#feedback').textContent='Orders underway. Watch A and C.';
@@ -93,12 +94,12 @@ function hud(){
   $('#status').textContent=game.result||(!playing?'Paused':'Live');
   $('#speed').textContent=rate+'×';$('#clock').textContent=time(s.timeSec||0);
   const estate=id==='estate';
-  const objective=estate?(game.recall?'Switchboard taken. Hold A, B and D together.':
+  const objective=estate?(game.waitingOnRamp?'Keep the three yards. Watch the last tractor.':game.recall?'Switchboard taken. Hold A, B and D together.':
     game.signal?'Keep D clear · '+Math.ceil(15-game.signal/30)+'s to recall':game.goal):game.goal;
   $('#goal').textContent=objective+(game.counter?' · '+Math.floor(game.counter/30)+'s':'')+
     (game.cut?' · '+Math.ceil((estate?60:25)-game.cut/30)+'s to road closure':'');
   $('#sketch').hidden=!estate||!!s.tick||!!game.queued.length||playing;
-  $('#report').textContent=estate&&practice&&!s.tick?
+  $('#report').textContent=estate&&practice&&!s.tick&&game.opening!=='stand'?
     'Review the blue routes. Line falls back to B. Armor turns through C to D. Start when ready. The switchboard will pause the drill.':
     history.at(-1).text;
   if(game.last&&!game.result&&!playing&&game.canRescue&&!game.manual&&!game.ada){
@@ -108,6 +109,7 @@ function hud(){
   if(game.right)dawnHud();
   if(game.river)riverHud();
   if(game.plain)plainHud();
+  if(game.estate)wheelHud();
   const smoke=s.factions.orelia.offmap;
   const queued=game.queued.filter(q=>q.faction==='orelia'&&(!(game.last||game.right)||q.userOrder)).length;
   $('#undo').disabled=playing||!!game.result||!queued;
@@ -121,7 +123,7 @@ function hud(){
     b.setAttribute('aria-pressed',mode===b.dataset.mode);
     if(sm)b.textContent='Smoke '+smoke.smoke;
     if(b.dataset.mode==='BOMB'){
-      b.hidden=!game.passAssault;
+      b.hidden=!game.passAssault&&!game.estate;
       b.textContent='Strike '+smoke.he;
       b.disabled=!!game.result||!smoke.he||smoke.heCooldown>0||game.queued.some(q=>q.strikeKind==='he');
       continue;
@@ -134,11 +136,15 @@ function hud(){
     playing=false;$('#debrief').hidden=false;$('#result').textContent=game.result.toUpperCase();
     $('#message').textContent=game.message;
     $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders'+
-      (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+' vehicles lost':'');
+      (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+(s.stats.oreliaArmorLost===1?' vehicle lost':' vehicles lost'):'');
     stationResult();
     if(game.fuel&&game.allocation)rememberFuel();
     if(game.river&&game.result==='Victory')exchangeSlip={lamp:game.lamp,road:game.required,farm:game.farm};
     if(game.dawn)dawnRecord=game.dawn;
+    if(game.veyra){
+      fortSlip=structuredClone(game.veyra);
+      gateOrder={support:gateOrder.support,...fortSlip};
+    }
     if(game.district&&game.plain)districtRoll=structuredClone(game.district);
     if(game.last)lastResult();
     if(game.light)$('#feedback').textContent=game.result==='Victory'?'Read the dispatch slip for the next order.':'Choose a crossing to try again.';
@@ -229,6 +235,7 @@ function draw(){
   if(game.passAssault||game.right)gateDetails(ctx,game);
   if(game.right)dawnRoads();
   if(game.plain)trackDamage(ctx);
+  if(game.estate)wheelGround(ctx);
   if(id==='yard'||id==='shift'){
     const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
     rect(ctx,-17,off-41,16,34,'#423d36');rect(ctx,-15,off-39,12,30,'#ecbc59');
@@ -264,7 +271,7 @@ function draw(){
     }
     siteLabels.push({v,x:labelX,y:labelY,half,font,title,color});
   }
-  const chosen=picked(),alive=s.units.filter(u=>u.alive&&!u.isConvoy&&(u.faction==='orelia'||u.spottedByOrelia));
+  const chosen=picked(),alive=s.units.filter(u=>u.alive&&!u.auxiliary&&!u.isConvoy&&(u.faction==='orelia'||u.spottedByOrelia));
   const trails=new Set();
   for(const u of alive){
     if(u.faction!=='orelia')continue;
@@ -314,6 +321,7 @@ function draw(){
   if(game.right)dawnTraffic();
   if(game.river)riverDust();
   if(game.plain)countryLabels();
+  if(game.estate)wheelMarks();
   const badges=game.fuel?driverLabels():[];
   truckMarkers=badges;
   if(game.fuel)pumpBanners();
@@ -324,11 +332,11 @@ function draw(){
   if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
-    const dy=(game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
+    const dy=(game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain||game.estate?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
       claimed.every(p=>Math.abs(p[0]-x)>p[2]+23||Math.abs(p[1]-y-d)>16));
     if(dy===undefined&&(!selected||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain))return;
     const offset=dy??19;
-    if(game.fuel&&Math.abs(offset)>25)stroke(ctx,[[x,y],[x,y+offset]],'#173948cd',1.2);
+    if((game.fuel||game.estate)&&Math.abs(offset)>25)stroke(ctx,[[x,y],[x,y+offset]],'#173948cd',1.2);
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
@@ -372,7 +380,7 @@ field.onpointerup=e=>{
     stageWing(x,z);return;
   }
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
-  if((game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain)&&!site&&mode==='MOVE'&&!append){
+  if((game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain||game.estate)&&!site&&mode==='MOVE'&&!append){
     const distance=u=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
@@ -393,20 +401,7 @@ for(const b of $$('[data-sector]'))b.onclick=()=>{
   const v=game.sites[b.dataset.sector];if(!v)return;
   zoom=2.05;cx=v.x;cz=v.z;draw();
 };
-$('#sketch').onclick=()=>{
-  if(id!=='estate'||game.s.tick||game.queued.length)return;
-  for(const [i,path] of [[0,'B'],[1,'BCD'],[3,'CD'],[4,'B'],[5,'CD']]){
-    if(!game.wings[i].friendly)continue;
-    for(const [j,key] of Array.from(path).entries()){
-      const v=game.sites[key];
-      game.command(game.wings[i].ids,v.x,v.z,'MOVE',j>0);
-    }
-  }
-  practice=true;ghost=engine.projectRoutes(game.s,game.queued);
-  selectWing(1);zoom=1;cx=0;cz=0;
-  $('#feedback').textContent='Opening plotted. Edit orders or press Start. Try 4× or 8×.';
-  hud();draw();
-};
+$('#sketch').onclick=()=>wheelPlan('guard');
 $('#go').onclick=toggle;
 $('#append').onclick=()=>{append=!append;hud()};
 $('#undo').onclick=()=>{
@@ -456,6 +451,7 @@ $('#guide').onclick=()=>{
   playing=false;hud();$('#heading').textContent=fields[id][1];
   const body=$('#body');body.replaceChildren();
   if(game.plain)countryBrief(body);
+  if(game.estate)wheelBrief(body);
   if(game.light)streetJournal(body);
   if(game.fuel)parishBrief(body);
   if(game.passAssault)passBrief(body);
@@ -496,13 +492,15 @@ function switchMap(next,newSize){
 }
 $('#reset').onclick=()=>{if(!departure)switchMap(id)};
 $('#again').onclick=()=>{
-  if(game.right&&game.result==='Withdrawal'&&game.ward)retryAt(game.clearAt?'clear':'ward');
+  if(game.estate&&game.result==='Withdrawal'&&game.regrouped)retryAt('yard');
+  else if(game.right&&game.result==='Withdrawal'&&game.ward)retryAt(game.clearAt?'clear':'ward');
   else if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
   else if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
   else if(game.light&&game.result==='Withdrawal'&&game.window)retryAt(game.sign?'sign':'window');
   else openMap(id);
 };
 $('#next').onclick=()=>{
+  if(game.veyra){rangerOrder();return}
   if(game.plain&&game.result==='Victory'){raceCard();return}
   if(game.river&&game.result==='Victory'){exchange();return}
   if(game.right&&game.transfer){finishRoll();return}
@@ -530,6 +528,7 @@ function loop(now){
   if(departure)departureFrame();
   if(intro)pullBack(now);
   if(plainIntro)openWheat(now);
+  if(hoofIntro)fallBack(now);
   if(convoyEnd)partingShot();
   if(playing){
     debt+=dt*rate*engine.SIM_TICK_RATE/1000;
@@ -537,11 +536,12 @@ function loop(now){
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();game.step();debt--;ticks++;
       if(game.light)morningCamera();
+      if(game.estate&&stopOnBell()){playing=false;debt=0}
       if(game.plain&&game.commitAt===game.s.tick&&!game.result){playing=false;debt=0;harvestReady()}
       if(game.river&&game.call===game.s.tick&&!game.result){playing=false;debt=0;firstCall()}
       if(game.right&&pauseDawn()){playing=false;debt=0}
       if(game.last&&pauseAtSignal()){playing=false;debt=0}
-      if(practice&&game.recall&&!game.result){
+      if(practice&&game.recall===game.s.tick&&!game.result){
         practice=false;playing=false;debt=0;
         zoom=1;cx=0;cz=0;
         $('#feedback').textContent='Drill paused. Choose who will retake A. Leave guards at B and D.';
@@ -564,7 +564,7 @@ function fieldNotes(body){
   if(!['plain','veyra','estate'].includes(id))return;
   const estate=id==='estate',fort=estate||id==='veyra';
   const data=estate?
-    [['Turn via gardens',[8,6,4,1]],['Hold and rush D',[5,5,2,0]],['Guard the stables',[null,null,2,8]]]:fort?
+    [['Hold the court',[5,3,2,0]],['Reserve east',[null,null,3,0]],['Leave guard at B',[null,null,2,7]],['Guard then return',[8,8,8,6]]]:fort?
     [['Turn via gardens',[8,8,2,2]],['Stand in court',[7,6,2,4]],['Cover with smoke',[null,5,0,3]],['Early sweep',[null,6,0,2]]]:
     [['Split the line',[8,6,2,8]],['Both flanks',[4,4,4,7]],['Once round',[7,7,8,8]],['Draw them west',[3,0,3,4]],['Forward draw',[1,3,2,4]]];
   const notes=document.createElement('details');
@@ -590,7 +590,7 @@ function fieldNotes(body){
     }
   };
   select.onchange();
-  make('p',notes,estate?'Both turns follow the same roads. In the first, Reserve goes through the gardens. In the second, it reinforces B. At 24 a second enemy armor group comes down the west side. At 18 it never arrives. Where would you put your extra troops?':fort?'Try the original strength first. At 24 per side, the court often stays contested even after the arsenal falls. Can you hold a reserve back until the return?':
+  make('p',notes,estate?'Guard then return sends Reserve to B and, on recall, to A. At the two smaller sizes there is no Reserve. Line returns on its own. At 18, leaving Reserve behind hurt. At 24, watch for extra enemy armor before you pull out. The three tractors are in addition to the fighting strength.':fort?'Try the original strength first. At 24 per side, the court often stays contested even after the arsenal falls. Can you hold a reserve back until the return?':
     'At 18, splitting the line often stalls. Try sending armor around the track. Forward draw moves Center to stake 1 before drawing the reserve west. At 24, both feints won four times. The forward start cost twelve extra troops at the median across all eight runs.');
   body.append(notes);
 }

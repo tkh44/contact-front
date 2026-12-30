@@ -1,3 +1,4 @@
+import {recovery,engines} from './recovery.js';
 import {openCountry} from './harvest.js';
 export {rail,railPoint,pads} from './harvest.js';
 import {crossingForce,crossingRoster,river} from './river.js';
@@ -74,7 +75,8 @@ export function create(seed=2026,size=0,entry=null){
       if(name==='Escort')types='recon support';
       rows[i]=[name,types,...deployment[name]];
     });
-    rows.push(['Gallery','atgm',30,-483],['Arch','atgm',-87,-374]);
+    rows.push(['Gallery','atgm',30,-483],['Arch','atgm',-87,-374],
+      ...engines.map(([name,x,z])=>[name,'recon',x,z]));
   }
   if(mapId==='shift')rows[3]=['Patrol','rifle',154,-60];
   if(mapId==='dusk')rows[3]=['Patrol','rifle',-64,21];
@@ -141,7 +143,7 @@ export function battle(seed=2026,size=0,entry=null){
   const available=u=>u.alive&&!u.crewOut&&u.moraleState!=='Routed';
   const inPlay=w=>s.units.filter(u=>wings[w].ids.includes(u.id)&&available(u));
   const blue=()=>s.units.filter(u=>!u.isConvoy&&friendly(u)&&available(u));
-  const count=(v,side=true)=>s.units.filter(u=>available(u)&&friendly(u)===side&&near(u,sites[v])).length;
+  const count=(v,side=true)=>s.units.filter(u=>!u.auxiliary&&available(u)&&friendly(u)===side&&near(u,sites[v])).length;
   const held=v=>mapId==='anne'?sites[v].owner==='orelia'&&!sites[v].attacked:count(v)>0&&!count(v,false);
   const any=v=>count(v)>0;
   const enemy=wings.filter(w=>w.friendly).length;
@@ -175,7 +177,7 @@ export function battle(seed=2026,size=0,entry=null){
     if(game.right&&!game.confirmed)return false;
     const selected=blue().filter(u=>ids.includes(u.id));
     if(!selected.length||game.result||Math.abs(x)>land.frame[0]||Math.abs(z)>land.frame[1])return false;
-    if(game.passAssault&&type==='BOMB'){
+    if((game.passAssault||game.estate)&&type==='BOMB'){
       const off=s.factions.orelia.offmap;
       if(!off.he||off.heCooldown>0||queued.some(q=>q.strikeKind==='he'))return false;
       queued.push({cmd:'CALL_OFFMAP',strikeKind:'he',faction:'orelia',x,z});
@@ -324,7 +326,9 @@ export function battle(seed=2026,size=0,entry=null){
     visit=openCountry(game,{size,enemy,move,any,set,announce,finish,free,place});
     record(game,seed,null,(seed)=>battle(seed,size));
   }else if(mapId==='estate'){
-    set(0,'Hold A and B. Secure D for 15s and keep it.','ABD','Only a bronze hoof is left of the horse. Pull back to the stables or defend the court.');
+    recovery(game,{all,op,announce});
+    record(game,seed,null,seed=>battle(seed,size));
+    set(0,'Keep B. Take D for 15s. Return to A.','ABD','Only a bronze hoof is left of the horse. Pull back to the stables or defend the court.');
   }else{
     set(0,'Control North Court, Stables and Arsenal','ABD','Fall back to B. Draw the column south, then strike D through the gardens.');
   }
