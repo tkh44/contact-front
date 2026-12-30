@@ -72,6 +72,7 @@ import { bakeHousePlots } from './housePlots.js';
 import { fieldMap, harvestShader, clearTreeMargins } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
+import { boardingLift, rampSlot } from './rampMotion.js';
 import { crewRole } from './crewWeapons.js';
 import { makeCrewWeapon, placeCrewWeapon, crewStation, muzzleWorld } from './crewWeaponModels.js';
 import { contactAssaultPreview } from './operationsMap.js';
@@ -4717,6 +4718,28 @@ export class BattleRenderer {
           const count=occupiedSeats(state,u);
           rec.riders.forEach((mesh,i)=>{ mesh.visible=i<count; });
         }
+        // A bailed crew shelters against the flank until engineers restore
+        // mobility. During recovery by cable the tractor carries them.
+        if (u.crewOut && !isDead && !units.some(v=>v.towingId===u.id)) {
+          if (!rec.escapees) {
+            rec.escapees=new THREE.Group();
+            for (let i=0;i<2;i++) {
+              const figure=this._buildIndividualSoldierMesh(u.faction,'crouched',i,'rifle',null,'rifle');
+              figure.rotation.y=-1.8+i*.95;
+              rec.escapees.add(figure);
+            }
+            rec.root.add(rec.escapees);
+          }
+          rec.escapees.visible=true;
+          const c=Math.cos(u.hullYaw),s=Math.sin(u.hullYaw);
+          const size=tacticalModelScale(this.camHeight ?? 100,true);
+          rec.escapees.children.forEach((mesh,i)=>{
+            const x=(-2.7*c+(i*1.6-1.6)*s)*size,z=(2.7*s+(i*1.6-1.6)*c)*size;
+            mesh.position.set(x,this._surfaceY(u.x+x,u.z+z)-surfaceY,z);
+            mesh.scale.setScalar(size);
+            mesh.rotation.y=u.hullYaw-1.8+i*.95;
+          });
+        } else if (rec.escapees) rec.escapees.visible=false;
         syncWear(rec.rig,isDead ? null : u);
         if (isDead && !rec.markedWreck) {
           this._convertVehicleToWreck(rec);
@@ -5548,6 +5571,8 @@ export class BattleRenderer {
     rec.inBuilding = Boolean(garrisonBldg && garrisonBldg.activeVariant !== 'rubbled');
     rec.motion ??= [];
     if (rec.motion.length > desiredCount) rec.motion.length = desiredCount;
+    const loading=u.boardFile && u.boardTicks && u.faction===this.playerFaction &&
+      this._unitRecords.get(u.boardTargetId)?.unitData;
     const scanning = desiredPose === 'standing' && u.moraleState === 'Stable' && !u.fireOrder &&
       !u.autoTargetId && !u.targetUnitId && !u.firingRevealTicks && !u.waypoints?.length;
     rec.scanning = scanning;
@@ -5586,6 +5611,11 @@ export class BattleRenderer {
       }
       m.tx = x;
       m.tz = z;
+      m.stepUp=loading ? boardingLift(loading,data) : 0;
+      if (!alive || loading || rec.inBuilding || this.timeScale===0) {
+        m.exitDelay=0;
+        m.stepDown=0;
+      }
       m.serving = Boolean(serving && crew[s].serving);
       if (rec.inBuilding && u.garrisonBuildingId && !isPostId(u.garrisonBuildingId) && alive) {
         if (m.station == null) {
@@ -5623,22 +5653,20 @@ export class BattleRenderer {
 
   _fanOutAtRamp(rec, carrier) {
     const root=rec.root.position;
-    const dx=carrier.x-root.x, dz=carrier.z-root.z, d=Math.hypot(dx,dz);
-    if (d<1 || d>9) return;
-    // Give the next order immediately. Interpolate from the actual exit
-    // towards each soldier's legal formation slot over the next few frames.
-    const exit=carrier.variant==='cavalry' ? 3 : 4;
-    const dist=Math.max(0,d-exit);
+    let live=0;
     rec.motion.forEach((m,i)=>{
       if (!m || rec.unitData.soldiers[i]?.alive===false) return;
-      const along=dist+.33*Math.floor(i/2);
-      const side=i%2 ? .52 : -.52;
-      m.x=(along*dx+side*dz)/d;
-      m.z=(along*dz-side*dx)/d;
+      const slot=rampSlot(carrier,root,live++);
+      if (!slot) return;
+      m.x=slot.x;
+      m.z=slot.z;
       m.wx=root.x+m.x;
       m.wz=root.z+m.z;
-      m.yaw=Math.atan2(-dx,-dz);
+      m.yaw=slot.yaw;
       m.leaving=true;
+      m.exitDelay=slot.delay;
+      m.stepDown=slot.lift;
+      rec.soldierSlots[i].visible=!m.exitDelay;
     });
   }
 
@@ -5732,6 +5760,15 @@ export class BattleRenderer {
         updateSoldierRig(rig, deadParams);
         continue;
       }
+      if (m?.exitDelay>0) {
+        // Keep waiting pairs at the actual ramp even when an immediate move
+        // order starts pulling the squad anchor away.
+        m.exitDelay=Math.max(0,m.exitDelay-dt);
+        slot.visible=!m.exitDelay;
+        if (!slot.visible) continue;
+        m.x=m.wx-root.x;
+        m.z=m.wz-root.z;
+      }
       if (!m || !slot.visible) continue;
       let dx = m.tx - m.x, dz = m.tz - m.z;
       const corner = !rec.piece && !rec.inBuilding && !u.boardFile && !m.leaving &&
@@ -5797,7 +5834,8 @@ export class BattleRenderer {
       m.yaw += clamp(turn, -9 * dt, 9 * dt);
       m.gait += ((inStep ? 1 : 0) - m.gait) * (1 - Math.exp(-22 * dt));
       slot.rotation.y = m.yaw;
-      m.wy = rec.inBuilding ? root.y : this._surfaceY(wx, wz);
+      if (m.stepDown) m.stepDown=Math.max(0,m.stepDown-2.8*dt);
+      m.wy = rec.inBuilding ? root.y : this._surfaceY(wx, wz)+(m.stepUp||m.stepDown||0);
       slot.position.set(m.x, m.wy - root.y, m.z);
       if (rig) {
         const atStation = m.station != null && !inStep;
@@ -5806,7 +5844,7 @@ export class BattleRenderer {
           m.afterBurst = Math.max(0,(m.afterBurst || 0)-dt);
         }
         m.firePulse = Math.max(0, (m.firePulse || 0) - dt);
-        const stance = soldierStance(rec, m, speed);
+        const stance = (m.stepUp>.22 || m.stepDown>.22) ? 'duck' : soldierStance(rec, m, speed);
         const pinned = soldierPinned(rec.unitData, m);
         // A reveal timer can last five seconds. Only the marked shooter
         // recoils. Other members keep their weapons trained on the target.
@@ -7274,7 +7312,7 @@ export class BattleRenderer {
     // Collect friendly observers
     const observers = [];
     for (const u of state.units) {
-      if (!u || u.alive === false || u.faction !== this.playerFaction || u.category === 'support') continue;
+      if (!u || u.crewOut || u.alive === false || u.faction !== this.playerFaction || u.category === 'support') continue;
       const range = (u.sightRange || 190) + (u.garrisonBuildingId && !isPostId(u.garrisonBuildingId) ? 35 : 0);
       observers.push({ x: u.x, z: u.z, rSq: range * range, innerSq: (range * 0.72) ** 2 });
     }
@@ -7507,6 +7545,21 @@ export class BattleRenderer {
       if (end.visible && label) tag(end, label, color);
     };
     drawSmokedDeck(ctx,state.smokes,(x,z,y)=>this.worldToScreen(x,y+.14,z));
+    for (const u of state.units) if (u.towingId && u.faction===this.playerFaction) {
+      const load=state.units.find(v=>v.id===u.towingId);
+      if (!load) continue;
+      const a=this.worldToScreen(u.x,u.y+.9,u.z),b=this.worldToScreen(load.x,load.y+.9,load.z);
+      if (!a.visible && !b.visible) continue;
+      ctx.save();
+      ctx.strokeStyle='#f7c468';
+      ctx.lineWidth=2;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(a.x,a.y);
+      ctx.lineTo(b.x,b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
     const paths = plannedRoutes(state, this.plannedOrders);
     for (const rec of selected) {
       const u = rec.unitData;

@@ -2,5 +2,6 @@
 // Replays and saved games must use the options recorded at battle start.
 export function soloRules(mapId) {
   return { battlefieldVersion: 4, movementVersion: 2,
-    ...(mapId === 'siversk' ? { siverskScoring: 2 } : {}) };
+    ...(mapId === 'siversk' ? { siverskScoring: 2 } : {}),
+    recoveryVersion: 1 };
 }

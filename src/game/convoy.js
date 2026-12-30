@@ -227,7 +227,7 @@ export function checkConvoy(state,tickRate) {
   // already have a clear route. End only when no two loads can get through.
   let stranded=false;
   if (delivered<2 && lost<2 && state.tick<state.maxTicks) {
-    if (state.units.some(u=>u.alive && !u.isConvoy && u.faction==='orelia')) return;
+    if (state.units.some(u=>u.alive && !u.crewOut && !u.isConvoy && u.faction==='orelia')) return;
     const open=v=>v.owner==='orelia' && !v.attacked;
     const [fork,west,east,mill,cottage]=state.vls;
     const roadOpen=open(fork) && ((open(mill) && open(west)) || (open(cottage) && open(east)));

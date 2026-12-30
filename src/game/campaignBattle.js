@@ -129,7 +129,7 @@ export function applyReserveLosses(state,campaign) {
 function opSeconds(state, goal) {
   // No idle minute after the last attacker falls. The gate must still be
   // physically secured before the road can reopen.
-  return goal === defense && !state.units.some(u => u.alive && u.faction === 'severia')
+  return goal === defense && !state.units.some(u => u.alive && !u.crewOut && u.faction === 'severia')
     ? 10 : goal.seconds;
 }
 
@@ -147,11 +147,12 @@ function finish(state, winner, reason) {
 export function stepCampaign(state) {
   const op = state.campaign, goal = mission(op.chapter, op.fuel);
   const force = state.units.filter(u => u.alive && u.faction === 'orelia' && !u.isConvoy);
+  const active = force.filter(u=>!u.crewOut);
   if (goal === convoy) {
     const { delivered, lost } = state.convoy;
     if (delivered >= 2) return finish(state,'orelia','Two fuel trucks unloaded. The northern route is open.');
     const repair = force.some(u => u.variant === 'engineer');
-    const stranded = !force.length || !state.units.some(u => u.isConvoy && u.alive &&
+    const stranded = !active.length || !state.units.some(u => u.isConvoy && u.alive &&
       (u.arrivalTick || !u.immobilized || repair));
     if (delivered && (lost === 2 || stranded)) return finish(state,'orelia','One truck unloaded. The evacuation moves to the ford.');
     if (lost === 3) return finish(state,'severia','All three fuel trucks were destroyed.');
@@ -159,10 +160,10 @@ export function stepCampaign(state) {
       ? 'No truck can reach the pump and no engineers remain.' : 'The convoy lost its last escort.');
     return;
   }
-  if (force.length < goal.sites.length) {
+  if (!active.length || (active.some(u=>u.variant==='engineer') ? force : active).length < goal.sites.length) {
     return finish(state,'severia',force.length ? 'Too few teams remain to guard both objectives.' : 'The column was destroyed.');
   }
-  if (force.every(u => u.moraleState === 'Routed')) return finish(state,'severia','The column broke and withdrew.');
+  if (active.every(u => u.moraleState === 'Routed')) return finish(state,'severia','The column broke and withdrew.');
 
   if (goal === defense) {
     const gate = state.vls.find(v => v.id === 'vl3');
@@ -171,7 +172,7 @@ export function stepCampaign(state) {
     // A clock alone cannot beat the counterattack. It must actually arrive,
     // engage the defenders, or be destroyed on the approaches.
     if (!op.contact) {
-      const enemies = state.units.filter(u => u.alive && u.faction === 'severia');
+      const enemies = state.units.filter(u => u.alive && !u.crewOut && u.faction === 'severia');
       op.contact = !enemies.length || enemies.some(u => u.inContact || u.recentAttackerId ||
         Math.hypot(u.x-gate.x, u.z-gate.z) <= 125);
       if (!op.contact) return;

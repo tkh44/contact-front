@@ -1,3 +1,5 @@
+import { checkBailout, hashRecovery } from './vehicleRecovery.js';
+import { orderTow, pullHull, detach } from './vehicleTow.js';
 import { supplyTruck, STOCK, stepLogistics } from './logistics.js';
 import { issueBursts, redistribute, spendBurst } from './individualAmmo.js';
 import { trenchAtPointer, trenchPositions, trenchTeam, trenchTraverse } from './trenchOrders.js';
@@ -1392,6 +1394,7 @@ function fordRules(opts) {
 // earthworks and predate drainage cuts. Preserve those rules when replaying or resuming a save.
 function combatRules(opts) {
   return {
+    ...(opts.recoveryVersion===1 ? {recoveryVersion:1} : {}),
     ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
     ...([1,2,3,4].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
@@ -1729,7 +1732,11 @@ function lgEdgeClear(edges, i, next, traversable) {
 
 // A* with a stable neighbor order. Only needed when a direct order would
 // cross water, a solid building or terrain impassable for this vehicle.
-function routeAroundObstacles(state, unit, start, goal, buildingId) {
+function clearTow(state,hull,end) {
+  return routeAroundObstacles(state,hull,hull,end,null,true);
+}
+
+function routeAroundObstacles(state, unit, start, goal, buildingId, directOnly=false) {
   const pad = unit.isVehicle ? 4.6 : 3;
   const mobility = normalizeMobilityType(unit);
   const canFord = mobility === 'infantry' || mobility === 'amphibious';
@@ -1786,6 +1793,7 @@ function routeAroundObstacles(state, unit, start, goal, buildingId) {
     return true;
   }
 
+  if (directOnly) return clear(start,goal);
   const covered=trenchTraverse(state,unit,start,goal,clear);
   if (covered) return covered;
   // Flat moves retain the fast direct route. On a significant climb or
@@ -2298,7 +2306,7 @@ function approachingTeams(state, vehicle) {
 }
 
 export function boardingProblem(state,team,vehicle) {
-  if (!vehicle?.seats || !vehicle.alive || !team?.alive || team.faction!==vehicle.faction ||
+  if (!vehicle?.seats || !vehicle.alive || vehicle.crewOut || !team?.alive || team.faction!==vehicle.faction ||
       !canEnter(team) || team.abandoned || team.carrierId || team.garrisonBuildingId ||
       team.aliveCount+occupiedSeats(state,vehicle)+approachingTeams(state,vehicle)
         .reduce((n,t)=>n+(t.id===team.id ? 0 : t.aliveCount),0)>vehicle.seats ||
@@ -2339,6 +2347,7 @@ export function inspectTransport(state, teamOrUnits, vehicle) {
       ...info, canBoard: false, immediate: false, needsApproach: false, reason, reasonText
     });
     if (!seats) return deny('NOT_TRANSPORT', 'Not a transport vehicle');
+    if (veh.crewOut) return deny('IMMOBILIZED', 'Crew bailed out · Send engineers');
     if (!veh.alive) return deny('VEHICLE_DEAD', 'Vehicle destroyed');
     if (!team && reserved) return deny('NO_TEAM', `${occupied}/${seats} aboard · ${reserved} reserved`);
     if (!team) return deny('NO_TEAM', occupied ? `Carrying ${passengerLabel} (${occupied}/${seats})` : `Empty · 0/${seats} seats`);
@@ -2957,6 +2966,10 @@ function processCommands(state, commands, onlyUnitId = null) {
       continue;
     }
 
+    if (kind==='TOW') {
+      orderTow(state,cmdObj,clearTow);
+      continue;
+    }
     if (kind==='ESCORT') {
       assignEscort(state,cmdObj);
       continue;
@@ -3017,7 +3030,7 @@ function processCommands(state, commands, onlyUnitId = null) {
     if (kind === 'POP_UNIT_SMOKE') {
       const ids = new Set(cmdObj.unitIds || []);
       for (const u of state.units) {
-        if (!u.alive || u.carrierId || !ids.has(u.id)) continue;
+        if (!u.alive || u.crewOut || u.carrierId || !ids.has(u.id)) continue;
         if (cmdObj.faction && u.faction !== cmdObj.faction) continue;
         if (u.smokeCharges <= 0 || u.smokeCooldown > 0) continue;
 
@@ -3133,7 +3146,7 @@ function processCommands(state, commands, onlyUnitId = null) {
           ? state.units.find(t => t.id === cmdObj.targetUnitId && t.alive)
           : Number.isFinite(cmdObj.x) && Number.isFinite(cmdObj.z) ? clampToMap(cmdObj.x, cmdObj.z, 0) : null;
         for (const u of state.units) {
-          if (!u.alive || u.isConvoy || u.carrierId || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
+          if (!u.alive || u.crewOut || u.isConvoy || u.carrierId || !ids.includes(u.id) || u.faction !== cmdObj.faction) continue;
           if (orderType === 'SMOKE_FIRE' && u.crewWeapon !== 'mortar') continue;
           if (u.moraleState === 'Panicked' || u.moraleState === 'Routed') {
             rejectOrder(state, u, 'BROKEN');
@@ -3194,7 +3207,7 @@ function processCommands(state, commands, onlyUnitId = null) {
 
       let selected = state.units.filter(
         (u) =>
-          u.alive && !u.isConvoy && !u.carrierId &&
+          u.alive && !u.crewOut && !u.isConvoy && !u.carrierId &&
           ids.includes(u.id) && (!(seeking || orderType === 'SNEAK') || canEnter(u)) &&
           (!cmdObj.faction || u.faction === cmdObj.faction) &&
           u.moraleState !== 'Routed' &&
@@ -3532,6 +3545,7 @@ function processCommands(state, commands, onlyUnitId = null) {
 // Allied spotting shares contacts, but the firing unit still needs a clear
 // line of fire, the correct ammunition and an appropriate weapon.
 export function engagementRange(unit, target, distance = dist2D(unit.x, unit.z, target.x, target.z)) {
+  if (unit.crewOut) return 0;
   const def = getUnitDefinition(unit.typeId);
   if (isOrdnance(unit)) return !unit.abandoned && unit.ammo && distance >= def.minRange ? def.mainRange : 0;
   if (target.isVehicle && unit.atgmAmmo > 0 && distance >= 32 && def.atgmRange) return def.atgmRange;
@@ -3612,6 +3626,7 @@ function relaySolution(state,unit,target,range,order) {
 // The pointer preview and authoritative simulation use the same firing test.
 // A terrain order never consults hidden occupants to pick an aim point.
 export function fireSolution(state, unit, point, orderType = 'FIRE') {
+  if (unit.crewOut) return {range:0,target:point,reason:'NO_WEAPON'};
   const def = getUnitDefinition(unit.typeId);
   const direct = Boolean(point.id);
   if (point.relay && point===unit.fireOrder) {
@@ -3703,6 +3718,7 @@ function refreshOfficerAuras(state) {
 }
 
 function hasLineOfSight(state, viewer, target, targetCache = null) {
+  if (viewer.crewOut) return false;
   const dx = target.x - viewer.x;
   const dz = target.z - viewer.z;
   const distSq = dx * dx + dz * dz;
@@ -4712,7 +4728,7 @@ function updateUnitMovement(state, unit) {
   else if (unit.moraleState === 'Cowering') condMult *= 0.65;
 
   const freeSpeed = baseSpeed * terrMult * condMult * (componentInfo(unit)?.speed ?? 1);
-  const cruiseSpeed = unit.isVehicle ? columnSpeed(state,unit,freeSpeed,activeOrder) : freeSpeed;
+  const cruiseSpeed = unit.isVehicle ? columnSpeed(state,unit,unit.towingId ? Math.min(3,freeSpeed) : freeSpeed,activeOrder) : freeSpeed;
   const dirX = dx / dist;
   const dirZ = dz / dist;
 
@@ -5070,6 +5086,7 @@ function damageHull(state,target,attacker,damage,source,arc,seconds) {
     hp:target.hp,maxHp:target.maxHp,condition,immobilized:target.immobilized,
     attackerId:attacker?.id,source:attacker?.flight || source,arc,amount,seconds,x:target.x,y:target.y,z:target.z});
   if (target.hp<=0) destroyUnit(state,target,attacker);
+  else checkBailout(state,target,unloadTeams,replaceBoardOrder);
 }
 
 function applyVehicleHit(state, target, fromX, fromZ, penMm, damage, isShapedCharge, attacker, topAttack=false) {
@@ -5126,7 +5143,13 @@ function applyVehicleHit(state, target, fromX, fromZ, penMm, damage, isShapedCha
 function destroyUnit(state, unit, attacker) {
   if (!unit.alive) return;
   abandonWeapon(state, unit);
-  if (unit.isVehicle) unit.destroyedTick = state.tick;
+  if (unit.isVehicle) {
+    unit.destroyedTick = state.tick;
+    delete unit.crewOut;
+    detach(state,unit,'lost');
+    const lead=state.units.find(u=>u.towingId===unit.id);
+    if (lead) detach(state,lead,'lost');
+  }
   unit.alive = false;
   if (unit.boardTargetId) clearBoarding(state, unit);
   unit.hp = 0;
@@ -6742,7 +6765,7 @@ function stepVictoryLocationsAndWinConditions(state) {
     let sPresence = 0;
 
     for (const u of state.units) {
-      if (!u.alive || u.isConvoy || u.variant==='supply' || u.carrierId || u.moraleState === 'Routed') continue;
+      if (!u.alive || u.crewOut || u.isConvoy || u.variant==='supply' || u.carrierId || u.moraleState === 'Routed') continue;
       if (controlsObjective(state,vl,u)) {
         // A settled team covering the approach can edge out equal numbers
         // in the road. Pinning it or forcing it to turn removes that edge.
@@ -6833,7 +6856,7 @@ function stepVictoryLocationsAndWinConditions(state) {
 
   // Update average faction morale & check elimination / army-wide rout
   for (const fac of ['orelia', 'severia']) {
-    const live = state.units.filter((u) => u.faction === fac && u.alive && u.variant!=='supply');
+    const live = state.units.filter((u) => u.faction === fac && u.alive && !u.crewOut && u.variant!=='supply');
     if (live.length === 0) {
       state.factions[fac].avgMorale = 0;
       state.factions[fac].routed = true;
@@ -6847,8 +6870,8 @@ function stepVictoryLocationsAndWinConditions(state) {
     }
   }
 
-  const oAlive = state.units.some((u) => u.faction === 'orelia' && u.alive && u.variant!=='supply');
-  const sAlive = state.units.some((u) => u.faction === 'severia' && u.alive && u.variant!=='supply');
+  const oAlive = state.units.some((u) => u.faction === 'orelia' && u.alive && !u.crewOut && u.variant!=='supply');
+  const sAlive = state.units.some((u) => u.faction === 'severia' && u.alive && !u.crewOut && u.variant!=='supply');
 
   if (!oAlive || state.factions.orelia.routed) {
     state.done = true;
@@ -6982,7 +7005,7 @@ function serviceArmor(state, crew) {
   const walk = state.repairVersion>=2 && crew.order==='IDLE' && canApproachRepair(crew,state);
   for (const u of state.units) {
     if (crew.escortId && crew.escortId!==u.id) continue;
-    if (!needsRepair(crew,u) || (!crew.repairParts && !u.immobilized)) continue;
+    if (!needsRepair(crew,u) || (u.immobilized && state.units.some(v=>v.towingId===u.id)) || (!crew.repairParts && !u.immobilized)) continue;
     const range = dist2D(u.x, u.z, crew.x, crew.z);
     // A thrown track takes priority over routine hull work, including
     // when an idle team must take a few steps to reach it.
@@ -7027,7 +7050,9 @@ function serviceArmor(state, crew) {
   if (target.trackService >= TRACK_STEPS) {
     target.trackService=0;
     target.immobilized=false;
-    state.events.push({type:'MOBILITY_RESTORED',unitId:target.id,faction:target.faction,x:target.x,z:target.z});
+    const recovered=!!target.crewOut;
+    delete target.crewOut;
+    state.events.push({type:recovered ? 'CREW_RETURNED' : 'MOBILITY_RESTORED',unitId:target.id,faction:target.faction,x:target.x,z:target.z});
   }
 }
 
@@ -7069,6 +7094,7 @@ export function stepGameState(state, commands = []) {
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
     if (!u.alive || u.carrierId) continue;
+    if (u.crewOut) { if (u.stunnedTicks>0) u.stunnedTicks--; continue; }
     if (u.guardReadyTick && state.tick>=u.guardReadyTick) u.guardYaw=null;
     if (u.recentAttackerId && state.tick>=u.returnUntilTick) u.recentAttackerId=null;
     if (u.isConvoy) {
@@ -7091,6 +7117,7 @@ export function stepGameState(state, commands = []) {
   }
 
   if (state.battlefieldVersion>=2) stepLogistics(state,SIM_TICK_RATE,hasClearShot,getUnitDefinition,COAX_LOAD);
+  if (state.recoveryVersion) for (const u of state.units) if (u.towingId) pullHull(state,u,clearTow,getElevationAt);
   // Check ramps after every vehicle has moved, independent of roster order.
   for (const u of state.units) if (u.alive && !u.carrierId && u.boardTargetId) updateBoardApproach(state, u);
   for (const u of state.units) if (u.carrierId) syncPassenger(state, u, resolveUnit(state, u.carrierId));
@@ -7108,7 +7135,7 @@ export function stepGameState(state, commands = []) {
   for (let i = 0; i < state.units.length; i++) {
     const u = state.units[i];
     if (u.sniperCooldownTicks>0) u.sniperCooldownTicks--;
-    const active=u.alive && !u.isConvoy && !u.carrierId;
+    const active=u.alive && !u.crewOut && !u.isConvoy && !u.carrierId;
     if (active && u.variant==='supply') u.turretYaw=u.hullYaw;
     else if (active) {
       if (u.roofAmmo!=null) updateRoofStation(state,u,SIM_TICK_RATE,hasClearShot,nextRand,recordShots,applyDirectFire);
@@ -7279,6 +7306,7 @@ export function computeStateHash(state) {
     if (u.pairHold) mixInt(7432);
     if (u.coveringBurstId) mixInt(7800+Number(u.coveringBurstId.split('_').pop()));
     if (u.deployProne) mixInt(7331);
+    if (u.crewOut || u.towingId) hashRecovery(u,mixInt);
     if (u.carrierId) mixInt(Number(u.carrierId.split('_').pop()));
     if (u.autoDeploy) mixInt(2);
     if (u.recentAttackerId) {
