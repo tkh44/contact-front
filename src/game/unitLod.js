@@ -73,12 +73,14 @@ class SquadBatch {
     this.data = new Float32Array(this.stride*capacity);
     this.palette = new THREE.DataTexture(this.data,this.stride/4,capacity,THREE.RGBAFormat,THREE.FloatType);
     const material = skinMaterial(source.material.clone(),this.palette,source.bindMatrix);
+    // Only unhighlighted soldiers share a draw, including the original
+    // faction tint. Selection and hover immediately return to the source.
     material.color.setScalar(1.12);
-    material.emissive.setRGB(0,0,0);
+    material.emissiveIntensity=.002;
     const mesh=this.mesh = new THREE.InstancedMesh(
-      reducedGeometry(this.source,tier===1 ? .34 : .14), material, capacity);
+      tier===0 ? this.source : reducedGeometry(this.source,tier===1 ? .34 : .14), material, capacity);
     mesh.name='Field formation '+rig.faction+' '+tier;
-    mesh.castShadow=tier===1;
+    mesh.castShadow=tier===0 ? source.castShadow : tier===1;
     mesh.receiveShadow=true;
     if (mesh.castShadow) mesh.customDepthMaterial=skinMaterial(
       new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}), this.palette,source.bindMatrix);
@@ -192,9 +194,15 @@ export class UnitLod {
       const pixels=unitPixels(camera,rec.displayCenter,view._viewH,metres);
       const tier=selected ? 0 : unitTier(pixels,view.camHeight,rec.detailTier,view._modelQuality?.cadence?.tier);
       if (rec.isVehicle) this.vehicle(rec,tier);
-      else if (rec.useSkeletalRig && (tier || rec.detailTier)) {
+      else if (rec.useSkeletalRig) {
+        // Keep the exact index buffer and all bone weights at tactical zoom.
+        // Reuse the palette path to avoid allocating hundreds of separate
+        // bone textures in one frame when leaving the overview.
+        const shared=!selected && (tier || view.camHeight >= 65);
+        if (!shared && !rec.sharedDraw) { rec.detailTier=tier; continue; }
+        rec.sharedDraw=Boolean(shared);
         for (const rig of rec.soldierRigs) {
-          if (!tier) {
+          if (!shared) {
             rig.mesh.layers.mask=rig.fullLayers??rig.mesh.layers.mask;
             continue;
           }
