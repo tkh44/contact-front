@@ -78,7 +78,7 @@ function riverOrders(){
   const body=openLedger('The white stripe');
   shopPrint(body);
   if(game.receipts)addLine(body,'SIGNED AT SAINT ANNE\n'+game.receipts.map(r=>'Truck '+r.n+'  /  '+r.route+'  /  '+time(r.tick/30)).join('\n'),'pumpSlip');
-  if(game.s.tick||game.orders.length||game.result){riverBrief(body);return}
+  if(journey.on||game.s.tick||game.orders.length||game.result){riverBrief(body);return}
   addLine(body,'Pick a practice crossing. Your signed order stays in this tab.');
   const change=option=>{$('#dialog').close();riverOrder=option;openMap('siversk')};
   if(fuelSlip&&!game.receipts)button(body,'Use Saint Anne order',()=>change(fuelSlip)).className='full';
@@ -101,7 +101,7 @@ function exchange(){
   addLine(body,'There is a bell, quite close to her mouth.\n“Can you hear that?”','pumpSlip');
   addLine(body,game.carrier?'Ada puts District Six in the service column for the Steel Span.':'The old trestle will take boots. Ada waits for vehicle clearance at the pontoon.');
   addLine(body,game.lamp?'The spare load has reached the generator. Four windows light up below the hand lamp.':'The receiving shelter has a hand lamp. The rest of the oil went to the road.');
-  button(body,'05 · Answer Bell Yard',()=>{$('#dialog').close();switchMap('shift')}).className='full';
+  button(body,'05 · Answer Bell Yard',()=>{$('#dialog').close();journey.on?advanceTo('shift'):switchMap('shift')}).className='full';
 }
 // A service order can light the receiving shelter. The winding gear
 // remains broken. The night patrol and its beam have separate power.

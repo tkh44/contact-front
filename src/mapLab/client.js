@@ -43,6 +43,7 @@ function openMap(key,count=key===id?size:0){
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
+  routeHeader();
   $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
@@ -110,6 +111,7 @@ function hud(){
   if(game.river)riverHud();
   if(game.plain)plainHud();
   if(game.estate)wheelHud();
+  if(journey.on)journeyHud();
   const smoke=s.factions.orelia.offmap;
   const queued=game.queued.filter(q=>q.faction==='orelia'&&(!(game.last||game.right)||q.userOrder)).length;
   $('#undo').disabled=playing||!!game.result||!queued;
@@ -463,7 +465,8 @@ $('#guide').onclick=()=>{
     'Select Add waypoint to chain destinations for the current formation. Undo removes the last pending order while paused. Selecting another formation ends waypoint mode.',
     'Queue orders while paused. Press Start to execute. Blue teams are yours. Red teams appear when spotted. Tap a destination button for precise orders on a phone.',
     'Tap an objective name directly on the map to order its center. At overview scale one route represents each formation. Zoom in to see every team’s route.',
-    'Prototype using Contact Front combat. These are separate trials without campaign saves. Switching maps or restarting discards this battle.']){
+    journey.on?'Two Bells stores completed chapters for this tab. Use the campaign map to review earlier orders. Refreshing restarts the current chapter.':
+    'Open Two Bells to start the campaign. Practice does not change the campaign record. Switching fields restarts this trial.']){
     const p=document.createElement('p');p.textContent=text;body.append(p)
   }
   if(game.visit){
@@ -492,7 +495,8 @@ function switchMap(next,newSize){
 }
 $('#reset').onclick=()=>{if(!departure)switchMap(id)};
 $('#again').onclick=()=>{
-  if(game.estate&&game.result==='Withdrawal'&&game.regrouped)retryAt('yard');
+  if(game.last&&game.result==='Withdrawal'&&game.busAt)retryAt('bus');
+  else if(game.estate&&game.result==='Withdrawal'&&game.regrouped)retryAt('yard');
   else if(game.right&&game.result==='Withdrawal'&&game.ward)retryAt(game.clearAt?'clear':'ward');
   else if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
   else if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
@@ -500,6 +504,7 @@ $('#again').onclick=()=>{
   else openMap(id);
 };
 $('#next').onclick=()=>{
+  if(journey.on&&chapterEnd())return;
   if(game.veyra){rangerOrder();return}
   if(game.plain&&game.result==='Victory'){raceCard();return}
   if(game.river&&game.result==='Victory'){exchange();return}
@@ -518,7 +523,7 @@ for(const b of $$('[data-mode]'))b.onclick=()=>{
   else{$('#feedback').textContent=b.textContent+' · choose a destination.';hud()}
 };
 window.addEventListener('keydown',e=>{
-  if($('#dialog').open||e.repeat||e.target.closest('select'))return;
+  if($('#dialog').open||$('#atlas').open||e.repeat||e.target.closest('select'))return;
   if(e.code==='Space'&&!e.target.closest('button,summary')){e.preventDefault();toggle()}
   if(/^[1-6]$/.test(e.key))$('#groups').children[+e.key-1]?.click()
 });
@@ -555,7 +560,7 @@ function loop(now){
 }
 new ResizeObserver(draw).observe(field);
 bindVale();bindMorning();
-openMap(Object.hasOwn(fields,window.trialMap)?window.trialMap:'veyra',Number(window.trialSize));
+startBook();
 requestAnimationFrame(loop);
 
 // Keep trial evidence in the briefing so a first play is unspoiled.

@@ -81,6 +81,10 @@ function escortRoll(){
   addLine(body,'Early escorts take the mail cut to Orchard. Late escorts fight until both ambulances pass. Everyone else takes the trunk road.');
   if(!game.possible){
     addLine(body,'No guard would remain on the trunk road. Return to 07 or use the practice defense.');
+    if(journey.on){
+      button(body,'Return to the campaign map',()=>{$('#dialog').close();showAtlas(6)}).className='full';
+      return;
+    }
     button(body,'Practice defense',()=>{dawnRecord=null;$('#dialog').close();openMap('right')}).className='full';
     return;
   }
@@ -134,7 +138,7 @@ function finishRoll(){
       '\n'+game.out.length+' TRUNK   /   '+game.sent.length+' ESCORT','pumpSlip');
     addLine(body,'At Siversk the column backs into a timber yard to turn around. '+sheet.lead+' takes the lead.');
     button(body,'10 · Take this column to Orchard',()=>{
-      dispatchOrder=structuredClone(sheet);$('#dialog').close();openMap('last');
+      dispatchOrder=structuredClone(sheet);$('#dialog').close();advanceTo('last');
     }).className='full';
     if(sheet.absent.length)addLine(body,'Missing from the two battles · '+sheet.absent.join(', '));
   }

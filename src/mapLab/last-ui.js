@@ -52,6 +52,12 @@ function valleyHud(){
   if(game.result==='Victory')$('#next').textContent='Read the ending';
   $('#manifest').textContent=ended?'Read the roll':planning?'Departure roll · '+early+' early':'Column roll';
   $('#retry').hidden=!game.linkup;
+  $('#fallIn').hidden=playing||ended||!game.manual||game.phase!==3||!game.inPlay(1).length;
+  const ready=game.queued.some(q=>q.userOrder&&q.x===game.sites.W.x&&q.z===game.sites.W.z&&
+    q.unitIds?.some(u=>game.wings[1].ids.includes(u)));
+  $('#hedge').disabled=ready;
+  $('#hedge').textContent=ready?'Orchard ordered to W':'Orchard to W';
+  if(game.result==='Withdrawal'&&game.busAt)$('#again').textContent='Retry from bus';
   $('#plot').hidden=!planning;
   $('#closePlan').hidden=!planning||!game.fromPass;
   $('#roads').hidden=!!ada||ended;
@@ -85,7 +91,7 @@ function valleyHud(){
 }
 function lastResult(){
   $('#losses').textContent=game.inside.length+' home · '+game.s.stats.oreliaCasualties+
-    ' casualties · '+game.s.stats.oreliaArmorLost+' vehicles lost';
+    ' casualties · '+game.s.stats.oreliaArmorLost+(game.s.stats.oreliaArmorLost===1?' vehicle lost':' vehicles lost');
   if(game.result==='Victory')$('#result').textContent=game.inside.length===game.manifest.length?'DISTINCTION · ALL TEAMS HOME':'10  /  LAST POST';
 }
 function homeBriefing(body){
@@ -94,6 +100,7 @@ function homeBriefing(body){
     game.fromPass?'Your departure roll comes from Right of Way. Missing teams leave gaps and surviving teams retain their wounds. The last guard is first back.':'Your last guard from the pass is first back. In Departure roll change the walkers or lead team before issuing orders. Early escorts start at the wall. Late escorts march from the east with the bus.',
     'The mill gives advance warning. Use the orchard and the farm track to get behind the riders. Depot overlooks the road gun. The rear road adds 286 metres but avoids the Junction. Keep troops at W even if you take the long way.',
     'The game pauses for a disabled vehicle, both dispatches and the final recall. Give the signal to resume. Drivers wait under the roof at the fork if the next road closes. Clear it or cover the other lane and switch. Once a driver leaves the fork they finish that leg.',
+    'When the bus calls, you can start bringing Orchard back while Road stays out to cover the lane. Call them too early and the riders get the garden track. Wait too long and your last guard can break.',
     'After Six is through, press Bring them in. Use Find to follow the farthest team. Send engineers to any damaged tracks. Smoke can cover a crew at work. The recall stands after a panic unless you give the team a different order.',
     'In eight scripted rear-road trials, two finished with Orchard left out among the trees. Seven finished when the player sent Orchard to the wall at 02:32. Try a different time. A script can miss a chance you see.',
     'If the enemy controls the empty yard for 25 seconds before Six clears, you lose the road. Checkpoints replay your previous orders in this tab. Reloading or switching maps clears them.'
@@ -126,7 +133,7 @@ function readDeparture(){
     addLine(body,game.escorts.map((n,i)=>n+' · '+(!names.includes(n)?'lost':i<game.early?'walked ahead':'with the bus')).join('   /   '));
     const absent=game.departure.filter(n=>!names.includes(n));
     if(absent.length)addLine(body,'Missing at the pass · '+absent.join(', '));
-    if(!game.s.tick&&!game.orders.length)button(body,'Use separate practice roll',()=>{
+    if(!journey.on&&!game.s.tick&&!game.orders.length)button(body,'Use separate practice roll',()=>{
       dispatchOrder={early:1};$('#dialog').close();openMap('last');
     }).className='full';
   }
@@ -160,6 +167,9 @@ function readDeparture(){
       if(lost.length)addLine(body,'Missing from the roll · '+lost.map(u=>u.call).join(', '));
       addLine(body,'By the time Vesk gets his guns through the arch, the road has been empty for an hour. Ada goes inside. The tea is cold.');
     }
+  }
+  if(journey.on&&game.result==='Victory'){
+    button(body,'Close the roll · Campaign report',closeBook).className='full';
   }
   if(game.district)addLine(body,'From Harvest Plain · '+districtReport(game.district),'plate');
   if(!end&&returnRoll)addLine(body,'From Bell Yard · '+returnRoll.filter(p=>p.state==='Safe').length+' tickets punched','plate');
@@ -210,6 +220,11 @@ function bindVale(){
   $('#learn').onclick=()=>{if(id!=='orchard')switchMap('orchard')};
   $('#homeward').onclick=()=>{if(id!=='last')switchMap('last')};
   $('#manifest').onclick=readDeparture;
+  $('#hedge').onclick=()=>{
+    if(!game.last||game.phase!==3||!game.manual)return;
+    selectWing(1);order(game.sites.W.x,game.sites.W.z,false);
+    $('#feedback').textContent='Pullback plotted. Wave Six through or edit the order first.';
+  };
   $('#retry').onclick=()=>{
     const body=openLedger('Retry from the road');
     addLine(body,'Choose a point to replay up to. Later orders will be discarded. Closing this window cancels the replay.');

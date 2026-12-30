@@ -1,7 +1,4 @@
 let deploying=false,plainIntro=0,districtRoll=null;
-function districtReport(list){
-  return list.map((r,i)=>r.alive?r.call+' · '+r.count:r.call+' lost · '+['Linnet','Sedge'][i]+' takes the road').join('   /   ');
-}
 function plainStart(){
   plainIntro=0;deploying=false;
   document.body.removeAttribute("data-staging");
@@ -104,6 +101,6 @@ function raceCard(){
   if(fuelSlip)addLine(body,'Saint Anne orders are going across with you.');
   button(body,'04 · Across the River',()=>{
     if(fuelSlip)riverOrder=fuelSlip;
-    $('#dialog').close();openMap('siversk');
+    $('#dialog').close();advanceTo('siversk');
   }).className='full';
 }

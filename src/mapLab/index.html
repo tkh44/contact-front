@@ -3,7 +3,7 @@
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#10231e">
 <title>Contact Front · Field trials</title><style>/*style*/</style></head>
 <body>
-<header><b>CONTACT FRONT</b><span>FIELD TRIALS</span><nav aria-label="Battlefield">
+<header><button id="routeBook" aria-label="Two Bells campaign map">Two Bells</button><span id="routeName">FIELD TRIALS</span><nav aria-label="Battlefield">
 <button data-id="orchard">Orchard Vale</button><button data-id="anne">Saint Anne</button><button data-id="plain">Harvest Plain</button>
 <button data-id="siversk">Siversk</button><button data-id="yard">Bell Yard</button><button data-id="veyra">Fort Veyra</button><button data-id="gate">Laurel Gate</button></nav>
 <label id="strength" hidden><span>Forces</span>
@@ -84,6 +84,10 @@
   </section>
   <section id="passage" hidden>
     <div class="pair"><button id="locate" hidden></button><button id="come" hidden>Bring them in</button></div>
+    <div id="fallIn" hidden>
+      <p>Six is ready. Orchard can pull back to the low wall while Road keeps the lane open.</p>
+      <button id="hedge">Orchard to W</button>
+    </div>
     <button id="repair" hidden></button>
     <div class="pair"><button id="manifest">Departure roll</button><button id="retry" hidden>Checkpoints</button></div>
     <div id="roads">
@@ -105,6 +109,22 @@
   <details><summary>Field reports</summary><ol id="log"></ol></details>
  </aside>
 </main>
+<dialog id="atlas" aria-labelledby="atlasTitle">
+  <div id="atlasBar"><div><small>CONTACT FRONT   /   CAMPAIGN</small><h2 id="atlasTitle">Two Bells</h2></div>
+    <button id="atlasClose">Back to field</button>
+  </div>
+  <div id="itinerary">
+    <div id="district">
+      <div id="surveySheet">
+        <canvas id="routeArt" width="1440" height="832" role="img" aria-label="The route from Orchard Vale through Siversk to Laurel Gate and home again"></canvas>
+        <div id="towns"></div>
+      </div>
+      <div id="chosenLeg" aria-live="polite"></div>
+    </div>
+    <div id="legList" aria-label="All ten missions"></div>
+  </div>
+  <div id="atlasFoot"><div id="filing"></div><button id="followRoute">Start at Orchard</button></div>
+</dialog>
 <dialog id="dialog"><form method="dialog"><button class="close">Close</button></form><small>CONTACT FRONT &nbsp; / &nbsp; PLAYTEST</small><h2 id="heading"></h2><div id="body"></div><button id="ok">Back to the map</button></dialog>
 <script>/*sim*/</script><script>/*interface*/</script>
 </body></html>

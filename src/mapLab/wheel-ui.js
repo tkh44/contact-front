@@ -1,8 +1,6 @@
 // 06 / The keeper’s directions. Every plotted line remains an ordinary order.
 let fortSlip=null,hoofIntro=0,signalStops=false;
 const motorStatus={Parked:'Waiting',Moving:'Running',Clear:'Escaped',Hit:'Disabled',Taken:'Captured'};
-const towOrder=n=>n>=2?'Leave the second gun at the Citadel.':n===1?
-  'Wait for the stone bridge before moving the second gun.':'Move the second gun on first contact.';
 function wheelStart(){
   signalStops=false;hoofIntro=0;
   document.body.toggleAttribute('data-wheel',!!game.estate);
@@ -133,6 +131,6 @@ function rangerOrder(){
   serials(body,game.veyra);
   button(body,'07 · Break the Line',()=>{
     gateOrder={support:gateOrder.support,...structuredClone(game.veyra)};
-    $('#dialog').close();openMap('gate');
+    $('#dialog').close();advanceTo('gate');
   }).className='full';
 }

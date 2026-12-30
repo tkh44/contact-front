@@ -112,9 +112,9 @@ function roadReport(){
   };
   addLine(body,story[game.allocation],'pumpSlip');
   rememberFuel();
-  addLine(body,'Your signed order will be waiting at Siversk after Harvest Plain. You can also inspect the river now.');
-  button(body,'03 · Open Country',()=>{$('#dialog').close();openMap('plain')}).className='full';
-  button(body,'04 · Inspect the crossing',()=>{$('#dialog').close();openMap('siversk')}).className='full';
+  addLine(body,'Your signed order will be waiting at Siversk after Harvest Plain.');
+  button(body,'03 · Open Country',()=>{$('#dialog').close();advanceTo('plain')}).className='full';
+  if(!journey.on)button(body,'04 · Inspect the crossing',()=>{$('#dialog').close();openMap('siversk')}).className='full';
 }
 
 function parishArt(c,tree,scatter){

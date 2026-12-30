@@ -21,11 +21,14 @@ const bundle = await build({
 });
 const source = 'function loadField(fieldKey) {\n'+bundle.outputFiles[0].text+'\nreturn trial;\n}';
 await writeFile(resolve(out,'sim.cjs'),source+'\nmodule.exports=loadField;');
+await writeFile(resolve(out,'journey.cjs'),(await readFile(lab('journey.js'),'utf8'))+
+  '\nmodule.exports={chapters,validBook,receipt,readBook,keepBook,journey};');
 if (!process.argv.includes('--sim')){
   const read = name=>readFile(lab(name),'utf8');
   const [styles, paint, ui] = await Promise.all([read('style.css'),read('paint.js'),read('client.js')]);
-  const client = (await read('wheel-ui.js'))+'\n'+(await read('wheel-art.js'))+'\n'+(await read('harvest-ui.js'))+'\n'+(await read('harvest-art.js'))+'\n'+(await read('river-ui.js'))+'\n'+(await read('river-art.js'))+'\n'+(await read('right-ui.js'))+'\n'+(await read('pass-ui.js'))+'\n'+(await read('pass-art.js'))+'\n'+(await read('anne-ui.js'))+'\n'+(await read('light-ui.js'))+'\n'+(await read('last-ui.js'))+'\n'+(await read('visit-ui.js'))+'\n'+(await read('estate-art.js'))+'\n'+paint+'\n'+ui;
-  const html=(await read('index.html')).replace('/*style*/',()=>styles)
+  const client = (await read('journey.js'))+'\n'+(await read('atlas.js'))+'\n'+(await read('route-art.js'))+'\n'+(await read('wheel-ui.js'))+'\n'+(await read('wheel-art.js'))+'\n'+(await read('harvest-ui.js'))+'\n'+(await read('harvest-art.js'))+'\n'+(await read('river-ui.js'))+'\n'+(await read('river-art.js'))+'\n'+(await read('right-ui.js'))+'\n'+(await read('pass-ui.js'))+'\n'+(await read('pass-art.js'))+'\n'+(await read('anne-ui.js'))+'\n'+(await read('light-ui.js'))+'\n'+(await read('last-ui.js'))+'\n'+(await read('visit-ui.js'))+'\n'+(await read('estate-art.js'))+'\n'+paint+'\n'+ui;
+  const atlasStyles=await read('atlas.css');
+  const html=(await read('index.html')).replace('/*style*/',()=>styles+'\n'+atlasStyles)
     .replace('/*sim*/',()=>source).replace('/*interface*/',()=>client);
   await writeFile(resolve(out,'index.html'),html);
 }

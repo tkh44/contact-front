@@ -259,7 +259,7 @@ export function lastPost(game,{entry={},all,set,announce,finish,move,op,place,fr
     }
     game.goal='Bring them in · '+out.length+' outside · '+out[0].call+' farthest';
     if(out.every(u=>u.immobilized||u.moraleState==='Routed')&&!rescuable()){
-      return finish(false,out.some(u=>u.immobilized)?'No engineer left to recover the crews. Retry from the bus.':'The last guards broke. Return to the bus.');
+      return finish(false,out.some(u=>u.immobilized)?'No engineer left to recover the crews. Retry from the bus.':out.length===1?out[0].call+' broke outside the gate. Try pulling Orchard back before Six moves.':'The last guards broke. Return to the bus.');
     }
   }
   const stuck=()=>friendly().filter(u=>u.immobilized&&(!there(u,'P')||u.crewOut));

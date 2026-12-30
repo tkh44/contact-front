@@ -1,0 +1,146 @@
+// One route, including three returns to ground the player already knows.
+const towns=[
+  [90,337,[0,9]],[141,195,[1]],[256,299,[2]],[309,128,[3]],
+  [471,174,[4,7]],[568,301,[5]],[626,78,[6,8]]
+];
+let lookingAt=0;
+function routeHeader(){
+  document.body.toggleAttribute('data-run',journey.on);
+  $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+fields[id][1]:'FIELD TRIALS';
+  $('#routeBook').textContent=journey.on?'Campaign map':'Two Bells';
+  if(journey.on){
+    document.title=fields[id][0]+' · '+fields[id][1]+' · Two Bells';
+    window.scrollTo(0,0);
+  }else document.title='Contact Front · Field trials';
+}
+function journeyHud(){
+  if(game.result==='Withdrawal')$('#next').textContent='Campaign map';
+  else if(game.light)$('#next').textContent='Dispatch slip';
+  else if(game.fuel)$('#next').textContent='Quartermaster';
+  else if(game.receipt)$('#next').textContent='Read the receipt';
+  else if(game.night)$('#next').textContent='Read the tickets';
+}
+function chapterEnd(){
+  if(game.result!=='Victory'){showAtlas();return true}
+  if(game.light){
+    const body=openLedger('Where were the bicycles going?');
+    streetJournal(body);
+    button(body,'02 · Follow the tankers',()=>{$('#dialog').close();advanceTo('anne')}).className='full';
+    return true;
+  }
+  if(game.fuel){roadReport();return true}
+  if(game.visit){readRoll();return true}
+  return false;
+}
+function startBook(){
+  readBook();
+  $('#routeBook').onclick=()=>showAtlas();
+  $('#atlasClose').onclick=()=>$('#atlas').close();
+  if(window.trialMap==='campaign'||location.hash==='#campaign'){
+    try{openLeg()}catch{
+      journey.broken=true;journey.rows=[];openLeg();
+    }
+    showAtlas();
+  }else openMap(Object.hasOwn(fields,window.trialMap)?window.trialMap:'veyra',Number(window.trialSize));
+}
+function checkDeparture(){
+  if(game.result||(!game.orders.length&&!game.s.tick&&!game.confirmed&&!game.past?.length))return true;
+  return confirm('Leave this battle? Current orders will be discarded. Completed campaign missions are kept.');
+}
+function inspectField(i){
+  if(!checkDeparture())return;
+  $('#atlas').close();
+  journey.on=false;
+  const key=chapters[i][0];
+  // Practice sees only earned receipts from earlier chapters. A standalone
+  // night visit has no afternoon shift, so first play the car dispatch.
+  useRows(journey.rows.slice(0,i));
+  openMap(key,key==='estate'?18:0);window.scrollTo(0,0);
+}
+function againFrom(i){
+  const rows=journey.rows;
+  if(!confirm('Restart at '+numberOf(i)+' · '+chapters[i][2]+'? This replaces campaign results from here onward.'))return;
+  $('#atlas').close();keepBook(rows.slice(0,i));openLeg();
+}
+function showAtlas(i=Math.min(9,journey.rows.length)){
+  playing=false;hud();
+  const d=$('#atlas'),list=$('#legList'),pins=$('#towns');
+  list.replaceChildren();pins.replaceChildren();
+  for(const [j,[key,hour,name,town]] of chapters.entries()){
+    const b=button(list,'',()=>selectLeg(j,true));
+    b.dataset.key=key;
+    const number=document.createElement('span');
+    const title=document.createElement('strong');
+    const place=document.createElement('span');
+    number.textContent=numberOf(j);
+    title.textContent=name;
+    place.textContent=hour+'   /   '+town;
+    b.append(number,title,place);
+    if(j<journey.rows.length)b.dataset.filed='true';
+    if(j===journey.rows.length)b.setAttribute('aria-current','step');
+  }
+  for(const [x,y,legs] of towns){
+    const pin=button(pins,legs.map(numberOf).join('·'),()=>{
+      const pos=legs.indexOf(lookingAt);
+      const next=legs.includes(journey.rows.length)?journey.rows.length:legs[0];
+      selectLeg(pos<0?next:legs[(pos+1)%legs.length],true);
+    });
+    const tag=document.createElement('span');
+    tag.textContent=chapters[legs[0]][3];pin.append(tag);
+    pin.setAttribute('aria-label',chapters[legs[0]][3]+' · '+legs.map(j=>chapters[j][2]).join(' and '));
+    pin.style.setProperty('--east',(x/720*100)+'%');pin.style.setProperty('--south',(y/416*100)+'%');
+  }
+  const n=journey.rows.length;
+  const follow=$('#followRoute');
+  follow.textContent=n===10?'Begin a new run':journey.on?
+    (game.result==='Withdrawal'?'Retry ':game.s.tick||game.orders.length||game.confirmed?'Return to ':'Play ')+numberOf(n)+' · '+chapters[n][2]:
+    n?'Resume '+numberOf(n)+' · '+chapters[n][2]:'Start at Orchard';
+  follow.onclick=()=>{
+    if(n===10){againFrom(0);return}
+    if(!journey.on&&!checkDeparture())return;
+    d.close();
+    if(!journey.on)openLeg();
+    else if(game.result==='Withdrawal')$('#again').click();
+  };
+  $('#atlasClose').textContent=journey.on?'Back to field':'Back to practice';
+  $('#filing').textContent=journey.broken?'Could not read the old log. Start a fresh run.':
+    n+' of 10 complete. '+(journey.tab?'Refresh returns to the current mission start. Close the tab to end this run.':'This run lasts until you refresh or close the tab.');
+  if(!d.open)d.showModal();
+  selectLeg(i);
+  $('#itinerary').scrollTop=0;
+}
+function selectLeg(i,scroll=false){
+  lookingAt=i;
+  const [key,,name,place,strength,copy]=chapters[i];
+  const row=journey.rows[i],n=journey.rows.length;
+  const active=journey.on&&i===n;
+  $$('#legList button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+  $$('#towns button').forEach((b,j)=>b.setAttribute('aria-pressed',towns[j][2].includes(i)));
+  drawRoute(i,n);
+  const box=$('#chosenLeg');box.replaceChildren();
+  addLine(box,dateStamp(i)+'   /   '+place,'routeEyebrow');
+  const title=document.createElement('h3');title.textContent=numberOf(i)+'   '+name;box.append(title);
+  addLine(box,row?row.note:copy);
+  if(n===10&&i===9){
+    const safe=journey.rows[7].parcel.filter(r=>r.state==='Safe').length;
+    const seconds=journey.rows.reduce((sum,r)=>sum+r.tick,0)/30;
+    addLine(box,time(seconds)+' in battle · '+safe+' tickets · '+row.parcel.inside+' teams home','routeFact');
+  }else addLine(box,row?'Filed · '+time(row.tick/30)+' in battle':strength,'routeFact');
+  const actions=document.createElement('div');actions.className='atlasActions';box.append(actions);
+  if(row)button(actions,'Restart here',()=>againFrom(i));
+  if(!active){
+    const needDay=key==='dusk'&&!journey.rows[4];
+    button(actions,needDay?'Play the day shift first':'Practice '+numberOf(i),()=>inspectField(i));
+  }else{
+    if(game.result==='Victory')button(actions,'Read orders',()=>{$('#atlas').close();$('#next').click()});
+    else if(game.s.tick||game.orders.length)button(actions,'Restart mission',()=>{if(checkDeparture()){$('#atlas').close();openLeg()}});
+  }
+  if(scroll){
+    const panel=$('#itinerary');
+    const content=box.getBoundingClientRect(),visible=panel.getBoundingClientRect();
+    if(content.top<visible.top||content.bottom>visible.bottom){
+      panel.scrollTop+=content.height>=visible.height?content.top-visible.top:
+        content.bottom>visible.bottom?content.bottom-visible.bottom+9:-panel.scrollTop;
+    }
+  }
+}

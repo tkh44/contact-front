@@ -1,0 +1,104 @@
+/* The route book lives wholly inside the private review. */
+html:has(#atlas[open]){overflow:clip}
+#routeBook{
+  background:transparent;color:var(--gold);border-color:var(--line);
+  font-size:.91rem;letter-spacing:.02em;white-space:nowrap;padding-inline:.63rem;
+}
+[data-run] #routeBook{margin-inline-end:auto}
+[data-run] :is(header nav,#station,#onPass,#fort,#vale){display:none}
+[data-run] #routeName{display:block;inline-size:fit-content;flex:1 1 7rem;min-inline-size:0}
+[data-run] header{flex-wrap:wrap;gap:.38rem}
+[data-run] header #strength{margin-inline:0}
+[data-run] header #guide{padding-inline:.5rem}
+#atlas{
+  --gutter:clamp(.85rem,2.35vw,1.85rem);
+  --map-ink:oklch(24% .028 169);
+  --sand:oklch(90% .046 86);
+  --stamp:oklch(45% .15 32);
+  --mark:oklch(87% .117 80);
+  --rule:color-mix(in oklch,var(--sand) 25%,var(--map-ink));
+  padding:0;inline-size:min(96vi,76rem);max-inline-size:98vi;
+  max-block-size:96dvh;background:var(--map-ink);color:var(--paper);
+  border:1px solid var(--rule);overflow:clip;
+}
+#atlas[open]{display:flex;flex-direction:column}
+#atlas::backdrop{background:oklch(11% .02 167/.93)}
+#atlasBar,#atlasFoot{
+  flex:none;display:flex;align-items:center;gap:.7rem;
+  padding-inline:var(--gutter);padding-block:.75rem;
+}
+#atlasBar{padding-block-start:max(.8rem,env(safe-area-inset-top,0px));border-block-end:1px solid var(--rule)}
+#atlasBar small{font-size:clamp(.6rem,1.1vw,.76rem)}
+#atlasTitle{margin:0;padding:0;font:normal clamp(2rem,4.5vw,3.5rem)/1.06 Georgia,serif;letter-spacing:-.04em}
+#atlasClose{margin-inline-start:auto;flex:none;background:transparent;font-size:.8rem;padding-inline:.6rem}
+#itinerary{
+  flex:auto;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-wrap:wrap;align-items:start;gap:var(--gutter);
+  padding:var(--gutter);
+}
+#district{flex:999 1 0;min-inline-size:56%;display:flex;flex-direction:column;gap:1.1rem}
+#surveySheet{display:grid;inline-size:min(100%,max(36rem,80dvh));align-self:center;isolation:isolate;box-shadow:0 .25rem 1rem oklch(0% 0 none/.3)}
+#surveySheet>*{grid-area:1/1}
+#routeArt{display:block;inline-size:100%;block-size:auto;min-inline-size:0}
+#towns{position:relative;container-type:inline-size}
+#towns button{
+  position:absolute;inset-inline-start:var(--east);inset-block-start:var(--south);
+  translate:-50% -50%;min-block-size:0;min-inline-size:0;
+  font:700 clamp(.61rem,2.2cqi,1rem)/1 ui-monospace,monospace;
+  color:var(--sand);border-radius:.2rem;border:1px solid var(--sand);
+  background:var(--map-ink);padding-inline:clamp(.27rem,1.3cqi,.57rem);padding-block:clamp(.19rem,1cqi,.4rem);
+}
+#towns button::after{content:'';position:absolute;inset:-.6rem -.33rem}
+#towns button[aria-pressed=true]{background:var(--stamp);color:var(--paper);box-shadow:0 0 0 2px var(--stamp)}
+#chosenLeg{display:flex;flex-direction:column;gap:.5rem}
+#chosenLeg p,#chosenLeg h3{margin:0;overflow-wrap:anywhere}
+#chosenLeg h3{font:400 clamp(1.5rem,2.4vw,2rem)/1.1 Georgia,serif}
+#chosenLeg p:not([class]){max-inline-size:61ch}
+#chosenLeg .routeEyebrow,#chosenLeg .routeFact{
+  font:.82rem/1.45 ui-monospace,monospace;letter-spacing:.015em;color:var(--pale)
+}
+#chosenLeg .routeEyebrow{text-transform:uppercase;color:var(--gold)}
+.atlasActions{display:flex;flex-wrap:wrap;gap:.5rem}
+.atlasActions:empty{display:none}
+#legList{flex:1 1 19.5rem;display:flex;flex-direction:column}
+#legList button{
+  display:grid;grid-template-columns:auto 1fr;text-align:start;
+  align-items:center;row-gap:.17rem;column-gap:1rem;
+  border:none;border-radius:0;border-block-end:1px solid var(--rule);
+  padding-block:.62rem;padding-inline:.8rem;background:transparent;
+}
+#legList span:first-child{grid-row:1/3;font:1.1rem/1 ui-monospace,monospace;color:var(--pale)}
+#legList strong{font:600 .97rem/1.2 system-ui,sans-serif}
+#legList span:last-child{font:.74rem/1.25 ui-monospace,monospace;color:var(--pale)}
+#legList [data-filed] span:first-child{color:var(--blue);text-decoration:underline;text-underline-offset:.25rem}
+#legList [aria-current]{box-shadow:inset .23rem 0 0 var(--mark)}
+#legList [aria-pressed=true]{background:color-mix(in oklch,var(--mark) 19%,var(--map-ink));color:var(--mark)}
+#atlasFoot{border-block-start:1px solid var(--rule);flex-wrap:wrap;padding-block-end:max(.8rem,env(safe-area-inset-bottom,0px))}
+#filing{color:var(--pale);font:.78rem/1.42 system-ui,sans-serif;flex:999 1 23rem}
+#followRoute{flex:1 1 16rem;background:var(--mark);border-color:var(--mark);min-block-size:3rem;color:var(--ink)}
+#atlas button:focus-visible,#routeBook:focus-visible{outline:3px solid var(--blue);outline-offset:.15rem}
+#atlas button:active,#routeBook:active{transform:scale(.97)}
+@media(hover:hover) and (pointer:fine){
+  #legList button:hover,#atlasClose:hover,#routeBook:hover{background:color-mix(in oklch,var(--paper) 12%,var(--ink))}
+}
+#fallIn:not([hidden]){display:flex;align-items:center;gap:.5rem;border-block-start:1px solid var(--line);padding-block:.6rem}
+#fallIn p{font-size:.84rem;color:var(--pale)}
+#hedge{flex:none;color:var(--gold)}
+#hedge:active{transform:scale(.97)}
+#hedge:focus-visible{outline:3px solid var(--blue)}
+@media(max-width:32rem){
+  [data-run] header:has(#strength:not([hidden])) #routeName{order:4;flex-basis:100%;padding-block-end:.18rem}
+}
+#towns button span{
+  position:absolute;inset-block-start:calc(100% + .17rem);inset-inline-start:50%;translate:-50% 0;
+  white-space:nowrap;font:700 clamp(.575rem,2.36cqi,1.125rem)/1.18 system-ui,sans-serif;
+  background:var(--sand);padding-inline:.21rem;color:var(--map-ink)
+}
+#towns button[aria-pressed=true] span{background:var(--stamp);color:var(--paper)}
+@media(max-height:29rem){
+  #atlasBar small,#filing{display:none}
+  #atlasBar,#atlasFoot{padding-block:.35rem}
+  #atlasTitle{font-size:1.55rem}
+  #followRoute{min-block-size:2.5rem}
+  #chosenLeg{gap:.3rem}
+}

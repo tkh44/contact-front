@@ -183,12 +183,16 @@ function readRoll(){
   let line='';
   if(finished)line=game.epilogue();
   else if(game.sent){
-    line='The nurse counts six patients. Sava relays the receipt. At the post office Orr writes HILL CLEAR in green ink. Hours later, Ada looks at the back bench and asks who sent the car.';
+    line='The nurse counts six patients. Sava relays the receipt. At the post office Orr writes HILL CLEAR in green ink. There is no space on the form for the names of the people who sent the car.';
   }else if(game.night)line='The car is at the bottom. Ada is waiting for you at the lower stop. Nobody gets a hole in their ticket until they get there.';
   if(line){const p=document.createElement('p');p.textContent=line;body.append(p)}
+  if(journey.on&&game.receipt){
+    addLine(body,'Orr sets the receiver down. A district bicycle has arrived at the old fort. The rider has drawn a horse in the top corner of his map.');
+    button(body,'06 · To Fort Veyra',()=>{$('#dialog').close();advanceTo('estate')}).className='full';
+  }
   if(finished){
-    if(dawnRecord)button(body,'09 · Back to the pass',()=>{$('#dialog').close();openMap('right')}).className='full';
-    button(body,'Take these tickets to 10 · Last Post',()=>{
+    if(dawnRecord)button(body,'09 · Back to the pass',()=>{$('#dialog').close();advanceTo('right')}).className='full';
+    if(!journey.on)button(body,'Take these tickets to 10 · Last Post',()=>{
       $('#dialog').close();openMap('last');
     }).className='full';
   }

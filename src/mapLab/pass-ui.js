@@ -60,7 +60,7 @@ function chooseSupport(){
       $('#dialog').close();openMap('gate');
     }).className='full';
   }
-  if(!game.s.tick&&fortSlip){
+  if(!journey.on&&!game.s.tick&&fortSlip){
     button(body,game.tractors?'Try a practice count':'Restore Veyra return',()=>{
       gateOrder={support:game.support,...(game.tractors?{disabled:game.disabled}:fortSlip)};
       $('#dialog').close();openMap('gate');chooseSupport();
@@ -131,7 +131,7 @@ function dawnPreview(){
     const absent=game.dawn.roll.filter(u=>!u.alive).map(u=>u.call);
     if(absent.length)addLine(body,'Absent from the column · '+absent.join(', '));
     addLine(body,'Carry this ground and the surviving teams into the dawn defense. The crew’s passenger list travels separately.');
-    if(entry&&!returnRoll)button(body,'08 · Find the shift at Bell Yard',()=>{$('#dialog').close();openMap('dusk')}).className='full';
-    button(body,'09 · Hold this ground at dawn',()=>{$('#dialog').close();openMap('right')}).className='full';
+    if(entry&&!returnRoll)button(body,'08 · Find the shift at Bell Yard',()=>{$('#dialog').close();advanceTo('dusk')}).className='full';
+    if(!journey.on)button(body,'09 · Hold this ground at dawn',()=>{$('#dialog').close();openMap('right')}).className='full';
   }
 }

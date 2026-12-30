@@ -1,6 +1,6 @@
 # The Relief Column · Field trials
 
-This workbench is an independent top-down client of the Contact Front simulation. It lives outside the game entry points. It supports no campaign saves, timeline changes, economy or replay export. Switching fields creates a new simulation and navigation cache. A development build needs the repo's normal Node dependencies.
+This workbench is an independent top-down client of the Contact Front simulation. It lives outside the game entry points. Completed missions can be kept in a separate tab log for review. The workbench has no access to production campaign saves, timeline changes, economy or replay export. Switching fields creates a new simulation and navigation cache. A development build needs the repo's normal Node dependencies.
 
 From the worktree root, choose an output folder outside the checkout.
 
@@ -11,11 +11,11 @@ node src/mapLab/verify.cjs "$OUT"
 node src/mapLab/browser.cjs "$OUT"
 ```
 
-Open the generated index.html directly. All scripts and art are embedded. The adjacent sim.cjs is for automated trials only. The browser harness uses installed Chrome, configurable via CHROME_BIN. For the studio’s sealed review, set LAB_URL to the full private address in your environment. Keep that address out of board posts and test output.
+Open the generated index.html directly. All scripts and art are embedded. The adjacent sim.cjs and journey.cjs are for automated trials only. For the full sequence open index.html#campaign, or use the Two Bells button. The sealed link takes the suffix .campaign. See the [campaign guide](#two-bells--linked-campaign) for practice, restarts and the route through all ten missions. The browser harness uses installed Chrome, configurable via CHROME_BIN. For the studio’s sealed review, set LAB_URL to the full private address in your environment. Keep that address out of board posts and test output.
 
 ## Play
 
-Select a formation, choose a destination by name or tap open ground, then start. Issue orders while paused to launch several groups together. A second order to the same team replaces the first. Pick an individual team to leave someone behind. Advance engages contacts en route. Move favors movement. Fire aims from the current position. Smoke spends a support call. Drag a magnified map to pan. The 1× control cycles through double and quadruple speed.
+Select a formation, choose a destination by name or tap open ground, then start. Issue orders while paused to launch several groups together. A second order to the same team replaces the first. Pick an individual team to leave someone behind. Advance engages contacts en route. Move favors movement. Fire aims from the current position. Smoke spends a support call. Drag a magnified map to pan. The 1× control cycles through double, quadruple and eightfold speed.
 
 | Field | First test | Look for |
 | --- | --- | --- |
@@ -299,7 +299,7 @@ The successful assault snapshots all buildings, posts, shell holes, eighteen nam
 
 ## 09 · Right of Way
 
-Open Laurel Gate → Right of Way for a fresh defense, or finish Break the Line, read Orr’s correction and keep that ground. A Bell Yard return can happen in between. This is a chain within one open tab. Reloading clears the trials.
+Open Laurel Gate → Right of Way for a fresh defense, or finish Break the Line, read Orr’s correction and keep that ground. A Bell Yard return can happen in between. In practice this is a chain within one open page. Reloading clears practice and restores the campaign log if present.
 
 The lodge is now on the left and the road runs west. Yellow marks the mail cut and blue continues to the trunk exit. Picks leave real gaps. Choose two foot teams and send either, both or neither early. A late escort fights until the two ambulance plates are in and can be lost. Plot defense sends Bridge to the arch and Town to the stripe. Edit orders before starting. Send Ward 4 and Ward 7 together, release any late escort, then send District Six. Drivers wait together under cover if the line closes. The first ambulance past the stripe puts the western group on the road.
 
@@ -474,3 +474,46 @@ Relay with no Reserve sends only Line back. At 18 the median personnel loss fell
 The last 32 runs use the relay plan with air support. All finished the mission. At both strengths, one opening strike on bay one stopped the lead driver four times, with the other two escaping every time. Strikes on bays two and three eight seconds apart stopped both in four runs per strength. A raid can cost the chance to capture a parked vehicle. Keep it optional.
 
 Remaining production issues include bespoke recovery models and weapons data, timing with human commanders, the 32-building collision limit, complete component persistence and the readability of the east ramp at low zoom. These checks exercise the overhead trial only.
+
+## Two Bells · linked campaign
+
+Open index.html#campaign. Seven pins on the district survey carry ten missions. Tap a place a second time to see the return visit. Blue underlined numbers have reports. Inspect one to read the actual result. The gold button at the foot always follows the campaign. Practice opens the selected field with the earlier reports available. To try the descent at Bell Yard before the line is ready, first play the day shift and send the car.
+
+**Keeping a run.** Finish a battle, read its report and choose the next chapter. That files a copy of the consequences. Opening the campaign map simply pauses the field. Leaving for practice discards any unfinished orders after a prompt. Return through Two Bells to resume at the start of the open chapter. Restart here discards the selected chapter and all later results on confirmation. After Last Post choose Close the roll to file the last report. Review any of the ten, start a new run or replay from an earlier decision.
+
+The sole storage key is contact-front.review.two-bells.1 in sessionStorage on the review origin. A refresh in campaign mode restores completed reports and creates a fresh battlefield for the open chapter. Browser sessions can be restored or duplicated by the browser. Use Begin a new run to clear the record intentionally. When storage is unavailable the log lives in memory. Battle retries still use the current page only. No accounts, network sync, production saves or changes to the live campaign.
+
+### Try one complete route
+
+Use pauses for orders and change speed for travel. The field trials are compressed. Time below refers to the on-screen clock, independent of speed.
+
+1. **First Light.** Lark to W. Rook smokes the window. Bison goes via the hives to the sheets. Signal the surveyors. Move the arriving teams up to the Junction. File the dispatch.
+2. **The Fuel Run.** Fix One. Lark covers West Depot, Finch takes the cottage, Otter and Kestrel go east. Send Two east. At 01:30 send One west. Sign the spare fuel to Mountain service.
+3. **Open Country.** Draw them west. Swing the armor when the dust reveals their reserve. Read the district roll. At the default strength the feint can cost Finch a place at the wall.
+4. **Across the River.** Take the Flats first. When the telephone rings, go to the assigned crossing. The generator will light the receiving room. Spending fuel at Siversk changes both the wing and the assignment.
+5. **Two Bells.** Line to L, leave Brake at H. Dispatch as soon as the brake releases. Leave the gate shut on this run.
+6. **The Wheel.** Start at 18. Plot the retreat. At the recall send Reserve back up to the court. Check how many tractors got away.
+7. **Break the Line.** Attack both sides. Check the lodge and the gun order. The next time you come through the pass, you will have to defend the ground you just shelled.
+8. **The Walking Shift.** Line via W, T and S. Recall the others when the first pair is down. Count the tickets. On another run wedge the gate in 05 and compare the exposed shortcut.
+9. **Right of Way.** Pine and Saw take the early cut. Cover the arch and stripe. Release both ambulances and then Six. Take Heath on the tailboard. Bring the rest home and attend to disabled vehicles.
+10. **Last Post.** Check the actual march order and post the screen on the Junction road. Send engineers to stopped vehicles. Send the ambulances. As Six calls, pull Orchard to W while Road covers the bus. The pullback button queues an ordinary editable move. Wave Six through, recall the guards and close the roll. A broken last guard outside the gate costs the attempt. Retry from the bus.
+
+### Reproduce
+
+From src/mapLab after building to an external OUT directory, run
+
+```sh
+node journey-check.cjs "$OUT"
+node journey-check.cjs "$OUT" --alternate
+node atlas-check.cjs "$OUT"
+node journey-play.cjs "$OUT" 390
+node journey-play.cjs "$OUT" 1440
+```
+
+The simulation scripts take different branches with the same seed. Both serialize the reports after every chapter, check the pass damage, escort order and night return, and exercise invalid logs, quota failure and blocked storage. The alternate spends on armor, rides the racecourse, wedges the parcel gate and calls in an air raid at the fort. One route brings six workers to the bus and 20 of 21 teams home. The other brings three workers and all 22 teams home. These are reproducible examples, not odds.
+
+The browser scripts use visible commands. They reload between chapters, inspect the final roll and cancel and accept a rollback to 05. The desktop script differs from the alternate simulation by omitting the air raid. The map test exercises all entries, mixed orientation and a cancelled switch into practice. The tests check a review flow. They cannot measure player comprehension, pace or performance on physical devices.
+
+Two local Chromium runs filed all ten reports and returned to 05 with the first four intact. The 390 px route took 43:44 on the field clocks, including a 06:52 descent. The 1440 px route took 37:39, with a 02:14 descent. Both stopped two tractors and brought 20 teams home. Orders made by screen controls can differ by several ticks. In particular the tutorial changes when the order to retake the Junction lands. A comparison by screen width cannot isolate this effect. Both were paced by a script with advance knowledge.
+
+This is a link between prototypes. It carries specific decisions and people. It does not yet propagate a single army, ammunition or economy through every chapter. Early fight casualties are a report, the mission clocks do not drive the timetable, the generator changes the shelter scene, and this version treats the convoy as protected traffic.
