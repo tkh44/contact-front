@@ -88,3 +88,13 @@ Six concurrent clients requested 24 file runs per batch on game revision 43ac30c
 | Pulse, unrelated jetAudio.test.cjs edit after priming | 0 | 0.016 s |
 
 The edits appended distinct comments. Without the reviewed loader inputs, six different edits required all 24 file executions. Separate failure probes added a failing routing test and made simCore.js throw in one disposable checkout. Only that checkout failed. All four selected files caught the simulation dependency failure. These checks cover a small deterministic subset and do not establish full-suite safety.
+
+## Five concurrent browser battles
+
+Serve a packaged solo build and run the following with Playwright and Vulkan Chrome available. The final directory is optional and receives screenshots.
+
+```sh
+node scripts/qa/five-battles.cjs http://127.0.0.1:4173/play/ /tmp/five-battles
+```
+
+Each independent browser context must reach the same 900-tick Orchard hash. Three desktop and two phone views exercise pausing, sound, looping and the report download. Run this separately from performance measurements. These tabs share a GPU and contend for CPU time.
