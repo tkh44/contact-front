@@ -73,3 +73,61 @@ test('matching gear follows individual sockets without leaking concealed, hidden
   assert.equal(batch.parent,null);
   assert.ok(kits.every(mesh=>mesh.layers.mask===1));
 });
+
+test('only fully batched skeletons skip color and shadow walks, and the original hierarchy returns',()=>{
+  const group=new THREE.Group(), geometry=new THREE.BoxGeometry(), material=new THREE.MeshBasicMaterial();
+  const make=()=>{
+    const root=new THREE.Group(), hips=new THREE.Bone(), mesh=new THREE.SkinnedMesh(geometry,material);
+    const kit=new THREE.Mesh(geometry,material);
+    root.add(hips,mesh);
+    hips.add(kit);
+    group.add(root);
+    return {root,mesh,bones:{hips},kitMeshes:[kit]};
+  };
+  const rigs=Array.from({length:7},make);
+  const [shared,selected,hidden,weapon,tripod,boneHidden,unknown]=rigs;
+  for (const r of rigs) r.mesh.layers.mask=0;
+  selected.mesh.layers.mask=1;
+  selected.mesh.castShadow=true;
+  hidden.root.visible=false;
+  boneHidden.bones.hips.visible=false;
+  weapon.kitMeshes[0].castShadow=true;
+  const independent=new THREE.Mesh(geometry,material);
+  tripod.root.add(independent);
+  unknown.bones.hips.add(new THREE.PointLight());
+  const camera=new THREE.OrthographicCamera(-10,10,10,-10,1,40);
+  camera.position.z=12;
+  camera.updateMatrixWorld();
+  group.updateMatrixWorld();
+  const pool=new EquipmentBatches(group);
+  pool.rebuild([{soldierRigs:rigs}]);
+  const sourceDraws=()=>{
+    const result=[];
+    for(const rig of rigs) rig.root.traverseVisible(node=>{
+      if ((node.isMesh||node.isLight)&&node.layers.test(camera.layers)) result.push(node.id);
+    });
+    return result;
+  };
+  const visible=sourceDraws();
+  pool.update(camera);
+  assert.deepEqual(sourceDraws(),visible);
+  assert.equal(pool.batches[0].batch.count,4);
+  assert.equal(shared.root.visible,false);
+  assert.equal(selected.root.visible,true);
+  assert.equal(selected.bones.hips.visible,false);
+  assert.equal(weapon.bones.hips.visible,true);
+  assert.equal(tripod.root.visible,true);
+  assert.equal(tripod.bones.hips.visible,false);
+  assert.equal(unknown.bones.hips.visible,true);
+  pool.restore();
+  pool.restore();
+  assert.ok(shared.root.visible && selected.bones.hips.visible);
+  assert.ok(!hidden.root.visible && !boneHidden.bones.hips.visible);
+  shared.mesh.layers.mask=1;
+  pool.update(camera);
+  assert.equal(shared.root.visible,true);
+  assert.equal(shared.bones.hips.visible,false);
+  pool.rebuild([]);
+  assert.equal(shared.bones.hips.visible,true);
+  assert.ok(!hidden.root.visible && !boneHidden.bones.hips.visible);
+});
