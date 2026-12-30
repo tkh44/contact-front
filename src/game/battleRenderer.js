@@ -521,7 +521,7 @@ export class BattleRenderer {
       };
       this.scene.onAfterRender = () => {
         this._bases.restore();
-        this._equipment.restore?.();
+        this._equipment.restore();
       };
     }
     this.previewGroup = new THREE.Group();
@@ -9274,7 +9274,7 @@ export class BattleRenderer {
       }
     } finally {
       this._bases?.restore();
-      this._equipment?.restore?.();
+      this._equipment?.restore();
       if (timing) monitor.end();
       if (this.spectator) this.callbacks.onFrame?.(now, this.renderer.info.render);
     }

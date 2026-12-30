@@ -8,6 +8,8 @@ url.searchParams.set('map','orchard');
 url.searchParams.set('stress','1');
 const viewport=process.argv.includes('--1080p') ? {width:1920,height:1080} : {width:1440,height:900};
 const uncapped=process.argv.includes('--uncapped');
+const cpu=Number(process.argv.find(arg=>arg.startsWith('--cpu='))?.slice(6)??1);
+assert.ok(Number.isFinite(cpu) && cpu>=1 && cpu<=20,'Use --cpu=3 for a 3× Chrome CPU slowdown');
 const runs=Number(process.argv.slice(3).find(arg=>!arg.startsWith('--'))||1);
 assert.ok(Number.isSafeInteger(runs) && runs>0);
 (async()=>{
@@ -17,6 +19,7 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
       '--enable-features=Vulkan','--disable-vulkan-surface','--mute-audio']});
   try {
     const page=await browser.newPage({viewport});
+    const cdp=cpu>1?await page.context().newCDPSession(page):null;
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',e=>{if(e.type()==='error') errors.push(e.text());});
@@ -25,6 +28,12 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
     await page.goto(url.href);
     for (let i=0;i<runs;i++) {
       if (i) await page.click('[data-restart]');
+      // Keep initial asset loading at normal speed. Match our original
+      // trace by attaching at tick three, then retain it for warm repeats.
+      if (cdp && !i) {
+        await page.waitForFunction(()=>window.__ironCrossingGame?.getState().tick>=3);
+        await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
+      }
       await page.waitForSelector('.stress-result:visible',{timeout:120000});
       const result=await page.evaluate(()=>{
         const g=window.__ironCrossingGame;
@@ -32,7 +41,7 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
           gl:g.getRenderer().renderer.getContext().getError()};
       });
       const {data}=result;
-      console.log(JSON.stringify({...data,uncapped}));
+      console.log(JSON.stringify({...data,uncapped,cpu}));
       assert.equal(result.map,'axle');
       assert.equal(result.gl,0);
       assert.equal(data.interruptions,0);
