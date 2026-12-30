@@ -183,7 +183,17 @@ export function battle(seed=2026,size=0,entry=null){
   }
   function command(ids,x,z,type='MOVE',append=false){
     if(game.right&&!game.confirmed)return false;
-    const selected=blue().filter(u=>ids.includes(u.id));
+    if(!Array.isArray(ids)||!Number.isFinite(x)||!Number.isFinite(z)||
+       !['MOVE','ATTACK_MOVE','STOP','FIRE','SMOKE','BOMB'].includes(type))return false;
+    if(type==='BOMB'&&!game.passAssault&&!game.estate)return false;
+    const moving=type==='MOVE'||type==='ATTACK_MOVE';
+    const support=type==='SMOKE'||type==='BOMB';
+    // On the two withdrawals, user orders override recall and repair
+    // before simCore rejects blocked units. Leave those units on recall.
+    // Other missions (e.g. Two Roads) track even unsuccessful attempts.
+    const override=(game.last||game.right)&&!support;
+    const selected=blue().filter(u=>ids.includes(u.id)&&(!override||
+      (!u.carrierId&&u.moraleState!=='Panicked'&&(!moving||!u.immobilized))));
     if(!selected.length||game.result||Math.abs(x)>land.frame[0]||Math.abs(z)>land.frame[1])return false;
     if((game.passAssault||game.estate)&&type==='BOMB'){
       const off=s.factions.orelia.offmap;
@@ -201,8 +211,27 @@ export function battle(seed=2026,size=0,entry=null){
       queued.push(cmd);
     }
     if(game.last||game.right)queued.at(-1).userOrder=true;
-    orders.push([s.tick,ids.slice(),Math.round(x),Math.round(z),type,append]);
+    orders.push([s.tick,override?selected.map(u=>u.id):ids.slice(),Math.round(x),Math.round(z),type,append]);
     return true;
+  }
+  // These posts require simultaneous occupation. Use an upper bound on
+  // available guards, including morale recovery and engineer repairs. The
+  // district couriers must leave the field before a long Plain victory.
+  const posts=mapId==='plain'?'WNE':mapId==='gate'?'AC':
+    mapId==='estate'||mapId==='veyra'?'ABD':'';
+  const needed=mapId==='plain'?2:posts.length;
+  function canHoldPosts(){
+    let mobile=0,repairable=0,engineer=false;
+    let fixed;
+    for(const u of s.units){
+      if(!friendly(u)||!u.alive||u.isConvoy||(game.longPlain&&game.attached.includes(u)))continue;
+      if(u.variant==='engineer')engineer=true;
+      if(u.immobilized){
+        repairable++;
+        if(!u.crewOut)for(const k of posts)if(near(u,sites[k]))(fixed??=new Set()).add(k);
+      }else if(!u.crewOut&&++mobile>=needed)return true;
+    }
+    return mobile+(engineer?repairable:(fixed?.size??0))>=needed;
   }
   // The exercise owns the objective test. Leave movement, fire, spotting,
   // morale, ammunition, damage and casualty resolution to the game.
@@ -211,6 +240,9 @@ export function battle(seed=2026,size=0,entry=null){
     if(game.right&&!game.confirmed)return;
     if(game.last||game.right)game.overrides();
     advance(s,queued);
+    if(needed&&!canHoldPosts())return finish(false,needed===3?
+      'Too few teams to hold the court, stables and arsenal together.':
+      'Too few teams to hold two positions together.');
     if(visit)return visit.step();
     if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
     if(mapId==='veyra')fortress();

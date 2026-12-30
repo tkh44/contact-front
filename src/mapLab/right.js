@@ -83,7 +83,9 @@ export function rightOfWay(game,{entry,all,op,release,announce,set,finish,move,c
     return true;
   }
   function signals(){
-    const solo=outside().filter(combat).length===1;
+    // A stranded hull can hold its own post but cannot cover a second
+    // one. Keep the lone mobile guard's signal until enemies contest it.
+    const solo=outside().filter(combat).filter(u=>!u.immobilized).length===1;
     for(const k of ['A','T']){
       if(inArea(k,false))memory.delete(k);
       else if(at(k))memory.add(k);

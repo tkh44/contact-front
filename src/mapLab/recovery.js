@@ -102,6 +102,13 @@ export function recovery(game,{all,op,announce}){
       const {u}=a;
       if(!u.alive||u.crewOut||u.immobilized||u.moraleState==='Routed'){end(a,'Hit');continue}
       if(a.sent&&distance(u,...ramp.at(-1))<=12){end(a,'Clear');continue}
+      // Panic replaces the whole ramp route with a retreat. Once the
+      // driver regroups, give the simulator a fresh route to the exit.
+      // Keep the original dispatch time for the next chapter.
+      if(a.sent&&!u.waypoints.length&&u.moraleState==='Stable'&&s.tick%90===0){
+        const [x,z]=ramp.at(-1);
+        queued.push(op([u.id],{x,z},'MOVE','severia'));
+      }
       if(!a.sent&&game.recall){end(a,'Taken');continue}
       if(!a.sent&&game.alarm&&s.tick>=game.alarm+period*a.i)launch(a);
     }

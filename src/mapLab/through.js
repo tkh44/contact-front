@@ -15,6 +15,22 @@ export function throughRoad(g,{move,announce,finish,fit,all}){
   g.through=true;
   g.posted=k=>g.held(k)&&!!guard(k);
   const route=()=>g.posted('N')?'N':g.posted('P')?'P':'';
+  // No engineers in this roster. A stranded Bison counts only where it
+  // stopped. A broken section can still rally and take the other post.
+  function canSignal(){
+    let mobile=0,junction=false,exit=false;
+    for(const u of s.units){
+      if(!u.alive||u.crewOut||u.faction!=='orelia')continue;
+      if(!u.immobilized){
+        if(++mobile===2)return true;
+      }else{
+        const inside=k=>Math.hypot(u.x-sites[k].x,u.z-sites[k].z)<=sites[k].radius;
+        if(inside('J'))junction=true;
+        if(inside('N')||inside('P'))exit=true;
+      }
+    }
+    return mobile+Number(junction)+Number(exit)>=2;
+  }
   function approach(){
     const lane=route();
     if(!g.firstGuard&&lane){
@@ -37,7 +53,7 @@ export function throughRoad(g,{move,announce,finish,fit,all}){
       g.guard=g.wings.find(w=>w.ids.includes(u.id)).name;
       g.goal='The fuel road is open';g.phase=5;g.markers=['J',lane];g.stages.push(s.tick);
       finish(true,'Three tankers follow '+g.guard+'’s signal at '+(lane==='N'?'the north road.':'the grain platform.'));
-    }else if(g.blue().length<2){
+    }else if(!canSignal()){
       finish(false,'One team cannot cover both signals. Try the crossing again.');
     }
   }

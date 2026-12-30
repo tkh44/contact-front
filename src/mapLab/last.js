@@ -150,7 +150,9 @@ export function lastPost(game,{entry={},all,set,announce,finish,move,op,place,fr
   const enemy=k=>s.units.some(u=>!blue(u)&&active(u)&&there(u,k));
   const clear=k=>standing(k)&&!enemy(k);
   function signals(){
-    const solo=friendly().filter(active).length===1;
+    // A stranded hull can hold its own post but cannot cover a second
+    // one. Keep the lone mobile guard's signal until enemies contest it.
+    const solo=friendly().filter(active).filter(u=>!u.immobilized).length===1;
     for(const key of ['J','R','W']){
       if(enemy(key))memory.delete(key);
       else if(standing(key))memory.add(key);
