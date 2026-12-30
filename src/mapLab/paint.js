@@ -63,6 +63,7 @@ function survey(engine){
       c.beginPath();c.ellipse(282,8,89,138,-.31,0,Math.PI*2);c.strokeStyle='#d6b977';c.lineWidth=11;c.stroke();
     }
   }
+  if(id==='gate')mountainRelief(c,land.park,rand);
   if(id==='estate')courtGround({c,tree,rand});
   if(id==='veyra'){
     rect(c,-w,-h,2*w,2*h,'#463f32');
@@ -103,6 +104,7 @@ function survey(engine){
     stroke(c,pts,kind==='asphalt'?'#d5c891':'#c7b989',kind==='asphalt'?1:r*.66,kind==='asphalt'?[6,5]:[]);
   }
   c.lineCap='butt';
+  if(id==='gate')mountainMarks(c,land.park);
   if(id==='anne')parishArt(c,tree,scatter);
   if(id==='estate')curtain({c,tree,wall,tower,scatter,crater,rand});
   if(id==='veyra'){

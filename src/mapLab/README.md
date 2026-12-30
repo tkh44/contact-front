@@ -246,3 +246,49 @@ Each row uses seeds 2026–2049 and a 420-second cutoff. A live run still has a 
 | cover · Kestrel east, One waits until 90 s | 21 | 0 | 3 | 13 | 164 |
 
 Of the tested east runs, the 30-second delay was the riskiest. A much later assault can engage the defenders before the trucks arrive. The early east rush is very reliable and the 30-second penalty is steep. Test whether first-time players can read the danger in time. The short run times still fall below the proposed 10–15 minutes. The choice is a local receipt for review, with no river or shelter effects yet. A retained objective can support a driver after the last guard falls. The trial does not predict future losses, clear a physical wreck or tow an armored escort. Test field readability, hardware controls and Safari before production.
+
+## 07 · Break the Line
+
+Choose **Laurel Gate**. Before giving an order, open **View from dawn**. First you go east. Tomorrow you have to drive through the same rubble going west. The paired surveys show the actual battlefield with its current craters and buildings. The visitor lodge is the long roof in the Citadel. Preserve at least 180 of its 360 points for an aid station. Everyone waiting below the platform remains sheltered either way.
+
+**Try the two flanks first.** This optional plan leaves Gate under the arch, sends Highline around the north via Y bridge and brings Mynatt up past the old mill. Reserve takes the carriage road toward the Citadel. Both opening plans include smoke west of the arch and one air strike against the road gun. All five commands can be changed or split into individual teams. Use the second strike with care. Guard A and C together for 45 continuous seconds. A single contest resets the clock.
+
+**Try the main road next.** Highline goes to the arch. Mynatt cuts in via the shoulder. On the default seed, the road push blows the roof off the lodge. Read Orr’s correction at the end of the battle. Retry the arch or, if the second gun got far enough, go back to its journey through the pass.
+
+**Change the briefing.** Field orders lets you replace Crane’s mortar with a breach team. Crane then moves toward the arch while Post brings anti-armor weapons to the inn. The selector for Veyra tractors is a stand-in for the count disabled in 06. With none disabled, a second gun leaves the Citadel on first contact. With one disabled it waits for the column to reach the stone bridge. With two or three disabled it stays behind the lodge. A hit on the moving tractor can take the gun out of the battle. The moving gun uses an unarmed recon vehicle for the tractor. The gun itself leaves the active roster until deployment and cannot fire or take a separate hit in transit.
+
+### Evidence
+
+```sh
+node src/mapLab/gate-check.cjs "$OUT" --all
+node src/mapLab/gate-play.cjs "$OUT" 390 1440 320
+for axis in wings road
+do
+  for disabled in 0 1 2
+  do
+    node src/mapLab/gate-trial.cjs "$OUT" "$axis" 8 2026 "$disabled" mortar 600
+  done
+  node src/mapLab/gate-trial.cjs "$OUT" "$axis" 8 2026 1 breach 600
+done
+```
+
+The lab imports the game's real park terrain, navigable grades, crossings, fieldworks and six starting garrisons. pass-rules.js replaces the skirmish victory and reserve script only in this isolated build. The defenders on Highline cover the eastern slope. Movement orders aim outside the occupied lodge and shoulder bunker, inside their objective circles. Strike orders keep the original target. The automated checks project 320 approaches across two rosters, check each attachment, the half-health boundary, interruption on the last tick, elimination, all four tractor counts, gun deployment and interception. Three full battles replay the first uncontested arch and compare the resulting dawn record. One also restores the moving gun before unlimbering.
+
+For each row the opening orders run once without further intervention. Seeds 2026–2033. The cutoff is 600 simulated seconds. Unfinished runs were still live. Aid counts are victories with a lodge at half strength or better. Time and remaining team medians use victories. Casualty medians include all eight attempts.
+
+| Plan | Disabled | Crane | Wins | Aid | Median seconds | Casualties | Teams left |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Road | 0 | Mortar | 5 | 1 | 205 | 15.5 | 16 |
+| Road | 1 | Mortar | 4 | 1 | 216 | 17.5 | 18 |
+| Road | 2 | Mortar | 4 | 0 | 209 | 16.5 | 18 |
+| Road | 1 | Breach | 4 | 1 | 216 | 19 | 18 |
+| Flanks | 0 | Mortar | 5 | 3 | 188 | 2.5 | 19 |
+| Flanks | 1 | Mortar | 6 | 4 | 210 | 1 | 19 |
+| Flanks | 2 | Mortar | 5 | 4 | 213 | 12 | 19 |
+| Flanks | 1 | Breach | 7 | 5 | 220 | 1 | 19 |
+
+The two flanks preserve the lodge in 16 of 32 attempts. The road does so in 3 of 32. Both plans make the opening very short relative to a 20–30 minute first play. Try human attempts without either plot, measure how much control the two plans leave the player, and check if the main road needs a stronger advantage. The Citadel gun can also make the closing fight harder when the tractor stays behind.
+
+### Handoff to 09
+
+The successful assault snapshots all buildings, posts, shell holes, eighteen named teams and the enemy infantry shortfall. Crane and Post return to district command. This trial keeps the snapshot in the current battle. Remove stale garrison occupants before staging a new defense. No production save, replay, live campaign or controller change. Hardware phone and controller checks remain.

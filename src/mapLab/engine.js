@@ -1,3 +1,4 @@
+import {march,pass} from './pass.js';
 import {escort,fuelRun} from './anne.js';
 import {morningForce,opening} from './light.js';
 export {convoy} from './traffic.js';
@@ -15,7 +16,7 @@ import * as land from './terrain.js';
 import {mapId,mapName} from './scenario.js';
 export {land,mapId,mapName,projectRoutes,hasClearShot,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
 export const plans={
-  anne:escort,last:forces,light:morningForce,
+  gate:march,anne:escort,last:forces,light:morningForce,
   veyra:[
     ['Line','rifle rifle rifle support command',-161,-119],
     ['Armor','tank tank ifv engineer',-189,-56],
@@ -44,7 +45,7 @@ export const plans={
     ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
   ]
 };
-const blueCount={anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
+const blueCount={gate:5,anne:5,light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
 export function free(s,x,z,mobility='infantry',pad=4){
   return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
     !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
@@ -54,9 +55,12 @@ export function place(s,u,x,z){
   Object.assign(u,{x,z,y:getElevationAt(x,z,s)});
   for(const a of u.soldiers){a.worldX=x+a.offsetX;a.worldZ=z+a.offsetZ;}
 }
-export function create(seed=2026,size=0){
+export function create(seed=2026,size=0,entry=null){
   const key=['shift','dusk'].includes(mapId)?'yard':mapId==='estate'?'veyra':mapId;
   const {rows,split}=roster(key,plans[key],blueCount[key],size);
+  if(mapId==='gate'&&entry?.support==='breach'){
+    rows[4]=['Attached','atgm breach',-369,51];
+  }
   if(mapId==='estate'){
     rows.forEach(([name,types],i)=>{
       if(name==='Escort')types='recon support';
@@ -70,6 +74,7 @@ export function create(seed=2026,size=0){
   const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
     oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
   s.maxTicks=SIM_TICK_RATE*3600;
+  if(mapId==='gate')s.vls.forEach((v,i)=>v.id='BHASC'[i]);
   if(mapId==='anne'){
     // Axle allocates its own fixed roster, with three working drivers.
     const force=rows.map(([,type],i)=>s.units.find(u=>u.typeId===(i<split?'otf_':'sga_')+type));
@@ -82,6 +87,9 @@ export function create(seed=2026,size=0){
     for(let j=0;j<roster.length;j++){
       const u=s.units[k++];
       if(!u||u.typeId.slice(4)!==roster[j])throw Error('Roster mismatch '+name+' '+u?.typeId);
+      if(mapId==='gate'&&i>=split&&x===undefined){
+        ids.push(u.id);continue;
+      }
       let dx=x+(roster.length>1?(j%3-1)*16:0),dz=z+Math.floor(j/3)*15;
       let ok=false;
       for(let offset=0;offset<=55&&!ok;offset+=5)for(let a=0;a<8;a++){
@@ -118,7 +126,7 @@ export function advance(s,queued){
   }
 }
 export function battle(seed=2026,size=0,entry=null){
-  const {s,wings}=create(seed,size);
+  const {s,wings}=create(seed,size,entry);
   const sites=Object.fromEntries(s.vls.map(v=>[v.id,v]));
   const all=s.units.slice(), queued=[],history=[],orders=[];
   const available=u=>u.alive&&!u.crewOut&&u.moraleState!=='Routed';
@@ -157,11 +165,17 @@ export function battle(seed=2026,size=0,entry=null){
   function command(ids,x,z,type='MOVE',append=false){
     const selected=blue().filter(u=>ids.includes(u.id));
     if(!selected.length||game.result||Math.abs(x)>land.frame[0]||Math.abs(z)>land.frame[1])return false;
-    if(type==='SMOKE'){
-      if(!s.factions.orelia.offmap.smoke||s.factions.orelia.offmap.smokeCooldown>0||queued.some(q=>q.strikeKind))return false;
+    if(game.passAssault&&type==='BOMB'){
+      const off=s.factions.orelia.offmap;
+      if(!off.he||off.heCooldown>0||queued.some(q=>q.strikeKind==='he'))return false;
+      queued.push({cmd:'CALL_OFFMAP',strikeKind:'he',faction:'orelia',x,z});
+    }else if(type==='SMOKE'){
+      if(!s.factions.orelia.offmap.smoke||s.factions.orelia.offmap.smokeCooldown>0||queued.some(q=>q.strikeKind==='smoke'))return false;
       queued.push({cmd:'CALL_OFFMAP',strikeKind:'smoke',faction:'orelia',x,z});
     }else{
-      if(type!=='STOP'&&!free(s,x,z,'infantry',0))return false;
+      if(game.passAssault&&type!=='FIRE'&&x===sites.C.x&&z===sites.C.z)z=3;
+      if(game.passAssault&&type!=='FIRE'&&x===sites.S.x&&z===sites.S.z)z=121;
+      if(type!=='STOP'&&!(game.passAssault&&type==='FIRE')&&!free(s,x,z,'infantry',0))return false;
       const cmd=op(selected.map(u=>u.id),{x,z},type);
       if(append&&['MOVE','ATTACK_MOVE'].includes(type))cmd.queue=true;
       queued.push(cmd);
@@ -282,7 +296,10 @@ export function battle(seed=2026,size=0,entry=null){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='anne'){
+  if(mapId==='gate'){
+    visit=pass(game,{entry:entry||{},all,move,op,place,announce,set,finish,free});
+    record(game,seed,entry,battle);
+  }else if(mapId==='anne'){
     visit=fuelRun(game,{op,place,announce,set,finish});
     record(game,seed,null,battle);
   }else if(mapId==='light'){

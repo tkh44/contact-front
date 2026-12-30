@@ -220,3 +220,29 @@ main:has(#passage:not([hidden])) h1{font-size:clamp(1.4rem,2.1vw,2rem)}
   body:has(#pumps:not([hidden])) #groups span{display:none}
   body:has(#pumps:not([hidden])) #groups button{padding-inline:.1rem;font-size:.77rem}
 }
+
+/* The road at the pass */
+#archClock,#gateDispatch,.gateRow:not([hidden]){display:flex;gap:.4rem;align-items:center;justify-content:space-between}
+#passDesk{margin:.5rem 0}
+#archClock span,#gateDispatch span,.plateTitle{font:600 .82rem/1.7 ui-monospace,monospace;color:var(--gold)}
+#archClock progress{flex:1;height:12px;accent-color:#98e2bc;min-width:0}
+#archClock [data-ours=true]{color:var(--blue)}
+#gateDispatch [data-ready=false]{color:#ff9b81}
+.gateRow{margin:.25rem 0}
+.gateRow button{flex:1;padding:.34rem .2rem;min-height:39px;font-size:.82rem}
+#gatePlans button{background:#154357}
+.gatePlate{width:100%;display:block;border:1px solid #577360}
+body:has(#passDesk:not([hidden])) :is(.brief,.control){padding-block:.3rem}
+body:has(#passDesk:not([hidden])) #modes button{font-size:.8rem;padding:.25rem .18rem}
+body:has(#passDesk:not([hidden])) #groups{display:flex;flex-wrap:wrap;gap:.22rem}
+body:has(#passDesk:not([hidden])) #groups button{padding:.25rem;flex:auto;min-height:44px;font-size:.8rem;display:block;text-align:center}
+body:has(#passDesk:not([hidden])) #groups span{display:block;font-size:.68rem}
+body:has(#passDesk:not([hidden])) #targets button{font-size:.81rem;padding:.35rem .48rem}
+body:has(#passDesk:not([hidden])) :is(#orderLabel,.control>small:first-child){display:none}
+body:has(#passDesk:not([hidden])) #routes{margin-bottom:.55rem}
+@media(max-width:1260px){header{gap:.5rem}header span,#strength span{display:none}nav button{padding-inline:.35rem}}
+@media(min-width:851px) and (max-width:1020px){nav button{font-size:.79rem}#guide{font-size:.79rem;padding:.28rem}header b{font-size:.9rem}}
+@media(max-width:560px){nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0}nav button{font-size:.82rem;min-height:34px;padding:.1rem}}
+@media(max-width:390px){body:has(#passDesk:not([hidden])) #modes{flex-wrap:wrap}body:has(#passDesk:not([hidden])) #groups button{font-size:.72rem;padding-inline:.08rem}}
+button{-webkit-tap-highlight-color:transparent}
+button:enabled:active{filter:brightness(1.2)}

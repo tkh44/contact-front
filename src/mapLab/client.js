@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const fields={
+  gate:['07','Break the Line','Twenty teams · Five commands','Guard the arch and the Citadel at the same time for 45 seconds without enemy troops in either circle. Keep the Visitor Lodge at half strength or better if you can. The return passes through the ground you damage.'],
   anne:['02','The Fuel Run','Five teams · Three tankers','Two loads buy a choice at the river. If only one can get through, the valley gets its fuel and you cross on foot.'],
   light:['01','First Light','One section to six teams','Ada needs eyes at the low wall. Each time the road opens, new people join the fight on this same field. You can give orders while paused.'],
   last:['10','Last Post','Three columns · 24 teams','You are back at the hedge. District Six and two ambulances are coming down the east road. Choose a route and plot a screen. You need eyes at the low wall and a guard on the road when you wave them through. Once Six clears, call every living team back to the post yard.'],
@@ -32,7 +33,7 @@ function openMap(key,count=key===id?size:0){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size,id==='last'?dispatchOrder:entry);
+  game=engine.battle(2026,size,id==='gate'?gateOrder:id==='last'?dispatchOrder:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
@@ -40,7 +41,7 @@ function openMap(key,count=key===id?size:0){
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':(id==='last'||id==='light')?'orchard':id));
-  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();hud();draw();
+  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -51,19 +52,20 @@ function order(x,z,extend=append){
   if(game.result)return;
   const ok=game.command(picked().map(u=>u.id),x,z,mode,extend);
   const label=game.wings[selection].name;
-  $('#feedback').textContent=ok?label+' · '+({MOVE:'Move',ATTACK_MOVE:'Advance',FIRE:'Fire',SMOKE:'Smoke',STOP:'Halt'})[mode]+(playing?'':' queued. Press Start.'):
-    mode==='SMOKE'?'Smoke unavailable.':'Blocked. Choose open ground nearby.';
+  $('#feedback').textContent=ok?label+' · '+({MOVE:'Move',ATTACK_MOVE:'Advance',FIRE:'Fire',SMOKE:'Smoke',BOMB:'Air strike',STOP:'Halt'})[mode]+(playing?'':' queued. Press Start.'):
+    mode==='BOMB'?'Strike unavailable.':mode==='SMOKE'?'Smoke unavailable.':'Blocked. Choose open ground nearby.';
   if(ok){
     if(extend&&['MOVE','ATTACK_MOVE'].includes(mode)){
       $('#feedback').textContent=label+' · Route extended.'+(playing?'':' Press Start.');
     }
     if(!playing)ghost=engine.projectRoutes(game.s,game.queued);
-    mark={x,z,t:game.s.tick,mode};if(mode==='SMOKE'||mode==='STOP')mode='MOVE'}
+    mark={x,z,t:game.s.tick,mode};if(mode==='SMOKE'||mode==='STOP'||mode==='BOMB')mode='MOVE'}
   hud();draw();
 }
 function toggle(){
   if(game.result)return;
   playing=!playing;
+  if(game.passAssault&&playing)$('#feedback').textContent='Orders underway. Watch A and C.';
   if(game.fuel&&playing)$('#feedback').textContent='Drivers wait for blue bends. Hold stops a truck on the road.';
   if(game.light&&!playing){morningCamera();draw()}
   hud();
@@ -77,7 +79,7 @@ function hud(){
     team=null;
     if(!picked().length)selection=Math.max(0,wings.findIndex((w,i)=>w.friendly&&game.inPlay(i).length));
   }
-  stationHud();valleyHud();if(game.fuel)parishHud();
+  stationHud();valleyHud();if(game.fuel)parishHud();if(game.passAssault)passHud();
   $('#go').textContent=game.result?'Ended':playing?'Pause':'Start';$('#go').disabled=!!game.result;
   $('#status').textContent=game.result||(!playing?'Paused':'Live');
   $('#speed').textContent=rate+'×';$('#clock').textContent=time(s.timeSec||0);
@@ -106,6 +108,12 @@ function hud(){
     const sm=b.dataset.mode==='SMOKE';
     b.setAttribute('aria-pressed',mode===b.dataset.mode);
     if(sm)b.textContent='Smoke '+smoke.smoke;
+    if(b.dataset.mode==='BOMB'){
+      b.hidden=!game.passAssault;
+      b.textContent='Strike '+smoke.he;
+      b.disabled=!!game.result||!smoke.he||smoke.heCooldown>0||game.queued.some(q=>q.strikeKind==='he');
+      continue;
+    }
     b.hidden=!!game.visit&&sm;
     b.disabled=!!game.result||(sm&&(!smoke.smoke||smoke.smokeCooldown>0));
   }
@@ -199,6 +207,7 @@ function draw(){
   if(game.last)trafficOverlay();
   if(game.light)morningOverlay();
   if(game.fuel)parishOverlay();
+  if(game.passAssault)gateDetails(ctx,game);
   if(id==='yard'||id==='shift'){
     const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
     rect(ctx,-17,off-41,16,34,'#423d36');rect(ctx,-15,off-39,12,30,'#ecbc59');
@@ -214,14 +223,14 @@ function draw(){
     const [x,y]=point(v.x,v.z),r=v.radius*scale,held=game.held(v.id);
     const color=game.ada&&v.id!=='P'?'#a2a59c':held?'#8ad9fc':v.contested?'#ff886a':markers.includes(v.id)?'#ffdf7f':'#f8f1d8';
     ctx.setLineDash([5,3]);dot(ctx,x,y,r,held?'#0b77ac30':'#fff3a41f',color,2);ctx.setLineDash([]);
-    const title=(game.last||game.light||game.fuel)&&scale<.68?v.id:v.id+'  '+v.name;
+    const title=(game.last||game.light||game.fuel||game.passAssault)&&scale<.68?v.id:v.id+'  '+v.name;
     const font=width<500?10:12;
     ctx.font='bold '+font+'px system-ui';
     const half=ctx.measureText(title).width/2+5;
     let labelX=x>=left&&x<=left+2*w*scale?
       Math.min(left+2*w*scale-half-2,Math.max(left+half+2,x)):x;
     let labelY=(game.last&&v.id==='P'||game.light&&v.id==='D')?y+r+9:y-r-10;
-    if(game.last||game.light||game.fuel){
+    if(game.last||game.light||game.fuel||game.passAssault){
       for(const other of siteLabels){
         if(Math.abs(other.y-labelY)<19&&Math.abs(other.x-labelX)<other.half+half+5){
           labelX=other.x+(other.half+half+5)*(labelX>=other.x?1:-1);
@@ -281,22 +290,23 @@ function draw(){
   const badges=game.fuel?driverLabels():[];
   truckMarkers=badges;
   if(game.fuel)pumpBanners();
+  if(game.passAssault)passLabels();
   for(const a of siteLabels)label(a.x,a.y,a.title,a.color,'#12251eeb',a.font);
   const claimed=siteLabels.map(({x,y,half})=>[x,y,half]);
   for(const p of badges)claimed.push([p.x,p.y,11]);
   if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
-    const dy=(game.last||game.light||game.fuel?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
+    const dy=(game.last||game.light||game.fuel||game.passAssault?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
       claimed.every(p=>Math.abs(p[0]-x)>p[2]+23||Math.abs(p[1]-y-d)>16));
-    if(dy===undefined&&(!selected||game.last||game.light||game.fuel))return;
+    if(dy===undefined&&(!selected||game.last||game.light||game.fuel||game.passAssault))return;
     const offset=dy??19;
     if(game.fuel&&Math.abs(offset)>25)stroke(ctx,[[x,y],[x,y+offset]],'#173948cd',1.2);
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
   if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
-  if(size||id==='estate'||game.visit||game.last||game.light||game.fuel){
+  if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||i===selection)continue;
@@ -330,7 +340,7 @@ field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
   const click=!press.drag;press=null;if(!click)return;
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
-  if((game.visit||game.last||game.light||game.fuel)&&!site&&mode==='MOVE'&&!append){
+  if((game.visit||game.last||game.light||game.fuel||game.passAssault)&&!site&&mode==='MOVE'&&!append){
     const distance=u=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
@@ -378,7 +388,7 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel)?8:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault)?8:1;hud()};
 $('#roll').onclick=readRoll;
 function showPoint(v){
   if(game.light)return game.visibleSite(v.id);
@@ -412,6 +422,7 @@ $('#guide').onclick=()=>{
   const body=$('#body');body.replaceChildren();
   if(game.light)streetJournal(body);
   if(game.fuel)parishBrief(body);
+  if(game.passAssault)passBrief(body);
   const roster=size?game.wings.filter(w=>w.friendly).length+' formations · '+size+' teams per side':fields[id][2];
   for(const text of [roster,fields[id][3],
     'Choose a formation and tap a named site or open ground. Move keeps going under fire. Advance stops to engage. Fire aims from the current position. Select individual teams to leave a guard behind.',
@@ -447,11 +458,13 @@ function switchMap(next,newSize){
 }
 $('#reset').onclick=()=>{if(!departure)switchMap(id)};
 $('#again').onclick=()=>{
-  if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
+  if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
+  else if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
   else if(game.light&&game.result==='Withdrawal'&&game.window)retryAt(game.sign?'sign':'window');
   else openMap(id);
 };
 $('#next').onclick=()=>{
+  if(game.passAssault&&game.result==='Victory'){dawnPreview();return}
   if(game.fuel&&game.result==='Victory'&&(!game.allocation||game.allocation==='foot')){roadReport();return}
   if(game.last&&game.result==='Victory'){readDeparture();return}
   if(game.receipt){openMap('dusk');return}

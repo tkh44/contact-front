@@ -19,8 +19,12 @@ export function record(game,seed,entry,start){
       }finally{nested=false}
     };
   }
-  const checkpoint=(g,key)=>g.fuel?(key==='approach'?g.approach:0):g.light?(key==='window'?g.window:key==='sign'?g.sign:0):
-    key==='link'?g.linkup:key==='bus'?g.busAt:0;
+  const checkpoint=(g,key)=>{
+    if(g.passAssault)return key==='arch'?g.breach:key==='train'?g.convoyAt:0;
+    if(g.fuel)return key==='approach'?g.approach:0;
+    if(g.light)return key==='window'?g.window:key==='sign'?g.sign:0;
+    return key==='link'?g.linkup:key==='bus'?g.busAt:0;
+  };
   game.retry=async(key,pause)=>{
     const stop=checkpoint(game,key);
     if(!stop)throw Error('Checkpoint unavailable');
