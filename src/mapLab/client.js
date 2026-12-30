@@ -2,6 +2,8 @@ const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll
 const fields={
   orchard:['01','First Light','One section to six teams','Ada needs a clear sightline past the hedge. Move Lark to the low wall. Rook will join you for the next bound. Reach the window, scout the blind bend and signal the survey wagon through. Hold the Junction for twenty clear seconds.'],
   plain:['03','Open Country','Three wings · Twelve teams','Control two of the three assembly areas at once. A team inside an uncontested circle holds it. The reserve moves to the first site you enter. Send tanks around the racecourse, ride the central highway or approach through the western trees.'],
+  shift:['05','Two Bells · Day shift','Six reservists · Three pairs','The car carries six patients. You are the six workers staying behind. Send a pair to L. One operator at H can then release the brake. Wedge P open first if you want to use the parcel steps at night. Press Send car to commit the shift. The car cannot come back.'],
+  dusk:['08','The Walking Shift','Return to Bell Yard','Ada is at the lower stop. Bring every surviving worker to S. Follow the drain from W to T to avoid the light. If the gate is open you can go straight down via P. Time the crossing or draw the patrol uphill. A lit team gives away a position. The lamp does no damage.'],
   yard:['05','Two Bells','Six reservists · Three pairs','Send one pair to the line box. Keep a pair at the brake house. To unlock the shortcut, reach the parcel steps before sending the car. A patrol enters after dispatch. Without the shortcut, reach the west switchback. Get every surviving pair to the lower stop.'],
   estate:['06','The Wheel · Estate','Four formations · Fourteen teams','Vesk has a gun position on the north road. Lose him under the west arcade or stand and fight. His escort will leave the court if you capture the switchboard. Hold the arsenal for 15 clear seconds to trigger the recall. Then hold A, B and D together. Sixty seconds of enemy control at the stables cuts off your column.'],
   veyra:['06','The Wheel','Four formations · Fourteen teams','Keep troops inside the stables, north court and arsenal with no enemy in those circles. Your enemy can take the stables in 25 uncontested seconds. The perimeter and center are blocked. Pull Line down to the stables. Take Armor through the gardens to the arsenal. Leave a guard there while you swing west to retake the court.']
@@ -12,6 +14,9 @@ let id,engine,game,base,playing=false,rate=1,selection,mode,zoom=1,cx=0,cz=0,sca
 let siteLabels=[],ghost=new Map(),effects=[],mark=null,press=null,debt=0,shown='',lastTick=0,team=null;
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function openMap(key,count=key===id?size:0){
+  if(key==='dusk'&&!entry)key='shift';
+  if(key==='shift')entry=null;
+  departure=null;
   id=key;engine=loadField(key);base=survey(engine);
   const fort=key==='estate'||key==='veyra';
   const large=key==='plain'||fort;
@@ -23,14 +28,14 @@ function openMap(key,count=key===id?size:0){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size);
+  game=engine.battle(2026,size,entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
   $('#individual').open=false;
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
-  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(id==='estate'?'veyra':id));
+  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id));
   $('#debrief').hidden=true;hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
@@ -62,6 +67,7 @@ function hud(){
     team=null;
     if(!picked().length)selection=Math.max(0,wings.findIndex((w,i)=>w.friendly&&game.inPlay(i).length));
   }
+  stationHud();
   $('#go').textContent=playing?'Pause':'Start';$('#go').disabled=!!game.result;
   $('#status').textContent=game.result||(!playing?'Paused':'Live');
   $('#speed').textContent=rate+'×';$('#clock').textContent=time(s.timeSec||0);
@@ -87,17 +93,19 @@ function hud(){
     const sm=b.dataset.mode==='SMOKE';
     b.setAttribute('aria-pressed',mode===b.dataset.mode);
     if(sm)b.textContent='Smoke '+smoke.smoke;
+    b.hidden=!!game.visit&&sm;
     b.disabled=!!game.result||(sm&&(!smoke.smoke||smoke.smokeCooldown>0));
   }
-  if(game.result&&$('#debrief').hidden){
+  if(game.result&&$('#debrief').hidden&&!departure){
     playing=false;$('#debrief').hidden=false;$('#result').textContent=game.result.toUpperCase();
     $('#message').textContent=game.message;
     $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders'+
       (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+' vehicles lost':'');
+    stationResult();
   }
   const visible=wings.map((w,i)=>w.friendly?game.inPlay(i):[]);
   const list=Object.values(sites).filter(v=>id!=='orchard'||markers.includes(v.id))
-    .filter(v=>v.id!=='T'||markers.includes('T'));
+    .filter(showPoint);
   const signature=JSON.stringify([selection,team,history.length,game.phase,game.result,visible.map(wing=>wing.map(u=>[u.id,u.aliveCount,u.moraleState])),
     list.map(v=>[v.id,game.held(v.id),v.contested])]);
   if(signature===shown)return;
@@ -106,7 +114,7 @@ function hud(){
   visible.forEach((units,i)=>{
     if(!units.length)return;
     const b=button(group,wings[i].name,()=>selectWing(i));
-    const n=document.createElement('span');n.textContent=units.length+' / '+wings[i].ids.length;b.append(n);
+    const n=document.createElement('span');n.textContent=game.visit?units[0].aliveCount+' / 2':units.length+' / '+wings[i].ids.length;b.append(n);
     b.setAttribute('aria-pressed',i===selection&&!team);
   });
   const dest=$('#targets');dest.replaceChildren();
@@ -171,8 +179,9 @@ function draw(){
       rect(ctx,-122,y-7,8,15,'#474e36');rect(ctx,-121,y-2,6,8,'#e1d2a2');
     }
   }
-  if(id==='yard'){
-    const off=game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
+  if(game.visit)nightOverlay();
+  if(id==='yard'||id==='shift'){
+    const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
     rect(ctx,-17,off-41,16,34,'#423d36');rect(ctx,-15,off-39,12,30,'#ecbc59');
     for(let z=-37;z<-10;z+=7)rect(ctx,-14,off+z,10,3,'#425656');
   }
@@ -182,7 +191,7 @@ function draw(){
   if(id==='veyra'||id==='estate')label(...point(0,0),'KEEP  ×','#eddcc2','#392e22ef',width<550?10:13);
   siteLabels=[];
   for(const v of Object.values(sites)){
-    if(id==='orchard'&&!markers.includes(v.id)||v.id==='T'&&!markers.includes(v.id))continue;
+    if(id==='orchard'&&!markers.includes(v.id)||!showPoint(v))continue;
     const [x,y]=point(v.x,v.z),r=v.radius*scale,held=game.held(v.id);
     const color=held?'#8ad9fc':v.contested?'#ff886a':markers.includes(v.id)?'#ffdf7f':'#f8f1d8';
     ctx.setLineDash([5,3]);dot(ctx,x,y,r,held?'#0b77ac30':'#fff3a41f',color,2);ctx.setLineDash([]);
@@ -190,7 +199,9 @@ function draw(){
     const font=width<500?10:12;
     ctx.font='bold '+font+'px system-ui';
     const half=ctx.measureText(title).width/2+5;
-    siteLabels.push({v,x,y:y-r-10,half,font,title,color});
+    const labelX=x>=left&&x<=left+2*w*scale?
+      Math.min(left+2*w*scale-half-2,Math.max(left+half+2,x)):x;
+    siteLabels.push({v,x:labelX,y:y-r-10,half,font,title,color});
   }
   const chosen=picked(),alive=s.units.filter(u=>u.alive&&(u.faction==='orelia'||u.spottedByOrelia));
   const trails=new Set();
@@ -249,7 +260,7 @@ function draw(){
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
   if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
-  if(size||id==='estate'){
+  if(size||id==='estate'||game.visit){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||i===selection)continue;
@@ -282,6 +293,14 @@ field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
   const click=!press.drag;press=null;if(!click)return;
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
+  if(game.visit&&!site&&mode==='MOVE'&&!append){
+    const distance=u=>{
+      const [x,y]=point(u.x,u.z);
+      return Math.hypot(x-e.offsetX,y-e.offsetY);
+    };
+    const u=game.blue().filter(u=>distance(u)<10).sort((a,b)=>distance(a)-distance(b))[0];
+    if(u){selectWing(game.wings.findIndex(w=>w.ids.includes(u.id)));return}
+  }
   const [x,z]=site?[site.v.x,site.v.z]:world(e.offsetX,e.offsetY);
   order(x,z,append||e.shiftKey);
 };
@@ -322,7 +341,31 @@ $('#size').onchange=()=>{
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
 $('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&id==='estate'?8:1;hud()};
-$('#manual').onclick=()=>{game.action();hud();draw()};
+$('#roll').onclick=readRoll;
+function showPoint(v){
+  if(id==='shift')return 'HLP'.includes(v.id);
+  if(id==='dusk')return 'WTS'.includes(v.id)||v.id==='P'&&game.latch;
+  return v.id!=='T'||game.markers.includes('T');
+}
+$('#short').onclick=()=>{if(id!=='yard')switchMap('yard')};
+$('#linked').onclick=()=>{if(id!=='shift')switchMap('shift')};
+$('#dusk').onclick=()=>{if(entry&&id!=='dusk')switchMap('dusk')};
+$('#recall').onclick=()=>{
+  playing=false;
+  if(game.recallGuard()){
+    ghost=engine.projectRoutes(game.s,game.queued);
+    $('#feedback').textContent='Recall plotted. Check the paths, then Start.';
+  }else $('#feedback').textContent='Wait for a shaken pair to recover.';
+  hud();draw();
+};
+$('#manual').onclick=()=>{
+  if(game.action()&&game.receipt){
+    playing=false;
+    if(!lowMotion.matches)departure=performance.now();
+    $('#report').textContent='Two bells. Six patients aboard.';
+  }
+  hud();draw();
+};
 $('#guide').onclick=()=>{
   playing=false;hud();$('#heading').textContent=fields[id][1];
   const body=$('#body');body.replaceChildren();
@@ -334,6 +377,11 @@ $('#guide').onclick=()=>{
     'Tap an objective name directly on the map to order its center. At overview scale one route represents each formation. Zoom in to see every team’s route.',
     'Prototype using Contact Front combat. These are separate trials without campaign saves. Switching maps or restarting discards this battle.']){
     const p=document.createElement('p');p.textContent=text;body.append(p)
+  }
+  if(game.visit){
+    const p=document.createElement('p');
+    p.textContent='Watch, Brake and Line begin with two workers each. The roster shows who is wounded, lost or safe. Advance lets a pair engage. They start holding fire. The turn to night keeps the gate, injuries, ammunition and names in this tab. Retry night restores that same roll. A new day or reloading the page clears it.';
+    body.append(p);
   }
   if(id==='estate'){
     for(const text of ['Plot the retreat offers a starting plan. Change any order before starting. The drill pauses when the arsenal calls the escort back. The four camera buttons jump to a sector. Fit returns to the whole estate. Speed goes up to 8× on this field.',
@@ -347,16 +395,17 @@ $('#guide').onclick=()=>{
 };
 $('#ok').onclick=()=>$('#dialog').close();
 function switchMap(next,newSize){
-  if(!game.result&&(game.s.tick||game.queued.length)){
+  if((!game.result&&(game.s.tick||game.queued.length))||(entry&&next==='shift')){
     playing=false;hud();if(!confirm('Discard this trial and start '+fields[next][1]+'?'))return;
   }
   openMap(next,newSize);return true;
 }
-$('#reset').onclick=()=>switchMap(id);
+$('#reset').onclick=()=>{if(!departure)switchMap(id)};
 $('#again').onclick=()=>openMap(id);
 $('#next').onclick=()=>{
+  if(game.receipt){openMap('dusk');return}
   const ids=$$('nav button').map(b=>b.dataset.id);
-  openMap(ids[(ids.indexOf(id==='estate'?'veyra':id)+1)%ids.length]);
+  openMap(ids[(ids.indexOf(isStation(id)?'yard':id==='estate'?'veyra':id)+1)%ids.length]);
 };
 for(const b of $$('nav button'))b.onclick=()=>{if(b.getAttribute('aria-pressed')!=='true')switchMap(b.dataset.id)};
 for(const b of $$('[data-mode]'))b.onclick=()=>{
@@ -372,6 +421,7 @@ window.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){playing=false;hud()}});
 function loop(now){
   const dt=Math.min(100,Math.max(0,now-lastTick));lastTick=now;
+  if(departure)departureFrame();
   if(playing){
     debt+=dt*rate*engine.SIM_TICK_RATE/1000;
     let ticks=0;

@@ -77,7 +77,7 @@ function survey(engine){
     for(let j=0;j<45;j++)tree(-244+rand()*37,-235+rand()*450,3+5*rand());
     for(let j=0;j<8;j++){rect(c,-99+j*27,-231,7,7,'#5e4c37');rect(c,-101+j*27,-234,7,7,'#e2cfab')}
   }
-  if(id==='yard'){
+  if(isStation(id)){
     for(let j=-170;j<180;j+=12){
       const line=[];for(let x=-250;x<260;x+=10)line.push([x,j+6*Math.sin(x/25+j/75)]);
       stroke(c,line,'#60643c55',1)
@@ -134,10 +134,11 @@ function survey(engine){
     }
     dot(c,-61,-38,4,'#a54936');
   }
-  if(id==='yard'){
+  if(isStation(id)){
     rect(c,-220,-149,440,298,'#22342926');rect(c,-135,-27,6,6,'#9e3422');
     for(const [x,z] of [[-218,0],[218,0]])stroke(c,[[x,-147],[x,147]],'#364126',5,[3,3]);
   }
+  if(id==='shift'||id==='dusk')siding(c,rand,tree);
   for(const p of land.props)rect(c,p.x-2,p.z-1,4,2,'#514b38');
   return canvas;
 }

@@ -1,3 +1,4 @@
+import {railwayVisit} from './night.js';
 import {deployment,wheel} from './estate.js';
 import {roster,sizes} from './columns.js';
 export {sizes};
@@ -47,7 +48,7 @@ export function place(s,u,x,z){
   for(const a of u.soldiers){a.worldX=x+a.offsetX;a.worldZ=z+a.offsetZ;}
 }
 export function create(seed=2026,size=0){
-  const key=mapId==='estate'?'veyra':mapId;
+  const key=['shift','dusk'].includes(mapId)?'yard':mapId==='estate'?'veyra':mapId;
   const {rows,split}=roster(key,plans[key],blueCount[key],size);
   if(mapId==='estate'){
     rows.forEach(([name,types],i)=>{
@@ -56,6 +57,8 @@ export function create(seed=2026,size=0){
     });
     rows.push(['Gallery','atgm',30,-483],['Arch','atgm',-87,-374]);
   }
+  if(mapId==='shift')rows[3]=['Patrol','rifle',154,-60];
+  if(mapId==='dusk')rows[3]=['Patrol','rifle',-64,21];
   const load=(lo,hi,p)=>rows.slice(lo,hi).flatMap(row=>row[1].split(' ').map(t=>p+t));
   const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
     oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
@@ -101,7 +104,7 @@ export function advance(s,queued){
     s.factions.severia.routed=false;
   }
 }
-export function battle(seed=2026,size=0){
+export function battle(seed=2026,size=0,entry=null){
   const {s,wings}=create(seed,size);
   const sites=Object.fromEntries(s.vls.map(v=>[v.id,v]));
   const all=s.units.slice(), queued=[],history=[],orders=[];
@@ -131,6 +134,7 @@ export function battle(seed=2026,size=0){
   function finish(won,text){
     game.result=won?'Victory':'Withdrawal';game.message=text;announce(text);
   }
+  let visit;
   function undo(){
     // Enemy responses may already be pending on the next simulation tick.
     const last=queued.findLastIndex(c=>c.faction==='orelia');
@@ -157,6 +161,7 @@ export function battle(seed=2026,size=0){
   function step(){
     if(game.result)return;
     advance(s,queued);
+    if(visit)return visit.step();
     if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
     if(mapId==='veyra')fortress();
     if(mapId==='estate')wheel(game,{size,enemy,move,count,announce,finish});
@@ -165,6 +170,7 @@ export function battle(seed=2026,size=0){
     if(mapId==='orchard')firstLight();
   }
   function action(){
+    if(visit)return visit.send();
     if(!game.manual||game.result)return;
     game.manual='';
     if(mapId==='yard'){
@@ -243,7 +249,8 @@ export function battle(seed=2026,size=0){
         s.units=s.units.filter(x=>x!==u);
         announce(game.safe+' of six railway workers at the bus.');
       }
-      if(!blue().length)finish(true,game.safe+' punched tickets. District Six departs.');
+      if(visit)return visit.step();
+    if(!blue().length)finish(true,game.safe+' punched tickets. District Six departs.');
     }
   }
   function firstLight(){
@@ -260,7 +267,10 @@ export function battle(seed=2026,size=0){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='orchard'){
+  if(mapId==='shift'||mapId==='dusk'){
+    for(const u of all)crew(u,2);
+    visit=railwayVisit(game,{dusk:mapId==='dusk',entry,set,announce,finish,op});
+  }else if(mapId==='orchard'){
     s.units=[];release(0);
     set(0,'Move Lark to the low wall','W','Ada cannot see around the hedge. Select Lark and tap the wall.');
   }else if(mapId==='yard'){

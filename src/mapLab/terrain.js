@@ -1,3 +1,4 @@
+import {station} from './night.js';
 import {estateMap} from './estate.js';
 import * as original from '../game/orchardData.js';
 import {mapId} from './scenario.js';
@@ -83,8 +84,9 @@ const orchard={...original,barriers:[],frame:[237,158],objectives:[
   post('B','Blind bend',-118,82,24),post('J','Junction',0,0,33)
 ]};
 const estate=estateMap({block,ruin,post,grove,house,path,inside});
-const region=({estate,veyra:fort,yard,plain,orchard})[mapId];
+const shift=station(yard,{ruin,post,path});
+const region=({shift,dusk:shift,estate,veyra:fort,yard,plain,orchard})[mapId];
 export const {buildings,forests,objectives,isCourtyard,elevation,barriers,frame}=region;
 export const roads=[...barriers,...region.roads];
 export const props=region.props||[];
-export const setupZones=mapId==='yard'?{orelia:{minX:-216,maxX:216,minZ:60,maxZ:135},severia:{minX:-216,maxX:216,minZ:-135,maxZ:-60}}:original.setupZones;
+export const setupZones=['yard','shift','dusk'].includes(mapId)?{orelia:{minX:-216,maxX:216,minZ:60,maxZ:135},severia:{minX:-216,maxX:216,minZ:-135,maxZ:-60}}:original.setupZones;

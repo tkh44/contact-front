@@ -102,3 +102,30 @@ main{display:flex;flex-direction:column;gap:.45rem;padding:.5rem 3vw 2rem;max-wi
 #sketch{margin:.55rem 0 0;background:#1c3b39;border:1px solid #6aa39b;color:#c8f8ee;min-height:39px}
 #sketch:hover{background:#335651}
 @media(max-width:850px){#sketch{width:100%;margin:.45rem 0 .2rem}}
+#station:not([hidden]){display:flex;gap:5px;margin-bottom:.45rem}
+#station button{flex:1;min-height:37px;padding:.4rem .18rem;font-size:.85rem}
+#station button[aria-pressed=true]{background:#4f432c;color:#ffdf9f;border-color:#c29b55}
+#shiftList:not([hidden]){display:grid;grid-template-columns:repeat(6,1fr);gap:2px;margin:.6rem 0 .15rem}
+#shiftList button{min-width:0;background:#f0e5c9;color:#233327;padding:5px 0 7px;position:relative;font-size:.78rem;border:none;border-radius:2px}
+#shiftList button[aria-pressed=true]{box-shadow:inset 0 -4px #23afe3}
+#shiftList button span{display:block;font:10px/1.5 ui-monospace,monospace}
+#shiftList button:disabled{opacity:1}
+#shiftList button[data-state=Lost]{background:#664437;color:#ffe0ca}
+#shiftList button[data-state=Safe]{background:#b8dca8}
+#shiftList button[data-state=Safe]:after{content:"";width:8px;height:8px;background:#142520;position:absolute;bottom:-4px;left:calc(50% - 4px);border-radius:50%}
+#shiftList button[data-state=Wounded],#shiftList button[data-state=Shaken]{background:#fcc175}
+#recall{width:100%;margin-top:.65rem}
+#beam{position:absolute;top:.4rem;right:.4rem;padding:.3rem .5rem;font:600 13px/1.4 ui-monospace,monospace;background:#08271fef;color:#d7f9c9;border:1px solid #709479;pointer-events:none}
+#beam.warning{background:#4f2416e8;color:#ffdb93;border-color:#f6b55c}
+@media(max-width:420px){#station button{font-size:.78rem}#shiftList button span{font-size:9px}#beam{font-size:10px;right:2px;top:2px}}
+@media(max-width:520px){#debrief{padding:.84rem}#debrief h2{font-size:1.1rem;padding:0}#debrief p{font-size:.87rem;margin:.45rem 0}#debrief button{font-size:.8rem;padding:.3rem .5rem}}
+#trip{position:absolute;top:.5rem;left:.55rem;color:#f6d397;background:#17251cee;font:600 13px/1.4 system-ui;border-left:3px solid #c0a56a;padding:.28rem .6rem;pointer-events:none}
+@media(max-width:540px){#trip{font-size:.73rem;max-width:45%;padding:.1rem .2rem;left:4px;top:4px}}
+@media(min-width:851px){#board:has(#station:not([hidden])) #camera{height:max(420px,calc(100dvh - 240px))}}
+#roll{margin-top:.55rem;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:.1rem .35rem;min-height:34px;background:none;font-size:.85rem;color:#f8da9f;text-decoration:underline;text-underline-offset:4px}
+.passenger{display:flex;align-items:center;justify-content:space-between;color:#30291e;background:#f3e7cf;min-height:40px;padding:.4rem .75rem;border-bottom:1px dashed #7c735e;font-weight:650}
+.passenger span{font:13px/1.2 monospace}
+.passenger.Safe:after{content:"";display:block;width:12px;height:12px;background:#10251f;border-radius:50%;margin-left:.8rem}
+.passenger.Safe span{margin-left:auto}
+.passenger.Lost{background:#dbc1ab;color:#743a2f}
+#body .life{margin:.3rem 0 .9rem;font:.91rem/1.4 system-ui}

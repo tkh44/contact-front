@@ -99,3 +99,30 @@ Of 80 battles, seven ended in withdrawal, all in the 24-team wheel with no extra
 world.js replaces only the lab bundle's imports of mapData from game modules. It supplies the estate’s symmetric limits and clamps. The ordinary game module still owns the other four fields and the terrain functions. The estate uses exactly 32 buildings including 16 keep segments and four corner ruins. One extra building would exceed the simulation’s 32-bit mask. A production port must address that limit, verify setup zones, placement, collision, visibility and camera behavior, and remeasure the enlarged route cache in the 3D client. The illustrated breaches sit over impassable terrain. Paving, troughs, garden beds and fences are landmarks. Buildings and designated groves govern collision and cover.
 
 The call to the escort depends on uncontested presence at D. The separate switchboard building, recovery tractors, optional results at Laurel Gate, route-specific road closure, campaign saves and persistent damage between missions remain production work. The east patrol reacts to contact and timing. There is no dedicated tower observer. The first prototype’s target duration of 25–35 minutes needs re-evaluation with people. Avoid lengthening the mission by slowing the tanks.
+
+## Bell Yard twice · Upper Ward and the Night Shift
+
+Choose **Bell Yard → 05 · Day shift**. Read the shift roll. Leave Brake at the brake house, send Line to L and start. The line works both ways. A single survivor can set L then return to H. Decide whether to wait for Watch to wedge the parcel gate at P. Dispatch the six patients when both bells sound. Read the receipt, then return at dusk. The car is gone. The crew who sent it are still up the hill.
+
+At night try sending one pair to W, adding T and S as waypoints. Play to the first arrival, call in the guard and inspect or amend the queued orders before resuming. Alternatively see how far everyone gets through P. The door is a physical obstacle when shut. The searchlight sweeps on a 36-second cycle. The counter describes the gate, so a dark gate does not guarantee a dark approach. A patrol follows the last sighting for 26 seconds. Read the tickets at the bus. Retry night restores the departure roll. Starting a fresh day or reloading the page clears it.
+
+The short trial remains available. The linked version transfers the six identities, injuries, health, ammunition and wedge through a receipt held in the page. The pairs regroup and recover morale between visits. The game’s sight and combat still run under the lamp. The lit area controls pursuit and fire discipline. The painted night overlay is a visual aid. Production needs a lighting and stealth pass, two intervening missions, a campaign handoff, and decisions on how much of the patrol clock a player can see.
+
+### Reproduce the checks
+
+```sh
+node src/mapLab/shift-check.cjs "$OUT" --all
+node src/mapLab/shift-trial.cjs "$OUT"
+node src/mapLab/shift-play.cjs "$OUT"
+```
+
+The first check exercises solo operation, invalid receipts, a routed straggler, collision through the gate or round the end of the wall, then all 63 nonempty survivor sets with both gate states. It verifies the drainage walk with injuries, the fare-box ending and retry. The second compares fixed orders on seeds 2026–33 after a real day dispatch with the gate open. The last uses visible browser controls, reads the roll, receipt and tickets, and retries from the receipt at 320, 390 and 1440 px. The narrowest run uses reduced motion.
+
+| Night plan | Six home in eight runs | Patrol alerted | Median seconds to finish |
+| --- | ---: | ---: | ---: |
+| Straight to S | 3 | 8 | 134 |
+| Wait 30 seconds, P then S | 8 | 8 | 159.5 |
+| Line draws the patrol | 7 | 8 | 156.5 |
+| W, T, S | 8 | 0 | 232 |
+
+These scripts measure one fixed patrol pattern. A memorized delay can beat it. Human review should test whether first-time players can read the gate, reason about coverage and recognize the value of waiting for Watch before the car goes.
