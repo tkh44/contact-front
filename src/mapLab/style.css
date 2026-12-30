@@ -53,3 +53,38 @@ main{display:flex;flex-direction:column;gap:.45rem;padding:.5rem 3vw 2rem;max-wi
 #groups button span{display:block;font-size:.72rem}#modes{margin:.42rem 0 .66rem}#modes button{min-height:40px;padding:.3rem .15rem;font-size:.79rem}
 #targets button{min-height:40px}.control small{font-size:.67rem}#feedback{font-size:.78rem}
 }
+#strength{font-size:.8rem}
+#strength span{color:var(--pale);font-size:.77rem;text-transform:uppercase;margin-right:.4rem}
+#size{color:var(--paper);background:#213a32;border:1px solid #62796a;font:600 .94rem system-ui;border-radius:3px;padding:.47rem;min-height:42px}
+#routes{display:flex;gap:.4rem;margin:0 0 .95rem}
+#routes button{flex:1;min-height:38px;font-size:.82rem}
+#modes{margin-bottom:.4rem}
+@media(min-width:851px){#board{position:sticky;top:.7rem}}
+@media(max-width:1150px){header{gap:.5rem}header span,#strength span{display:none}nav button{padding-inline:.4rem}}
+@media(max-width:900px){header b{font-size:.94rem}nav button{font-size:.78rem}}
+@media(max-width:850px){
+ #strength{margin-left:auto;margin-right:.65rem}#size{padding:.22rem .4rem;min-height:36px;font-size:.84rem}
+ #groups:has(button:nth-child(5)){display:grid;grid-template-columns:repeat(3,1fr)}
+ #groups:has(button:nth-child(5)) button{display:flex;justify-content:center;gap:.45rem;min-height:39px}
+ #routes{margin-bottom:.5rem}#routes button{min-height:36px;font-size:.77rem}
+}
+@media(max-width:360px){#strength{margin-right:.38rem}#size{padding-inline:.25rem;font-size:.78rem}#guide{font-size:.8rem}}
+
+@media(max-width:850px){
+ #camera{height:min(94vw,49dvh)}
+ #orderLabel{display:none}
+ #routes{margin-bottom:.35rem}
+ #routes button{font-size:.78rem}
+ #feedback{margin-top:.35rem}
+ #groups button{min-height:40px}
+ #groups button span{white-space:nowrap}
+ #groups:has(button:nth-child(5)) button{gap:.3rem}
+}
+@media(max-width:365px){
+ #groups:has(button:nth-child(5)) button{gap:.23rem;font-size:.75rem}
+ #groups button span{font-size:.65rem}
+}
+#body details{margin:1rem 0}
+#body select{color:inherit;background:#213a33;padding:8px;border:1px solid #688078;border-radius:3px;font:inherit}
+.stat{display:grid;grid-template-columns: minmax(92px,1.5fr) 1fr auto;align-items:center;gap:8px;margin:12px 0;font-size:13px}
+.stat progress{width:100%;min-width:0;accent-color:#71d2fb}

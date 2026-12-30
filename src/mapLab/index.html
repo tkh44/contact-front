@@ -6,6 +6,11 @@
 <header><b>CONTACT FRONT</b><span>FIELD TRIALS</span><nav aria-label="Battlefield">
 <button data-id="orchard">Orchard Vale</button><button data-id="plain">Harvest Plain</button>
 <button data-id="yard">Bell Yard</button><button data-id="veyra">Fort Veyra</button></nav>
+<label id="strength" hidden><span>Forces</span>
+ <select id="size" aria-label="Starting teams per side">
+  <option value="0">Original</option><option value="14">14 vs 14</option>
+  <option value="18">18 vs 18</option><option value="24">24 vs 24</option>
+ </select></label>
 <button id="guide">Briefing</button></header>
 <main>
  <section id="board">
@@ -23,6 +28,7 @@
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button id="manual" hidden></button></section>
   <section class="control"><small>Formation</small><div id="groups"></div>
    <div id="modes"><button data-mode="MOVE">Move</button><button data-mode="ATTACK_MOVE">Advance</button><button data-mode="FIRE">Fire</button><button data-mode="SMOKE">Smoke</button><button data-mode="STOP">Halt</button></div>
+   <div id="routes"><button id="append" aria-pressed="false">Add waypoint</button><button id="undo" disabled>Undo order</button></div>
    <small id="orderLabel">Order to a site or tap the map</small><div id="targets"></div><div id="feedback" role="status"></div>
    <details id="individual"><summary>Individual teams</summary><div id="teams"></div></details>
   </section>

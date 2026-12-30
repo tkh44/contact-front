@@ -13,7 +13,8 @@ const address=process.env.LAB_URL||pathToFileURL(resolve(process.argv[2],'index.
       const phone=width<700;
       const p=await browser.newPage({viewport:{width,height:phone?844:900},hasTouch:phone,isMobile:phone});
       p.on('pageerror',e=>errors.push(e.message));
-      p.on('dialog',d=>d.accept());p.setDefaultTimeout(10000);
+      let decline=false;
+      p.on('dialog',d=>decline?d.dismiss():d.accept());p.setDefaultTimeout(10000);
       const press=async sel=>phone?p.locator(sel).tap():p.locator(sel).click();
       for(const [id,title] of Object.entries({veyra:'Fort Veyra',orchard:'Orchard Vale',yard:'Bell Yard',plain:'Harvest Plain'})){
         if(process.env.LAB_URL){
@@ -47,7 +48,48 @@ const address=process.env.LAB_URL||pathToFileURL(resolve(process.argv[2],'index.
         await press('#reset');
         assert.equal(await p.locator('#clock').textContent(),'00:00');
       }
-      console.log(width,'four trials passed');await p.close();
+      for(const id of ['plain','veyra']){
+        if(process.env.LAB_URL){
+          await p.goto('about:blank');await p.goto(address+'.'+id+'.24');
+          await p.locator('#size').waitFor();
+          assert.equal(await p.inputValue('#size'),'24');
+        }else await press('[data-id="'+id+'"]');
+        for(const size of [14,18,24]){
+          await p.selectOption('#size',String(size));
+          assert.equal(await p.locator('#groups button').count(),({14:4,18:5,24:6})[size]-(id==='plain'?1:0));
+          assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+        }
+        await press('#guide');await press('#body summary');
+        assert.equal(await p.inputValue('#body select'),'24');
+        assert.equal(await p.locator('.stat b').first().textContent(),id==='plain'?'8 / 8':'2 / 8');
+        await p.selectOption('#body select','14');
+        assert.equal(await p.locator('.stat b').first().textContent(),id==='plain'?'6 / 8':'8 / 8');
+        assert(await p.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth));
+        await press('#ok');assert.equal(await p.inputValue('#size'),'24');
+        if(id==='plain')continue;
+        const dest=n=>press('#targets button:nth-child('+n+')');
+        await press('#groups button:nth-child(2)');
+        await dest(2);await press('#append');await dest(3);await dest(4);
+        assert.equal(await p.innerText('#undo'),'Undo order (3)');
+        await press('#undo');assert.equal(await p.innerText('#undo'),'Undo order (2)');
+        await dest(4);await press('#groups button:first-child');
+        assert.equal(await p.getAttribute('#append','aria-pressed'),'false');
+        await press('[data-mode="SMOKE"]');await dest(1);
+        assert.equal(await p.innerText('#undo'),'Undo order (4)');
+        await press('#undo');await dest(2);
+        await press('#go');await p.getByText('00:00',{exact:true}).waitFor({state:'hidden'});
+        decline=true;await p.selectOption('#size','18');decline=false;
+        assert.equal(await p.inputValue('#size'),'24');
+        assert.equal(await p.textContent('#status'),'Paused');
+        assert(await p.isDisabled('#undo'));
+        await press('#reset');assert.equal(await p.inputValue('#size'),'24');
+        assert.equal(await p.innerText('#clock'),'00:00');
+        if(!phone){
+          await p.keyboard.press('6');
+          assert.equal(await p.getAttribute('#groups button:last-child','aria-pressed'),'true');
+        }
+      }
+      console.log(width,'four trials, three sizes, canceled switch and route edits passed');await p.close();
     }
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}

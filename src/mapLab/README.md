@@ -35,3 +35,33 @@ The fort tests a 640 m square inside the current map grid. Its dimensions are pr
 ## What the checks establish
 
 verify.cjs samples complete projected routes at one metre or less, checks zero speed along all four perimeter axes for representative rifle, tank and IFV teams, checks fort positions through a scripted run, and plays a winning sequence on each field with seed 2026. browser.cjs uses visible commands to check briefing, zoom, invalid keep clicks, queued movement, speed, the arrival of Rook and restart on desktop and emulated phone screens. These tests do not measure physical phone performance, long-session stability or human difficulty.
+
+## Company trials · second build
+
+Choose the original roster or equal strengths of 14, 18, or 24 teams per side on Harvest and Veyra. The extra forces deploy on the map at the start. They commit on sightings, objective contact or a timed dispatch. A formation is a selection shortcut. Its teams still move and fight individually. The lab uses its own rosters, separate from the campaign's service record.
+
+To try the wheel, leave Screen at B and pull Line there. Select Armor. Tap B, turn on Add waypoint, then tap C and D. Zoom in to check the individual paths. Switching formations ends waypoint mode. Undo order withdraws one pending instruction while paused. After a simulation step the order is committed. The briefing includes a collapsible comparison chart. Its selector only changes the chart.
+
+```sh
+node src/mapLab/company.cjs "$OUT"
+node src/mapLab/measure.cjs "$OUT"
+node src/mapLab/trials.cjs "$OUT" veyra 24 turn 8
+node src/mapLab/trials.cjs "$OUT" plain 24 split 8
+```
+
+Run trials.cjs with field, size (0 for original), plan, sample count and optional duration in seconds. It writes one JSON record per battle. For the 400-second experiment use turn and stand on Veyra, split and hook on Harvest for all four sizes, then cover and sweep on Veyra for the three equal sizes. For the 500-second follow-up use turn and pincer on Veyra at 18 and 24. All use the same eight seeds, 2026 through 2033. Each plan is a fixed timed order list. Crossed counts the teams that made it south of the west arcade midpoint by 142 seconds. Blocked samples stable surviving teams with orders still north at 140 seconds. Held records sites visited under friendly control at one-second samples. End is the final set.
+
+| Script | Original | 14 each | 18 each | 24 each |
+| --- | ---: | ---: | ---: | ---: |
+| Harvest split | 8 | 6 | 8 | 8 |
+| Harvest east hook | 8 | 7 | 8 | 3 |
+| Veyra wheel | 8 | 8 | 2 | 2 |
+| Veyra stand | 7 | 6 | 2 | 4 |
+| Veyra smoke | — | 5 | 0 | 3 |
+| Veyra early sweep | — | 6 | 0 | 2 |
+
+Entries are objectives completed out of eight by 400 seconds. Veyra stand and sweep each had one withdrawal at 24. All other incomplete trials were unresolved. At 500 seconds the wheel finished 2/8 at 18 and 3/8 at 24. The coordinated return with the guns finished 3/8 and 2/8 respectively. The extra time changes little. A human commander could respond to contact and switch plans. The browser uses a fixed 2026 seed.
+
+All 144 Veyra cases including the longer follow-up stayed within the estate and outside the keep in every sampled tick. With both sides holding fire, the last of the nine withdrawing teams crossed the midpoint at 40.9 seconds at all three sizes. Some teams never crossed under fire. Retain the original fort for first play. Try 24 on Harvest. Before making a large fort the default, give players a clearer way to recognize and break a deadlock in the court.
+
+The simulated step medians in the 24 per side tests were 0.40–0.54 ms across the original 400-second plans with four concurrent Node workers. The separate renderer probe runs 12 seconds at 4× and issues twelve formation selections in headless Chrome on a desktop. It measures animation callbacks and click dispatch to the second callback. Results depend on the host, scheduling and browser. These checks exclude input hardware, real display latency, a physical phone and the production 3D renderer.

@@ -1,3 +1,5 @@
+import {roster,sizes} from './columns.js';
+export {sizes};
 import {createGameState,stepGameState,projectRoutes,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
 import {getSpeedMultiplierAt,getElevationAt} from '../game/mapData.js';
 import {soloRules} from '../game/soloRules.js';
@@ -43,8 +45,8 @@ export function place(s,u,x,z){
   Object.assign(u,{x,z,y:getElevationAt(x,z,s)});
   for(const a of u.soldiers){a.worldX=x+a.offsetX;a.worldZ=z+a.offsetZ;}
 }
-export function create(seed=2026){
-  const rows=plans[mapId], split=blueCount[mapId];
+export function create(seed=2026,size=0){
+  const {rows,split}=roster(mapId,plans[mapId],blueCount[mapId],size);
   const load=(lo,hi,p)=>rows.slice(lo,hi).flatMap(row=>row[1].split(' ').map(t=>p+t));
   const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
     oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
@@ -83,8 +85,8 @@ const crew=(u,n)=>{
   u.maxAmmo=u.ammo=Math.min(n*30,u.ammo);
   if(u.medicIndex>=n)delete u.medicIndex;
 };
-export function battle(seed=2026){
-  const {s,wings}=create(seed);
+export function battle(seed=2026,size=0){
+  const {s,wings}=create(seed,size);
   const sites=Object.fromEntries(s.vls.map(v=>[v.id,v]));
   const all=s.units.slice(), queued=[],history=[],orders=[];
   const available=u=>u.alive&&!u.crewOut&&u.moraleState!=='Routed';
@@ -93,6 +95,7 @@ export function battle(seed=2026){
   const count=(v,side=true)=>s.units.filter(u=>available(u)&&friendly(u)===side&&near(u,sites[v])).length;
   const held=v=>count(v)>0&&!count(v,false);
   const any=v=>count(v)>0;
+  const enemy=wings.filter(w=>w.friendly).length;
   const move=(i,v,how='ATTACK_MOVE')=>{
     const group=inPlay(i);
     if(group.length)queued.push(op(group.map(u=>u.id),sites[v],how,group[0].faction));
@@ -104,7 +107,7 @@ export function battle(seed=2026){
     }
   };
   const game={s,wings,sites,blue,held,any,history,orders,phase:0,goal:'',result:'',counter:0,
-    markers:[],manual:'',message:'', queued, step,command,action,inPlay};
+    markers:[],manual:'',message:'', queued, step,command,action,inPlay,undo};
   const set=(phase,goal,markers,msg)=>{
     Object.assign(game,{phase,goal,markers:[...markers],counter:0});
     announce(msg);
@@ -112,7 +115,13 @@ export function battle(seed=2026){
   function finish(won,text){
     game.result=won?'Victory':'Withdrawal';game.message=text;announce(text);
   }
-  function command(ids,x,z,type='MOVE'){
+  function undo(){
+    // Enemy responses may already be pending on the next simulation tick.
+    const last=queued.findLastIndex(c=>c.faction==='orelia');
+    if(last<0||!orders.length||orders.at(-1)[0]!==s.tick)return false;
+    queued.splice(last,1);orders.pop();return true;
+  }
+  function command(ids,x,z,type='MOVE',append=false){
     const selected=blue().filter(u=>ids.includes(u.id));
     if(!selected.length||game.result||Math.abs(x)>land.frame[0]||Math.abs(z)>land.frame[1])return false;
     if(type==='SMOKE'){
@@ -120,9 +129,11 @@ export function battle(seed=2026){
       queued.push({cmd:'CALL_OFFMAP',strikeKind:'smoke',faction:'orelia',x,z});
     }else{
       if(type!=='STOP'&&!free(s,x,z,'infantry',0))return false;
-      queued.push(op(selected.map(u=>u.id),{x,z},type));
+      const cmd=op(selected.map(u=>u.id),{x,z},type);
+      if(append&&['MOVE','ATTACK_MOVE'].includes(type))cmd.queue=true;
+      queued.push(cmd);
     }
-    orders.push([s.tick,ids.slice(),Math.round(x),Math.round(z),type]);
+    orders.push([s.tick,ids.slice(),Math.round(x),Math.round(z),type,append]);
     return true;
   }
   // The exercise owns the objective test. Leave movement, fire, spotting,
@@ -153,19 +164,31 @@ export function battle(seed=2026){
     }
   }
   function fortress(){
-    if(s.tick===2)move(4,'A','MOVE');
+    if(s.tick===2)move(enemy,'A','MOVE');
     if(s.tick===30*16){
-      move(5,'A','MOVE');announce('Tracks in the colonnade. The arsenal reserve is going west.');
+      move(enemy+1,'A','MOVE');announce('Tracks in the colonnade. The arsenal reserve is going west.');
     }
     if(!game.pursuit&&!any('A')&&count('A',false)&&s.timeSec>12){
-      game.pursuit=true;move(4,'B','MOVE');move(5,'A');
+      game.pursuit=true;move(enemy,'B','MOVE');move(enemy+1,'A');
       announce('They followed us. Hold the stables and send armor through the gardens.');
     }
     if(!game.gardens&&any('C')){
       game.gardens=true;announce('Coach gate in sight. The arsenal is due north.');
     }
+    if(size>=18&&!game.relieved&&s.timeSec>=25){
+      const seen=blue().some(u=>u.spottedBySeveria&&u.x>75&&u.z>0);
+      if(seen||any('D')){
+        game.relieved=true;
+        move(enemy+3,'D','MOVE');
+        announce('The reserve is coming through the arsenal. Keep a team in the court.');
+      }
+    }
+    if(size===24&&s.tick===30*60){
+      move(enemy+4,game.pursuit?'B':'A','MOVE');
+      announce('Vesk has committed the last of his armor on the west side.');
+    }
     if(!game.turned&&any('D')){
-      game.turned=true;move(6,'D');announce('Vesk is turning his guns. Bring the line back through the west arcade.');
+      game.turned=true;move(enemy+2,'D');announce('Vesk is turning his guns. Bring the line back through the west arcade.');
     }
     game.cut=count('B',false)&&!any('B')?(game.cut||0)+1:0;
     if(game.cut===30)announce('Stables exposed. Re-enter B before the road closes.');
@@ -175,8 +198,15 @@ export function battle(seed=2026){
   function harvest(){
     const first=game.markers.find(any);
     if(!game.committed&&first){
-      game.committed=first;move(6,first,'MOVE');
+      game.committed=first;move(enemy+3,first,'MOVE');
       announce('Enemy reserve moving on '+sites[first].name+'. Its old position is open.');
+    }
+    if(size>=18&&first&&!game.relieved&&game.markers.some(v=>v!==game.committed&&any(v))){
+      game.relieved=true;
+      const second=game.markers.find(v=>v!==game.committed&&any(v));
+      move(enemy+4,second,'MOVE');
+      if(size===24)move(enemy+5,game.markers.find(v=>v!==second&&v!==game.committed),'MOVE');
+      announce('A second column is moving on '+sites[second].name+'.');
     }
     if(game.markers.filter(held).length>=2)finish(true,'Two assembly points open. The column can reach the river.');
   }
