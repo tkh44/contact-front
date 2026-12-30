@@ -38,12 +38,20 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
       const result=await page.evaluate(async()=>{
         const g=window.__ironCrossingGame;
         return {data:g.getBenchmark(),map:localStorage.getItem('contact-front.last-map'),
-          gl:(await g.getRenderer().getDiagnostics()).error};
+          gl:await g.getRenderer().getDiagnostics()};
       });
       const {data}=result;
       console.log(JSON.stringify({...data,uncapped,cpu}));
       assert.equal(result.map,'axle');
-      assert.equal(result.gl,0);
+      assert.equal(result.gl.error,0);
+      assert.equal(result.gl.tick,data.ticks);
+      assert.equal(data.renderWorker,url.searchParams.get('renderWorker')!=='0');
+      assert.equal(data.tracers,1257);
+      assert.equal(data.explosions,76);
+      if (url.searchParams.get('quality')==='full') {
+        assert.equal(data.width,viewport.width);
+        assert.equal(data.height,viewport.height);
+      }
       assert.equal(data.interruptions,0);
       assert.equal(data.ticks,900);
       assert.equal(data.workerTicks,data.ticks);

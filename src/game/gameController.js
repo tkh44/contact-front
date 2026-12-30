@@ -3923,8 +3923,8 @@ export function initPlayableGame(rootEl) {
       ctx.stroke();
     }
 
-    if (renderer) {
-      const footprint = renderer.viewFootprint();
+    const footprint = renderer?.viewFootprint();
+    if (footprint?.length===4) {
       ctx.beginPath();
       for (const point of footprint) ctx.lineTo(...worldToMini(point.x, point.z));
       ctx.closePath();

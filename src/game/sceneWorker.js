@@ -25,7 +25,7 @@ function init(data) {
   const callbacks = workerCallbacks(send, data.options);
   callbacks.onView = view;
   if (data.options.spectator) callbacks.onFrame = (now,{calls,triangles}) =>
-    send({type:'frame',now:performance.timeOrigin+now,draw:{calls,triangles}});
+    send({type:'frame',now:performance.timeOrigin+now,draw:{calls,triangles,tick:state?.tick}});
   renderer = new BattleRenderer(data.canvas,callbacks,{...data.options,hud:data.hud});
   if (!renderer.isWebGL) throw new Error(renderer.fallbackReason || 'WebGL2 unavailable in worker');
   if (!data.options.spectator) {
@@ -49,6 +49,7 @@ self.onmessage = ({data}) => {
     case 'props': Object.assign(renderer,data.props); return;
     case 'call': renderer[data.method](...data.args); return;
     case 'state':
+      if (data.opts.takeoverFrom) data.opts.takeoverFrom = state;
       if (data.delta) publish(state,rows,data.delta);
       else {
         state = data.replace ? data.state : Object.assign(state,data.state);

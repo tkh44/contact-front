@@ -15,6 +15,7 @@ function stats(frames) {
     p95ms:mean(times[Math.ceil(times.length*.95)-1]||0,1),
     p99ms:mean(times[Math.ceil(times.length*.99)-1]||0,1),
     framesOver25ms:times.filter(t=>t>25).length,
+    maxLagTicks:frames.reduce((max,f)=>Math.max(max,f.lag),0),
     calls:average('calls'),triangles:average('triangles')};
 }
 
@@ -57,7 +58,7 @@ export function openStressDemo(root) {
   function onFrame(now,draw) {
     if (!enabled()) return;
     if (previousFrame && now>previousFrame) {
-      frames.push({ms:now-previousFrame,view,calls:draw.calls,triangles:draw.triangles});
+      frames.push({ms:now-previousFrame,view,lag:state.tick-(draw.tick??state.tick),calls:draw.calls,triangles:draw.triangles});
     }
     previousFrame=now;
     if (now-lastPaint>300) {
@@ -106,9 +107,10 @@ export function openStressDemo(root) {
     pause.disabled=true;
     restart.textContent='Run again';
     const all=stats(frames);
+    const surface=renderer.worker ? renderer.surface : canvas;
     report={scenario:'Orchard Vale',seed:STRESS_SEED,ticks:state.tick,hash:computeStateHash(state),
       workerTicks,interruptions,elapsedMs:Math.round(runtime),ticksPerSecond:mean(state.tick*1000,runtime),
-      ...totals,renderWorker:!!renderer.worker,width:(renderer.worker ? renderer.surface : canvas).width,height:(renderer.worker ? renderer.surface : canvas).height,...all,
+      ...totals,renderWorker:!!renderer.worker,width:surface.width,height:surface.height,...all,
       views:STRESS_VIEWS.map(({name},i)=>({name,...stats(frames.filter(f=>f.view===i))}))};
     paint(all);
     el('[data-summary]').textContent=`${totals.tracers.toLocaleString()} tracers · ${totals.explosions} explosions · ${report.ticksPerSecond} ticks/s`;

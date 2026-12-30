@@ -25,6 +25,7 @@ function options() {
   const url = new URL(args.url);
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Expected an HTTP(S) server');
   url.searchParams.set('map', 'siversk');
+  url.searchParams.set('renderWorker', '0'); // This tool directly manipulates Three objects.
   return { url, out: resolve(args.out), ids: new Set(args.clips.split(',').map(Number)) };
 }
 

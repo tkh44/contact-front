@@ -58,7 +58,7 @@ class SceneClient {
     worker.onmessage = ({data})=>this.receive(data);
     this.surface = layer(this.canvas.parentElement,'battle-scene-canvas','1');
     this.hudCanvas = layer(this.canvas.parentElement,'battle-hud-overlay-canvas','2');
-    this.hudCanvas.hidden = !!this.options.spectator;
+    if (this.options.spectator) this.hudCanvas.style.visibility = 'hidden';
     const canvas = this.surface.transferControlToOffscreen();
     const hud = this.hudCanvas.transferControlToOffscreen();
     this.timeout = setTimeout(()=>this.fallback('Scene initialization timed out'),20000);
@@ -128,12 +128,16 @@ class SceneClient {
     this.release();
     const r = this.local = new BattleRenderer(this.canvas,this.callbacks,this.options);
     this.isWebGL = r.isWebGL;
+    this.hudCanvas = r.hudCanvas;
+    this.surface = this.canvas;
     this.progress = {...this.progress,ready:true,timedOut:true};
+    for (const fn of this.listeners) fn(this.progress);
     this.resolveAssets(this.progress);
     if (this.renderStyle) r.setRenderStyle(this.renderStyle);
     if (this.state) r.syncState(this.state,this.opts);
+    if (this.cutawayAll!==undefined) r.setCutawayAll(this.cutawayAll);
     if (this.selection) r.setSelectedUnits(this.selection);
-    r.framePosition(this.camTarget.x,this.camTarget.z,this.camHeight,this.camYaw);
+    r.framePosition(this.camTarget.x,this.camTarget.z,this._camHeight,this._camYaw);
     if (this.inMenu) r.setMenu(true,this.liveCamera);
     if (this.targetingMode) r.setTargetingMode(this.targetingMode);
     Object.assign(r,this.props);
@@ -173,6 +177,9 @@ class SceneClient {
   syncState(state,opts={}) {
     if (this.local) return this.local.syncState(state,opts);
     const replace = state!==this.state || !!opts.isSeek;
+    // Structured clone cannot preserve an identity check against the last
+    // replay state in a *previous* message. Reconnect it at the endpoint.
+    if (opts.takeoverFrom) opts = {...opts,takeoverFrom:opts.takeoverFrom===this.state};
     const delta = !replace && this.wasBattle && sceneDelta(state,this.tick);
     this.tick = state.tick;
     this.wasBattle = state.phase==='battle';
@@ -194,7 +201,9 @@ class SceneClient {
     this.call('framePosition',x,z,height,yaw);
   }
 
-  getCameraFocus() { return (this.local || BattleRenderer.prototype).getCameraFocus.call(this.local || this); }
+  getCameraFocus() {
+    return this.local ? this.local.getCameraFocus() : BattleRenderer.prototype.getCameraFocus.call(this);
+  }
   viewFootprint() {
     if (this.local) return this.local.viewFootprint();
     return this.activeCamera ? BattleRenderer.prototype.viewFootprint.call(this) : [];
@@ -203,6 +212,7 @@ class SceneClient {
     if (this.local) return this.local.screenToWorld(x,y);
     return this.activeCamera ? BattleRenderer.prototype.screenToWorld.call(this,x,y) : null;
   }
+  setCutawayAll(flag) { this.cutawayAll=flag; this.call('setCutawayAll',flag); }
   setMenu(open,live=false) {
     this.inMenu = open;
     this.liveCamera = live;
@@ -223,8 +233,14 @@ class SceneClient {
   cancelGesture() { return this.local ? this.local.cancelGesture() : !!this.disconnect?.cancelGesture(); }
 }
 
+for (const name of ['camHeight','camYaw','_viewW','_viewH']) {
+  Object.defineProperty(SceneClient.prototype,name,{
+    get() { return this.local ? this.local[name] : this['_'+name]; },
+    set(value) { this['_'+name] = value; }
+  });
+}
 for (const name of ['_surfaceY','_ndcToWorld']) SceneClient.prototype[name] = BattleRenderer.prototype[name];
-for (const method of ['setCutawayAll','focusWorldPos','setTransportHover','setDeployPreview',
+for (const method of ['focusWorldPos','setTransportHover','setDeployPreview',
   'consumeEvents','notifyBattleStart','acknowledgeOrder','_onBlur']) {
   SceneClient.prototype[method] = function(...args) { return this.call(method,...args); };
 }

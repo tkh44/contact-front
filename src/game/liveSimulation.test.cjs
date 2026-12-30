@@ -25,7 +25,7 @@ if (workerData?.role === 'simulation') {
 }
 
 async function exercise(map) {
-  const {createLiveSimulation} = require('./liveSimulation.js');
+  const {createLiveSimulation,battleRows,publish,sceneDelta} = require('./liveSimulation.js');
   const {computeStateHash,createReplayRecorder,stepReplayPlayback,stepGameState} = require('./simCore.js');
   const {computeAiCommands} = require('./aiCommander.js');
   const {newCampaign,campaignOptions} = require('./campaign.js');
@@ -35,6 +35,7 @@ async function exercise(map) {
   const recorder = createReplayRecorder(options);
   const state = stepReplayPlayback(recorder,1);
   const control = stepReplayPlayback(recorder,1);
+  const mirror = structuredClone(state), rows=battleRows(mirror);
   const player = state.playerFaction, opponent = player==='orelia'?'severia':'orelia';
   const unit = state.units.find(u=>u.faction===player);
   const building = state.buildings[0], vl = state.vls[0];
@@ -80,6 +81,10 @@ async function exercise(map) {
       const ai = await new Promise((resolve,reject)=>{
         client.step(commands,(next,ai)=>{
           assert.equal(next,state);
+          assert.equal(sceneDelta(next,tick-2),undefined);
+          publish(mirror,rows,structuredClone(sceneDelta(next,mirror.tick)));
+          assert.equal(computeStateHash(mirror),computeStateHash(control));
+          if (tick===50) assert.deepEqual(mirror,structuredClone(control));
           assert.ok(client.ready);
           resolve(ai);
         }, error=>{
