@@ -99,6 +99,7 @@ function survey(engine){
   c.lineCap='round';
   for(const road of id==='siversk'?engine.ROAD_SEGMENTS:land.roads){
     const {x1,z1,x2,z2,halfWidth:r,kind}=road;if(kind==='water')continue;
+    if(id==='estate'){carriage(c,road);continue}
     const pts=[[x1,z1],[x2,z2]];
     stroke(c,pts,'#55442b99',2*r+3);stroke(c,pts,kind==='asphalt'?'#716e5c':'#dcca98',2*r);
     stroke(c,pts,kind==='asphalt'?'#898674':'#ac9469',1.5*r);
@@ -109,7 +110,7 @@ function survey(engine){
   if(id==='siversk')crossings(c,rand,engine);
   if(id==='plain')countryArt(c,rand,tree,engine);
   if(id==='anne')parishArt(c,tree,scatter);
-  if(id==='estate')curtain({c,tree,wall,tower,scatter,crater,rand});
+  if(id==='estate')curtain({c,scatter,rand});
   if(id==='veyra'){
     const ring=[[-210,-272],[210,-272],[272,-210],[272,210],[210,272],[-210,272],[-272,210],[-272,-210]];
     ring.forEach(([x,z],i)=>wall(x,z,...ring[(i+1)%8],22));

@@ -738,3 +738,27 @@ done
 node shift-check.cjs "$OUT" --all
 node shift-play.cjs "$OUT"
 ```
+
+## Reading Fort Veyra from above
+
+Use **Fort Veyra → Estate** at 18 or 24. Try the four letters in order, then **Fit**. These buttons move the camera. The named sites on the ground still take orders.
+
+- **A · North Court** has the broken compass rose and the horse shoe at its center. The shells left the two arcades standing down the west side.
+- **B · Stables** has the watering troughs and the clay oval where the horses were worked. The black doors mark the turn east.
+- **C · Gardens** has a dry avenue between clipped limes. The fountain sits beside the parallel path at the foot of the curtain wall.
+- **D · Arsenal** has gray tin roofs, black tracks across the lime flags and three tractor stands. Follow the pale track to the ramp.
+
+The keep fell through five floors. Roof ribs protrude from the fallen stone. Beyond each break in the walls the dry ditch continues uninterrupted. Only the fort’s twelve usable buildings redraw with damage. The paving, garden beds, old blast scars, wall shadows and ditch are a fixed print. Decorative tracks and rubble add no cover or obstacles. Actual shell holes, smoke and orders draw above it. The field simulation bundle is identical to the one before this print.
+
+```sh
+node build.mjs "$OUT"
+node survey-play.cjs "$OUT"
+node estate-check.cjs "$OUT"
+node wheel-check.cjs "$OUT"
+node front-check.cjs "$OUT"
+node watch-check.cjs "$OUT"
+node front-play.cjs "$OUT"
+node watch-play.cjs "$OUT" 390 1440 844 320
+```
+
+The camera check captures the four unique views and compares the field canvas on return with the opening pixels. Clock and undo must remain untouched. This tests that you can look around without accidentally giving orders. A player still needs to judge whether the main carriage road reads clearly through smoke and whether the blocked edges are obvious at phone size.

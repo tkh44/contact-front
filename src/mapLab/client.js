@@ -223,6 +223,7 @@ function draw(){
   ctx.drawImage(base,-w,-h,2*w,2*h);
   for(const b of s.buildings){
     if(b.fixed)continue;
+    if(game.estate){estateRoof(ctx,b);continue}
     ctx.save();ctx.translate(b.x,b.z);ctx.rotate(b.rotY||0);
     const a=b.width/2,d=b.depth/2;
     rect(ctx,-a+2,-d+4,a*2,2*d,'#3f352785');
