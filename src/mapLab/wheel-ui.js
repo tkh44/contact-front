@@ -51,6 +51,7 @@ function wheelCouncil(){
   };
   option('guard','Plot the retreat','Line falls back to B. Armor goes B → C → D. Screen keeps the stables.'+
     (extended?' Hold Reserve there until the recall.':' Bring Line back up the arcade on the recall.'));
+  option('fountain','Take the fountain walk','Keep the stable guard. Armor turns up the outer path at C. Guns follow the avenue. The two columns can arrive at different times.');
   if(extended)option('wheel','Send Reserve east','Put the extra vehicles through the gardens. Vesk might see them before your armor can catch up.');
   option('stand','Hold the court','Line stays at the hoof. Send Armor directly to D past both anti-armor positions. Guns approach through C.');
   addLine(body,'You can change any part of an opening. The four camera buttons move your view without giving orders.');
@@ -112,6 +113,7 @@ function wheelHud(){
 }
 function wheelBrief(body){
   addLine(body,'15.10   /   VEYRA\nTwo carriers left of the horse. One right. Another one coming under the arch.','pumpSlip');
+  addLine(body,'Open Survey beside Fit to see the ground without troops. Pick a quarter to preview the first tank’s path. Stables gives the direct route. Gardens sends it round by the fountain.');
   addLine(body,'The bronze hoof in A is all the shelling left. The outer wall has collapsed into the ditch. Nobody can cross it or the ruin at the center. Give the enemy the court if you want them to chase you south.');
   addLine(body,'When the escort returns, draw a front across the North Court. At 18 send Reserve with Line up the arcade. At 24 try calling Mobile from the arsenal instead. Leave troops at both B and D. You can reverse the arrows to keep guns facing the pursuit as you fall back.');
   if(size===24)addLine(body,'Close the wheel keeps the original tanks moving via D, then west toward the court. An 80-second head start gives them room. At the next pause send Line and Mobile to A. If you want them to go sooner, you can send them at any time.');

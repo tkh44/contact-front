@@ -33,7 +33,7 @@ function openMap(key,count=key===id?size:0,road=false){
   $('#compact').setAttribute('aria-pressed',key==='veyra');
   $('#estate').setAttribute('aria-pressed',key==='estate');
   size=large&&engine.sizes.includes(count)?count:0;append=false;
-  $('#walkGround').hidden=key!=='plain';
+  $('#walkGround').hidden=key!=='plain'&&key!=='estate';
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
@@ -123,6 +123,7 @@ function hud(){
   if(game.plain)plainHud();
   if(game.estate)wheelHud();
   if(journey.on)journeyHud();
+  $('#walkGround').disabled=!!game.result;
   $('#drawFront').hidden=!game.align||!!game.result;
   if(frontage)$('#go').disabled=true;
   const smoke=s.factions.orelia.offmap;

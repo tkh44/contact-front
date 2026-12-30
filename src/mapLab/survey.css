@@ -20,7 +20,7 @@
 #walk button[aria-pressed=true],#walk #walkDone{color:#fff2cd;background:#263c2c;border-color:#263c2c}
 #walk #walkPlans{background:#853a24;color:#fff2cd;border-color:#853a24}
 #walk #walkPlans:hover{background:#672811}
-#walk button:hover{background:#dfcca3}
+#walk button:not([aria-pressed=true]):hover{background:#dfcca3}
 #walkChoices button,#walkButtons button{flex:1;padding:.35rem .1rem}
 @media(max-width:840px) and (min-height:540px){
   #walkGrid{grid-template-columns:1fr;gap:.7rem}
@@ -54,4 +54,28 @@
   #walkNote #walkLens{width:50%;float:right;margin:0 0 .3rem .5rem}
   #walk h3{font-size:1.19rem;margin:.2rem 0}
   #walk p,#walkIdea{font-size:.9rem;line-height:1.32}
+}
+body[data-show] #walkGround,#walk #walkTrace[hidden]{display:none}
+#walkTrace{pointer-events:none;position:absolute;inset:0}
+#walkRoute{margin:.75rem 0 0;color:#7d351d;font:700 .87rem/1.4 ui-monospace,monospace}
+@media(min-width:841px) and (min-height:541px){
+  #walk[data-fort]{width:min(96vw,1190px,max(850px,100dvh + 200px))}
+  #walk[data-fort] #walkGrid{grid-template-columns:minmax(415px,1fr) minmax(295px,32%)}
+  #walk[data-fort] #walkPlate{width:100%;max-width:max(410px,calc(96dvh - 220px));justify-self:center}
+}
+@media(max-height:540px) and (min-width:541px){
+  #walk[data-fort] #walkPlate{width:100%;max-width:calc(100dvh - 120px)}
+  #walk[data-fort] #walkGrid{grid-template-columns:45% minmax(0,1fr)}
+  #walk[data-fort] #walkChoices{display:grid;grid-template-columns:1fr 1fr}
+}
+
+body[data-front] #walkGround{display:none}
+@media(max-width:540px){
+  #walk[data-fort] #walkBar{padding:.3rem .7rem}
+  #walk[data-fort] #walkTime{display:none}
+  #walk[data-fort] #walkGrid{padding:.5rem}
+  #walk[data-fort] #walkPlate{max-width:min(100%,max(285px,45dvh));margin-inline:auto}
+  #walk[data-fort] #walkRoute{margin:.4rem 0 0}
+  #walk[data-fort] #walkIdea{margin:.4rem 0;padding-top:.45rem}
+  #walk[data-fort] #walkButtons{margin-top:.35rem}
 }

@@ -20,15 +20,19 @@ export function recovery(game,{all,op,announce}){
     const units=game.inPlay(i);
     if(!game.wings[i]?.friendly||!units.length)return false;
     return [...route].every((k,j)=>{
-      const v=game.sites[k];
+      const v=typeof k==='string'?game.sites[k]:k;
       return game.command(units.map(u=>u.id),v.x,v.z,'MOVE',j!==0);
     });
   }
   function plan(which){
-    if(s.tick||game.orders.length||game.result||!['stand','guard','wheel'].includes(which))return false;
+    if(s.tick||game.orders.length||game.result||!['stand','guard','wheel','fountain'].includes(which))return false;
     const stand=which==='stand';
-    send(0,stand?'A':'B');send(1,stand?'D':'BCD');send(3,'CD');
-    send(5,'CD');send(4,which==='guard'?'B':'CD');
+    const wide=which==='fountain';
+    // Take Armor past both ends of the existing fountain path. Other
+    // wings keep the open avenue, with Reserve on the western screen.
+    send(0,stand?'A':'B');
+    send(1,stand?'D':wide?['B','C',{x:518,z:319},{x:518,z:-266},'D']:'BCD');
+    send(3,'CD');send(5,'CD');send(4,which==='guard'||wide?'B':'CD');
     game.opening=which;return true;
   }
   // The two original tanks can keep going after the eastern swing.

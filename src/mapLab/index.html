@@ -186,7 +186,7 @@
  <button id="walkDone" autofocus>Back to field</button></div>
  <div id="walkGrid">
   <div id="walkPlate">
-    <div id="walkBox"><canvas id="contactSheet" role="img"></canvas><div id="walkMark" hidden></div></div>
+    <div id="walkBox"><canvas id="contactSheet" role="img"></canvas><canvas id="walkTrace" aria-hidden="true" hidden></canvas><div id="walkMark" hidden></div></div>
     <div id="walkChoices" role="group" aria-label="Inspect a landmark"></div>
   </div>
   <div id="walkNote">
@@ -194,6 +194,7 @@
     <canvas role="img" id="walkLens" width="800" height="360"></canvas>
     <section aria-live="polite"><h3 id="walkTitle"></h3><p id="walkLine"></p>
     <div id="walkIdea"><strong></strong><span></span></div></section>
+    <div id="walkRoute" hidden></div>
     <div id="walkButtons"><button id="walkClear">Clear mark</button><button id="walkPlans">Battle plans</button></div>
   </div>
  </div>

@@ -911,3 +911,46 @@ node district-play.cjs "$OUT" 390 1440
 ```
 
 The walkthrough checks all four map taps, keyboard isolation, both ways to plot the opening, a second inspection after giving orders and a third after starting. The route back leaves twelve orders at 18 teams and thirteen at 24. A layout test cannot tell us which landmark a new player recognizes.
+
+## Fort Veyra · The fountain walk
+
+Open #turn for the eighteen-team estate survey or #turn.24 for twenty-four. From the unmarked print select Stables for the arcade retreat or Gardens for the fountain walk. The dotted line is the first tank’s projected route to D on a separate fresh field. The return waits for your order at the switchboard. Select Plot this plan, check the blue lines, then Start. You can also reach the new opening in Battle plans. The short drill, film and default campaign opening stay on the avenue.
+
+The outside approach takes Armor from B through C, then up the eastern path at (518, 319) and (518, −266) before entering D. Guns use the avenue. Mobile does too at 24. Reserve guards B. The player can change all of this. No extra units, defenses or triggers. The outer wall, keep and ramp are unchanged. Survey pauses a live field. Once orders are in, it only shows the ground.
+
+### Paired runs
+
+Use seeds 2026 through 2037 and a 960-second limit. Each trial ends at victory, withdrawal or the cap. A line return sends Line and Reserve at 18 and Line and Mobile at 24. A circuit attempt uses Close the wheel instead, sending Line and Mobile at the 80-second mark at 24. The tanks can be stopped short or finish the circuit without winning the battle. Times below are medians in simulated seconds among victories only. The last column counts wins where all three recovery tractors were stopped.
+
+| Teams | Approach | Return | Won of 12 | Alarm | Recall | End | All three |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 18 | Avenue | Line | 11 | 239 | 326 | 434 | 0 |
+| 18 | Fountain | Line | 12 | 298 | 425 | 565.5 | 12 |
+| 18 | Avenue | Circuit | 8 | 239 | 326 | 423 | 0 |
+| 18 | Fountain | Circuit | 6 | 298 | 418 | 590.5 | 6 |
+| 24 | Avenue | Line | 10 | 129 | 282.5 | 367.5 | 0 |
+| 24 | Fountain | Line | 9 | 129 | 284 | 367 | 0 |
+| 24 | Avenue | Circuit | 9 | 129 | 284 | 518 | 0 |
+| 24 | Fountain | Circuit | 10 | 129 | 282.5 | 580.5 | 0 |
+
+One of the 24-team fountain circuit trials ended in withdrawal. Other non-wins were unresolved at cutoff. At 18 the eastern path can catch the last tractor on the ramp. At 24 the separate mobile wing raises the alarm early on either plan. Both two and three stopped keep the second gun at the Citadel in 07. There is no extra material reward for the third. For the clearest demonstration of a full circuit keep the existing film. For a player decision at the stables try the fountain walk at 18. The small paired sample and a repeatable enemy script leave human difficulty open.
+
+```sh
+node fountain-check.cjs "$OUT" 0 18 24
+node estate-check.cjs "$OUT"
+node watch-check.cjs "$OUT"
+node fountain-play.cjs "$OUT" 390x844 1440x960 320x568 844x390 1280x720
+FULL=1 node fountain-play.cjs "$OUT" 390x844 1440x960
+for count in 18 24
+do
+  for way in guard fountain
+  do
+    for back in line lap
+    do
+      node fountain-trial.cjs "$OUT" "$count" "$way" "$back" 2026 12
+    done
+  done
+done
+```
+
+On seed 2026 both original tanks pass through the eastern channel in the 14, 18 and 24 checks. Every living center stays outside the central square and inside the perimeter on every tick. The two larger checks restore the first regroup, alarm and recall to matching state including orders and damage. The original films still resolve at ticks 12,575 and 15,546. This is a map-lab proof. Keep testing vehicle clearance and collision against the production meshes before integration.

@@ -9,7 +9,7 @@ function shoe(p,x,z,scale,ink,edge){
   }
   p.restore();
 }
-function wheelGround(p){
+function wheelGround(p,clean=false){
   const {column,ramp}=game;
   const shade='#614932';
   rect(p,-429,-426,38,40,'#473824');
@@ -34,13 +34,13 @@ function wheelGround(p){
   for(const a of column){
     rect(p,a.x-19,a.z-14,38,28,'#7d704f');
     stroke(p,[[a.x+16,a.z-11],[a.x-16,a.z-11],[a.x-16,a.z+11],[a.x+16,a.z+11]],'#e9d294',3);
-    if(a.state==='Hit'){
+    if(!clean&&a.state==='Hit'){
       dot(p,a.u.x,a.u.z,14,'#453b31da');
       stroke(p,[[a.u.x-6,a.u.z-7],[a.u.x+5,a.u.z+8]],'#170f09',8);
     }
   }
   const v=game.sites.D;
-  if(game.signal&&!game.recall){
+  if(!clean&&game.signal&&!game.recall){
     p.lineWidth=7;p.strokeStyle='#70dcff';
     p.beginPath();p.arc(v.x,v.z,v.radius-10,-Math.PI/2,Math.PI*2*(game.signal/450)-Math.PI/2);p.stroke();
   }

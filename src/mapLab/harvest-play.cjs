@@ -24,7 +24,7 @@ async function play(b,width){
     if(!await p.isVisible('#dialog'))await p.evaluate(()=>scrollTo(0,0));
     await p.screenshot({path:resolve(dir,name+width+'.jpg'),quality:89});
   };
-  const wait=async(sel,text)=>p.locator(sel).filter({hasText:text}).waitFor({state:sel==='#title'?'attached':'visible',timeout:75000});
+  const wait=async(sel,text)=>p.locator(sel).filter({hasText:text}).waitFor({state:['#title','#status'].includes(sel)?'attached':'visible',timeout:75000});
   try{
     await p.goto(url(width));
     if(!hosted){
