@@ -2,6 +2,7 @@
 // by material, sharing the six physical texture sets of the original cottage.
 import * as THREE from 'three';
 import { roofProfile, regionalRoof } from './regionalHomes.js';
+import { finishFacade } from './buildingFinish.js';
 import { motorCourt } from './motorCourt.js';
 
 const types = {
@@ -43,6 +44,7 @@ export function dressHouse(group, library) {
     if (!src) continue;
     mesh.material.dispose();
     mesh.material = src.clone();
+    finishFacade(mesh.name,mesh.material);
     mesh.material.vertexColors = true;
   }
 }
@@ -469,7 +471,10 @@ export function houseKit(b,type) {
       g.p.push(point.x+x,point.y+y,point.z+z);
       g.n.push(n.x,n.y,n.z);
       g.uv.push((uv.getX(j)*(j<8?d:w)+x+z)/size,(uv.getY(j)*(j>=8&&j<16?d:h)-y)/size);
-      const ao=n.y<-.5 ? .52:n.y>.5?1:position.getY(j)<0 ? .79:.95;
+      // Soil collects at the base of the plinth. Recesses under the
+      // veranda retain a soft contact even outside the shadow cascade.
+      const base=Math.max(0,Math.min(1,(point.y+y)/1.18));
+      const ao=(.62+.38*base)*(n.y<-.5 ? .52:n.y>.5?1:position.getY(j)<0 ? .79:.95);
       g.c.push(color[0]*ao,color[1]*ao,color[2]*ao);
     }
     for (const i of unit.index.array) g.i.push(start+i);
