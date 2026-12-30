@@ -94,6 +94,7 @@ function toggle(){
 function button(parent,txt,go){
   const b=document.createElement('button');b.textContent=txt;b.onclick=go;parent.append(b);return b;
 }
+const vehicleHealth=u=>Math.ceil(u.hp/u.maxHp*100);
 function hud(){
   if(show){watchHud();return}
   const {s,wings,markers,history,sites}=game;
@@ -144,7 +145,7 @@ function hud(){
       continue;
     }
     b.hidden=!!game.visit&&sm;
-    b.disabled=!!game.result||(sm&&(!smoke.smoke||smoke.smokeCooldown>0));
+    b.disabled=!!game.result||(sm&&(!smoke.smoke||smoke.smokeCooldown>0||game.queued.some(q=>q.strikeKind==='smoke')));
   }
   morningHud();lightFinish();deskCall();
   if(game.result&&$('#debrief').hidden&&!departure&&!convoyEnd){
@@ -168,7 +169,7 @@ function hud(){
   const visible=wings.map((w,i)=>w.friendly?game.inPlay(i):[]);
   const list=Object.values(sites).filter(v=>id!=='orchard'||markers.includes(v.id))
     .filter(showPoint);
-  const signature=JSON.stringify([selection,team,history.length,game.phase,game.result,visible.map(wing=>wing.map(u=>[u.id,u.aliveCount,u.moraleState])),
+  const signature=JSON.stringify([selection,team,history.length,game.phase,game.result,visible.map((wing,i)=>wing.map(u=>[u.id,u.aliveCount,u.moraleState,i===selection&&u.isVehicle?vehicleHealth(u):null])),
     list.map(v=>[v.id,game.held(v.id),v.contested])]);
   if(signature===shown)return;
   shown=signature;
@@ -187,7 +188,7 @@ function hud(){
   }
   const names=$('#teams');names.replaceChildren();
   for(const u of visible[selection]){
-    const b=button(names,u.name+' · '+(u.isVehicle?Math.ceil(u.hp/u.maxHp*100)+'%':u.aliveCount+' troops')+
+    const b=button(names,u.name+' · '+(u.isVehicle?vehicleHealth(u)+'%':u.aliveCount+' troops')+
       (u.moraleState==='Stable'?'':' · '+u.moraleState),()=>selectWing(selection,u.id));
     b.setAttribute('aria-pressed',u.id===team);
   }
@@ -385,10 +386,10 @@ field.onwheel=e=>{intro=0;e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e
 field.oncontextmenu=e=>e.preventDefault();
 $('#walkGround').onclick=walkField;
 $('#drawFront').onclick=()=>beginFront();
-field.oncontextmenu=e=>{if(game.align)e.preventDefault()};
 field.onpointerdown=e=>{
-  if(press||game.result)return;
-  if(!show&&e.button===2&&game.align)beginFront(true);
+  const drawLine=e.button===2&&!show&&game.align;
+  if(press||game.result||(!drawLine&&e.button!==0))return;
+  if(drawLine)beginFront(true);
   field.setPointerCapture(e.pointerId);
   press={x:e.offsetX,y:e.offsetY,cx,cz,id:e.pointerId};
 };
@@ -405,7 +406,8 @@ field.onpointermove=e=>{
   }
   if(press.drag){following=false;morningHud();cx=press.cx-dx/scale*facing();cz=press.cz-dy/scale*facing();draw()}
 };
-field.onpointercancel=()=>{
+field.onlostpointercapture=field.onpointercancel=e=>{
+  if(!press||press.id!==e.pointerId)return;
   if(frontage&&press?.drag){delete frontage.a;delete frontage.b;surveyLine()}
   press=null;
 };
@@ -595,10 +597,12 @@ function loop(now){
   if(hoofIntro)fallBack(now);
   if(convoyEnd)partingShot();
   if(playing){
-    debt+=dt*rate*engine.SIM_TICK_RATE/1000;
-    let ticks=0;
-    while(debt>=1&&ticks<14&&!game.result){
-      ghost.clear();if(show)playWheel(game,size);else game.step();debt--;ticks++;
+    // At high speed a slow frame can request more than the 14-tick budget.
+    // Drop excess wall time, never simulation steps or orders. Otherwise
+    // switching back to 1× can spend minutes catching up at full speed.
+    debt=Math.min(14,debt+dt*rate*engine.SIM_TICK_RATE/1000);
+    while(debt>=1&&!game.result){
+      ghost.clear();if(show)playWheel(game,size);else game.step();debt--;
       if(game.light)morningCamera();
       if(game.through)callFromRoad();
       if(stopAtMark(game)){

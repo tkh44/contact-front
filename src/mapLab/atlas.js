@@ -10,6 +10,7 @@ function routeHeader(){
   $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+title:'FIELD TRIALS';
   $('#routeBook').textContent=journey.on?'Campaign map':'Two Bells';
   if(journey.on){
+    rememberRoute(journey.long);
     document.title=fields[id][0]+' · '+fields[id][1]+' · Two Bells';
     window.scrollTo(0,0);
   }else document.title='Contact Front · Field trials';
@@ -78,8 +79,8 @@ function startBook(){
     openMap('light',0,true);
     return;
   }
-  if(window.trialMap==='wheel'||location.hash==='#wheel'){
-    showWheel(Number(window.trialSize));
+  if(window.trialMap==='wheel'||location.hash.split('.')[0]==='#wheel'){
+    showWheel(Number(window.trialSize||location.hash.split('.')[1]));
     return;
   }
   if(window.trialMap==='fare'||location.hash==='#fare'){
@@ -110,13 +111,16 @@ function inspectField(i){
   useRows(journey.rows.slice(0,i));
   openMap(...routeField(key,journey.rows[i]));window.scrollTo(0,0);
 }
-function changeRoute(long){
-  if(long===journey.long||!checkDeparture())return;
+function rememberRoute(long){
   // The private link carries the review key ahead of its route suffix.
   // Update only that suffix so a refresh returns to the chosen edition.
   const first=location.hash.slice(1).split('.')[0];
   const stem=first.length===43?first+'.':'';
-  history.replaceState(null,'','#'+stem+(long?'long':'campaign'));
+  const hash='#'+stem+(long?'long':'campaign');
+  if(location.hash!==hash)history.replaceState(history.state,'',hash);
+}
+function changeRoute(long){
+  if(long===journey.long||!checkDeparture())return;
   journey.on=false;
   selectRoute(long);
   edition=journey.rows.length?3:0;leafNumber=0;
@@ -126,7 +130,21 @@ function changeRoute(long){
 function againFrom(i){
   const rows=journey.rows;
   if(!confirm('Restart at '+numberOf(i)+' · '+chapters[i][2]+'? This replaces campaign results from here onward.'))return;
-  $('#atlas').close();keepBook(rows.slice(0,i));openLeg();
+  // The destination may fail to load. Never truncate the saved route until
+  // the new field has actually opened.
+  const active=journey.on;
+  journey.rows=rows.slice(0,i);
+  try{
+    openLeg();
+  }catch(error){
+    journey.rows=rows;journey.on=active;
+    useRows(rows);
+    $('#filing').textContent='Could not restart this mission. Your previous results are still available.';
+    console.error(error);
+    return;
+  }
+  keepBook(journey.rows);
+  $('#atlas').close();
 }
 function showAtlas(i=Math.min(9,journey.rows.length)){
   playing=false;hud();

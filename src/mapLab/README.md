@@ -1,5 +1,12 @@
 # The Relief Column · Field trials
 
+## Run the private review
+
+From the repository root, run `node src/mapLab/review-check.cjs` with dependencies installed and Chrome available. Set `CHROME_BIN` to override the Linux Chrome path. The command builds fresh files in a temporary directory, prints the directory path, runs the simulation and browser checks, and returns a failing status if any check fails. Open the generated `index.html#campaign`, `index.html#long`, or `index.html#wheel.24` there. The desk checks use emulated browser sizes. The six scripted journeys exercise the bundled simulator. They do not measure human difficulty or 3D rendering.
+
+The review build is isolated from shipping saves. Its two routes use separate tab logs. Refresh starts the current mission again, keeping filed chapters when browser storage is available. An interrupted restart must keep the previous results. Keep generated receipts, screenshots and logs out of Git and public builds.
+
+
 This workbench is an independent top-down client of the Contact Front simulation. It lives outside the game entry points. Completed missions can be kept in a separate tab log for review. The workbench has no access to production campaign saves, timeline changes, economy or replay export. Switching fields creates a new simulation and navigation cache. A development build needs the repo's normal Node dependencies.
 
 From the worktree root, choose an output folder outside the checkout.
