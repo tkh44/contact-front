@@ -78,6 +78,7 @@ import { burnAge } from './fieldFires.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
+import { VillageBatches } from './villageBatches.js';
 import { BaseBatches } from './baseBatches.js';
 import { UnitLod } from './unitLod.js';
 import { EquipmentBatches, UnitLayer } from './liveQuality.js';
@@ -512,14 +513,17 @@ export class BattleRenderer {
     }
     if (this.isWebGL && !this.exploring) {
       this._equipment = new EquipmentBatches(this.unitsGroup);
+      if (this.renderer.extensions.has('WEBGL_multi_draw')) this._village=new VillageBatches(this.buildingsGroup);
       this._bases = new BaseBatches(this.unitsGroup);
       this._unitLod = new UnitLod(this.unitsGroup);
       this.scene.onBeforeRender = (_,scene,camera) => {
         this._unitLod.update(this,camera);
         this._equipment.update(camera);
         this._bases.update(this);
+        this._village?.update(this);
       };
       this.scene.onAfterRender = () => {
+        this._village?.restore();
         this._bases.restore();
         this._equipment.restore();
       };
@@ -3221,6 +3225,7 @@ export class BattleRenderer {
             }
             this._preparePbrTree(rec.variants.intact);
             this._finishScenery(rec.variants.intact);
+            if (this._village) this._village.dirty=true;
             this._redraw = true;
             return;
           }
@@ -9273,6 +9278,7 @@ export class BattleRenderer {
         }
       }
     } finally {
+      this._village?.restore();
       this._bases?.restore();
       this._equipment?.restore();
       if (timing) monitor.end();
@@ -9593,6 +9599,7 @@ export class BattleRenderer {
     if (this._disposed) return;
     this._disposed = true;
     disposeAircraft(this);
+    this._village?.dispose();
     this._bases?.dispose();
     this._equipment?.dispose();
     this._unitLod?.dispose();
