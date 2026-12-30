@@ -7,11 +7,13 @@ const url=new URL(process.argv[2]||'http://127.0.0.1:4173/play/');
 url.searchParams.set('map','orchard');
 url.searchParams.set('stress','1');
 const viewport=process.argv.includes('--1080p') ? {width:1920,height:1080} : {width:1440,height:900};
+const uncapped=process.argv.includes('--uncapped');
 const runs=Number(process.argv.slice(3).find(arg=>!arg.startsWith('--'))||1);
 assert.ok(Number.isSafeInteger(runs) && runs>0);
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome-stable',
-    args:['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan',
+    args:[...(uncapped ? ['--disable-frame-rate-limit','--disable-gpu-vsync'] : []),
+      '--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan',
       '--enable-features=Vulkan','--disable-vulkan-surface','--mute-audio']});
   try {
     const page=await browser.newPage({viewport});
@@ -30,7 +32,7 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
           gl:g.getRenderer().renderer.getContext().getError()};
       });
       const {data}=result;
-      console.log(JSON.stringify(data));
+      console.log(JSON.stringify({...data,uncapped}));
       assert.equal(result.map,'axle');
       assert.equal(result.gl,0);
       assert.equal(data.interruptions,0);

@@ -69,7 +69,7 @@ Check for 900 worker ticks, no interruptions, and matching final state hashes fi
 
 FPS and 95th-percentile frame intervals measure intervals between world render submissions. Draws and triangles are average Three.js submissions including active shadow and post-processing passes. They can vary with hardware, animation and camera position. Inspect simulation ticks per active wall second separately. A smooth-looking run below 30 ticks per second has lost simulation time.
 
-Append `--1080p` to the automation command for a 1920×1080 run. The default stays at 1440×900. Compare `p99ms` and `framesOver25ms` in the JSON as well as the mean. At 60 Hz a single long pause can be easy to miss in a 30-second average.
+Append `--1080p` to the automation command for a 1920×1080 run. The default stays at 1440×900. Add `--uncapped` to ask Chrome to disable VSync and its frame limit for a separate throughput run. This is useful for measuring headroom on a 60 Hz display. Report it separately from runs with ordinary browser settings. Compare `p99ms` and `framesOver25ms` in the JSON as well as the mean. At 60 Hz a single long pause can be easy to miss in a 30-second average.
 
 The battle renderer keeps three unit detail levels. Screen size chooses the geometry beyond 120 m. Zooming closer or selecting a unit restores its original meshes. Nearby shadows refresh on every frame. Distant soldiers share GPU draws while retaining individual poses. Static scenery is culled by cell, with extra margin for shadow casters.
 
