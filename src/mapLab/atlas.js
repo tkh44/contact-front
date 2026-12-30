@@ -36,6 +36,13 @@ function startBook(){
   readBook();
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  if(window.trialMap==='lamp'||location.hash.split('.')[0]==='#lamp'){
+    const number=Number(window.trialSize||location.hash.split('.')[1]);
+    const previous=workDay(loadField,number!==1);
+    entry={...previous.receipt,rehearsal:{day:previous.tick,gap:number===23?23:20}};
+    openMap('dusk');
+    return;
+  }
   if(window.trialMap==='road'||location.hash==='#road'){
     openMap('light',0,true);
     return;

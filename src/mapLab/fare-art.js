@@ -1,6 +1,6 @@
 // The fare box, the aisle and the road are printed at twice display scale.
 // All coordinates are on a 720 by 240 drawing board.
-function printFare(canvas,plate){
+function printFare(canvas,plate,roll=[]){
   const c=canvas.getContext('2d');
   let rng=1927;
   const rand=()=>((rng=Math.imul(rng,1664525)+1013904223>>>0)/4294967296);
@@ -109,7 +109,78 @@ function printFare(canvas,plate){
   }
   c.save();c.scale(2,2);
   skyline();
-  if(plate==='gate'){
+  if(plate==='platform'){
+    const night='#0e202d',slate='#264250',dusk='#486775',aqua='#6d8d90',lamp='#ffc26b';
+    box(0,0,720,240,slate);
+    dot(498,44,24,24,cream);
+    for(let i=0;i<40;i++)box(rand()*730-22,rand()*80,rand()*52+5,rand()*1.3+.3,i%2?dusk:'#233c4b');
+    for(let j=0;j<3;j++){
+      const ridge=[0,150];
+      for(let x=0;x<=720;x+=4)ridge.push(x,66+j*20+Math.sin(x/62+j)*17+Math.cos(x/21+j)*7+rand()*4);
+      path(ridge.concat([720,150]),[dusk,'#2f505c',night][j]);
+    }
+    for(let i=0;i<42;i++){
+      const x=190+rand()*500,y=132-rand()*15;
+      box(x,y,3,1,i%3?lamp:aqua);
+    }
+    // Terraces, tracks and the empty cage at the foot of the incline.
+    box(0,140,720,100,slate);box(0,152,720,4,aqua);
+    path([0,37,238,174,0,174],night);
+    for(let i=0;i<19;i++){
+      const x=-7+i*11,y=42+i*7;
+      box(x,y,23,4,dusk);box(x,y,20,1,aqua);
+      if(i%3===0)rule(x+3,y,x+3,y-25,night,4);
+    }
+    rule(-8,9,213,148,night,4);rule(0,8,213,143,aqua,1);
+    for(const x of [574,599,623])poplar(x,148,rand()*36+63,night);
+    // A narrow beam over the ridge, and the public address horn.
+    path([666,34,244,118,364,116],'#d4ede522');
+    rule(666,26,666,155,night,6);rule(687,28,687,155,night,7);
+    for(let i=0;i<5;i++){
+      const y=33+i*23;
+      rule(666,y,687,y+23,night,4);rule(687,y,666,y+23,night,4);
+    }
+    box(652,29,52,8,night);dot(665,28,7,7,cream);
+    rule(117,55,720,15,night,2);rule(116,51,505,0,night,1);
+    box(178,29,8,147,night);box(170,32,56,6,night);
+    path([188,46,199,46,215,37,215,60,198,52,188,52],night);
+    dot(215,49,3,10,slate);
+    dot(181,68,21,21,night);dot(181,68,17,17,cream);
+    for(let i=0;i<12;i++)dot(181+14*Math.cos(i*.524),68+14*Math.sin(i*.524),.9,.9,night);
+    rule(181,68,173,61,night,3);rule(181,68,193,73,night,2);
+    box(131,94,101,20,night);print(141,108,'BELL YARD',cream,13);
+    rule(222,34,222,60,night,2);dot(222,61,5,6,lamp);
+    path([212,53,232,53,237,61,207,61],night);
+    path([217,62,227,62,306,177,157,177],'#fcd38043');
+    dot(226,177,88,6,'#fac56b62');
+    // The landing reflects six lit panes, one per punched ticket.
+    for(let i=0;i<380;i++){
+      const x=rand()*720,y=161+rand()*78;
+      box(x,y,rand()*23,rand()*1.4,x>319&&x<456&&i%2?'#d9ac6066':i%2?night:dusk);
+    }
+    fig(274,83,.94,()=>{
+      bus();rect(6,4,290,80,15,'#0a202866');
+      for(const [i,t] of roll.entries()){
+        const x=15+i*24;
+        box(x,25,17,19,t.state==='Safe'?lamp:slate);
+        if(t.state==='Safe'){dot(x+8,35,4,4,night);dot(x+8,44,7,6,night)}
+        rule(x,29,x+17,29,night);
+      }
+      box(289,64,6,8,paper);
+    });
+    path([549,143,720,159,720,190,549,151],'#fae69780');
+    // Ada on the step with the punch. Her silhouette stays the same on
+    // every run. The windows behind her record the change.
+    dot(254,135,5,7,night);box(247,127,14,4,night);
+    path([250,139,259,139,265,165,245,165],night);
+    for(const x of [250,257])box(x,161,4,14,night);
+    rule(247,146,241,151,night,5);rule(242,150,234,146,night,4);
+    box(233,143,5,3,cream);dot(253,176,24,2,night);
+    for(const x of [0,623])for(let i=0;i<3;i++){
+      box(x+i*38,202-i*9,7,50,night);rule(x,201,x+98,178,night,4);
+    }
+    rule(-15,209,580,247,night,4);rule(-15,205,580,243,aqua,1);
+  }else if(plate==='gate'){
     house();
     for(let j=0;j<5;j++)poplar(191+j*25,160,97+rand()*78,green);
     for(let i=0;i<3;i++){

@@ -1,0 +1,26 @@
+#lampBox{margin:.6rem 0;padding:.75rem;border:1px solid #566665;background:#14272b}
+.sweepTitle,#gapButtons:not([hidden]){display:flex;align-items:center;gap:.4rem;justify-content:space-between}
+#gapButtons{margin-block-start:.4rem}
+#lampBox button{padding:.3rem .38rem;font-size:.86rem;min-height:39px}
+#gapButtons button{flex:1}
+#lampBox #byDrain{flex:1.55}
+#lampBox [data-lit]{color:var(--gold)}
+#sweepTime,#sweepState{font:500 .86rem/1.4 monospace;color:#a5d8f4}
+.sweepTitle{color:#f1e4bf}
+#shadows{position:relative;height:42px;display:grid;align-items:center}
+#sweep{margin-inline:6.5px;width:calc(100% - 13px);height:20px;display:block}
+#advanceLamp{position:absolute;margin:0;inset:0;width:100%;height:100%;background:transparent;appearance:none;cursor:pointer;touch-action:pan-y}
+#advanceLamp::-webkit-slider-thumb{appearance:none;width:13px;height:32px;border:2px solid #11202a;background:#fff3d2;border-radius:3px;box-shadow:0 0 0 1px #eee4bc}
+#advanceLamp::-moz-range-thumb{width:12px;height:30px;border:2px solid #11202a;background:#fff3d2;border-radius:3px}
+#advanceLamp:focus-visible{outline:2px solid white}
+#crewCall{font-size:.89rem;line-height:1.36;color:#d3e0db;margin-top:.52rem}
+#leadPair,#followPair{width:100%;margin-top:.45rem;background:#e8cb8d;color:#15252b;border-color:#e8cb8d}
+@media(max-width:850px){
+ #lampBox{padding:.42rem .45rem}
+ #lampBox button{font-size:.78rem}
+ #sweepTime,#sweepState{font-size:.76rem}
+ #crewCall{font-size:.82rem}
+}
+.nightView{display:block;width:100%;height:auto;margin-block:1rem .5rem;border-block:2px solid #b89c64}
+#body .nightStamp{font:600 .75rem/1.5 monospace;letter-spacing:.04em;color:#f5c987}
+#body .platformProse{font:1.08rem/1.45 Georgia,serif;color:#f6ecd6}

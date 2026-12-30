@@ -15,6 +15,7 @@ export {convoy} from './traffic.js';
 import {record} from './return-log.js';
 import {forces,lines,lastPost} from './last.js';
 export {lines};
+export {wedge,inLight} from './night.js';
 import {railwayVisit} from './night.js';
 import {deployment,wheel} from './estate.js';
 import {roster,sizes} from './columns.js';
@@ -176,6 +177,7 @@ export function battle(seed=2026,size=0,entry=null){
     const span=queued[last].frontPart||1;
     queued.splice(last-span+1,span);
     const popped=orders.pop();
+    if(game.night&&!orders.length)delete game.whistle;
     if(game.followOrder===popped){delete game.followAt;delete game.followOrder}
     return true;
   }

@@ -143,6 +143,18 @@
     <div id="startPlans"><button id="plot">Plot the screen</button><button id="closePlan" hidden>Hold the wall</button></div>
     <div id="vehicles"></div>
   </section>
+  <section id="lampBox" hidden aria-label="Watch the searchlight">
+    <div class="sweepTitle"><strong>Parcel steps</strong><span id="sweepState"></span></div>
+    <div id="shadows">
+      <canvas width="768" height="52" id="sweep" role="img" aria-label="Yellow marks when the lamp crosses P in the next 36 seconds"></canvas>
+      <input id="advanceLamp" type="range" min="0" max="36" step="1" value="0" aria-label="Preview seconds ahead">
+    </div>
+    <div class="sweepTitle"><button id="liveLamp">Now</button><span id="sweepTime"></span><button id="clockHelp">Read lamp</button></div>
+    <div id="gapButtons"><button id="atTwenty">20 sec</button><button id="atLater">23 sec</button><button id="byDrain">Drain walk</button></div>
+    <button id="leadPair">Watch first</button>
+    <button id="followPair" hidden>Send Brake and Line via P</button>
+    <p id="crewCall"></p>
+  </section>
   <button id="roll" hidden>Shift roll</button><div id="shiftList" aria-label="Night shift roll" hidden></div><button id="recall" hidden>Call in guard</button>
   <section class="control"><small>Formation</small><div id="groups"></div>
    <button id="drawFront" hidden>Draw a front</button>

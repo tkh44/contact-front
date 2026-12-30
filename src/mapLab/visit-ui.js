@@ -15,7 +15,7 @@ function stationHud(){
   $('#beam').hidden=!game.night;
   $('#recall').hidden=!game.night||!game.safe||!!game.result;
   $('#again').textContent=game.night?'Retry night':'Play again';
-  $('#next').textContent=game.receipt?'Return at dusk':'Next field';
+  $('#next').textContent=game.receipt?'Return at dusk':game.night&&game.result==='Victory'?'Read tickets':'Next field';
   $('#trip').hidden=!game.visit||!!game.result;
   if(!game.visit)return;
   $('#trip').textContent=game.night?'At the bus · '+game.safe+' / 6':
@@ -59,7 +59,7 @@ function stationResult(){
 }
 function nightOverlay(){
   if(!game.visit)return;
-  const b=game.beam;
+  const b=lampAhead&&game.night?engine.wedge(game.s.tick+30*lampAhead):game.beam;
   if(b){
     rect(ctx,-240,-160,480,320,'#08172ca3');
     const warm=(x,z,r)=>{
@@ -68,7 +68,7 @@ function nightOverlay(){
       dot(ctx,x,z,r,glow);
     };
     for(const [x,z] of [[-52,120],[-125,-28],[67,-98]])warm(x,z,17);
-    if(!lowMotion.matches){
+    if(lampAhead||!lowMotion.matches){
       // An elevated lamp above the siding. Its first stretch is masked
       // by the platform roof. The bright, clipped area is the detection zone.
       const hitX=b.x-63*Math.tan(b.angle);
@@ -79,14 +79,20 @@ function nightOverlay(){
       const path=[-1,0,1].map(i=>[b.x-330*Math.sin(b.angle+i*b.spread),b.z+330*Math.cos(b.angle+i*b.spread)]);
       ctx.beginPath();ctx.moveTo(b.x,b.z);ctx.lineTo(...path[0]);ctx.lineTo(...path[2]);
       ctx.closePath();ctx.fillStyle='#fdef9b73';ctx.fill();
-      const moveLeft=game.s.tick%1080>=540;
+      const moveLeft=(game.s.tick+30*lampAhead)%1080>=540;
       stroke(ctx,[[b.x,b.z],path[0]],'#f8ebb6',1.5,moveLeft?[6,5]:[]);
       stroke(ctx,[[b.x,b.z],path[2]],'#f8ebb6',1.5,moveLeft?[]:[6,5]);
       ctx.restore();
     }else{
       // With reduced motion keep the ground still and mark the danger at P.
+      // Print the current footprint even with motion turned down.
+      // The ground stays still while the visible pattern updates each second.
+      const at=engine.wedge(Math.floor(game.s.tick/30)*30);
+      for(let x=-164;x<-26;x+=7)for(let z=-69;z<100;z+=7)
+        if(engine.inLight({x,z},at))rect(ctx,x-2,z-2,4,4,'#ffda85a6');
       dot(ctx,-115,55,20,game.lit?'#ffb7429e':'#15385077',game.lit?'#ffc869':'#a9c4cd',2);
     }
+    stationLights(ctx);
     const route=game.latch?[[-115,56],[-115,95],[-56,118]]:[[-193,-98],[-189,102],[-56,118]];
     stroke(ctx,route,'#b8f6d0ac',2,[4,5]);
     rect(ctx,-51,123,25,10,'#eedab3');rect(ctx,-51,128,25,5,'#bd5b3a');
@@ -167,6 +173,7 @@ function readRoll(){
   const finished=game.night&&game.result==='Victory';
   $('#heading').textContent=finished?'Ada’s fare box':game.sent?'Six received':'The night shift';
   if(game.shelter!==undefined)addLine(body,game.shelter?'MOUNTAIN SERVICE   /   Generator running. The receiving room has light. The car can still go down only once.':'MOUNTAIN SERVICE   /   One hand lamp in the receiving room. The winding gear is out.','pumpSlip');
+  if(finished)nightFare(body,list);
   const notes=['Rina keeps the square key on a bootlace.','Olek writes departure times on his cuff.',
     'Tavi can hear a loose pulley from the laundry.','Eda asked for a handrail here two years ago.',
     'Jan has been playing both sides of a game of chess.','Petar takes the middle seat so he can see out the front.'];
@@ -192,6 +199,9 @@ function readRoll(){
   }
   if(finished){
     if(dawnRecord)button(body,'09 · Back to the pass',()=>{$('#dialog').close();advanceTo('right')}).className='full';
+    if(!journey.on&&entry.rehearsal){
+      button(body,'Try the same night again',()=>{$('#dialog').close();openMap('dusk')}).className='full';
+    }
     if(!journey.on)button(body,'Take these tickets to 10 · Last Post',()=>{
       $('#dialog').close();openMap('last');
     }).className='full';

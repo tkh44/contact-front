@@ -46,7 +46,7 @@ function openMap(key,count=key===id?size:0,road=false){
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
   $('#key span:last-child').textContent=game.align?'Right-drag a front':'Drag to pan';
   routeHeader();
-  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();hud();deskReset();draw();
+  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();lampStart();hud();deskReset();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -80,6 +80,7 @@ function toggle(){
   }
   if(frontage)return;
   if(game.result)return;
+  if(game.night&&!playing)clearPreview();
   if(game.right&&!game.confirmed){escortRoll();return}
   if(game.estate)hoofIntro=0;
   if(game.plain){deploying=false;plainIntro=0;zoom=game.s.tick?zoom:1}
@@ -99,7 +100,7 @@ function hud(){
     team=null;
     if(!picked().length)selection=Math.max(0,wings.findIndex((w,i)=>w.friendly&&game.inPlay(i).length));
   }
-  stationHud();valleyHud();if(game.fuel)parishHud();if(game.passAssault)passHud();
+  stationHud();lampHud();valleyHud();if(game.fuel)parishHud();if(game.passAssault)passHud();
   $('#go').textContent=game.result?'Ended':playing?'Pause':'Start';$('#go').disabled=!!game.result;
   $('#status').textContent=game.result||(!playing?'Paused':'Live');
   $('#speed').textContent=rate+'×';$('#clock').textContent=time(s.timeSec||0);
@@ -447,7 +448,7 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river||game.plain||game.through)?8:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river||game.plain||game.through||game.night)?8:1;hud()};
 $('#roll').onclick=readRoll;
 function showPoint(v){
   if(game.river)return true;
@@ -537,6 +538,7 @@ $('#again').onclick=()=>{
 };
 $('#next').onclick=()=>{
   if(journey.on&&chapterEnd())return;
+  if(game.night&&game.result==='Victory'){readRoll();return}
   if(game.through&&game.result==='Victory'){
     const body=openLedger('The third windscreen');
     streetJournal(body);
@@ -589,6 +591,11 @@ function loop(now){
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();if(show)playWheel(game,size);else game.step();debt--;ticks++;
       if(game.light)morningCamera();
+      if(stopAtMark(game)){
+        playing=false;debt=0;lampHud();deskReset();
+        $('#followPair').scrollIntoView({block:'nearest'});
+        $('#feedback').textContent='Your mark. Watch is on the road. Choose when the others follow.';
+      }
       if(!show&&game.estate&&stopOnBell()){playing=false;debt=0}
       if(game.plain&&game.commitAt===game.s.tick&&!game.result){playing=false;debt=0;harvestReady()}
       if(game.river&&game.call===game.s.tick&&!game.result){playing=false;debt=0;firstCall()}

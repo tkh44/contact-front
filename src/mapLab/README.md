@@ -705,3 +705,36 @@ node watch-play.cjs "$OUT" 320 844
 The default layout check exercises 14 viewports from 320 × 568 and 568 × 320 to 1920 × 1080. It compares the camera rectangle before and after orders, checks overflow and button clipping, selects an individual, clicks through both drawing tools, enters every region from the header and opens the campaign. On desktop it also issues and undoes an order from the keyboard. Three widths send the Bell Yard car through the Signal shortcut. An optional LAB_URL environment variable tests the private deployment. CAPTURE=1 captures extra screens for visual inspection.
 
 The browser trials emulate touch in Chromium. Check actual Safari toolbars, notches, OS text sizes and mobile GPU load before adoption. Extremely short screens still show only a portion of the orders at a time. A pending signal takes priority over the mission shortcut. It does not auto-pause play.
+
+## The Walking Shift · three seconds at the parcel gate
+
+Open `#lamp` for a rehearsal of 08. In the afternoon Line goes to the box, Watch wedges the gate, Brake sends the six patients at 01:23. These orders actually run. The receipt starts the night on the same ground. `#lamp.23` sets the second interval initially. `#lamp.1` opens a different afternoon where the gate stayed shut. Practice leaves your chapter log alone. In a campaign you get your own receipt instead.
+
+Slide the clock to see the lamp over the next 36 seconds. Yellow marks when the middle of the parcel landing is lit. The label samples the chosen tick. A pair near the patrol can still give away its position in the dark. The preview leaves the people and the clock still. Press **Watch first**, then **Start**. At the automatic pause, tap **Send Brake and Line via P** or issue your own orders. Start again. **Read tickets** prints the arrival times and the people at the bus. Try the same night again with a different gap. The slower **Drain walk** uses the west end of the wall instead. You can edit all the moves before starting.
+
+On the default rehearsal, a 20-second interval loses Petar at 01:53, 13 ticks before Tavi and Eda reach the stop. Jan boards alone. At 23 seconds Jan and Petar arrive first, both alive. The last two climb aboard three seconds later than in the first run. The station illustration lights one window for each actual arrival. Only one of the two readings has Jan holding both time cards.
+
+### Does waiting help?
+
+Each row repeats the same orders at seeds 2026–2073. All 240 attempts got at least one person home within 400 seconds. Times start when night play starts.
+
+| Route | All six home | Patrol alerted | People lost across 48 runs | Median time |
+|---|---:|---:|---:|---:|
+| All straight to S | 9 | 48 | 85 | 133.9 s |
+| Watch first, 20 seconds | 16 | 48 | 56 | 144.1 s |
+| Watch first, 23 seconds | 28 | 48 | 30 | 147.0 s |
+| West drain, steps open | 48 | 0 | 0 | 232.4 s |
+| West drain, steps shut | 48 | 0 | 0 | 232.4 s |
+
+At 23 seconds, 24 paired runs brought more home, 17 tied and seven brought fewer. These two demonstration gaps were picked after exploring the timings. This is a story beat you can reproduce, with no promise of safety. The drain currently dominates if you only care about the passengers. Test whether the extra wait feels worth it and whether a player can learn the crossing without using the two suggested gaps. In particular, how many can tell when a guard has seen them, and can they recover by splitting the group?
+
+```sh
+node build.mjs "$OUT"
+node lantern-check.cjs "$OUT"
+node lantern-play.cjs "$OUT" 390 1440 320 844
+for plan in rush 20 23 drain shut; do
+  node lantern-trial.cjs "$OUT" "$plan" 48 2026 >"$OUT/$plan.jsonl"
+done
+node shift-check.cjs "$OUT" --all
+node shift-play.cjs "$OUT"
+```

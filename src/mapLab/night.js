@@ -20,7 +20,7 @@ export function station(yard,{ruin,post,path}){
       wall('Parcel gate',-115,26),wall('East retaining wall',-81,42),wall('Ramp',-40,40)]
   };
 }
-function wedge(tick){
+export function wedge(tick){
   // One cycle in 36 seconds. The lamp tracks across the parcel landing.
   const angle=.51+.41*Math.cos(tick*Math.PI/(rate*18));
   return {x:-33,z:-133,angle,spread:.106};
@@ -83,7 +83,7 @@ export function railwayVisit(game,{dusk,entry,set,announce,finish,op}){
   for(const u of [...pairs,...patrol])u.holdFire=true;
   if(dusk){
     restore(pairs,entry);
-    game.latch=entry.latch;
+    game.latch=entry.latch;game.atStop=Array(6).fill(null);
     if(game.latch)clearGate(s);
     // Several hours pass. The survivors regroup at the brake house and
     // recover their composure. Carry individual injuries and remaining ammo.
@@ -134,6 +134,9 @@ export function railwayVisit(game,{dusk,entry,set,announce,finish,op}){
     lamp();
     for(const u of pairs)if(ready(u,'S')){
       const who=u.soldiers.flatMap((p,j)=>p.alive?[short(pairs.indexOf(u)*2+j)]:[]);
+      for(let j=0;j<u.soldiers.length;j++){
+        if(u.soldiers[j].alive)game.atStop[pairs.indexOf(u)*2+j]=s.tick;
+      }
       game.safe+=who.length;u.safe=true;
       s.units=s.units.filter(t=>t!==u);
       const left=pairs.find(live);
