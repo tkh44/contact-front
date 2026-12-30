@@ -1,3 +1,4 @@
+import {districtRide} from './district.js';
 import {personnel} from './column.js';
 
 // Survey positions on the white rail. Clockwise from the grandstand.
@@ -7,7 +8,7 @@ export function railPoint(angle,offset=0){
 }
 export const rail=Array.from({length:96},(_,i)=>railPoint(i*Math.PI/48));
 export const pads=[[-342,176],[-260,238],[-157,176],[-81,257],[-6,184],[91,264],[164,179],[250,256],[360,184]];
-export function openCountry(game,{size,enemy,move,any,set,announce,finish,free,place}){
+export function openCountry(game,{size,enemy,move,any,set,announce,finish,free,place,longPlain,op}){
   const {s,wings,sites}=game;
   const attached=[game.inPlay(0)[2],game.inPlay(2)[2]];
   attached.forEach((u,i)=>{
@@ -71,6 +72,7 @@ export function openCountry(game,{size,enemy,move,any,set,announce,finish,free,p
     return true;
   }
   Object.assign(game,{plain:true,attached,deploy,restoreWing,past,columns,breaks,plan,answer,tanks,wingOf});
+  const returns=longPlain&&districtRide(game,{op,enemy,announce,finish});
   function send(i,k){
     const units=game.inPlay(i);
     const target=sites[k];
@@ -103,6 +105,7 @@ export function openCountry(game,{size,enemy,move,any,set,announce,finish,free,p
     report();
     if(game.committed&&!game.vacated&&!any(game.committed))game.vacated=s.tick;
     const held=game.markers.filter(game.held);
+    if(returns&&(game.card||held.length>=2))return returns(held);
     if(held.length>=2){
       game.district=attached.map(personnel);
       game.won=held;game.goal=held.map(k=>sites[k].name).join(' and ')+' clear';

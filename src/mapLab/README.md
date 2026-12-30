@@ -762,3 +762,43 @@ node watch-play.cjs "$OUT" 390 1440 844 320
 ```
 
 The camera check captures the four unique views and compares the field canvas on return with the opening pixels. Clock and undo must remain untouched. This tests that you can look around without accidentally giving orders. A player still needs to judge whether the main carriage road reads clearly through smoke and whether the blocked edges are obvious at phone size.
+
+## The District Ride · a longer Open Country
+
+`#farm` starts an 18-a-side practice. `#farm.24` puts 24 teams on each side. The regular campaign still uses the short Open Country. To try a longer fight, choose **Open on the flanks**, then Start. Watch who reacts to your first capture. Resume at the first signal. The next stop is exactly where the usual battle finishes. Orr has two bicycles at the farm and needs two sections going back to Orchard.
+
+Finch is a scout team in West. Wick is a rifle team in East. At the farm call you still own both. Protect F while you bring them back. **Cover F** pulls the nearest available vehicle and foot team, possibly from a position you need. **Both to F** gives the district teams direct orders. **Farm lanes** takes the long way to the bottom corners before turning in. Tap a single name to give just that team a direct order. If a team is shaken, send the other first. A wing order can recall them to the fight. A stopped team calls for instructions after recovering. You can pause to change orders at any time.
+
+The free position sends its garrison and any reserve committed to it after the bicycles. No troops spawn. An uninterrupted 45 seconds of enemy-only occupation at F cuts the track. One surviving section can carry the order if the other is lost. Every surviving district team has to leave, F has to be clear of enemy troops and you have to possess two assembly areas at the finish. You can switch which two. Retry at the farm call or when the reserve first moved. Read the race card to take the survivors into Last Post.
+
+### What the extra decision costs
+
+Each entry below gives **victories / victories with both sections away** out of eight attempts, seeds 2026–33. The second column shows how many actually reached the farm order by the 12:10 cutoff. The original opening is identical across the five responses in each row. Check before tuning that an unfinished run was already on the second order. A once-through script will never recover a lost control point unless another team happens to move in.
+
+| Opening | Farm order | Straight, alone | Cover + straight | Cover + lanes | Cover + smoke | Cover + counter |
+|---|---:|---:|---:|---:|---:|---:|
+| Flanks · 18 | 4 | 0 / 0 | 4 / 4 | 4 / 4 | 4 / 4 | 4 / 4 |
+| Flanks · 24 | 7 | 0 / 0 | 2 / 2 | 3 / 3 | 1 / 1 | 2 / 2 |
+| Racecourse · 18 | 8 | 0 / 0 | 7 / 0 | 7 / 4 | 7 / 0 | 7 / 4 |
+| Racecourse · 24 | 8 | 7 / 7 | 8 / 8 | 8 / 8 | 8 / 8 | 8 / 8 |
+
+The last two scripts use the direct route. Smoke lands 73 m north of F. Counter sends Center to the enemy’s departure point after assigning cover. This can pull part of the guard back off F. Every script tries to recall stopped survivors at five-second intervals. In the seven 18-team racecourse victories with cover and a direct run, Wick got through with 7–11 people. Finch never came through in those wins. On the eighth attempt Finch made the road and the rest of the field was still live at cutoff. Sending Center forward or choosing the wide lanes got both sections away four times. In contrast, the same opening at 24 made the ride almost free. Test whether an experienced player who can read the dust would deliberately leave the highway empty again.
+
+The first trial is the more dramatic 18-team flank order. It works at the default seed. Unescorted, the track closes at 05:33. Retry, cover the junction and take the long lanes to get three scouts and eleven rifle troops through at 05:52 with no stop for new orders. The direct route needs another call to Wick and finishes at 05:01. At 24, Finch starts the second phase shaken. Test the other plans before promoting a long variant to the campaign. A replacement district team draws a new name in Last Post. Soldiers who actually made the crossing keep their injuries and receive fresh ammunition.
+
+```sh
+node build.mjs "$OUT"
+node district-check.cjs "$OUT"
+node district-play.cjs "$OUT" 1440 844
+LOSE=1 node district-play.cjs "$OUT" 390
+RETRY=1 node district-play.cjs "$OUT" 320
+for plan in ride ends; do
+  for size in 18 24; do
+    for order in alone cover wide smoke chase; do
+      node district-trial.cjs "$OUT" "$plan" "$size" "$order" 8 2026
+    done
+  done
+done
+```
+
+The automated checks compare the first engagement with the original battle, undo a friendly order without cancelling the enemy push, compare three restored farm calls and final states, check road closure and retry, and inspect health, counts and the substitute assigned in Last Post. The evidence covers this private simulation. It still needs first-time players, device tests and the shipping renderer.

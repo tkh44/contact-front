@@ -5,6 +5,7 @@ function plainStart(){
   document.body.toggleAttribute('data-plain',!!game.plain);
   $('#plainDesk').hidden=!game.plain;
   if(!game.plain)return;
+  farmStart();
   $('#staging').onclick=()=>{
     deploying=!deploying;mode='MOVE';team=null;append=false;zoom=1;cx=cz=0;
     $('#feedback').textContent=deploying?'Choose a wing and tap a vacant spot in the blue band.':'Ready to plot orders.';
@@ -46,6 +47,7 @@ function stageWing(x,z){
   hud();draw();
 }
 function harvestReady(){
+  if(game.card){$('#feedback').textContent='The farm order. Cover the road and release the valley teams.';return}
   $('#feedback').textContent='Reserve in motion. Change orders or Start to continue.';
 }
 function plainHud(){
@@ -60,6 +62,7 @@ function plainHud(){
   $('#swing').hidden=playing||committed!=='W'||!!game.result;
   $('#swing').disabled=game.lastTurn===s.tick&&orders.length>=game.turnCount;
   $('#dustRetry').hidden=!game.commitAt;
+  if(game.longPlain)farmHud();
   if(game.result==='Victory')$('#next').textContent='Race card';
   $('#plainWatch').textContent=deploying?'Moving · '+game.wings[selection].name:
     s.tick?columns.length?columns.map(c=>c.name+' → '+c.k+(c.arrival?' in':'')).join('   '):'No reserve movement':
@@ -86,6 +89,7 @@ function plansAtDawn(){
 function countryBrief(body){
   addLine(body,'10.20   /   HARVEST PLAIN\nHeavy engines behind the elevator. The grandstand is still standing.','pumpSlip');
   addLine(body,'Only W, N and E count. Put a living team inside any two circles at once and keep enemies out. Ground you leave empty is up for grabs.');
+  if(game.longPlain)farmBrief(body);
   addLine(body,'Before you give orders, use Deploy wings to move a formation into the blue strip. Place Center near the westernmost stake to get tanks to the terraces sooner. Done returns the map to movement orders.');
   addLine(body,'The reserve moves when you enter the first circle. You can turn back immediately. At eighteen teams a second group covers the next circle. At twenty-four a third goes to the remaining one. Orders appear on the board. Dust follows the actual column.');
   addLine(body,'Draw a front pauses the clock. Pick several wings, then drag a line, tap both ends or choose a site. Right-drag on desktop opens the same tool. A longer line spreads out fire and leaves gaps. An arrow shows where your teams will face when they get there.');
@@ -98,7 +102,8 @@ function raceCard(){
   raceSlip(body);
   addLine(body,'“Veyra,” the boy says. “My dad takes me there on Sundays.”\n“Who’s running?”\n“Nobody. You go there to look at the horse.”','pumpSlip');
   addLine(body,'He asks whether you think it’s still there.');
-  addLine(body,'Orr sends two district sections down the farm track to find out where the bicycles came from. You are still looking at the card when the first shots sound across the river.');
+  if(game.longPlain)farmReturn(body);
+  else addLine(body,'Orr sends two district sections down the farm track to find out where the bicycles came from. You are still looking at the card when the first shots sound across the river.');
   addLine(body,districtReport(game.district),'pumpSlip');
   if(fuelSlip)addLine(body,'Saint Anne orders are going across with you.');
   button(body,'04 · Across the River',()=>{

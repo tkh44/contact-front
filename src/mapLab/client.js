@@ -36,7 +36,7 @@ function openMap(key,count=key===id?size:0,road=false){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size,key==='light'?{through:road}:id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?{...dispatchOrder,district:districtRoll}:entry);
+  game=engine.battle(2026,size,key==='light'?{through:road}:key==='plain'?{longPlain:road}:id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?{...dispatchOrder,district:districtRoll}:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
@@ -159,6 +159,7 @@ function hud(){
       gateOrder={support:gateOrder.support,...fortSlip};
     }
     if(game.district&&game.plain)districtRoll=structuredClone(game.district);
+    if(game.longPlain&&game.card)farmEnd();
     if(game.last)lastResult();
     if(game.light)$('#feedback').textContent=game.result==='Victory'?'Read the dispatch slip for the next order.':'Choose a crossing to try again.';
   }
@@ -249,6 +250,7 @@ function draw(){
   if(game.passAssault||game.right)gateDetails(ctx,game);
   if(game.right)dawnRoads();
   if(game.plain)trackDamage(ctx);
+  if(game.longPlain&&game.card)farmRoad(ctx);
   if(game.estate)wheelGround(ctx);
   if(id==='yard'||id==='shift'){
     const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
@@ -344,6 +346,7 @@ function draw(){
   for(const a of siteLabels)label(a.x,a.y,a.title,a.color,'#12251eeb',a.font);
   const claimed=siteLabels.map(({x,y,half})=>[x,y,half]);
   for(const p of badges)claimed.push([p.x,p.y,11]);
+  if(game.longPlain&&game.card)farmTeams(claimed);
   if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
@@ -447,7 +450,7 @@ $('#undo').onclick=()=>{
 };
 $('#size').onchange=()=>{
   const requested=Number($('#size').value);
-  if(!switchMap(id,requested))$('#size').value=String(size);
+  if(!switchMap(id,requested,game.longPlain))$('#size').value=String(size);
 };
 $('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river||game.plain||game.through||game.night)?8:1;hud()};
 $('#roll').onclick=readRoll;
@@ -526,16 +529,17 @@ function switchMap(next,newSize,road=false){
   }
   openMap(next,newSize,road);return true;
 }
-$('#reset').onclick=()=>{if(show)seekTo(0);else if(!departure)switchMap(id,size,game.through)};
+$('#reset').onclick=()=>{if(show)seekTo(0);else if(!departure)switchMap(id,size,game.through||game.longPlain)};
 $('#watchWheel').onclick=()=>showWheel(size);
 $('#again').onclick=()=>{
   if(game.last&&game.result==='Withdrawal'&&game.busAt)retryAt('bus');
+  else if(game.longPlain&&game.result==='Withdrawal'&&game.card)retryAt(game.card===game.s.tick?'dust':'card');
   else if(game.estate&&game.result==='Withdrawal'&&game.regrouped)retryAt('yard');
   else if(game.right&&game.result==='Withdrawal'&&game.ward)retryAt(game.clearAt?'clear':'ward');
   else if(game.passAssault&&game.result==='Withdrawal'&&game.breach)retryAt('arch');
   else if(game.fuel&&game.result==='Withdrawal'&&game.approach)retryAt('approach');
   else if(game.light&&game.result==='Withdrawal'&&game.window)retryAt(game.sign?'sign':'window');
-  else openMap(id,size,game.through);
+  else openMap(id,size,game.through||game.longPlain);
 };
 $('#next').onclick=()=>{
   if(journey.on&&chapterEnd())return;
@@ -599,6 +603,7 @@ function loop(now){
       }
       if(!show&&game.estate&&stopOnBell()){playing=false;debt=0}
       if(game.plain&&game.commitAt===game.s.tick&&!game.result){playing=false;debt=0;harvestReady()}
+      if(game.longPlain&&game.card&&!game.result)farmSignal();
       if(game.river&&game.call===game.s.tick&&!game.result){playing=false;debt=0;firstCall()}
       if(game.right&&pauseDawn()){playing=false;debt=0}
       if(game.last&&pauseAtSignal()){playing=false;debt=0}
@@ -622,7 +627,7 @@ requestAnimationFrame(loop);
 // Keep trial evidence in the briefing so a first play is unspoiled.
 // The rows are frozen at this build. Re-run trials.cjs after any design edit.
 function fieldNotes(body){
-  if(!['plain','veyra','estate'].includes(id))return;
+  if(game.longPlain||!['plain','veyra','estate'].includes(id))return;
   const estate=id==='estate',fort=estate||id==='veyra';
   const data=estate?
     [['Hold the court',[5,3,2,0]],['Reserve east',[null,null,3,0]],['Leave guard at B',[null,null,2,7]],['Guard then return',[8,8,8,6]]]:fort?

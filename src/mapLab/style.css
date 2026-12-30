@@ -362,3 +362,19 @@ button:enabled:active{filter:brightness(1.2)}
 .guardRow small{display:block;font-size:.8rem;letter-spacing:0;color:var(--gold)}
 .guardRow button{font-size:.82rem;min-width:6rem;padding:.34rem}
 @media(max-width:420px){.guardRow button{font-size:.72rem;min-width:0;padding:.22rem}.guardRow{font-size:.86rem}}
+
+/* District ride. All orders stay accessible while the screen is moving. */
+#rideDesk{background:#243731;border:1px solid #7e7b56;padding:.6rem}
+#farmName{color:#f5d892;display:block;font-size:.89rem}
+#rideDesk p,#farmFirst{color:var(--pale);font-size:.86rem;line-height:1.4}
+#battleRide{margin:.4rem 0;width:100%;background:var(--gold);color:#1c2724}
+#rideDesk button[data-wait]{outline:2px solid #ffe4a1}
+#retryF{font-size:.82rem;margin-top:.4rem}
+#rideDesk button{font-size:.86rem}
+#rideDesk #coverF{background:#eed495;color:#142520}
+@media(max-width:850px){
+ #rideDesk{padding:.35rem .45rem}
+ #rideDesk button{font-size:.79rem}
+ #farmName{font-size:.8rem}
+ #rideDesk p,#farmFirst{font-size:.8rem}
+}

@@ -36,6 +36,11 @@ function startBook(){
   readBook();
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  if(window.trialMap==='farm'||location.hash.split('.')[0]==='#farm'){
+    const n=Number(window.trialSize||location.hash.split('.')[1]);
+    openMap('plain',n===24?24:18,true);
+    return;
+  }
   if(window.trialMap==='lamp'||location.hash.split('.')[0]==='#lamp'){
     const number=Number(window.trialSize||location.hash.split('.')[1]);
     const previous=workDay(loadField,number!==1);

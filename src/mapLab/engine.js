@@ -332,8 +332,9 @@ export function battle(seed=2026,size=0,entry=null){
     set(0,'Restore the line at the red box','L','One bell. Send a pair to L. Open P before dispatch for a shorter return.');
   }else if(mapId==='plain'){
     fronts(game,{free,projectRoutes,op});
-    visit=openCountry(game,{size,enemy,move,any,set,announce,finish,free,place});
-    record(game,seed,null,(seed)=>battle(seed,size));
+    const longPlain=!!entry?.longPlain;
+    visit=openCountry(game,{size,enemy,move,any,set,announce,finish,free,place,longPlain,op});
+    record(game,seed,{longPlain},(seed,_,saved)=>battle(seed,size,saved));
   }else if(mapId==='estate'){
     fronts(game,{free,projectRoutes,op});
     recovery(game,{all,op,announce});
