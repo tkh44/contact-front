@@ -517,3 +517,23 @@ The browser scripts use visible commands. They reload between chapters, inspect 
 Two local Chromium runs filed all ten reports and returned to 05 with the first four intact. The 390 px route took 43:44 on the field clocks, including a 06:52 descent. The 1440 px route took 37:39, with a 02:14 descent. Both stopped two tractors and brought 20 teams home. Orders made by screen controls can differ by several ticks. In particular the tutorial changes when the order to retake the Junction lands. A comparison by screen width cannot isolate this effect. Both were paced by a script with advance knowledge.
 
 This is a link between prototypes. It carries specific decisions and people. It does not yet propagate a single army, ammunition or economy through every chapter. Early fight casualties are a report, the mission clocks do not drive the timetable, the generator changes the shelter scene, and this version treats the convoy as protected traffic.
+
+## The fare box · after Last Post
+
+To read two recorded endings without playing through the district, open index.html#fare. Use .fare with the sealed review link. Switch between Switchback and Parcel gate, look at the individual tickets, read the guard roll, then ask for another driver. The preview uses two actual simulation outcomes and never files a report. The night route is one of several differences between these runs. Neither outcome is mandatory.
+
+In play choose Read the ending after victory at Orchard. The inspector has thirty seated patients on the bus. Six came down by cable car. The others are from the receiving shelter. Ward 4 and Ward 7 carry stretcher cases separately. The clerk counts each fighting team once at the red gate. The list distinguishes those already missing at the pass, district substitutes and teams lost in the last fight. An independent Last Post practice with no shift record leaves the page open.
+
+After Close the roll, select 10 on the campaign map to read the filed ending again. The three pictures are original canvas drawings. The pull cord is silent and the text describes both bells. Older complete logs without an arrival list retain the summary. Replay the final chapter to file the illustrated ending. A refresh during a battle restarts that battle.
+
+### Reproduce
+
+```sh
+node journey-check.cjs "$OUT" --record
+node journey-check.cjs "$OUT" --alternate --record
+node fare-check.cjs "$OUT"
+node fare-play.cjs "$OUT"
+node last-play.cjs "$OUT" 320 1440
+```
+
+The two --record calls place test fixtures in the external output directory. The check compares all preview rows, including arrival order and time, against these two fresh runs and exercises the 64 possible ticket patterns as a display check. A zero-survivor draw is a data test. The descent still requires a survivor. Malformed names, duplicates, unknown statuses and incomplete arrival rolls are rejected. The browser check uses disposable tabs at 320, 390, 844 landscape, 1280 and 1440 widths. It reads the samples, switches the cast, opens both real logs across the set of tabs, reads every note and checks that the stored reports are unchanged. The ten-battle browser script reaches the same ending without loading any fixtures.

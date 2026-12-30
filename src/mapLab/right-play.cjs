@@ -83,7 +83,7 @@ async function play(b,width){
       }
       assert.match(await read('#result'),/DISTINCTION/);await shot('through');
       console.log(width,'Orchard',await read('#clock'),await read('#message'));
-      await hit('#next');assert.match(await read('#body'),/The tea is cold/);await hit('#ok');
+      await hit('#next');assert.match(await read('#body'),/The tea is cold/);await hit('#dialog .close');
     }
     await hit('[data-id=anne]');
     assert(!await p.isVisible('#exitDesk'));assert.deepEqual(errors,[]);

@@ -1,0 +1,56 @@
+#dialog[data-fare]{
+  width:min(94vw,40rem);max-width:97vw;max-height:93dvh;
+  padding:clamp(.75rem,3.4vw,1.7rem);overscroll-behavior:contain;
+  scrollbar-color:#879988 #142922;scrollbar-gutter:stable;
+}
+#dialog[data-fare] #heading{margin-block-end:1rem;font:normal clamp(1.75rem,6vw,2.5rem)/1 Georgia,serif;letter-spacing:-.025em}
+#dialog[data-fare] #heading:focus{outline:none}
+#dialog[data-fare] #ok{display:none}
+#dialog[data-fare] .close{margin-inline-start:.5rem}
+#dialog[data-fare] small{color:#d1bd86;font:500 .72rem/1.5 monospace}
+.farePage{--stock:#efe3c3;--letter:#30291f;--stamp:#813420;--rule:#99835b;
+  color:var(--letter);background:repeating-linear-gradient(2deg,transparent 0 4px,#764c1c05 5px),var(--stock);
+  box-shadow:inset 0 0 34px #85542222,0 8px 20px #0002;padding:clamp(.77rem,3.4vw,1.35rem);
+  border:1px solid #ddcca7}
+.farePicture{display:block;width:100%;height:auto;border:1px solid #6b593c}
+#body .farePage p{color:var(--letter);margin:.76rem 0;font:1.06rem/1.46 Georgia,serif;text-wrap:pretty}
+#body .farePage .fareMark{border-bottom:1px solid var(--rule);padding-block-end:.56rem;text-transform:uppercase;
+  color:var(--stamp);font:bold .82rem/1.4 monospace;letter-spacing:.04em}
+#body .farePage .fareLead{font:italic 1.37rem/1.3 Georgia,serif}
+#body .farePage .fareMark:first-child{margin-block-start:0}
+.fareTray{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.36rem;background:#493a2a;
+  padding:.46rem;border:2px solid #715137;box-shadow:inset 0 1px 8px #000a}
+#body .fareTray button{background:#c7d8c0;color:#142f24;border:1px solid #655632;position:relative;
+  border-radius:0;display:grid;gap:.14rem;font:500 .78rem/1.2 monospace;min-height:4.7rem;
+  text-align:left;box-shadow:0 3px 4px #0e0a0270;padding:.4rem .53rem;white-space:normal}
+#body .fareTray .unused{background:#efd7ae;color:#6a2a13}
+#body .fareTray button:focus-visible,#body .fareTray button[aria-pressed=true]{outline:3px solid #f4b551;outline-offset:-2px}
+#body .fareTray button:hover{filter:brightness(1.065)}
+.fareTray .stamped::after{content:'';position:absolute;inset:.46rem .48rem auto auto;width:.68rem;height:.68rem;
+  border-radius:50%;background:#453523;box-shadow:inset 0 2px 1px #1a0d03,0 1px #fff9}
+.stubId{font-size:.7rem;letter-spacing:.05em;border-bottom:1px dashed currentColor}
+.fareTray strong{font:bold 1rem/1.12 Georgia,serif;align-self:center}
+.stubMark{font-weight:600;font-size:.7rem;letter-spacing:.055em;text-transform:uppercase}
+#body .farePage .fareNote{border-inline-start:2px solid var(--stamp);padding-inline-start:.6rem;font-style:italic}
+.fareRow{display:flex;gap:.5rem;align-items:center;justify-content:space-between;border-bottom:1px dotted var(--rule);
+  font:500 .85rem/1.5 monospace;padding-block:.4rem}
+.fareRow strong{color:#254941;text-align:end}
+.fareList summary{font-weight:bold;color:#753526;cursor:pointer}
+#body .turnFare{color:#fff7db;background:#213f37;border:0;width:100%;min-height:2.9rem}
+#body .turnFare:hover{background:#314f47}
+.fareEnd{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem;margin-block-start:.85rem}
+.fareEnd button{flex:auto;min-height:2.7rem}
+.fareEnd button:last-child{background:#f3c574;color:#1b281d}
+@media(max-width:490px){
+ .fareTray{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #body .farePage p{font-size:1rem;line-height:1.39}
+ #body .fareTray button{padding:.37rem}
+ .fareTray strong{font-size:.96rem}
+ #dialog[data-fare]{scrollbar-gutter:auto}
+ .fareRow{font-size:.78rem}
+}
+
+.fareOptions{display:flex;gap:.45rem;margin-block-end:.7rem}
+.fareOptions button{flex:1;min-height:2.8rem;padding:.4rem;text-wrap:balance}
+.fareNote{scroll-margin-block-end:1rem}
+#body .farePage .fareHint{font:italic .97rem/1.3 Georgia,serif;margin:.4rem 0 .6rem}

@@ -97,6 +97,10 @@ function run({order='lamp',open=false,bomb=false}){
   assert.equal(rows[4].parcel.shelter,order==='lamp');
   assert.equal(rows[5].parcel.disabled,bomb?1:2);
   assert.equal(rows[7].parcel.filter(p=>p.state==='Safe').length,open?3:6);
+  if(process.argv.includes('--record')){
+    const name=open?'rush.json':'drain.json';
+    require('node:fs').writeFileSync(resolve(out,name),JSON.stringify(rows));
+  }
   // Only the review namespace is permitted here. Simulate a bad log,
   // a successful refresh, a denied write and a denied read.
   let item='{';

@@ -36,6 +36,11 @@ function startBook(){
   readBook();
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  if(window.trialMap==='fare'||location.hash==='#fare'){
+    openMap('last');
+    showFare(fareExample(false),'preview');
+    return;
+  }
   if(window.trialMap==='campaign'||location.hash==='#campaign'){
     try{openLeg()}catch{
       journey.broken=true;journey.rows=[];openLeg();
@@ -127,6 +132,9 @@ function selectLeg(i,scroll=false){
     addLine(box,time(seconds)+' in battle · '+safe+' tickets · '+row.parcel.inside+' teams home','routeFact');
   }else addLine(box,row?'Filed · '+time(row.tick/30)+' in battle':strength,'routeFact');
   const actions=document.createElement('div');actions.className='atlasActions';box.append(actions);
+  if(key==='last'&&row?.parcel.roll){
+    button(actions,'Read the ending',()=>showFare(fareBook(row.parcel.roll,journey.rows[7].parcel),'archive'));
+  }
   if(row)button(actions,'Restart here',()=>againFrom(i));
   if(!active){
     const needDay=key==='dusk'&&!journey.rows[4];

@@ -124,6 +124,10 @@ function choose(where,label,values,selected){
   select.value=String(selected);wrap.append(select);where.append(wrap);return select;
 }
 function readDeparture(){
+  if(game.result==='Victory'){
+    showFare(fareBook(arrivalRoll(game),returnRoll),journey.on?'campaign':'practice');
+    return;
+  }
   const writable=!game.fromPass&&!game.s.tick&&!game.orders.length;
   const end=!!game.result;
   const body=openLedger(writable?'Last out, first back':end?'The sorting room':'Column roll');
@@ -154,22 +158,8 @@ function readDeparture(){
     }).className='full';
   }
   if(end){
-    addLine(body,game.result==='Victory'?'Ada can see her tea on the counter. This time they wait until she puts her hand down.':'Orr lays the departure roll beside the telephone. The gate is still open.');
+    addLine(body,'Orr lays the departure roll beside the telephone. The gate is still open.');
     addLine(body,game.message,'plate');
-    if(game.result==='Victory'){
-      addLine(body,'The inspector offers an elbow to each passenger as they step down. Three times the photographer asks the driver to stand in front of the bus. In the end he takes a picture of the back of her head.');
-      if(returnRoll){
-        const missing=returnRoll.filter(p=>p.state==='Lost');
-        addLine(body,'BELL YARD · '+(6-missing.length)+' OF 6 ON DISTRICT SIX','plate');
-        addLine(body,missing.length?'Orr counts the empty seats. Ada gives her the names, one at a time. '+missing.map(p=>p.name).join('. ')+'. Orr writes them in full.':'Ada empties six punched tickets into Orr’s palm. When she looks up, Petar is already asking where the next bus goes.');
-      }
-      const lost=game.manifest.filter(u=>!u.alive);
-      if(lost.length)addLine(body,'Missing from the roll · '+lost.map(u=>u.call).join(', '));
-      addLine(body,'By the time Vesk gets his guns through the arch, the road has been empty for an hour. Ada goes inside. The tea is cold.');
-    }
-  }
-  if(journey.on&&game.result==='Victory'){
-    button(body,'Close the roll · Campaign report',closeBook).className='full';
   }
   if(game.district)addLine(body,'From Harvest Plain · '+districtReport(game.district),'plate');
   if(!end&&returnRoll)addLine(body,'From Bell Yard · '+returnRoll.filter(p=>p.state==='Safe').length+' tickets punched','plate');

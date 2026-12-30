@@ -36,7 +36,7 @@ function receipt(g,key,strength){
     case 'gate':return file(g.dawn.roll.filter(r=>r.alive).length+' of 18 line teams left. '+(g.dawn.lodge?'The lodge can take the drivers.':'The drivers sleep under the platform.'),g.dawn);
     case 'dusk':return file(g.safe+' of 6 punched tickets.'+(g.safe<6?' Lost · '+g.members().filter(p=>p.state==='Lost').map(p=>p.name).join(', '):' All hands down.'),g.members());
     case 'right':return file(g.transfer.lead+' last out. '+g.transfer.early+' early on the mail road.',g.transfer);
-    case 'last':return file(g.message,{inside:g.inside.length,expected:g.manifest.length});
+    case 'last':return file(g.message,{inside:g.inside.length,expected:g.manifest.length,roll:arrivalRoll(g)});
     default:throw Error('Unknown review mission');
   }
 }
@@ -53,9 +53,13 @@ function validBook(rows){
       case 'shift':return p.teams?.length===3&&p.patients===6;
       case 'estate':return p.tractors?.length===3;
       case 'gate':return p.roll?.length===18&&Array.isArray(p.buildings)&&Array.isArray(p.craters);
-      case 'dusk':return Array.isArray(p)&&p.length===6;
+      case 'dusk':
+        try{return !!shiftTickets(p)}catch{return false}
       case 'right':return p.roll?.length===20&&Array.isArray(p.departure);
-      case 'last':return Number.isInteger(p.inside);
+      case 'last':
+        if(!Number.isInteger(p.inside))return false;
+        if(!p.roll)return true; // Reports filed before the illustrated ending.
+        try{return !!fareBook(p.roll,rows[7].parcel)&&p.roll.teams.length===p.inside}catch{return false}
     }
   });
 }

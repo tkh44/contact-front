@@ -150,6 +150,9 @@ async function play(b){
       if(key!=='#debrief')await hit(key);
     }
     await done(10);assert.match(await read('#body'),/The tea is cold/);
+    assert.equal(await p.locator('.fareTray .stamped').count(),phone?6:3);
+    await hit('.turnFare');await shot('lastGuard');assert.match(await read('.fareLead'),/closes the red gate/);
+    await hit('.turnFare');await hit('.turnFare');assert.match(await read('#body'),/One foot still here/);
     await hit('#body button','Campaign report');await atlas(10);await shot('closed');
     await p.reload();await atlas(10);await hit('#legList button[data-key=shift]');
     await hit('#chosenLeg button','Restart here');await atlas(10);

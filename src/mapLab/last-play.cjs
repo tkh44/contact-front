@@ -72,11 +72,11 @@ async function play(b,width,errors,existing=null){
   await hit('#next');assert.match(await value('#body'),/tea on the counter/);
   assert.match(await value('#body'),/The tea is cold/);
   if(existing){
-    assert.match(await value('#body'),/BELL YARD · 3 OF 6 ON DISTRICT SIX/);
-    assert.match(await value('#body'),/Rina Sol. Olek Penn. Eda Moss/);
+    assert.equal(await p.locator('.fareTray .stamped').count(),3);
+    assert.deepEqual(await p.locator('.fareTray .unused strong').allTextContents(),['Rina Sol','Olek Penn','Eda Moss']);
     await shot('joint');console.log('Bell Yard through to Last Post · 3 names carried');
   }
-  await hit('#ok');
+  await hit('#dialog .close');
   if(width!==320){
     await hit('#retry');
     const target=phone?'Column linkup':'District Six';
