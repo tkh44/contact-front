@@ -13,6 +13,8 @@ function stats(frames) {
   const average=k=>Math.round(frames.reduce((a,f)=>a+f[k],0)/(frames.length||1));
   return {frames:frames.length,fps:mean(frames.length,seconds),
     p95ms:mean(times[Math.ceil(times.length*.95)-1]||0,1),
+    p99ms:mean(times[Math.ceil(times.length*.99)-1]||0,1),
+    framesOver25ms:times.filter(t=>t>25).length,
     calls:average('calls'),triangles:average('triangles')};
 }
 

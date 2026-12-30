@@ -6,14 +6,15 @@ const {chromium}=require('playwright');
 const url=new URL(process.argv[2]||'http://127.0.0.1:4173/play/');
 url.searchParams.set('map','orchard');
 url.searchParams.set('stress','1');
-const runs=Number(process.argv[3]||1);
+const viewport=process.argv.includes('--1080p') ? {width:1920,height:1080} : {width:1440,height:900};
+const runs=Number(process.argv.slice(3).find(arg=>!arg.startsWith('--'))||1);
 assert.ok(Number.isSafeInteger(runs) && runs>0);
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome-stable',
     args:['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan',
       '--enable-features=Vulkan','--disable-vulkan-surface','--mute-audio']});
   try {
-    const page=await browser.newPage({viewport:{width:1440,height:900}});
+    const page=await browser.newPage({viewport});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',e=>{if(e.type()==='error') errors.push(e.text());});

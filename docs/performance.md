@@ -68,3 +68,9 @@ node scripts/qa/orchard-stress.cjs http://127.0.0.1:4173/play/ 2 > orchard.jsonl
 Check for 900 worker ticks, no interruptions, and matching final state hashes first. At seed 2026 the baseline ends at `0x73CB6390` with 1,257 tracers and 76 explosions. Changes to gameplay can require a new baseline. Verify any difference against the headless scenario before updating the tests.
 
 FPS and 95th-percentile frame intervals measure intervals between world render submissions. Draws and triangles are average Three.js submissions including active shadow and post-processing passes. They can vary with hardware, animation and camera position. Inspect simulation ticks per active wall second separately. A smooth-looking run below 30 ticks per second has lost simulation time.
+
+Append `--1080p` to the automation command for a 1920×1080 run. The default stays at 1440×900. Compare `p99ms` and `framesOver25ms` in the JSON as well as the mean. At 60 Hz a single long pause can be easy to miss in a 30-second average.
+
+The battle renderer keeps three unit detail levels. Screen size chooses the geometry beyond 120 m. Zooming closer or selecting a unit restores its original meshes. Nearby shadows refresh on every frame. Distant soldiers share GPU draws while retaining individual poses. Static scenery is culled by cell, with extra margin for shadow casters.
+
+Frame cadence and GPU timers are independent. A sustained GPU slowdown paired with late frames can reduce world resolution in a distant battle to 90% or 80% per axis. The HUD keeps its own resolution. Zooming in to 130 m restores the normal drawing buffer. The `quality=full` switch disables adaptive changes and keeps the ordinary projected-size tiers.
