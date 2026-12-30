@@ -933,7 +933,7 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
       if (state.battlefieldVersion>=5 && units.length===1) {
         const kind=solution.breachShot ? 'thermobaric' : u.modelKey==='tank' && u.ammo>0 ? 'tank_he' :
           u.crewWeapon==='mortar' ? 'mortar_he' : u.crewWeapon==='gun' ? 'gun_he' : '';
-        const damage=structureImpact(structure,kind,getUnitDefinition(u.typeId)?.caliberMm);
+        const damage=structureImpact(structure,kind,getUnitDefinition(u.typeId)?.caliberMm,state.battlefieldVersion);
         if (damage) label+=' · '+Math.ceil(structure.hp/damage)+(structure.hp<=damage ? ' DIRECT HIT' : ' DIRECT HITS');
       }
     }

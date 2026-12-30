@@ -9,7 +9,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Only the last waypoint of a leg names its building. Never borrow the
 // destination of a queued assault, even behind another ASSAULT order.
-function assaultGoal(u) {
+export function assaultGoal(u) {
   if (u.order !== 'ASSAULT' || !u.alive || !canEnter(u) || u.carrierId ||
       u.boardTargetId || u.garrisonBuildingId || u.abandoned || u.immobilized) return;
   for (const wp of u.waypoints) {

@@ -24,20 +24,19 @@ export function fractureGateBunkers(buildings) {
 
 // Impact energy is separate from the strike's infantry blast radius.
 // A jet formerly inherited the calling side's 82/120 mm mortar profile.
-export function concreteImpact(kind,mm,jet,distance,radius) {
+export function concreteImpact(kind,mm,jet,distance,radius,version) {
   const direct = jet ? 115 : kind==='tank_he' || kind==='thermobaric' ? 135 :
     kind==='gun_he' ? (mm>=120 ? 170 : 90) :
-    kind==='mortar_he' ? (mm>=120 ? 100 : mm>=82 ? 56 : 28) :
+    kind==='mortar_he' ? (mm>=120 ? 100 : mm>=82 ? (version>=7 ? 65 : 56) : 28) :
     kind==='strafe' ? 3 : 0;
   if (!direct || !distance) return direct;
-  const reach = Math.min(radius,jet ? 7 : mm>=100 ? 5 : 3.5);
+  const reach = Math.min(radius,jet ? 7 : version>=7 && mm>=82 ? 5.5 : mm>=100 ? 5 : 3.5);
   return Math.round(direct * .45 * Math.max(0,1-distance/reach));
 }
 
-// A direct hit in the aiming preview and the impact in the simulation
-// use the same table. Keep v5 concrete and its short splash reach intact.
-export function structureImpact(b,kind,mm,jet=false,distance=0,radius=0,pass=0) {
-  if (b.kind==='bunker') return concreteImpact(kind,mm,jet,distance,radius);
+// Preview, friendly fire control and actual damage use one set of numbers.
+export function structureImpact(b,kind,mm,version,{jet=false,distance=0,radius=0,pass=0}={}) {
+  if (b.kind==='bunker') return concreteImpact(kind,mm,jet,distance,radius,version);
   const direct = jet ? 130 : kind==='tank_he' ? 125 : kind==='thermobaric' ? 120 :
     kind==='gun_he' ? (mm>=120 ? 155 : 100) :
     kind==='mortar_he' ? (mm>=120 ? 115 : mm>=82 ? 60 : 30) :

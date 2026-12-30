@@ -16,7 +16,7 @@ import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
 import { planSquadCover } from './squadSupport.js';
-import { planAssaultSupport } from './assaultSupport.js';
+import { assaultGoal, planAssaultSupport } from './assaultSupport.js';
 import { isDeploymentPlan } from './deploymentPlans.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
@@ -1397,7 +1397,7 @@ function combatRules(opts) {
   return {
     ...(opts.recoveryVersion===1 ? {recoveryVersion:1} : {}),
     ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
-    ...([1,2,3,4,5,6].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...([1,2,3,4,5,6,7].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     ...(opts.coordinationVersion===1 ? {coordinationVersion:1} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
@@ -2105,17 +2105,50 @@ function buildTacticalWaypoints(state, unit, destX, destZ, orderType, facingYaw,
   });
 }
 
-function ungarrisonUnit(state, unit) {
+// Chapter 05 reverses the Laurel Gate deployment edges. Both factions
+// use the same direction for an ordered withdrawal and a forced exit.
+function towardHome(state,u,meters,origin=u) {
+  const sign=u.faction==='orelia' ? 1 : -1;
+  return isLaurelGate
+    ? {x:origin.x+meters*sign*(state.campaign?.chapter===4 ? 1 : -1),z:origin.z}
+    : {x:origin.x,z:origin.z+meters*sign};
+}
+
+function withdrawalExit(state,u,b) {
+  if (!b || b.passable) return null;
+  const goal=towardHome(state,u,55);
+  const c=Math.cos(b.rotY||0),s=Math.sin(b.rotY||0);
+  const w=b.width/2+3.25,d=b.depth/2+3.25;
+  let best=null,score=Infinity;
+  // Prefer the home-facing wall. Separate the teams along it if possible.
+  for (const side of [-1,1]) for (const offset of [0,-1,1]) {
+    for (const [dx,dz] of [[side*w,offset*Math.min(5,d-4)],[offset*Math.min(5,w-4),side*d]]) {
+      const x=b.x+dx*c-dz*s,z=b.z+dx*s+dz*c;
+      const cost=dist2D(x,z,goal.x,goal.z);
+      if (cost>=score || Math.abs(x)>MAP_BOUNDS.maxX-5 || Math.abs(z)>MAP_BOUNDS.maxZ-5 ||
+          !getSpeedMultiplierAt(x,z,u) || state.buildings.some(other=>
+            other!==b && !other.passable && other.state!=='rubbled' && isInsideBuilding(other,x,z,2))) continue;
+      const occupied=state.units.some(other=>other!==u && other.alive && other.faction===u.faction &&
+        !other.carrierId && !other.garrisonBuildingId && dist2D(x,z,other.x,other.z)<3);
+      const rank=cost+(occupied?60:0);
+      if (rank<score) { best={x,z}; score=rank; }
+    }
+  }
+  return best;
+}
+
+function ungarrisonUnit(state, unit, exit) {
   if (!unit.garrisonBuildingId) return;
   const b = garrisonSite(state,unit.garrisonBuildingId);
   if (b) {
     b.garrisonIds = b.garrisonIds.filter((id) => id !== unit.id);
     if (b.kind!=='fob') {
-      const pushed = pushOutOfBuilding(b, unit.x, unit.z, 3.25);
+      const pushed = exit || pushOutOfBuilding(b, unit.x, unit.z, 3.25);
       unit.x = pushed.x;
       unit.z = pushed.z;
     }
   }
+  if (unit.garrisonPanicTicks) delete unit.garrisonPanicTicks;
   unit.garrisonBuildingId = unit.garrisonedBuildingId = null;
   unit.windowYaw = null;
   unit.windowPorts = null;
@@ -3341,10 +3374,16 @@ function processCommands(state, commands, onlyUnitId = null) {
 
         const localRetreat = (orderType === 'FALLBACK' || orderType === 'REVERSE') &&
           (!Number.isFinite(Number(cmdObj.x)) || !Number.isFinite(Number(cmdObj.z)));
+        const retreatExit = state.battlefieldVersion>=7 && localRetreat && !queued && u.garrisonBuildingId
+          ? withdrawalExit(state,u,garrisonSite(state,u.garrisonBuildingId)) : null;
         if (effectiveOrder === 'FALLBACK' || effectiveOrder === 'REVERSE') {
           effectiveOrder = u.isVehicle ? 'REVERSE' : 'FALLBACK';
           // A fallback without a waypoint retreats toward the friendly edge.
-          if (localRetreat) {
+          if (localRetreat && state.battlefieldVersion>=7) {
+            const goal=towardHome(state,u,55,retreatExit || u);
+            destX=goal.x;
+            destZ=goal.z;
+          } else if (localRetreat) {
             const homeDirZ = u.faction === 'orelia' ? 1 : -1;
             destX = u.x;
             destZ = u.z + homeDirZ * 55;
@@ -3508,7 +3547,7 @@ function processCommands(state, commands, onlyUnitId = null) {
         }
         const facing = bldgId && !Number.isFinite(cmdObj.facingYaw)
           ? defaultWindowYaw(state,garrisonSite(state,bldgId),u) : cmdObj.facingYaw;
-        const newWps = redirected || buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, facing, bldgId, start);
+        const newWps = redirected || buildTacticalWaypoints(state, u, destX, destZ, effectiveOrder, facing, bldgId, retreatExit || start);
         if (!newWps.length) {
           rejectOrder(state, u, 'NO_ROUTE', enemy?.id, bldgId);
           continue;
@@ -3533,7 +3572,7 @@ function processCommands(state, commands, onlyUnitId = null) {
           newWps[0].activate = { targetUnitId: enemy?.id || null };
           u.waypoints.push(...newWps);
         } else {
-          if (u.garrisonBuildingId) ungarrisonUnit(state, u);
+          if (u.garrisonBuildingId) ungarrisonUnit(state, u, retreatExit);
           if (pickup) {
             const routes = pickup.map(team=>planApproach(state,team,u));
             if (routes.some(route=>!route)) continue;
@@ -4091,8 +4130,13 @@ function updateMoraleAndStamina(state, unit) {
   const shelter = state.battlefieldVersion>=5 && unit.moraleState==='Panicked' &&
     unit.garrisonBuildingId && garrisonSite(state,unit.garrisonBuildingId);
   const openPost = state.battlefieldVersion>=6 && shelter?.kind==='fob';
-  const abandon = openPost || (shelter && (state.battlefieldVersion>=6 || shelter.kind==='bunker') &&
-    buildingDamageStage(shelter)===3);
+  // A brief suppression spike should not empty a sound building. A team
+  // in damaged rooms can recover between bursts, or break under sustained fire.
+  const stage=shelter && buildingDamageStage(shelter);
+  if (state.battlefieldVersion>=7 && stage===2) unit.garrisonPanicTicks=(unit.garrisonPanicTicks||0)+1;
+  else if (unit.garrisonPanicTicks) delete unit.garrisonPanicTicks;
+  const prolonged=unit.garrisonPanicTicks && unit.garrisonPanicTicks >= SIM_TICK_RATE*(shelter?.kind==='bunker' ? 4 : 2.5);
+  const abandon = openPost || prolonged || (stage===3 && (state.battlefieldVersion>=6 || shelter.kind==='bunker'));
   // Open posts have no solid wall. Let the team walk out from its station.
   if (openPost) ungarrisonUnit(state,unit);
   else if (abandon) evacuateBuilding(state,unit,{b:shelter});
@@ -4126,12 +4170,16 @@ function updateMoraleAndStamina(state, unit) {
     if (unit.moraleState === 'Routed' || unit.moraleState === 'Panicked') {
       unit.fireOrder = null;
       if (unit.garrisonBuildingId && unit.moraleState === 'Routed') {
-        ungarrisonUnit(state, unit);
+        const site=garrisonSite(state,unit.garrisonBuildingId);
+        ungarrisonUnit(state,unit,state.battlefieldVersion>=7 ? withdrawalExit(state,unit,site) : null);
       }
       if (!unit.garrisonBuildingId) {
         unit.targetUnitId = null;
         unit.order = unit.isVehicle ? 'REVERSE' : 'FALLBACK';
-        if (isLaurelGate) {
+        if (state.battlefieldVersion>=7) {
+          const home=towardHome(state,unit,65);
+          unit.waypoints=buildTacticalWaypoints(state,unit,home.x,home.z,unit.order,null);
+        } else if (isLaurelGate) {
           const homeX = unit.faction === 'orelia' ? Math.max(-465, unit.x - 65) : Math.min(465, unit.x + 65);
           unit.waypoints = buildTacticalWaypoints(state, unit, homeX, unit.z, unit.order, null, null);
         } else {
@@ -4294,22 +4342,30 @@ function contestEntrance(state,unit,b,defenders) {
   unit.pose = 'crouched';
   unit.hullYaw = Math.atan2(b.x-unit.x, b.z-unit.z);
   const strength = u => u.aliveCount*(1-u.suppression*.008)*(u.ammo ? 1 : .25)*(u.inOfficerAura ? 1.12 : 1);
-  const resistance = defenders.reduce((sum,d)=>sum+strength(d),0);
+  // A stronger wall delays entry. Suppression and manpower still decide
+  // whether the assault reaches the door and can finish clearing it.
+  const modern=state.battlefieldVersion>=7;
+  const defense=modern && b.kind!=='fob' ? .55+.66*buildingProtection(b) : 1;
+  const resistance = defenders.reduce((sum,d)=>sum+strength(d),0)*defense;
   const attackers = state.units.filter(u=>u.alive && u.faction===unit.faction &&
     u.breach?.buildingId===b.id && u.moraleState!=='Pinned');
-  const pressure = attackers.reduce((sum,u)=>sum+strength(u)*(u.modelKey==='breach'?1.65:1),0);
+  const specialist=modern ? 2.7 : 1.65;
+  const pressure = attackers.reduce((sum,u)=>sum+strength(u)*(u.modelKey==='breach'?specialist:1),0);
   const rate = Math.max(.30, Math.min(2.8,pressure/Math.max(1,resistance)));
   unit.breach.progress += SIM_DT*rate/7;
   if (unit.breach.progress < 1) return false;
   for (const defender of defenders) {
-    ungarrisonUnit(state,defender);
+    ungarrisonUnit(state,defender,modern ? withdrawalExit(state,defender,b) : null);
     defender.entranceExit = {buildingId:b.id,clearedBy:unit.id,untilTick:state.tick+3*SIM_TICK_RATE};
     defender.suppression = Math.max(76,defender.suppression);
     defender.morale = Math.max(15,defender.morale-16);
     defender.fireOrder = null;
     defender.targetUnitId = null;
     defender.order = 'FALLBACK';
-    if (isLaurelGate) {
+    if (modern) {
+      const home=towardHome(state,defender,45);
+      defender.waypoints=buildTacticalWaypoints(state,defender,home.x,home.z,'FALLBACK',null);
+    } else if (isLaurelGate) {
       const fx = defender.x + (defender.faction === 'orelia' ? -45 : 45);
       defender.waypoints = buildTacticalWaypoints(state,defender,fx,defender.z,'FALLBACK',null);
     } else {
@@ -5302,9 +5358,14 @@ function damageBuilding(state,b,amount,impactFaction) {
 function collapseOnTeam(state,u,hit,attacker) {
   evacuateBuilding(state,u,hit);
   applyInfantryDamage(state,u,145,55,attacker,0);
+  if (state.battlefieldVersion>=7 && u.alive && u.moraleState==='Panicked') {
+    const home=towardHome(state,u,65);
+    u.order='FALLBACK';
+    u.waypoints=buildTacticalWaypoints(state,u,home.x,home.z,u.order,null);
+  }
 }
 
-function evacuateBuilding(state,u,hit) {
+function legacyExit(state,u,hit) {
   const {b}=hit;
   const c=Math.cos(b.rotY||0), s=Math.sin(b.rotY||0);
   const w=b.width/2+3.25, d=b.depth/2+3.25;
@@ -5321,6 +5382,12 @@ function evacuateBuilding(state,u,hit) {
     exit={x,z};
     break;
   }
+  return exit;
+}
+
+function evacuateBuilding(state,u,hit) {
+  const {b}=hit;
+  const exit=state.battlefieldVersion>=7 ? withdrawalExit(state,u,b) : legacyExit(state,u,hit);
   // A completely enclosed site is safer to leave through the rubble itself.
   if (!exit && b.state!=='rubbled') return;
   ungarrisonUnit(state,u);
@@ -5387,7 +5454,12 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
     const falloff=direct ? 1 : .55*(1-.72*hit.distance/radius);
     const concrete=hit.b.kind==='bunker';
     const cover=breach ? u.cover*.45 : direct ? u.cover*(mm>=100 ? .62 : .84) : u.cover;
-    const shock=direct ? (mm>=100 ? 1.65 : 1.23) : 1;
+    let shock=direct ? (mm>=100 ? 1.65 : 1.23) : 1;
+    // A fractured roof transmits the concussion of a hit into the room.
+    if (state.battlefieldVersion>=7 && concrete && direct && mm>=60) {
+      const stage=buildingDamageStage(hit.b);
+      shock*=stage===3 ? 1.40 : stage===2 ? 1.12 : 1;
+    }
     // Spall can reach a second station on a roof strike. Concrete contains
     // it until badly fractured. A near miss still has to get through a wall.
     const spall=direct && (!concrete || buildingDamageStage(hit.b)>=3);
@@ -5466,7 +5538,8 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     if (distance>radius) continue;
     const bunker=b.kind==='bunker';
     if (state.battlefieldVersion>=6 || (bunker && state.battlefieldVersion>=5)) {
-      const damage=structureImpact(b,kind,caliberMm,attacker?.flight==='jet',distance,radius,attacker?.pass);
+      const damage=structureImpact(b,kind,caliberMm,state.battlefieldVersion,
+        {jet:attacker?.flight==='jet',distance,radius,pass:attacker?.pass});
       damageBuilding(state,b,damage,faction);
       // A near miss can still shake a team even if it did not chip the wall.
       if (b.garrisonIds.length && (damage || bunkerBlastDamage(kind,caliberMm) || (!bunker && paired))) {
@@ -5763,6 +5836,7 @@ function updatePiece(state, u, def) {
   u.hullYaw = u.targetFacingYaw = u.weaponYaw;
   if (u.reloadTicks > 0) return 'Reloading';
   if (Math.abs(angleDiff(aimYaw, u.weaponYaw)) > .06 || state.tick < u.aimReadyTick) return 'Aiming';
+  if (!fire && wouldDropAssaultSite(state,u,point,'gun_he',def.caliberMm)) return 'Covering assault';
   if (!fire && (state.mortarVersion>=2
       ? friendlyBlastRisk(state,u.faction,point.x,point.z,solution.radius+solution.scatter)
       : state.units.some(ally => ally.alive && ally.faction === u.faction &&
@@ -6048,6 +6122,18 @@ function precisionShot(state, unit, target, dist, port) {
   applyDirectFire(state,target,hit ? 126+nextRand(state)*36 : 0,hit ? 9 : 3,unit,target.cover,victim);
 }
 
+// An assault reserves the structure for entry. Keep the last wall up
+// with automatic fire. Explicit fire missions remain demolition orders.
+function wouldDropAssaultSite(state,unit,target,kind,mm,rounds=1) {
+  if (!(state.battlefieldVersion>=7) || unit.fireOrder || !target.garrisonBuildingId) return false;
+  const site=garrisonSite(state,target.garrisonBuildingId);
+  if (!site || site.passable || site.state==='rubbled') return false;
+  const damage=kind==='autocannon' ? rounds*(site.kind==='bunker' ? 2 : 3)
+    : structureImpact(site,kind,mm,state.battlefieldVersion);
+  if (site.hp>damage) return false;
+  return state.units.some(u=>u.faction===unit.faction && assaultGoal(u)===site.id);
+}
+
 function updateUnitCombat(state, unit) {
   if (unit.alive && isOrdnance(unit)) {
     unit.crewActivity = updatePiece(state, unit, getUnitDefinition(unit.typeId));
@@ -6267,10 +6353,13 @@ function updateUnitCombat(state, unit) {
 
   if (throwGrenade(state,unit,target,dist)) return;
 
+  // A breacher who holds a destructive round uses short suppressing bursts
+  // at the windows instead. No damage bonus and no extra explosives.
+  const coverEntry=unit.breachCharges>0 && wouldDropAssaultSite(state,unit,target,'thermobaric',115);
   // 2. Breach Team Thermobaric Rocket against garrisoned buildings / close entrenched infantry
   if (
     !unit.isVehicle &&
-    unit.breachCharges > 0 &&
+    unit.breachCharges > 0 && !coverEntry &&
     (!target.area || target.breachable) && !target.isVehicle &&
     dist <= (def.breachRange || 95) &&
     (unit.fireOrder || !(state.mortarVersion>=2 ? friendlyBlastRisk(state,unit.faction,target.x,target.z,16)
@@ -6320,9 +6409,11 @@ function updateUnitCombat(state, unit) {
   }
 
   // Automatic HE needs clearance for the full blast plus maximum scatter.
+  const preserveSite=unit.modelKey==='tank' && wouldDropAssaultSite(state,unit,target,'tank_he',125);
+  if (preserveSite && !coaxTarget) return;
   const patrol=unit.variant==='cavalry';
   if (coaxTarget || (patrol && (!target.isVehicle || (target.isConvoy || target.variant==='supply')))) {
-    const unsafe = coaxTarget && !betweenShells && !unit.fireOrder && (state.mortarVersion>=2
+    const unsafe = preserveSite || coaxTarget && !betweenShells && !unit.fireOrder && (state.mortarVersion>=2
       ? friendlyBlastRisk(state,unit.faction,target.x,target.z,22.5)
       : state.units.some(other => other.alive && !other.carrierId && other.faction === unit.faction &&
           dist2D(other.x,other.z,target.x,target.z) <= 22.5));
@@ -6425,6 +6516,7 @@ function updateUnitCombat(state, unit) {
   // 4. 30mm Rapid Autocannon Burst (BTR-V4 & BMP-9)
   if (def.mainWeapon === 'autocannon_30mm') {
     const burstRounds = ifvBurst ? 1 : Math.min(3, unit.ammo);
+    if (wouldDropAssaultSite(state,unit,target,'autocannon',30,burstRounds)) return;
     if (ifvBurst) fireIfvRound(unit,target,reloadFactor,SIM_TICK_RATE);
     else {
       unit.ammo -= burstRounds;
@@ -6629,7 +6721,7 @@ function updateUnitCombat(state, unit) {
   if (target.area) suppressArea(state,unit,target,rawDmg,supp,port);
   else if ((target.isConvoy || target.variant==='supply')) {
     if (hit) damageHull(state,target,unit,rawDmg*.32,'rifle','direct',0);
-  } else applyDirectFire(state, target, rawDmg, supp, unit);
+  } else applyDirectFire(state, target, rawDmg, coverEntry ? supp*1.9 : supp, unit);
 }
 
 function missileNotice(state,p,target,type) {
@@ -7311,6 +7403,7 @@ export function computeStateHash(state) {
     mixInt(Math.round(u.hullYaw * 1000));
     if (Number.isFinite(u.windowYaw)) mixInt(Math.round(u.windowYaw*1000));
     if (u.breach) mixInt(Math.round(u.breach.progress * 100000));
+    if (u.garrisonPanicTicks) mixInt(u.garrisonPanicTicks);
     mixInt(Math.round(u.hp * 10));
     mixInt(u.aliveCount);
     mixInt(Math.round(u.morale * 10));

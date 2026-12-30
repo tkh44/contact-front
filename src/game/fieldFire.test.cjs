@@ -22,7 +22,7 @@ if (process.argv[2] !== '--map') {
   const start=(version=rules.battlefieldVersion)=>createGameState({...rules,battlefieldVersion:version,
     campaign:map==='axle'?{chapter:1}:undefined,seed:2030,autoStartBattle:true,oreliaLoadout:['otf_ifv','otf_breach','otf_tank'],severiaLoadout:['sga_rifle']});
   const initial=start();
-  assert.equal(initial.battlefieldVersion,6);
+  assert.equal(initial.battlefieldVersion,7);
   const sites=initial.buildings.filter(b=>b.garrisonable && !b.passable && b.hp>0);
   const house=sites.find(b=>b.kind==='house' && b.hp===b.maxHp && b.hp>148 && b.hp<=240);
   function fixture(id,role='ifv',version) {
@@ -57,27 +57,27 @@ if (process.argv[2] !== '--map') {
     if (b.passable) assert.ok(Math.hypot(d.x-b.x,d.z-b.z)<1,'walk out of the open post');
   }
 
-  for (const version of [archived,6]) {
+  for (const version of [archived,6,rules.battlefieldVersion]) {
     const {s,b,a,fire}=fixture(house.id,'ifv',version);
     const ammo=a.ammo;
     for(let i=0;i<100;i++) stepGameState(s,i?[]:[fire]);
     assert.ok(a.ammo<ammo);
-    assert.equal(b.hp<house.hp,version===6);
+    assert.equal(b.hp<house.hp,version>=6);
     const f=fixture(house.id,'breach',version);
     const charges=f.a.breachCharges;
-    assert.equal(fireSolution(f.s,f.a,f.fire).breachShot,version===6);
+    assert.equal(fireSolution(f.s,f.a,f.fire).breachShot,version>=6);
     for(let i=0;i<95;i++) stepGameState(f.s,i?[]:[f.fire]);
-    assert.equal(f.a.breachCharges,charges-(version===6?1:0));
-    assert.equal(f.b.hp,house.hp-(version===6?120:0));
+    assert.equal(f.a.breachCharges,charges-(version>=6?1:0));
+    assert.equal(f.b.hp,house.hp-(version>=6?120:0));
     const jet=fixture(house.id,'tank',version);
     for(const faction of ['orelia','severia']) {
       jet.s.pendingStrikes.push({strikeKind:'he',faction,flight:'jet',x:jet.b.x,z:jet.b.z,
         radius:15,scatter:0,caliberMm:faction==='orelia'?82:120,shellsLeft:1,nextShellTick:1,impactTick:1});
       stepGameState(jet.s);
-      if (faction==='orelia') assert.equal(jet.b.hp,house.hp-(version===6?130:48));
+      if (faction==='orelia') assert.equal(jet.b.hp,house.hp-(version>=6?130:48));
     }
-    assert.equal(jet.b.hp,version===6?0:house.hp-148);
-    assert.equal(jet.b.state==='rubbled',version===6);
+    assert.equal(jet.b.hp,version>=6?0:house.hp-148);
+    assert.equal(jet.b.state==='rubbled',version>=6);
   }
 
   const {s,b,a,fire}=fixture(house.id,'tank');
