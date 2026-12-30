@@ -100,3 +100,23 @@ test('vehicle variants preserve the source buffers and restore original parts on
   lod.dispose();
   assert.ok(original.attributes.position);
 });
+
+test('zoom out spreads reductions over frames while zoom in restores the whole formation at once',async()=>{
+  await MeshoptSimplifier.ready;
+  const {rec,view,lod}=fixture();
+  const units=[rec,{...rec,id:'second'},{...rec,id:'third'}];
+  for (const unit of units) {
+    unit.isVehicle=true;
+    unit.rig={model:new THREE.Group()};
+    view._unitRecords.set(unit.id,unit);
+  }
+  for (let frame=1;frame<=3;frame++) {
+    view._redraw=false;
+    lod.update(view,camera);
+    assert.equal(units.filter(unit=>unit.detailTier===2).length,frame);
+    assert.equal(view._redraw,frame<3);
+  }
+  view.camHeight=42;
+  lod.update(view,camera);
+  assert.ok(units.every(unit=>unit.detailTier===0));
+});

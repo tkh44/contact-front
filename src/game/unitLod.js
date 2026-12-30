@@ -184,6 +184,7 @@ export class UnitLod {
     if (!ready) return;
     this.rebuild(view._unitRecords.values());
     for (const batch of this.batches.values()) batch.mesh.count=0;
+    let reduced=false;
     for (const rec of view._unitRecords.values()) {
       if (!rec.root.visible) continue;
       const selected=rec.selected || rec.preview || view.inMenu ||
@@ -193,8 +194,19 @@ export class UnitLod {
         (rec.soldierSlots[0]?.scale.x || 1)*1.82;
       const pixels=unitPixels(camera,rec.displayCenter,view._viewH,metres);
       const tier=selected ? 0 : unitTier(pixels,view.camHeight,rec.detailTier,view._modelQuality?.cadence?.tier);
-      if (rec.isVehicle) this.vehicle(rec,tier);
-      else if (rec.useSkeletalRig) {
+      if (rec.isVehicle) {
+        // Building all new index buffers in a single frame can stall a
+        // zoom-out. Keep the higher quality until each vehicle's turn.
+        // Zooming in or selecting never waits behind this work.
+        if (tier > (rec.detailTier ?? 0) && rec.rig?.model) {
+          if (reduced) {
+            view._redraw=true;
+            continue;
+          }
+          reduced=true;
+        }
+        this.vehicle(rec,tier);
+      } else if (rec.useSkeletalRig) {
         // Keep the exact index buffer and all bone weights at tactical zoom.
         // Reuse the palette path to avoid allocating hundreds of separate
         // bone textures in one frame when leaving the overview.
