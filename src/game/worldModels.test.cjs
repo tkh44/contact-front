@@ -1018,10 +1018,15 @@ test('dismounts spread from the friendly ramp without tracing an unseen enemy ca
   assert.equal(own.root.visible,false);
   for (const [u,v] of [[unit,car],[enemy,hidden]]) Object.assign(u,{carrierId:null,x:v.x,z:v.z+6,spottedByOrelia:true});
   r._syncUnits(s);
-  assert.equal(own.soldierSlots.filter(m=>m.visible).length,12);
+  const outside=()=>own.soldierSlots.filter(m=>m.visible).length;
+  assert.equal(outside(),2);
   assert.equal(own.motion.filter(m=>m.leaving).length,12);
   assert.ok(foe.root.visible && foe.motion.every(m=>!m.leaving));
-  for(let i=0;i<75;i++) r._animateFormation(own,1/30);
+  for(let i=1;i<=75;i++) {
+    r._animateFormation(own,1/30);
+    // Successive pairs step onto the ramp every 110 ms.
+    assert.equal(outside(), Math.min(12,2+2*Math.floor(i/(30*.11))), 'frame '+i);
+  }
   assert.ok(own.motion.every(m=>!m.leaving && Math.hypot(m.tx-m.x,m.tz-m.z)<.001));
   r._syncUnits({units:[]});
 });
