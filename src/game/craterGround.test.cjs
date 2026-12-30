@@ -107,3 +107,29 @@ test('infantry rings conform to a steep crater lip while retaining instancing an
   view._syncCraters({craters:[]});
   assert.ok(!fitRing(view._craterGround,heights,0,root,marker.matrix));
 });
+
+test('formation refresh reuses exact crater samples until a pose or the ground changes',async()=>{
+  const {fitRing}=require('./craterGround.js');
+  const T=await import('three');
+  const view=await renderer();
+  view._syncCraters({craters:[crater()]});
+  const ground=view._craterGround, sample=ground.sample;
+  let calls=0;
+  ground.sample=(x,z)=>{calls++;return sample(x,z)};
+  const root=new T.Vector3(55,0,129), data={array:new Float32Array(24)};
+  const mat=new T.Matrix4().makeScale(.45,1,.85);
+  const refresh=()=>fitRing(ground,data,0,root,mat);
+  assert.ok(refresh());
+  const original=data.array.slice();
+  data.array.fill(0);
+  assert.ok(refresh());
+  assert.deepEqual(data.array,original);
+  assert.equal(calls,24);
+  mat.makeRotationY(.32);refresh();
+  root.x+=.01;refresh();
+  mat.elements[13]+=.02;refresh();
+  assert.equal(calls,96);
+  view._syncCraters({craters:[crater(55,129,2.9)]});
+  refresh();
+  assert.equal(calls,120);
+});
