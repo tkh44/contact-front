@@ -67,9 +67,13 @@ A **75-point scout patrol** brings a sniper, a spotter and a rifleman. They can 
 
 Against a stationary, exposed target, a fresh sniper with a spotter has a 95% chance to hit at 50 m, 85% at 150 m and 50% at 300 m. Cover still matters. At less than 45 m the patrol uses its carbines. A spotter adds up to five percentage points on follow-up shots. The first shot exposes the team for one second. Continuing to fire at the same target stretches that to 2.5 seconds. Smoke interrupts aim. Use **Shift+F** to watch without firing.
 
+### Two fireteams from one squad
+
+In skirmish **Tactical Deployment**, select a dismounted twelve-person rifle squad outside a building and choose **Split**. Alpha and Bravo each get six soldiers and independent orders. They divide the original ammunition and equipment. Leave one team on overwatch while the other moves. To reunite, put both teams outside their transports and buildings, then use **Rejoin** before starting battle. Campaign squads stay together.
+
 ### What the command team buys
 
-Keep Command dismounted within **55 m** of the teams under pressure. Nearby allies recover morale and shed suppression **35% faster**. Overlapping command teams do not multiply the bonus. **Y** removes up to 45 suppression and restores up to 18 morale to eligible infantry. The 60-second cooldown is shared.
+Keep Command dismounted within **55 m** of the teams under pressure. Nearby allies recover morale and shed suppression **35% faster**. Select Command to see links to nearby allies. Linked units in new solo battles spend **20% less time recognizing a new automatic target**. Turning, reloading and suppression still take time. Overlapping command teams do not multiply the bonus. **Y** removes up to 45 suppression and restores up to 18 morale to eligible infantry. The 60-second cooldown is shared.
 
 The drone scouts automatically. A command drone or recon vehicle can also help rifles or an MG suppress infantry through one smoke screen. Keep the observer within 55 m of the firing team, with its own clear view of the target. Use **F** and look for **Drone** or **Recon** in the preview. The team fires on a fixed point for four seconds at half suppression strength. It cannot wound through the smoke or track a moving target this way. Losing the observer's view ends the opportunity.
 
@@ -143,6 +147,12 @@ A tank can fire its cannon at armor while the **roof MG** tracks a spotted infan
 The seat display counts living passengers. A team must fit as a whole. Select infantry and right-click the carrier to choose a specific ride. **N** boards a nearby vehicle or dismounts passengers when stopped. Select the loaded vehicle to unload everyone. The vehicle's own crew stays with it.
 
 **Ride & deploy** combines pickup, travel and dismount. The driver can brake early on contact. Check the passengers' position before ordering the carrier back into the fight. During Tactical Deployment you can load a squad before the clock starts.
+
+### Recovering disabled armor
+
+A crew can bail out of an immobilized fighting vehicle at **18% hull strength or less**. The hull stays on the field. While the crew is out it cannot fire, spot or hold ground. Send engineers within 14 m to restore mobility and bring the crew back aboard.
+
+If the site is exposed, halt a friendly tank 6–16 m from the disabled vehicle. An IFV can also tow lighter vehicles. Select the casualty and choose **Tow with**. Move the lead vehicle away along a clear route. Speed is capped at 3 m/s, and walls can block the cable. Choose **Release tow** before repairing the vehicle. Destroyed wrecks cannot be recovered.
 
 ### Engineers and ammunition
 

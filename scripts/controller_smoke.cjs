@@ -610,6 +610,34 @@ async function run(game) {
   click('[data-side="orelia"]');
   console.log('PASS  Two-sided mission, map links, objective values and bridge camera');
   deploy();
+  const deployRifles=state().units.find(u=>u.typeId==='otf_rifle');
+  click(`#platoon [data-unit="${deployRifles.id}"]`);
+  click('[data-tool="DEPLOY_SPLIT"]');
+  frames();
+  assert.equal(deployRifles.aliveCount,6);
+  click('[data-tool="DEPLOY_REJOIN"]');
+  frames();
+  assert.equal(deployRifles.aliveCount,12);
+  startBattle();
+  // Simulate a hit after deployment. Exercise the actual inspector buttons,
+  // order queue, cable validation and release with the default roster.
+  const towLead=state().units.find(u=>u.typeId==='otf_tank');
+  const towHull=state().units.find(u=>u.typeId==='otf_btr');
+  Object.assign(towLead,{x:0,z:190,speed:0,waypoints:[]});
+  Object.assign(towHull,{x:0,z:180,speed:0,waypoints:[],immobilized:true,crewOut:true});
+  click(`#platoon [data-unit="${towHull.id}"]`);
+  click(`[data-tow="${towLead.id}"][data-load="${towHull.id}"]`);
+  frames(8);
+  assert.equal(towLead.towingId,towHull.id);
+  click(`[data-tow="${towLead.id}"][data-load=""]`);
+  frames(8);
+  assert.equal(towLead.towingId,undefined);
+  key(' ');
+  click('#btn-hud-briefing');
+  click('#leave-battle');
+  click('#btn-main-menu');
+  console.log('PASS  Split, reunite, attach tow and release through the inspector');
+  deploy();
   click('[data-deploy-preset="plan_west"]');
   frames();
   const formation = positions();
