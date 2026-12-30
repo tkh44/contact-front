@@ -38,6 +38,7 @@ import * as THREE from 'three';
 import { buildWestProng, bedSampler } from './westProng.js';
 import { craterGround, fitRing, installRingHeights, ringHeightShader } from './craterGround.js';
 import { impactBowl } from './impactBowl.js';
+import { Environment } from './atmosphere.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
@@ -409,7 +410,7 @@ class SoftwareBattleRenderer {
 }
 
 export class BattleRenderer {
-  constructor(canvas, callbacks = {}, {explore=false, spectator=false, hud=null} = {}) {
+  constructor(canvas, callbacks = {}, {explore=false, spectator=false, hud=null, conditions=null} = {}) {
     this.spectator = spectator;
     this.exploring = explore;
     this.canvas = canvas;
@@ -641,6 +642,7 @@ export class BattleRenderer {
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
+    if (this.isWebGL) this.environment=new Environment(this,mapId,conditions);
     if (isLaurelGate) this._buildLaurelGateCrossings();
     else if (hasRiver) this._buildCentralBridge();
     this._buildTacticalPreviewGizmos();
@@ -2258,6 +2260,7 @@ export class BattleRenderer {
     this._waterUniforms = {
       uTime: { value: 0 },
       uSunDir: { value: this._sunDir.clone() },
+      uSkyTint: { value:new THREE.Color(0xffffff) },
       uRiverNormal: { value: this._terrainPbr.river.normal },
       uBlastPos: { value: new THREE.Vector3(0, -100, 0) },
       uBlastIntensity: { value: 0 },
@@ -2284,7 +2287,7 @@ export class BattleRenderer {
       `,
       fragmentShader: `
         uniform float uTime;
-        uniform vec3 uSunDir;
+        uniform vec3 uSunDir, uSkyTint;
         uniform sampler2D uRiverNormal;
         uniform vec3 uBlastPos;
         uniform float uBlastIntensity;
@@ -2431,7 +2434,7 @@ export class BattleRenderer {
           float opacity = edgeAlpha * mix(.58, .99, smoothstep(.04, .69, bedDepth));
           float fordAlpha = mix(.98,.42+.28*gravel,shoal) * smoothstep(-.22,-.13,vDepth);
           opacity = mix(opacity,fordAlpha,crossing);
-          gl_FragColor = vec4(col, max(opacity,shallows*.26));
+          gl_FragColor = vec4(col*uSkyTint, max(opacity,shallows*.26));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -2454,6 +2457,7 @@ export class BattleRenderer {
     this._waterUniforms = {
       uTime: { value: 0 },
       uSunDir: { value: this._sunDir.clone() },
+      uSkyTint: { value:new THREE.Color(0xffffff) },
       uRiverNormal: { value: this._terrainPbr.river.normal },
       uBlastPos: { value: new THREE.Vector3(0, -100, 0) },
       uBlastIntensity: { value: 0 },
@@ -3011,6 +3015,7 @@ export class BattleRenderer {
     if (!this._treeImpostors.atlasBaked) {
       this._treeImpostors.bakeAtlas(this.renderer, this._getImpostorLighting());
     }
+    if (this.environment && this.environment.settings.season!=='original') this.environment.recolor();
     this._treeImpostors.collectTrees(this._forestRecords, this._woodlandScreens || []);
     this._treeImpostorSourceCount = sourceCount;
     if (this._treeImpostors.updateForCameraHeight(sceneryHeight(this))) {
@@ -8595,6 +8600,8 @@ export class BattleRenderer {
   // PUBLIC CAMERA, STYLE & LIFECYCLE API
   // ============================================================================
 
+  setConditions(options) { this.environment?.set(options); }
+
   setRenderStyle(style) {
     const next = style === 'cc2' ? 'cc2' : 'pbr';
     if (this.renderStyle === next && this.activeCamera) {
@@ -8619,6 +8626,7 @@ export class BattleRenderer {
     this.scene.background.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x222c36 : 0x181e24);
     if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x7b8fa1 : 0xb7b4a6);
 
+    this.environment?.styleChanged();
     this._updateCameraTransform();
     this.resize();
     return this.renderStyle;
@@ -9045,6 +9053,7 @@ export class BattleRenderer {
     this._lastRosterHover = this.rosterHoverId;
     this._lastFollow = this.followId;
     this._elapsed += dt;
+    if (this.environment?.dynamic) this.environment.update(this._elapsed);
     const t = this._elapsed;
     if (this._millRotor) this._millRotor.rotation.z = .61 - .32 * t;
     if (this._waterWheel) this._waterWheel.rotation.z = -.31 * t;

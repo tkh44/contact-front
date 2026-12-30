@@ -221,6 +221,10 @@ class SceneClient {
     this.hudCanvas.style.visibility = open ? 'hidden' : 'visible';
     this.call('setMenu',open,live);
   }
+  setConditions(settings) {
+    this.options.conditions=settings;
+    this.call('setConditions',settings);
+  }
   setRenderStyle(style) {
     this.renderStyle = style;
     this.surface.style.imageRendering = style==='cc2' ? 'pixelated' : 'auto';
