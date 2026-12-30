@@ -1,4 +1,12 @@
 'use strict';
+const { Worker, workerData, parentPort } = require('node:worker_threads');
+const verifySight = workerData?.task === 'laurel-simd';
+if (verifySight) {
+  // This isolate loads the actual solo kernel. The recording and its
+  // incremental playback stay on the independent JS reference path.
+  globalThis.__SIGHT_WASM__ = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '../../blood/sight.wasm'), 'base64');
+}
 const test = require('node:test');
 const assert = require('node:assert/strict');
 process.env.CONTACT_FRONT_MAP = 'laurelgate';
@@ -49,6 +57,28 @@ function runBattle(seed, doctrine = 'double_envelopment', record = false) {
   };
 }
 
+function independentBattle(seed, doctrine) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(__filename, {
+      workerData: {task: 'laurel-simd', seed, doctrine}, execArgv: []
+    });
+    let result;
+    worker.once('message', message => { result = message; });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      if (code || !result) reject(new Error('Independent Laurel battle exited without a result, code ' + code));
+      else resolve(result);
+    });
+  });
+}
+
+if (verifySight) {
+  assert.equal(typeof require('./terrainSight.js').buildingCandidates, 'function', 'Blood kernel failed to load');
+  const {hash, state} = runBattle(workerData.seed, workerData.doctrine);
+  parentPort.postMessage({hash, tick: state.tick, winner: state.winner});
+} else registerTests();
+
+function registerTests() {
 test('Laurel Gate initializes entrenched bunker garrisons, holdFire ambushes, and seed & 1 reserve parity', () => {
   const even = sim.createGameState({ seed: 2026, autoStartBattle: false });
   const odd = sim.createGameState({ seed: 2027, autoStartBattle: false });
@@ -79,13 +109,9 @@ test('Laurel Gate initializes entrenched bunker garrisons, holdFire ambushes, an
   }
 });
 
-test('Laurel Gate battles are bit-exact deterministic with compact JSON replay playback (< 32 KB)', () => {
+test('Laurel Gate battles are bit-exact deterministic with compact JSON replay playback (< 32 KB)', async () => {
+  const independent = independentBattle(2026, 'double_envelopment');
   const runA = runBattle(2026, 'double_envelopment', true);
-  const runB = runBattle(2026, 'double_envelopment', false);
-  assert.equal(runA.hash, runB.hash, 'Determinism hash mismatch');
-  assert.equal(runA.state.tick, runB.state.tick);
-  assert.equal(runA.state.winner, runB.state.winner);
-
   const bytes = Buffer.byteLength(JSON.stringify(runA.replay), 'utf8');
   assert.ok(bytes <= 32768, `Replay size ${bytes} B exceeds 32,768 B cap`);
 
@@ -96,12 +122,18 @@ test('Laurel Gate battles are bit-exact deterministic with compact JSON replay p
   playback = sim.stepReplayPlayback(runA.replay, runA.replay.finalTick, playback);
   assert.equal(sim.computeStateHash(playback), runA.replay.finalHash, 'Replay playback hash mismatch');
 
+  const runB = await independent;
+  assert.equal(runA.hash, runB.hash, 'Determinism hash mismatch');
+  assert.equal(runA.state.tick, runB.tick);
+  assert.equal(runA.state.winner, runB.winner);
+
   // Verify Chapter 1 AI_SMOKE_WITHDRAW and Chapter 3 even-seed reserve commitment
   assert.ok(runA.sevSmokeWithdraw >= 1, 'Expected Severia Chapter 1/3 AI_SMOKE_WITHDRAW');
   assert.ok(runA.reserveEvent && runA.reserveEvent.parity === 0, 'Expected even-seed RESERVE_COMMITTED');
 });
 
-test('Laurel Gate triggers odd-seed ERA MBT reserve and maintains zero terrain/NaN violations across seeds', () => {
+test('Laurel Gate triggers odd-seed ERA MBT reserve and maintains zero terrain/NaN violations across seeds', async () => {
+  const extra = independentBattle(3011, 'frontal_charge');
   const oddRun = runBattle(2027, 'bypass_hook', false);
   assert.ok(oddRun.reserveEvent && oddRun.reserveEvent.parity === 1, 'Expected odd-seed RESERVE_COMMITTED');
   assert.ok(oddRun.sevSmokeWithdraw >= 1, 'Expected Severia AI_SMOKE_WITHDRAW on odd seed');
@@ -111,7 +143,9 @@ test('Laurel Gate triggers odd-seed ERA MBT reserve and maintains zero terrain/N
   assert.equal(oddRun.illegalFord, 0);
 
   // Verify naive frontal charge fails heavily while smart flanking wins
-  const frontalWins = [2026, 2027, 3010, 3011].filter((s) => runBattle(s, 'frontal_charge').state.winner === 'orelia').length;
+  const outcomes = [2026, 2027, 3010].map(seed => runBattle(seed, 'frontal_charge').state.winner);
+  outcomes.push((await extra).winner);
+  const frontalWins = outcomes.filter(w => w === 'orelia').length;
   assert.ok(frontalWins <= 1, `Naive frontal charge won ${frontalWins}/4 (expected <= 1/4)`);
 });
 
@@ -246,3 +280,4 @@ test('recordings preserve the actual reserve for either parity and explicit cust
     }
   }
 });
+}
