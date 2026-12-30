@@ -39,6 +39,7 @@ import * as THREE from 'three';
 import { buildWestProng, bedSampler } from './westProng.js';
 import { craterGround, fitRing, installRingHeights, ringHeightShader } from './craterGround.js';
 import { impactBowl } from './impactBowl.js';
+import { aidStation, arrivalRate, settleCover } from './unitLife.js';
 import { BattlefieldAtmosphere, FBM_GLSL } from './battlefieldAtmosphere.js';
 import { CombatVfxBank } from './combatVfx.js';
 import { RadioChatter, drawRadioChatterTicker } from './radioChatter.js';
@@ -4350,6 +4351,8 @@ export class BattleRenderer {
             }
             rig._poseAdjusted = false;
           }
+          rig._patientWeight = 0;
+          rig._aidWeight = 0;
           rig._recoilTimer = 0;
           rig._recoilCooldown = 0;
           rig.throwTime = 0;
@@ -5572,6 +5575,7 @@ export class BattleRenderer {
     const scanning = desiredPose === 'standing' && u.moraleState === 'Stable' && !u.fireOrder &&
       !u.autoTargetId && !u.targetUnitId && !u.firingRevealTicks && !u.waypoints?.length;
     rec.scanning = scanning;
+    const aid=!rec.preview && (u.aid || u.medicTargetId) && aidStation(u,this._unitRecords);
     for (let s = 0; s < rec.soldierSlots.length; s++) {
       const slot = rec.soldierSlots[s];
       const data = soldiers?.[s];
@@ -5601,9 +5605,10 @@ export class BattleRenderer {
         seed: (Number(u.id.split('_').at(-1)) || 0) * 1.19,
         wx: rec.root.position.x + x, wz: rec.root.position.z + z
       };
-      if (alive && data?.medic && u.medicApproach && !rec.preview) {
-        x=u.medicApproach.x-u.x;
-        z=u.medicApproach.z-u.z;
+      m.helping=aid?.helper===s;
+      if (m.helping) {
+        x=aid.x;
+        z=aid.z;
       }
       m.tx = x;
       m.tz = z;
@@ -5631,7 +5636,7 @@ export class BattleRenderer {
       m.boundRole = data?.boundRole || 'idle';
       m.animStance = data?.animStance || null;
       m.hasCoverYaw = Number.isFinite(data?.coverYaw);
-      m.facing = crew?.[s]?.yaw ?? (m.hasCoverYaw ? data.coverYaw : null) ?? data?.yaw ?? squadYaw;
+      m.facing = m.helping ? aid.yaw : crew?.[s]?.yaw ?? (m.hasCoverYaw ? data.coverYaw : null) ?? data?.yaw ?? squadYaw;
       if (alive && crew?.[s] && (!m.seen || this.timeScale === 0)) m.yaw = m.facing;
       const rig = rec.soldierRigs[s];
       if (rig) syncSoldierPose(rig, rec, m, alive, rebuild || !m.seen, this.timeScale === 0 || rec.preview || this.inMenu);
@@ -5784,7 +5789,10 @@ export class BattleRenderer {
       // Boarding offsets already advance at running speed in the sim.
       // A second speed limit can leave the displayed soldier metres behind
       // when the simulation checks him in at the hull.
-      const fraction = u.boardFile ? 1 : Math.min(1, moveRate * dt / Math.max(distance, .0001));
+      const arriving=(m.helping || m.inMicroCover) && !rec.piece && !rec.inBuilding &&
+        !m.leaving && !corner && u.speed<.25;
+      const rate=arriving ? arrivalRate(distance,moveRate) : moveRate;
+      const fraction = u.boardFile ? 1 : Math.min(1, rate * dt / Math.max(distance, .0001));
       if (fraction===1) m.leaving=false;
       m.x += dx * fraction;
       m.z += dz * fraction;
@@ -5823,7 +5831,7 @@ export class BattleRenderer {
         // Tripods turn with the slot, without a shoulder joint.
         yaw = rig.launcher ? shot : m.yaw + offset - clamp(offset, -.52, .52);
       }
-      const scanning = rec.scanning && (!rig || !m.hasCoverYaw) && m.gait < .01;
+      const scanning = !m.helping && rec.scanning && (!rig || !m.hasCoverYaw) && m.gait < .01;
       const watch = rig ? 0 : watchSector(slot,m,i,this._elapsed || 0,scanning);
       const desired = yaw + watch;
       const turn = lerpAngle(m.yaw, desired, 1 - Math.exp(-18 * dt)) - m.yaw;
@@ -5865,7 +5873,12 @@ export class BattleRenderer {
           if (m.checkWeapon && m.afterBurst>0 && m.afterBurst<.72)
             weaponCheck = Math.sin(Math.PI*m.afterBurst/.72);
         }
-        rigParams.stance = covering ? 'crouch_aim' : stance;
+        const aiding=m.helping && !inStep && !pinned && !firing && !braced;
+        rigParams.aiding=aiding;
+        rigParams.receivingAid=u.aid?.patient===i && !rec.inBuilding && !rec.piece && !inStep;
+        rigParams.coverLean=camHeight<115 && !rec.inBuilding && !rec.piece && (m.inMicroCover || m.coverLean)
+          ? settleCover(m,dt,m.inMicroCover && !pinned && !aiding && u.speed<.25,speed) : 0;
+        rigParams.stance = aiding ? 'crouch_idle' : covering ? 'crouch_aim' : stance;
         rigParams.speed = speed;
         rigParams.firing = firing;
         rigParams.braced = braced;

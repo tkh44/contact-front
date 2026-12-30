@@ -1284,6 +1284,44 @@ export function updateSoldierRig(rig, params = {}) {
   }
 
   if (lean) poseOffset(rig,rig.bones.spine,lean,_tmpAxisZ);
+  if (params.coverLean && !serving && !deploying && !prone) {
+    poseOffset(rig,rig.bones.spine,-params.coverLean);
+    poseOffset(rig,rig.bones.neck,params.coverLean*.72);
+    poseOffset(rig,rig.bones.armR,params.coverLean*.65);
+    poseOffset(rig,rig.bones.armL,params.coverLean*.65);
+  }
+  if (params.receivingAid || rig._patientWeight) {
+    const stop=firing || serving || deploying || rig.throwTime || braced || params.aiding;
+    const w=stop ? 0 : THREE.MathUtils.damp(rig._patientWeight||0,params.receivingAid ? 1 : 0,10,effectiveDt);
+    rig._patientWeight=w>.002 ? w : 0;
+    if (rig._patientWeight) {
+      const breath=.025*Math.sin(4*rig.mixer.time);
+      poseOffset(rig,rig.bones.spine,-w*(.34+breath));
+      poseOffset(rig,rig.bones.head,-.43*w);
+      poseOffset(rig,rig.bones.armR,-.55*w);
+      poseOffset(rig,rig.bones.armL,-.41*w);
+      rig.weaponHolder.position.set(.09*w,-.15*w,-.1*w);
+      rig.weaponHolder.rotation.set(.81*w,0,.27*w);
+      return;
+    }
+  }
+  if (params.aiding || rig._aidWeight) {
+    // Reach down, hold pressure and check the dressing. Ease off as the
+    // helper stands. Contact interrupts immediately so the gun is usable.
+    const stop=firing || pinned || serving || deploying || rig.throwTime || braced;
+    const w=stop ? 0 : THREE.MathUtils.damp(rig._aidWeight||0,params.aiding ? 1 : 0,12,effectiveDt);
+    rig._aidWeight=w>.002 ? w : 0;
+    if (rig._aidWeight) {
+      const reach=.5+.5*Math.sin(rig.mixer.time*5.2);
+      poseOffset(rig,rig.bones.spine,-w*(.37+.09*reach));
+      poseOffset(rig,rig.bones.neck,-.33*w);
+      poseOffset(rig,rig.bones.armR,-w*(.06+.13*reach));
+      poseOffset(rig,rig.bones.armL,-w*(.22-.11*reach));
+      rig.weaponHolder.position.set(-.17*w,-.14*w,-.08*w);
+      rig.weaponHolder.rotation.set(.76*w,.37*w,-.32*w);
+      return;
+    }
+  }
   if (weaponCheck && !firing && !rig.throwTime && !rig._recoilTimer) {
     poseOffset(rig,rig.bones.armL,-.43*weaponCheck);
     poseOffset(rig,rig.bones.armR,-.18*weaponCheck);
@@ -1314,6 +1352,13 @@ export function updateSoldierRig(rig, params = {}) {
     const kick = phase < 0.22 ? phase / 0.22 : Math.pow(1 - (phase - 0.22) / 0.78, 2);
     rig.weaponHolder.position.set(0, raise + .008 * kick, -.023 * kick);
     rig.weaponHolder.rotation.set(-0.095 * kick, 0, 0);
+    // Absorb the kick through the firing shoulder and hold the sight line.
+    // Keep the original clip and weapon socket authoritative for each shot.
+    if (camHeight<115 && !prone) {
+      poseOffset(rig,rig.bones.armR,.064*kick);
+      poseOffset(rig,rig.bones.armL,.038*kick);
+      poseOffset(rig,rig.bones.neck,-.04*kick);
+    }
     if (rig.bones.chest && rig.currentClip !== 'fire_recoil') {
       poseOffset(rig, rig.bones.chest, .065 * kick);
     }
