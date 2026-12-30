@@ -1,0 +1,234 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { unitPixels, unitTier } from './unitDetail.js';
+
+const identity=new THREE.Matrix4();
+function compatible(a,b) {
+  return Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>
+    b[k] && b[k].itemSize===a[k].itemSize && b[k].normalized===a[k].normalized &&
+      b[k].array.constructor===a[k].array.constructor);
+}
+
+let ready = false;
+MeshoptSimplifier.ready?.then(()=>{ready=true;},()=>{});
+
+// The source buffers (including UVs, paint and skin weights) are immutable.
+// Only the index buffer belongs to this view. Never mutate the GLTF cache.
+function reducedGeometry(source, ratio) {
+  const positions = source.attributes.position;
+  if (!source.index || positions.isInterleavedBufferAttribute ||
+      !(positions.array instanceof Float32Array) || source.index.count<900) return source;
+  const target = Math.max(96, Math.floor(source.index.count*ratio/3))*3;
+  if (target>=source.index.count) return source;
+  const [indices] = MeshoptSimplifier.simplifySloppy(source.index.array,
+    positions.array, 3, null, target, .045);
+  if (indices.length < 72 || indices.length >= source.index.count) return source;
+  const view = new THREE.BufferGeometry();
+  for (const [name,attr] of Object.entries(source.attributes)) view.setAttribute(name,attr);
+  view.setIndex(new THREE.BufferAttribute(indices,1));
+  view.boundingBox = source.boundingBox;
+  view.boundingSphere = source.boundingSphere;
+  return view;
+}
+
+function releaseGeometry(view, source) {
+  if (view === source) return;
+  for (const name of Object.keys(view.attributes)) view.deleteAttribute(name);
+  view.dispose();
+}
+
+// One row per instance. The standard skinning chunks still blend all four
+// weights. Skeleton.update already includes each soldier's full world pose,
+// so both the instance transform and inverse bind transform are identities.
+function skinMaterial(material, palette, bind) {
+  material.customProgramCacheKey = ()=>'squad-palette-1';
+  material.onBeforeCompile = shader=>{
+    shader.uniforms.squadPalette={value:palette};
+    shader.uniforms.bindMatrix={value:bind};
+    shader.vertexShader=shader.vertexShader.replace('#include <skinning_pars_vertex>', `
+      #define USE_SKINNING
+      attribute vec4 skinIndex;
+      attribute vec4 skinWeight;
+      uniform highp sampler2D squadPalette;
+      uniform mat4 bindMatrix;
+      const mat4 bindMatrixInverse = mat4(1.0);
+      mat4 getBoneMatrix(const in float i) {
+        int x = 4 * int(i);
+        int y = gl_InstanceID;
+        return mat4(texelFetch(squadPalette, ivec2(x, y), 0),
+                    texelFetch(squadPalette, ivec2(x+1, y), 0),
+                    texelFetch(squadPalette, ivec2(x+2, y), 0),
+                    texelFetch(squadPalette, ivec2(x+3, y), 0));
+      }`);
+  };
+  return material;
+}
+
+class SquadBatch {
+  constructor(group, rig, tier, capacity) {
+    const source = rig.mesh;
+    this.source = source.geometry;
+    this.stride = rig.skeleton.bones.length * 16;
+    this.data = new Float32Array(this.stride*capacity);
+    this.palette = new THREE.DataTexture(this.data,this.stride/4,capacity,THREE.RGBAFormat,THREE.FloatType);
+    const material = skinMaterial(source.material.clone(),this.palette,source.bindMatrix);
+    material.color.setScalar(1.12);
+    material.emissive.setRGB(0,0,0);
+    const mesh=this.mesh = new THREE.InstancedMesh(
+      reducedGeometry(this.source,tier===1 ? .34 : .14), material, capacity);
+    mesh.name='Field formation '+rig.faction+' '+tier;
+    mesh.castShadow=tier===1;
+    mesh.receiveShadow=true;
+    if (mesh.castShadow) mesh.customDepthMaterial=skinMaterial(
+      new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}), this.palette,source.bindMatrix);
+    mesh.frustumCulled=false;
+    mesh.count=0;
+    mesh.raycast=()=>{};
+    group.add(mesh);
+  }
+
+  add(rig) {
+    rig.skeleton.update();
+    const matrices=rig.skeleton.boneMatrices;
+    const offset=this.mesh.count++*this.stride;
+    // Three may have padded the source into a square per-rig bone texture.
+    if (matrices.length===this.stride) this.data.set(matrices,offset);
+    else for (let i=0;i<this.stride;i++) this.data[offset+i]=matrices[i];
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
+    this.mesh.material.dispose();
+    this.mesh.customDepthMaterial?.dispose();
+    releaseGeometry(this.mesh.geometry,this.source);
+    this.palette.dispose();
+  }
+}
+
+export class UnitLod {
+  constructor(group) {
+    this.group=group;
+    this.batches=new Map();
+    this.variants=new Map();
+  }
+
+  // A streamed template can replace placeholders before the next sim tick.
+  // Count capacity across both armies. Later casualty removals never resize.
+  rebuild(records) {
+    let capacity=0;
+    for (const rec of records) capacity+=rec.soldierRigs?.length||0;
+    if (capacity>this.capacity || !capacity) this.clear();
+    this.capacity=Math.max(this.capacity||0,capacity);
+  }
+
+  vehicle(rec, tier) {
+    const model=rec.rig?.model;
+    if (!model || (model===rec.detailModel && tier===rec.detailTier)) return;
+    rec.detailModel=model;
+    if (!tier && !rec.detailTier) return;
+    model.traverse(mesh=>{
+      if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.geometry.index || mesh.userData.privateModel) return;
+      if (mesh.fullLayers!=null) mesh.layers.mask=mesh.fullLayers;
+      const base=mesh.fullDetailGeometry??=mesh.geometry;
+      if (!tier) {
+        mesh.geometry=base;
+        mesh.castShadow=mesh.fullShadow ?? mesh.castShadow;
+        return;
+      }
+      mesh.fullShadow??=mesh.castShadow;
+      const key=base.uuid+'-'+tier;
+      let variant=this.variants.get(key);
+      if (!variant) {
+        variant={base,geometry:reducedGeometry(base,tier===1 ? .36 : .17)};
+        this.variants.set(key,variant);
+      }
+      mesh.geometry=variant.geometry;
+      mesh.castShadow=mesh.fullShadow && /Hull_Armor|Turret_Casting|Turret_Cone|Running_Gear|Wheels_|Chassis/.test(mesh.name);
+    });
+    if (!tier) return;
+    // Only co-moving, equally painted parts share a draw. Leave wheel
+    // suspension, recoil, roof MG motion and hull/turret wear independent.
+    this.combine(model,/^(Hull_Armor|Hull_Details|Hull_ERA_Skirts|Tracks)$/);
+    if (rec.turretObj) this.combine(rec.turretObj,/^Turret_(Casting|Cone|ERA|Weapons_Optics|Optics_Smoke)$/);
+  }
+
+  combine(parent, match) {
+    const parts=parent.children.filter(o=>o.isMesh && o.visible && match.test(o.name) &&
+      o.geometry.index && o.matrix.equals(identity) && !o.geometry.attributes.aWheel);
+    if (parts.length<2) return;
+    const first=parts[0];
+    if (parts.some(o=>o.material.map!==first.material.map ||
+        !compatible(o.geometry.attributes,first.geometry.attributes))) return;
+    const key=parts.map(o=>o.geometry.id).join('/');
+    let variant=this.variants.get(key);
+    if (!variant) {
+      const geometry=mergeGeometries(parts.map(o=>o.geometry));
+      if (!geometry) return;
+      variant={geometry,merged:true};
+      this.variants.set(key,variant);
+    }
+    first.geometry=variant.geometry;
+    first.castShadow=parts.some(o=>o.castShadow);
+    for (const part of parts.slice(1)) {
+      // Keep children like Commander_MG visible on their original socket.
+      part.fullLayers??=part.layers.mask;
+      part.layers.mask=0;
+    }
+  }
+
+  update(view,camera) {
+    if (!ready) return;
+    this.rebuild(view._unitRecords.values());
+    for (const batch of this.batches.values()) batch.mesh.count=0;
+    for (const rec of view._unitRecords.values()) {
+      if (!rec.root.visible) continue;
+      const selected=rec.selected || rec.preview || view.inMenu ||
+        view._hoverWorld?.hoverUnitId===rec.id || view.rosterHoverId===rec.id;
+      // A standard tank is roughly 3.2 times the scaled height of a soldier.
+      const metres=rec.isVehicle?rec.bodyGroup.scale.x*2.75:
+        (rec.soldierSlots[0]?.scale.x || 1)*1.82;
+      const pixels=unitPixels(camera,rec.displayCenter,view._viewH,metres);
+      const tier=selected ? 0 : unitTier(pixels,view.camHeight,rec.detailTier,view._modelQuality?.cadence?.tier);
+      if (rec.isVehicle) this.vehicle(rec,tier);
+      else if (rec.useSkeletalRig && (tier || rec.detailTier)) {
+        for (const rig of rec.soldierRigs) {
+          if (!tier) {
+            rig.mesh.layers.mask=rig.fullLayers??rig.mesh.layers.mask;
+            continue;
+          }
+          rig.fullLayers??=rig.mesh.layers.mask;
+          rig.mesh.layers.mask=0;
+          if (!rec.bodyGroup.visible || !rig.root.visible || !rig.mesh.visible) continue;
+          const key=rig.faction+tier;
+          let batch=this.batches.get(key);
+          if (!batch) {
+            batch=new SquadBatch(this.group,rig,tier,this.capacity);
+            this.batches.set(key,batch);
+          }
+          batch.add(rig);
+        }
+      }
+      rec.detailTier=tier;
+    }
+    for (const batch of this.batches.values()) {
+      batch.mesh.visible=batch.mesh.count>0;
+      if (batch.mesh.visible) batch.palette.needsUpdate=true;
+    }
+  }
+
+  clear() {
+    for (const batch of this.batches.values()) batch.dispose();
+    this.batches.clear();
+  }
+
+  dispose() {
+    this.clear();
+    for (const v of this.variants.values()) {
+      if (v.merged) v.geometry.dispose();
+      else releaseGeometry(v.geometry,v.base);
+    }
+    this.variants.clear();
+  }
+}

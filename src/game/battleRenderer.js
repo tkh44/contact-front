@@ -77,6 +77,7 @@ import { burnAge } from './fieldFires.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
+import { UnitLod } from './unitLod.js';
 import { EquipmentBatches, UnitLayer } from './liveQuality.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
@@ -507,7 +508,11 @@ export class BattleRenderer {
     }
     if (this.isWebGL && !this.exploring) {
       this._equipment = new EquipmentBatches(this.unitsGroup);
-      this.scene.onBeforeRender = (_,scene,camera) => this._equipment.update(camera);
+      this._unitLod = new UnitLod(this.unitsGroup);
+      this.scene.onBeforeRender = (_,scene,camera) => {
+        this._unitLod.update(this,camera);
+        this._equipment.update(camera);
+      };
     }
     this.previewGroup = new THREE.Group();
     this.smokeScreenGroup = new THREE.Group();
@@ -9559,6 +9564,7 @@ export class BattleRenderer {
     if (this._disposed) return;
     this._disposed = true;
     disposeAircraft(this);
+    this._unitLod?.dispose();
     this._modelQuality?.dispose();
 
     if (this._raf) {
