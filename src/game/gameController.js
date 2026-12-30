@@ -1,3 +1,4 @@
+import { fieldObjective } from './objectiveOrders.js';
 import { towChoice } from './vehicleTow.js';
 import { sessionGuard } from './sessionGuard.js';
 import { MEDICS } from './combatMedic.js';
@@ -3195,7 +3196,7 @@ export function initPlayableGame(rootEl) {
     const inHouse = building && primary.faction === playerFaction;
     const position = !primary.isVehicle && !inHouse && earthworkAt(primary.x,primary.z,state);
     const flagIndex = primary.faction===playerFaction && !primary.carrierId && primary.moraleState!=='Routed'
-      ? state.vls.findIndex(v=>controlsObjective(state,v,primary)) : -1;
+      ? state.vls.findIndex(v=>fieldObjective(state,v) && controlsObjective(state,v,primary)) : -1;
     const moraleName = primary.moraleState || 'Stable';
     const moraleColor = getMoraleTone(moraleName);
     const suppression = Math.round(clamp(primary.suppression ?? 0, 0, 100));

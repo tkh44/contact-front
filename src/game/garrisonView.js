@@ -1,6 +1,7 @@
+import { fieldObjective } from './objectiveOrders.js';
 import { hudPath } from './hudClip.js';
 import { buildingControlsObjective, defaultWindowYaw } from './objectiveDefense.js';
-import { objectiveNames } from './commandPlan.js';
+import { objectiveLabel } from './commandPlan.js';
 import { garrisonSites, GARRISON_CAPACITY, WATCH_HALF_ANGLE, flankSight, buildingIntel, buildingLabel, canEnter } from './garrison.js';
 import { getElevationAt, isInSetupZone } from './mapData.js';
 import { shotBlockPoint } from './simCore.js';
@@ -79,9 +80,9 @@ export function drawGarrison(ctx,state,controls,project,tag) {
     if (hover || inside) {
       const intel=buildingIntel(state,b,side,pending);
       const risk=intel.enemy || intel.progress!==null;
-      const index=state.vls.findIndex(v=>buildingControlsObjective(state,v,b));
+      const index=state.vls.findIndex(v=>fieldObjective(state,v) && buildingControlsObjective(state,v,b));
       const label = buildingLabel(b,intel,hover && targeting==='ASSAULT') +
-        (index>=0 && !risk && !targeting && !b.name.includes(objectiveNames[index]) ? ' · Holds '+objectiveNames[index] : '');
+        (index>=0 && !risk && !targeting && !b.name.includes(objectiveLabel(index,state.campaign)) ? ' · Holds '+objectiveLabel(index,state.campaign) : '');
       // Keep the activity line clear of the interior and the men at windows.
       const edge=Math.max(...[-1,1].flatMap(i=>[-1,1].map(j=>
         Math.abs(p.y-project(b.x+i*b.width/2,b.z+j*b.depth/2,1.5).y))));

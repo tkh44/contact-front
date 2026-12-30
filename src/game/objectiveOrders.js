@@ -1,10 +1,18 @@
 import { planObjectiveDefense } from './objectiveDefense.js';
 import { canEnter } from './garrison.js';
+import { crossingSites } from './campaignHud.js';
+
+// The simulation still records every location. Only visible markers intercept
+// a pointer order. A replay's explicit objectiveId goes straight to resolution.
+export function fieldObjective(state,vl) {
+  const route = crossingSites(state.campaign);
+  return !route || route.includes(vl.id);
+}
 
 // A click on the flag delegates placement. A drag, a unit target, a named
 // building, and clicks elsewhere in the circle retain precise manual control.
 export function flagAt(state,x,z) {
-  return state.vls.find(v=>Math.hypot(v.x-x,v.z-z)<=Math.min(v.radius*.28,8));
+  return state.vls.find(v=>fieldObjective(state,v) && Math.hypot(v.x-x,v.z-z)<=Math.min(v.radius*.28,8));
 }
 
 export function markObjective(state,cmd) {
