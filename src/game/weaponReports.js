@@ -25,3 +25,29 @@ export function launchReport(kind, layer, sweep, ring) {
     ring(.04,.24,747,.019);
   }
 }
+
+// The exposed heavy mount has a slower action with a second mechanical
+// knock. A coaxial gun rings inside the mantlet, dulling its belt noise.
+export const mountSeconds=Object.freeze({roofMG:.61,coaxMG:.41});
+export function mountedGun(kind,variation,layer,sweep,ring) {
+  if (kind==='roofMG') {
+    layer(0,1.1,880,10300,.004,.00008);
+    layer(.001,.84,185,1810,.019);
+    sweep(.002,1.04,219+10*variation,64,.12);
+    layer(.006,.66,58,213,.042,.002);
+    ring(.012,.24,375, .028);
+    layer(.037,.39,360,3570,.009);
+    layer(.068,.32,233,1470,.008);
+    ring(.073,.17,771+11*variation,.014);
+    layer(.043,.16,82,610,.11,.01);
+  } else {
+    layer(0,1.02,1130,7150,.006,.0001);
+    sweep(.001,.74,266+16*variation,101,.073);
+    layer(.001,.66,117,942,.017);
+    ring(.006,.37,434+21*variation,.026);
+    ring(.009,.25,813,.012);
+    layer(.022,.2,1600,4300,.006);
+    layer(.045,.3,486,2500,.006);
+    layer(.02,.21,108,635,.07,.007);
+  }
+}

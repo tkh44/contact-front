@@ -38,11 +38,11 @@ export function chassisBeat(voice, unit, now) {
   else if (!continuous) voice.compression = null;
 }
 
-export function driveLoad(voice, speed, wheeled) {
+export function driveLoad(voice, speed, wheeled, towing=false) {
   const rpm = Math.min(1, speed / (wheeled ? 13 : 9));
   const {surface,grade} = voice.chassis;
   const change = voice.speed ? speed-voice.speed : 0;
-  const load = Math.max(0, Math.min(1, rpm + change*.17 + grade*1.3 + surface.resistance));
+  const load = Math.max(0, Math.min(1, rpm + change*.17 + grade*1.3 + surface.resistance + (towing ? .34 : 0)));
   return {rpm,load,change};
 }
 
