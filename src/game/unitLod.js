@@ -39,8 +39,8 @@ function releaseGeometry(view, source) {
 }
 
 // One row per instance. The standard skinning chunks still blend all four
-// weights. Skeleton.update already includes each soldier's full world pose,
-// so both the instance transform and inverse bind transform are identities.
+// weights. The instance matrix moves the root in world space. Fallback rigs
+// supply world-space poses with an identity instance matrix.
 function skinMaterial(material, palette, bind) {
   material.customProgramCacheKey = ()=>'squad-palette-1';
   material.onBeforeCompile = shader=>{
@@ -71,6 +71,8 @@ class SquadBatch {
     this.source = source.geometry;
     this.stride = rig.skeleton.bones.length * 16;
     this.data = new Float32Array(this.stride*capacity);
+    this.rows=[];
+    this.versions=[];
     this.palette = new THREE.DataTexture(this.data,this.stride/4,capacity,THREE.RGBAFormat,THREE.FloatType);
     const material = skinMaterial(source.material.clone(),this.palette,source.bindMatrix);
     // Only unhighlighted soldiers share a draw, including the original
@@ -91,9 +93,18 @@ class SquadBatch {
   }
 
   add(rig) {
-    rig.skeleton.update();
-    const matrices=rig.skeleton.boneMatrices;
-    const offset=this.mesh.count++*this.stride;
+    const row=this.mesh.count++;
+    const pose=rig.batchPose;
+    this.mesh.setMatrixAt(row,pose ? rig.root.matrixWorld : identity);
+    // Visibility, selection and tier changes compact the instance rows.
+    // A matching pose revision alone cannot identify the soldier here.
+    if (pose && this.rows[row]===pose.data && this.versions[row]===pose.version) return;
+    this.rows[row]=pose?.data;
+    this.versions[row]=pose?.version;
+    this.dirty=true;
+    if (!pose) rig.skeleton.update();
+    const matrices=pose ? pose.data : rig.skeleton.boneMatrices;
+    const offset=row*this.stride;
     // Three may have padded the source into a square per-rig bone texture.
     if (matrices.length===this.stride) this.data.set(matrices,offset);
     else for (let i=0;i<this.stride;i++) this.data[offset+i]=matrices[i];
@@ -210,10 +221,11 @@ export class UnitLod {
         // Keep the exact index buffer and all bone weights at tactical zoom.
         // Reuse the palette path to avoid allocating hundreds of separate
         // bone textures in one frame when leaving the overview.
-        const shared=!selected && (tier || view.camHeight >= 65);
+        const shared=!selected && (tier>0 || view.camHeight >= 65);
         if (!shared && !rec.sharedDraw) { rec.detailTier=tier; continue; }
-        rec.sharedDraw=Boolean(shared);
+        rec.sharedDraw=shared;
         for (const rig of rec.soldierRigs) {
+          if (Boolean(rig.batchPose)!==shared) rig.setBatchPose?.(shared);
           if (!shared) {
             rig.mesh.layers.mask=rig.fullLayers??rig.mesh.layers.mask;
             continue;
@@ -234,7 +246,9 @@ export class UnitLod {
     }
     for (const batch of this.batches.values()) {
       batch.mesh.visible=batch.mesh.count>0;
-      if (batch.mesh.visible) batch.palette.needsUpdate=true;
+      if (batch.mesh.visible) batch.mesh.instanceMatrix.needsUpdate=true;
+      if (batch.dirty) batch.palette.needsUpdate=true;
+      batch.dirty=false;
     }
   }
 
