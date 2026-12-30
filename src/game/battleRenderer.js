@@ -88,6 +88,8 @@ import { EquipmentBatches, UnitLayer } from './liveQuality.js';
 import { trackRigMatrices } from './rigMatrices.js';
 import { worldScale } from './resolution.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
+import { parkWalls, parkRails } from './scenerySites.js';
+import { syncWarDamage } from './warDamage.js';
 import { TreeImpostorSystem } from './treeImpostors.js';
 import { seatVehicle } from './vehicleSuspension.js';
 import { syncWear, ventEngine } from './vehicleWear.js';
@@ -3781,27 +3783,18 @@ export class BattleRenderer {
     // Sugarlands Visitor Lodge +9.5m flagstone plaza south & west stone terrace curb
     // Leave both drives and the west trench approach open. Short returns
     // and individual coping stones reveal the terrace from above.
-    addWallRun(334,-31,334,-10,.94,.77);
-    addWallRun(334,-4,336,5,.86,.78);
-    addWallRun(336,5,341,8,.86,.78);
-    addWallRun(341,8,354,8,.86,.78);
-    addWallRun(365,8,379,8,.91,.81);
-    addWallRun(392,8,399,6,.81,.76);
-    for (const wall of wallBlocks.slice()) {
+    for (const row of parkWalls) addWallRun(...row);
+    for (const wall of wallBlocks.splice(0)) {
       const count = Math.ceil(wall.len/1.33);
       for (let i=0;i<count;i++) {
         const offset = ((i+.5)/count-.5)*wall.len;
+        wallBlocks.push({...wall,x:wall.x+Math.cos(wall.yaw)*offset,
+          z:wall.z-Math.sin(wall.yaw)*offset,len:wall.len/count+.008});
         wallBlocks.push({...wall,x:wall.x+Math.cos(wall.yaw)*offset,
           z:wall.z-Math.sin(wall.yaw)*offset,y:wall.y+wall.h*.5+.068,
           len:wall.len/count-.086,h:.16,thick:wall.thick+.14,cap:true});
       }
     }
-    // Gorge creekside stone retaining walls along US-441 shoulders
-    addWallRun(-95, 19, -46, 18, 1.2, 0.82);
-    addWallRun(70, 20, 128, 22, 1.2, 0.82);
-    // Highline Overlook stone scenic wall
-    addWallRun(12, -177, 58, -175, 0.95, 0.75);
-
     if (wallBlocks.length) {
       const wallGeo = new THREE.BoxGeometry(1, 1, 1);
       const wallTex = makeStoneTex('wall');
@@ -3815,6 +3808,7 @@ export class BattleRenderer {
         metalness: 0.04
       });
       const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, wallBlocks.length);
+      wallMesh.userData.damageable = true;
       wallMesh.name = 'laurel-gate-retaining-walls';
       wallMesh.castShadow = wallMesh.receiveShadow = true;
       wallBlocks.forEach((w, idx) => {
@@ -3846,15 +3840,13 @@ export class BattleRenderer {
         fenceRails.push({ x: px, y: getGroundY(px, pz) + 0.55, z: pz, sx: 0.18, sy: 1.15, sz: 0.18, yaw });
       }
     };
-    addFenceRun(-76, -8, -44, -7);
-    addFenceRun(-76, 20, -44, 19);
-    addFenceRun(-20, -221, 15, -210);
-    addFenceRun(60, -200, 95, -192);
+    for (const run of parkRails) addFenceRun(...run);
 
     if (fenceRails.length) {
       const railGeo = new THREE.BoxGeometry(1, 1, 1);
       const railMat = new THREE.MeshStandardMaterial({ color: 0x624d3b, roughness: 0.92 });
       const railMesh = new THREE.InstancedMesh(railGeo, railMat, fenceRails.length);
+      railMesh.userData.damageable = true;
       railMesh.name = 'laurel-gate-split-rail-fences';
       railMesh.castShadow = railMesh.receiveShadow = true;
       fenceRails.forEach((r, idx) => {
@@ -4174,6 +4166,12 @@ export class BattleRenderer {
     }
   }
 
+  // Restore standing trees before a seasonal recolor, then rebuild the
+  // damage from the same tick against the new colors and billboard atlas.
+  resetWarDamage(state) {
+    syncWarDamage(this,state || {tick:0},true);
+  }
+
   syncState(state, opts = {}) {
     if (!state || this._disposed) return;
     if (this.timeScale === 0) this._redraw = true;
@@ -4213,6 +4211,7 @@ export class BattleRenderer {
     this._ensureStaticMapEntities(state);
     this._syncBuildingsAndForests(state);
     this._woodlandKit?.syncPaddocks?.(state.brokenRails?.[this.playerFaction],state.tick);
+    if (this.isWebGL) syncWarDamage(this,state,newMatch);
     this._syncCraters(state);
     this._syncVls(state);
     this._syncUnits(state);
@@ -9918,6 +9917,7 @@ export class BattleRenderer {
       this._fowTexture.dispose();
       this._fowTexture = null;
     }
+    this._warDamage = null;
     if (this._forestRecords) this._forestRecords.clear();
     if (this._vlRecords) this._vlRecords.clear();
     if (this._woodlandScreens) this._woodlandScreens.length = 0;

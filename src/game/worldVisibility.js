@@ -29,7 +29,7 @@ function pack(attribute, source, cells, count, cameraOnly) {
 }
 
 function canReorder(mesh) {
-  return mesh.isInstancedMesh && !mesh.material.transparent &&
+  return mesh.isInstancedMesh && !mesh.userData.damageable && !mesh.material.transparent &&
     !Array.isArray(mesh.material) && !mesh.morphTexture &&
     mesh.onBeforeRender === THREE.Object3D.prototype.onBeforeRender &&
     mesh.onAfterRender === THREE.Object3D.prototype.onAfterRender &&

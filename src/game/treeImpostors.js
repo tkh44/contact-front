@@ -698,6 +698,7 @@ export class TreeImpostorSystem {
           }
         }
 
+        canopyMesh.userData.impostorStart=this._treeCount;
         const hasColors = Boolean(canopyMesh.instanceColor);
         const visFlag = isFaded ? 0.0 : 1.0;
 
