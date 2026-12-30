@@ -8,7 +8,8 @@ import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screen
 import { stepMissile } from './missileGuidance.js';
 import { ROOF_LOAD, updateRoofStation, fireIfvRound, preferIfvMissile } from './weaponStations.js';
 import { componentInfo, componentSteps, damageComponent, serviceComponent, hashFaults } from './vehicleDamage.js';
-import { RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
+import { organizeRifles } from './fireteams.js';
+import { recognitionDelay, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
 import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
@@ -1394,6 +1395,7 @@ function combatRules(opts) {
   return {
     ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
     ...([1,2,3,4].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...(opts.coordinationVersion===1 ? {coordinationVersion:1} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
       opts.supportVersion===1 || opts.scoutVersion===1 || opts.mortarVersion===1 ? 1 : 2),
@@ -2968,6 +2970,16 @@ function processCommands(state, commands, onlyUnitId = null) {
 
     if (kind === 'APPLY_DEPLOY_PRESET') {
       applyDeployPreset(state, cmdObj.faction, cmdObj.presetId || cmdObj.preset || 'default');
+      continue;
+    }
+
+    if (kind==='DEPLOY_SPLIT' || kind==='DEPLOY_REJOIN') {
+      organizeRifles(state,cmdObj,getUnitDefinition,
+        (u,x,z)=>!deployTarget(state,u,x,z,{allowGarrison:false}).reason,
+        u=>{
+          u.y=getElevationAt(u.x,u.z,state);
+          evaluateDeployCover(state,u);
+        });
       continue;
     }
 
@@ -5602,7 +5614,7 @@ function assignWindowFire(state,unit) {
   // Split only genuine rifle sections with both files still fighting.
   // An explicit focus, a single crew weapon or an anti-armor shot takes priority.
   if (fire || unit.targetUnitId || main.isVehicle || !getUnitDefinition(unit.typeId).fireteams ||
-      unit.aliveCount<4 || unit.assaultSupport) return;
+      unit.file || unit.aliveCount<4 || unit.assaultSupport) return;
   const alternate=[];
   for (const foe of state.units) {
     if (foe===main || foe.isVehicle || !hasContact(unit.faction,foe)) continue;
@@ -5691,7 +5703,7 @@ function updatePiece(state, u, def) {
     fire.z = point.z;
   }
   u.autoTargetId = point.id || null;
-  if (!fire && previous !== point.id) u.aimReadyTick = state.tick + Math.ceil((u.recentAttackerId===point.id ? .8 : 1.65) * SIM_TICK_RATE);
+  if (!fire && previous !== point.id) u.aimReadyTick = state.tick + Math.ceil(recognitionDelay(state,u,u.recentAttackerId===point.id ? .8 : 1.65) * SIM_TICK_RATE);
   const aimYaw = Math.atan2(point.x - u.x, point.z - u.z);
   u.weaponYaw = rotateToward(u.weaponYaw, aimYaw, SIM_DT * (mortar ? 3.4 : 1.25));
   u.hullYaw = u.targetFacingYaw = u.weaponYaw;
@@ -6075,7 +6087,7 @@ function updateUnitCombat(state, unit) {
     const shift = port && !watching(unit,target) ? (unit.crewWeapon==='mg' ? 1.5 : .45) : 0;
     const shake = state.missileVersion>=2 && target.isVehicle && unit.atgmAmmo
       ? Math.min(1,unit.suppression/65) : 0;
-    unit.aimReadyTick = state.tick + Math.ceil((delay + turn + shift + shake) * SIM_TICK_RATE);
+    unit.aimReadyTick = state.tick + Math.ceil((recognitionDelay(state,unit,delay) + turn + shift + shake) * SIM_TICK_RATE);
   }
   if (unit.isVehicle) {
     unit.turretYaw = rotateToward(unit.turretYaw, aimYaw, (def.turretTraverse || 1.4) * SIM_DT * (componentInfo(unit)?.traverse ?? 1));
@@ -7270,7 +7282,7 @@ export function computeStateHash(state) {
       mixInt(u.nextElement);
     }
     // A dead automatic rifleman now changes subsequent combat outcomes.
-    if (u.maxCount === 12) for (const soldier of u.soldiers) mixInt(Math.round(soldier.hp*10));
+    if (u.maxCount === 12 || u.file) for (const soldier of u.soldiers) mixInt(Math.round(soldier.hp*10));
     if (u.boardTargetId) {
       mixInt(Number(u.boardTargetId.split('_').pop()) + 10000);
       mixInt(u.boardTicks);

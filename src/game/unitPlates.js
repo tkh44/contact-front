@@ -36,7 +36,9 @@ const codes = {
 export function unitLabel(u) {
   if (u.isConvoy) return 'Fuel truck';
   if (u.abandoned && u.crewWeapon==='gun') return 'Gun crew';
-  return roleNames[u.variant || u.modelKey] || u.shortName;
+  if (u.file) return 'Rifles '+u.file;
+  const label=roleNames[u.variant || u.modelKey] || u.shortName;
+  return u.campaignName && u.faction==='severia' ? u.campaignName+' · '+label : label;
 }
 
 export function describeTransportBadge(view, u, own) {
@@ -402,6 +404,23 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
   let reveal;
   ctx.save();
   ctx.textBaseline = 'middle';
+  // Show actual links only for the selected friendly HQ. Lines sit behind
+  // all cards and never change the hit areas or reveal an enemy.
+  const hq=entries.find(e=>e.own && e.rec.selected && e.u.isOfficer);
+  if (hq) {
+    ctx.save();
+    ctx.strokeStyle='rgba(133,248,202,.68)';
+    ctx.lineWidth=1.5;
+    ctx.setLineDash([4,5]);
+    ctx.beginPath();
+    for (const e of entries) if (e.own && e!==hq && !e.u.isConvoy &&
+      Math.hypot(e.u.x-hq.u.x,e.u.z-hq.u.z)<=hq.u.commandRadius) {
+      ctx.moveTo(hq.point.x,hq.point.y);
+      ctx.lineTo(e.point.x,e.point.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   for (const {rec,u,point,radius,own,tracked,threat,transportBadge,priority} of entries) {
     if (!priority && u.id!==hovered) continue;
     const color = own && u.isConvoy ? '#94f4d1' : u.faction === 'orelia' ? '#ffce4a' : '#ff7769';
@@ -418,7 +437,7 @@ export function drawUnitPlates(view, ctx, blocked, w, h) {
     const alert = action || pressure || (!own ? '' : u.breach ? 'Clearing' : u.assaultSupport?.hold || (u.assaultSupport && u.order==='IDLE') ? 'Covering' : u.abandoned ? (u.crewWeapon==='gun' ? '' : 'Crew') : u.moraleState !== 'Stable' ? u.moraleState : u.repairingId ? 'Repair' : u.boardTargetId ? 'Boarding' : u.holdFire ? 'Ambush' : '');
     const aiming = !alert && !compact && scoutSniper(state,u,view.playerFaction) && scoutAiming(u);
     const role = unitLabel(u);
-    const name = compact && !tracked && !u.abandoned ? (codes[u.variant || u.modelKey] || role) : role;
+    const name = compact && !tracked && !u.abandoned ? (u.file ? 'RF '+u.file : codes[u.variant || u.modelKey] || role) : role;
     let label = name + (alert && (!compact || pressure || action || alert === 'Boarding') ? ' · ' + alert : aiming ? ' · Aim' : '');
     if (own && u.isConvoy) {
       const {status,route,planned} = projectedDriver(u,view.plannedOrders || []);
