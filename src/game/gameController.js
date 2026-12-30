@@ -1,3 +1,4 @@
+import { towChoice } from './vehicleTow.js';
 import { sessionGuard } from './sessionGuard.js';
 import { MEDICS } from './combatMedic.js';
 import { AID_SECONDS } from './casualtyAid.js';
@@ -944,6 +945,8 @@ export function initPlayableGame(rootEl) {
     if (unit.stunnedTicks) return 'Stunned ' + Math.ceil(unit.stunnedTicks/SIM_TICK_RATE) + 's';
     if (unit.variant==='supply') return unit.faction!==playerFaction ? 'Unarmed' : !unit.stock ? 'Empty' : unit.supplyingId ? 'Supplying' :
       unit.suppression>=65 ? 'Supply paused' : unit.speed>=.1 || unit.waypoints.length ? 'Halt to supply' : unit.stock+' stores';
+    if (unit.crewOut) return 'Crew out';
+    if (unit.towingId) return 'Towing';
     if (unit.immobilized) return 'Tracks out';
     if (!unit.ammo && unit.rockets) return 'AT only';
     if (unit.breach) return 'Clearing ' + Math.floor(unit.breach.progress*100) + '%';
@@ -2489,6 +2492,14 @@ export function initPlayableGame(rootEl) {
           const restored = ev.component==='crew' ? 'Crew recovered' : ev.component==='tracks' ? 'Tracks repaired' : part.label+' repaired';
           pushRadio(unitLabel(target)+' · '+restored,'good',target,target.id);
         }
+      } else if (t==='CREW_BAILED' && ev.faction===playerFaction) {
+        pushRadio('Crew bailed out · Send engineers within 14 m','danger',ev,ev.unitId);
+      } else if (t==='CREW_RETURNED' && ev.faction===playerFaction) {
+        pushRadio('Engineers recovered hull · Crew back aboard','good',ev,ev.unitId);
+      } else if (t==='TOW_START' && ev.faction===playerFaction) {
+        pushRadio('Cable attached · Move lead vehicle away at 3 m/s','info',ev,ev.unitId);
+      } else if (t==='TOW_END' && ev.faction===playerFaction) {
+        pushRadio(ev.reason==='blocked' ? 'Tow blocked · Clear the cable path' : 'Tow released','info',ev,ev.unitId);
       } else if (t === 'MOBILITY_RESTORED' && ev.faction===playerFaction) {
         pushRadio('Tracks repaired · Ready to move','good',ev,ev.unitId);
       } else if (t === 'ROCKET_MISS' && ev.faction===playerFaction) {
@@ -3037,6 +3048,12 @@ export function initPlayableGame(rootEl) {
         : 'Engineers follow and repair this vehicle. They can screen a disabled hull from a visible attacker and reserve their last smoke for missiles. Rush or reverse for full speed.';
       escort=`<button data-escort="${crew.id}" data-hull="${linked ? '' : vehicle.id}" title="${tip}" ${pending || (!linked && crew.moraleState!=='Stable') ? 'disabled' : ''}>${pending ? (pending.vehicleId ? 'Escort planned' : 'Release planned') : label}</button>`;
     }
+    const tow=towChoice(state,units);
+    if (tow) {
+      const waiting=pendingLocalCmds.some(c=>c.cmd==='TOW' && c.unitIds?.includes(tow.lead.id));
+      const label=tow.release ? 'Release tow' : 'Tow with '+formatCallsign(tow.lead);
+      escort+='<button data-tow="'+tow.lead.id+'" data-load="'+(tow.release ? '' : tow.hull.id)+'" title="Move the lead vehicle away at up to 3 m/s. Release the cable before field repairs." '+(waiting?'disabled':'')+'>'+(waiting?'Tow planned':label)+'</button>';
+    }
     if (!infantry.length) return transport || escort ? `<div class="squad-tools">${escort}${transport}</div>` : '';
     const action=mode==='ai' && units.length===1 && deploying && fireteamAction(state,units[0]);
     const organize=action ? `<button data-tool="${action.cmd}" ${action.reason ? 'disabled' : ''}
@@ -3051,7 +3068,13 @@ export function initPlayableGame(rootEl) {
   inspectorEl.addEventListener('click', e => {
     const button = e.target.closest('button');
     if (!button || button.disabled) return;
-    if (button.dataset.escort && mode!=='replay') {
+    if (button.dataset.tow && mode!=='replay') {
+      const tow=towChoice(state,getSelectedOwnUnits());
+      if (!tow || tow.lead.id!==button.dataset.tow || (tow.release ? '' : tow.hull.id)!==button.dataset.load) return;
+      enqueueCommand({cmd:'TOW',faction:playerFaction,unitIds:[tow.lead.id],vehicleId:tow.release ? null : tow.hull.id});
+      if (!tow.release) selectPlatoon([tow.lead.id]);
+      renderInspector();
+    } else if (button.dataset.escort && mode!=='replay') {
       const pair=escortChoice(state,getSelectedOwnUnits());
       if (!pair || pair.crew.id!==button.dataset.escort ||
           (pair.linked ? '' : pair.vehicle.id)!==button.dataset.hull) return;
@@ -3223,7 +3246,7 @@ export function initPlayableGame(rootEl) {
         ${escort && !repairCrew ? `<div class="crew-hint">${formatCallsign(escort)} · ${Math.round(Math.hypot(escort.x-primary.x,escort.z-primary.z))} m · ${escort.holdFire ? 'Smoke held' : 'Auto smoke '+escort.smokeCharges}</div>` : ''}
         ${part ? `<div class="crew-hint">${part.label} · ${part.effect}</div>` : ''}
         ${repairCrew ? `<div class="crew-hint">${engineerStatus(repairCrew)}</div>`
-          : primary.immobilized && primary.faction===playerFaction ? '<div class="crew-hint">Tracks out · Bring engineers within 14 m</div>' : ''}
+          : primary.immobilized && primary.faction===playerFaction ? `<div class="crew-hint">${primary.crewOut?'Crew out':'Tracks out'} · Bring engineers within 14 m${state.recoveryVersion?' or halt a '+(primary.modelKey==='tank'?'tank':'tank or IFV')+' 6–16 m away to tow':''}</div>` : ''}
       `;
     } else {
       // Even and odd indices are the two alternating rifle elements.
