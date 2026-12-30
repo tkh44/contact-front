@@ -55,7 +55,7 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
       assert.equal(data.interruptions,0);
       assert.equal(data.ticks,900);
       assert.equal(data.workerTicks,data.ticks);
-      assert.equal(data.hash,'0x73CB6390');
+      assert.equal(data.hash,'0x6479CB20');
       assert.equal(data.views.length,3);
       assert.ok(data.views.every(v=>v.frames && v.calls && v.p95ms && v.triangles));
       assert.deepEqual(errors,[]);

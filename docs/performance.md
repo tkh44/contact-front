@@ -65,7 +65,7 @@ For a repeatable comparison, leave the camera alone, keep the tab visible and ma
 node scripts/qa/orchard-stress.cjs http://127.0.0.1:4173/play/ 2 > orchard.jsonl
 ```
 
-Check for 900 worker ticks, no interruptions, and matching final state hashes first. At seed 2026 the baseline ends at `0x73CB6390` with 1,257 tracers and 76 explosions. Changes to gameplay can require a new baseline. Verify any difference against the headless scenario before updating the tests.
+Check for 900 worker ticks, no interruptions, and matching final state hashes first. At seed 2026 the current baseline ends at `0x6479CB20` with 1,257 tracers and 76 explosions. The crew of `severia_2` bails out at tick 457. Replaying without crew recovery still produces `0x73CB6390`. The headless test checks both sets of checkpoints. Changes to gameplay can require a new baseline. Verify any difference against the headless scenario before updating the tests.
 
 FPS and 95th-percentile frame intervals measure intervals between world render submissions. Draws and triangles are average Three.js submissions including active shadow and post-processing passes. They can vary with hardware, animation and camera position. Inspect simulation ticks per active wall second separately. A smooth-looking run below 30 ticks per second has lost simulation time.
 
