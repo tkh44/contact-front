@@ -143,12 +143,16 @@ async function main() {
     modelVersions[file] = createHash('sha256').update(data).digest('hex').slice(0,16);
   }
 
-  // Keep both simulation workers and their Blood modules off the cold path.
-  // Fingerprint it separately so cached clients always get matching rules.
+  // Keep workers off the cold path. The scene and main-thread fallback
+  // must resolve the same versioned assets for this build.
+  const shared = {
+    __SOLO_BUILD__: String(solo),
+    __MODEL_VERSIONS__: JSON.stringify(modelVersions)
+  };
   const workers = buildSync({
     absWorkingDir: ROOT_DIR,
-    entryPoints: ['src/game/replayWorker.js', 'src/game/liveWorker.js'],
-    define: { __SIGHT_WASM__: JSON.stringify(fs.readFileSync(path.join(ROOT_DIR, 'blood/sight.wasm'), 'base64')) },
+    entryPoints: ['src/game/replayWorker.js', 'src/game/liveWorker.js', 'src/game/sceneWorker.js'],
+    define: { ...shared, __SIGHT_WASM__: JSON.stringify(fs.readFileSync(path.join(ROOT_DIR, 'blood/sight.wasm'), 'base64')) },
     entryNames: 'runtime/[name]-[hash]',
     outdir: DIST_DIR,
     format: 'esm',
@@ -159,7 +163,7 @@ async function main() {
   function workerUrl(name) {
     const entry = Object.entries(workers.metafile.outputs).find(([, meta]) =>
       meta.entryPoint === 'src/game/' + name + '.js');
-    if (!entry) throw Error('Missing simulation worker ' + name);
+    if (!entry) throw Error('Missing worker ' + name);
     const url = '/' + fingerprint(entry[0], name);
     console.log('[build_dist] ' + name + ' ' + url);
     return url;
@@ -171,8 +175,8 @@ async function main() {
     absWorkingDir: ROOT_DIR,
     entryPoints: ['src/app.js'],
     define: {
-      __SOLO_BUILD__: String(solo),
-      __MODEL_VERSIONS__: JSON.stringify(modelVersions),
+      ...shared,
+      __SCENE_WORKER_URL__: JSON.stringify(workerUrl('sceneWorker')),
       __REPLAY_WORKER_URL__: JSON.stringify(workerUrl('replayWorker')),
       __LIVE_WORKER_URL__: JSON.stringify(workerUrl('liveWorker')),
       __SIGHT_WASM__: 'null'

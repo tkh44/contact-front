@@ -20,10 +20,12 @@ export function bundles(root) {
   const code = read(root,runtime+'/'+app).toString();
   const worker = code.match(/\/runtime\/(replayWorker-[\w-]+\.js)/)?.[1];
   if (!worker || !fs.existsSync(path.join(root,runtime,worker))) throw Error('Missing replay worker');
-  // A rolling upgrade can still have a replay-only predecessor.
+  // Older releases may reference only a subset of the workers.
   const live = code.match(/\/runtime\/(liveWorker-[\w-]+\.js)/)?.[1];
   if (live && !fs.existsSync(path.join(root,runtime,live))) throw Error('Missing live worker');
-  return live ? [app,worker,live] : [app,worker];
+  const scene = code.match(/\/runtime\/(sceneWorker-[\w-]+\.js)/)?.[1];
+  if (scene && !fs.existsSync(path.join(root,runtime,scene))) throw Error('Missing scene worker');
+  return [app,worker,live,scene].filter(Boolean);
 }
 
 export function addBundles(from,to) {
@@ -63,7 +65,7 @@ function save() {
   fs.cpSync(dist,copy,{recursive:true});
   const keep = bundles(copy);
   for (const name of fs.readdirSync(path.join(copy,runtime))) {
-    if (!keep.includes(name) && /^(app|replayWorker|liveWorker)-[\w-]+\.js$/.test(name))
+    if (!keep.includes(name) && /^(app|replayWorker|liveWorker|sceneWorker)-[\w-]+\.js$/.test(name))
       fs.unlinkSync(path.join(copy,runtime,name));
   }
   fs.rmSync(snapshot,{force:true,recursive:true});
