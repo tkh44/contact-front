@@ -1,5 +1,6 @@
 // The runs are surveyed in metres. One damage record per bay keeps rewinds
 // deterministic without recording a physics body for each slat.
+import { crushScenery } from './scenerySites.js';
 import { mapId } from './scenario.js';
 
 const paddocks={
@@ -30,13 +31,17 @@ function breakRails(state,x,z,radius,visible) {
 }
 
 export function updateFences(state) {
-  if (!fenceRuns.length) return;
+
   for (const ev of state.events) {
-    if (ev.type==='EXPLOSION' && ev.radius>0)
-      breakRails(state,ev.x,ev.z,Math.min(10,ev.radius*.68));
+    if (ev.type!=='EXPLOSION' || !(ev.radius>0)) continue;
+    const radius=Math.min(10,ev.radius*.68);
+    breakRails(state,ev.x,ev.z,radius);
+    if (radius>=1.4) (state.sceneryHits??=[]).push({x:ev.x,z:ev.z,radius,mask:3,tick:state.tick});
   }
   // At maximum speed the vehicle still travels less than its width in 3 ticks.
   if (state.tick%3) return;
-  for (const u of state.units) if (u.alive && u.isVehicle && u.speed>.2)
+  for (const u of state.units) if (u.alive && u.isVehicle && u.speed>.2) {
     breakRails(state,u.x,u.z,1.85,u);
+    crushScenery(state,u);
+  }
 }

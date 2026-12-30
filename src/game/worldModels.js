@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { finishEquipment } from './equipmentFinish.js';
 import { scopedBarrel } from './scoutModels.js';
 import { sensorParts, chassisParts, bustleParts } from './vehicleKits.js';
+import { depots } from './scenerySites.js';
 import { buildPaddocks } from './fenceModels.js';
 import { orchardRows } from './farmland.js';
 import { clearPlantingSite, hedgeAt, hedgePlants } from './hedges.js';
@@ -528,6 +529,7 @@ export function placeTrees(kit, group, placements, canopy, stand) {
       crown.castShadow = crown.receiveShadow = true;
       group.add(crown);
       canopy.push(crown);
+      bark.userData.crownId = crown.id;
     }
   }
 }
@@ -801,12 +803,13 @@ export function buildWorldDressing(kit, group) {
   }
 
   const dummy = new THREE.Object3D();
+  let shelter;
   function piece(x, y, z, w, h, d, color, yaw = 0, tilt = 0) {
     dummy.position.set(x, y, z);
     dummy.rotation.set(tilt, yaw, 0, 'YXZ');
     dummy.scale.set(w, h, d);
     dummy.updateMatrix();
-    sector(x, z).pieces.push({ matrix: dummy.matrix.clone(), color });
+    sector(x, z).pieces.push({ matrix: dummy.matrix.clone(), color, shelter });
   }
 
   // Weathered service poles, ceramic insulators, paired sagging lines.
@@ -876,29 +879,28 @@ export function buildWorldDressing(kit, group) {
   // Two supply dumps on the protected sides of each crossroads. Folded
   // tarpaulin on ridge poles, open ends, guy stakes, stacked dunnage and drums.
   const barrels = [];
-  for (const sign of [-1, 1]) {
-    const depots = isAxle ? (sign===1 ? [[-26,259],[36,226]] : [[-323,251],[331,219]]) : isOrchard ? [[145*sign, 118], [-147*sign, 179]] : [[-22, 252], [29, 218]];
-    for (const [x, z0] of depots) {
-      const z = z0 * sign, y = ground(x, z);
-      for (const side of [-1, 1]) {
-        piece(x + side * 2.4, y + 1.12, z, .095, 2.32, .095, 0x514437);
-        for (const edge of [-1, 1]) {
-          piece(x + side * 2.4, y + .87, z + edge * 1.95, .08, 1.84, .08, 0x5a4a38);
-        }
-        for (let i = 0; i < 8; i++) {
-          const t = (i + .5) / 8;
-          piece(x, y + 2.33 - .63 * t - sin(Math.PI * t) * .105, z + side * 2.23 * t,
-            5.22, .066, .302, i % 3 === 0 ? 0x66684b : 0x6d7156, 0, side * (.278 + cos(Math.PI * t) * .146));
-        }
-        piece(x, y + 1.48, z + side * 2.19, 5.17, .47, .054, 0x55563f);
+  for (const yard of depots) {
+    const [x,z]=yard;
+    shelter=yard;
+    const y = ground(x,z);
+    for (const side of [-1, 1]) {
+      piece(x + side * 2.4, y + 1.12, z, .095, 2.32, .095, 0x514437);
+      for (const edge of [-1, 1]) {
+        piece(x + side * 2.4, y + .87, z + edge * 1.95, .08, 1.84, .08, 0x5a4a38);
       }
-      for (let j = 0; j < 5; j++) {
-        const bx = x + 3.1 + (j % 2) * .77, bz = z + Math.floor(j / 2) * .77 - .6;
-        barrels.push({ x: bx, z: bz, y: ground(bx, bz), color: [0x4e5745, 0x706348, 0x6d4834][j % 3] });
+      for (let i = 0; i < 8; i++) {
+        const t = (i + .5) / 8;
+        piece(x, y + 2.33 - .63 * t - sin(Math.PI * t) * .105, z + side * 2.23 * t,
+          5.22, .066, .302, i % 3 === 0 ? 0x66684b : 0x6d7156, 0, side * (.278 + cos(Math.PI * t) * .146));
       }
-      for (let j = 0; j < 6; j++) {
-        piece(x - 3.4, y + .13 + .105 * j, z, 1.02, .09, 2.3, j % 2 ? 0x776245 : 0x584735, .09 * rand());
-      }
+      piece(x, y + 1.48, z + side * 2.19, 5.17, .47, .054, 0x55563f);
+    }
+    for (let j = 0; j < 5; j++) {
+      const bx = x + 3.1 + (j % 2) * .77, bz = z + Math.floor(j / 2) * .77 - .6;
+      barrels.push({ x: bx, z: bz, y: ground(bx, bz), color: [0x4e5745, 0x706348, 0x6d4834][j % 3] });
+    }
+    for (let j = 0; j < 6; j++) {
+      piece(x - 3.4, y + .13 + .105 * j, z, 1.02, .09, 2.3, j % 2 ? 0x776245 : 0x584735, .09 * rand());
     }
   }
   const drums = new THREE.InstancedMesh(new THREE.CylinderGeometry(.306, .306, 1, 12),
@@ -914,6 +916,8 @@ export function buildWorldDressing(kit, group) {
       drums.setColorAt(drumIndex++, new THREE.Color(h ? 0x433c2f : b.color));
     }
   }
+  drums.userData.damageable=true;
+  drums.name='Field drums';
   drums.castShadow = drums.receiveShadow = true;
   group.add(drums);
 
@@ -928,7 +932,11 @@ export function buildWorldDressing(kit, group) {
     }
     if (!pieces.length) continue;
     const mesh = new THREE.InstancedMesh(box, material, pieces.length);
-    pieces.forEach(({matrix, color}, index) => {
+    pieces.forEach(({matrix, color, shelter}, index) => {
+      if (shelter) {
+        mesh.userData.damageable=true;
+        (mesh.userData.shelterParts??=[]).push({index,shelter});
+      }
       mesh.setMatrixAt(index, matrix);
       mesh.setColorAt(index, new THREE.Color(color));
     });

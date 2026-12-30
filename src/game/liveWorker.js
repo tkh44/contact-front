@@ -5,7 +5,7 @@ import { stepGameState } from './simCore.js';
 
 // The controller owns time, pause, input and recording. A worker owns exactly
 // one battle and cannot advance it without the next numbered command group.
-let state, aiFaction, records, lastCrater, lossCount;
+let state, aiFaction, records, lastCrater, lossCount, sceneryCount;
 
 // Stationary cover is usually unchanged except for the yaw of occupied
 // firing slots. microCover.js replaces the cache when it moves and
@@ -99,6 +99,7 @@ self.onmessage = ({data}) => {
     aiFaction = data.aiFaction;
     lastCrater = state.craters.at(-1);
     lossCount = state.lossHistory?.length;
+    sceneryCount = state.sceneryHits?.length;
     records = battleRows(state).map(row => ({row, previous:Object.assign(Object.create(null), row), size:Object.keys(row).length}));
     self.postMessage({type:'ready', tick:state.tick});
     return;
@@ -113,12 +114,16 @@ self.onmessage = ({data}) => {
   // Map grids stay in this realm. Forests and cover props are also fixed
   // throughout a battle except for ammunition withdrawn from supply crates.
   // Keep everything else in one structured clone to preserve shared objects.
-  const {forests, props, units, buildings, fieldPosts, vls, craters, lossHistory, ...frame} = state;
+  const {forests, props, units, buildings, fieldPosts, vls, craters, lossHistory, sceneryHits, ...frame} = state;
   // Crater recycling always appends a new tail, even at the population
   // limit. Casualty records are append-only. Neither list mutates entries.
   if (craters.at(-1) !== lastCrater) {
     lastCrater = craters.at(-1);
     frame.craters = craters;
+  }
+  if (sceneryHits?.length !== sceneryCount) {
+    sceneryCount = sceneryHits?.length;
+    frame.sceneryHits = sceneryHits;
   }
   if (lossHistory?.length !== lossCount) {
     lossCount = lossHistory?.length;

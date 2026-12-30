@@ -1,0 +1,90 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+process.env.CONTACT_FRONT_MAP='siversk';
+require('./runSimCli.js');
+let THREE;
+test.before(async()=>{THREE=await import('three');});
+const {syncWarDamage}=require('./warDamage.js');
+const {updateFences}=require('./paddocks.js');
+const {createGameState,computeStateHash,createReplayRecorder,stepGameState,stepReplayPlayback}=require('./simCore.js');
+const {worldVisibility}=require('./worldVisibility.js');
+const {createWoodlandKit,buildWorldDressing}=require('./worldModels.js');
+
+const view=()=>({worldGroup:new THREE.Group(),forestsGroup:new THREE.Group(),playerFaction:'orelia'});
+const tank={alive:true,isVehicle:true,x:-19,z:252,spottedBySeveria:true,speed:1};
+test('unobserved contacts stay private and repeated contacts coalesce',()=>{
+  const v=view(),s={units:[{...tank}],tick:3,events:[]};
+  buildWorldDressing(createWoodlandKit(),v.worldGroup);
+  worldVisibility(v.worldGroup);
+  updateFences(s);
+  assert.equal(s.sceneryHits.length,1);
+  s.tick=21;
+  updateFences(s);
+  assert.equal(s.sceneryHits.length,1);
+  syncWarDamage(v,s);
+  assert.equal(v._warDamage.affected.length,0);
+  v.playerFaction='severia';
+  syncWarDamage(v,s);
+  assert.ok(v._warDamage.affected.some(m=>m.obj.kind==='drum'));
+  assert.equal(v._warDamage.moving.length,0);
+  v.playerFaction='orelia';
+  s.units[0].spottedByOrelia=true;
+  updateFences(s);
+  s.tick=36;
+  syncWarDamage(v,s);
+  assert.ok(v._warDamage.affected.some(m=>m.obj.kind==='drum'));
+});
+
+test('tree, billboard, tint and stone damage are reversible without changing combat state',()=>{
+  const v=view(),s=createGameState({seed:2026,autoStartBattle:true});
+  function add(name) {
+    const m=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),1);
+    m.name=name;
+    m.setMatrixAt(0,new THREE.Matrix4().makeTranslation(-20,1,250));
+    m.setColorAt(0,new THREE.Color(0x797562));
+    v.worldGroup.add(m);
+    return m;
+  }
+  const stone=add('laurel-gate-retaining-walls'), trunk=add('Trunk_pine'),crown=add('Canopy_pine');
+  trunk.userData.crownId=crown.id;
+  crown.userData.impostorStart=0;
+  const scale=new THREE.InstancedBufferAttribute(new Float32Array([.75,1,1,0]),4);
+  v._treeImpostors={_geometry:new THREE.BufferGeometry().setAttribute('aScaleSpec',scale)};
+  const initial=stone.instanceMatrix.array.slice(), tint=crown.instanceColor.array.slice();
+  s.events=[{type:'EXPLOSION',x:-20,z:250,radius:10}];
+  const hash=computeStateHash(s);
+  updateFences(s);
+  assert.equal(computeStateHash(s),hash);
+  s.tick=35;
+  syncWarDamage(v,s);
+  assert.equal(v._warDamage.affected.length,2);
+  assert.notDeepEqual(stone.instanceMatrix.array,initial);
+  assert.notDeepEqual(crown.instanceMatrix.array,initial);
+  assert.notDeepEqual(crown.instanceColor.array,tint);
+  assert.equal(scale.getX(0),0);
+  const fallen=trunk.instanceMatrix.array.slice();
+  syncWarDamage(v,{tick:0},true);
+  assert.deepEqual(stone.instanceMatrix.array,initial);
+  assert.deepEqual(trunk.instanceMatrix.array,initial);
+  assert.deepEqual(crown.instanceColor.array,tint);
+  assert.equal(scale.getX(0),.75);
+  syncWarDamage(v,s,true);
+  assert.deepEqual(trunk.instanceMatrix.array,fallen);
+});
+
+test('a real vehicle order rebuilds identical tracks from JSON replay and rewinds cleanly',()=>{
+  const opts={seed:2026,autoStartBattle:true};
+  const s=createGameState(opts),rec=createReplayRecorder(opts);
+  const u=s.units.find(u=>u.typeId==='otf_tank');
+  const commands=[{cmd:'ORDER_UNITS',faction:'orelia',unitIds:[u.id],orderType:'MOVE',x:-19,z:252}];
+  rec.record(1,commands);
+  stepGameState(s,commands);
+  while(s.tick<720 && !s.done) stepGameState(s);
+  assert.ok(s.sceneryHits?.some(hit=>hit.radius===2.1));
+  const recording=JSON.parse(JSON.stringify(rec.finalize(s)));
+  const end=stepReplayPlayback(recording,s.tick);
+  assert.deepEqual(end.sceneryHits,s.sceneryHits);
+  assert.equal(computeStateHash(end),computeStateHash(s));
+  assert.equal(stepReplayPlayback(recording,0,end).sceneryHits,undefined);
+});
