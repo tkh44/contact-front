@@ -20,6 +20,8 @@
     "test:laurel": "node scripts/laurel_balance.cjs",
     "test:controller": "node scripts/controller_smoke.cjs && node scripts/controller_smoke.cjs --orchard && node scripts/controller_smoke.cjs --axle && node scripts/controller_smoke.cjs --laurelgate",
     "test": "node --test src/game/*.test.cjs && node src/game/runSimCli.js 5",
+    "test:clot": "npm run test:clot:files && node src/game/runSimCli.js 5",
+    "test:clot:files": "clot node --include 'src/game/*.test.cjs'",
     "audit:art": "node scripts/art/audit.cjs",
     "playtest": "node scripts/qa/player.cjs"
   },
