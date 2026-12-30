@@ -2,7 +2,7 @@
 
 A shout gives the direction of incoming fire relative to the receiving squad's facing. It never gives the shooter's position. The radio log identifies the caller and centers on the friendly squad. A new warning can interrupt routine traffic. Shouts are limited to one per eight simulation seconds across the player's force, with an additional seven-second audio limit at fast game speeds.
 
-With a living friendly command team, a non-officer team in roster slots 1–16 can follow up with a numbered Kestrel or Rook report to Actual. HQ acknowledges. This happens at most once per 45 simulation seconds. Other teams still get the directional warning. An urgent call can interrupt the exchange. Pausing cancels scheduled replies.
+With a living friendly command team, a non-officer team in roster slots 1–16 can follow up with a numbered Kestrel or Rook report to Actual. HQ replies “This is Actual, acknowledged.” This happens at most once per 45 simulation seconds. Other teams still get the directional warning. An urgent call can interrupt the exchange. Pausing cancels scheduled replies.
 
 ## Sound design and sources
 
@@ -22,7 +22,7 @@ wavs, sr = model.generate_voice_design(text=text, language="English", instruct=p
 
 Orelia uses an American accent; Severia uses English with a light Eastern European accent. The generator prompts that produced this bank:
 - Left/front/right/rear: `Contact <BEARING>!` — young male infantryman yelling a short, explosive warning across an open field, tense and breathless.
-- HQ acknowledgement: `Actual, roger.` — mature American male officer on a radio, quick confident reply with **no pause between the words**. The replaced Orelia ack was generated with seed 603 (`Actual, roger.`, 1.02 s continuous). The previous seed put a 0.645 s silence break between the two words; check this line with `ffmpeg -i <clip> -af silencedetect=noise=-35dB:d=0.08 -f null -` before packing.
+- HQ acknowledgement uses `This is Actual, acknowledged.` with `torch.manual_seed(624)` for Orelia and `torch.manual_seed(690)` for Severia. The prompt is “Experienced male officer in his forties answering a radio. Speaks {accent}. Firm mid-low voice. Fast, clear and confident delivery of a short, clipped radio reply in one continuous breath, without pauses.” Set `{accent}` to `standard American English` or `English with a light Eastern European accent` respectively. Before packing, apply FFmpeg `atempo=1.14` for Orelia or `atempo=1.08` for Severia to keep the reply around two seconds without raising the pitch.
 - Numbered reports: `Kestrel Actual, this is Kestrel <number>. Taking fire, over!` (or `Rook`) — tense male squad leader in his early thirties, rapid clipped handheld-radio report.
 
 Packing applies the wide shout band (95–7300 Hz) or the narrow radio band (290–2570 Hz) to the acknowledgement/reports, normalises RMS, soft-clips, inserts the leading/trailing key clicks, resamples the radio cuts by 22/23 for the 24 kHz sprite, and writes `assets/audio/contact/<side>.ogg` (Opus 24 kbps) and `.m4a` (AAC 48 kbps) from the same 24 kHz mono sprite. After any replacement, rewrite the offset/duration pairs in `src/game/contactCalls.js` from the same sprite so both encodings and the offsets stay in sync.
