@@ -7362,8 +7362,8 @@ export class BattleRenderer {
         .applyMatrix4(this.activeCamera.matrixWorldInverse)
         .applyMatrix4(this.activeCamera.projectionMatrix);
       const width=this._viewW||960, height=this._viewH||600;
-      const z=v.z/v.w;
-      return { x:(1+v.x/v.w)*width/2,y:(1-v.y/v.w)*height/2,z,
+      const invW=1/v.w, z=v.z*invW;
+      return { x:(1+v.x*invW)*width/2,y:(1-v.y*invW)*height/2,z,
         visible:v.w>0 && z>=-1 && z<=1,clip:v.toArray(),width,height };
     }
     this._tmpProj.set(wx, wy, wz).project(this.activeCamera);

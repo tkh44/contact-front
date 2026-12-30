@@ -15,8 +15,10 @@ export function hudPath(ctx,points,closed=false) {
   ctx.beginPath();
   if (!points.length) return;
   const first=points[0];
-  if (!first.clip || points.every(p=>p.visible && Math.abs(p.clip[0])<=1.06*p.clip[3] &&
-      Math.abs(p.clip[1])<=1.06*p.clip[3])) {
+  // Preserve complete nearby routes and dash phase through ordinary pans.
+  // Only extreme projections or a camera crossing need geometric clipping.
+  if (!first.clip || points.every(p=>p.visible && Math.abs(p.clip[0])<=3*p.clip[3] &&
+      Math.abs(p.clip[1])<=3*p.clip[3])) {
     ctx.moveTo(first.x,first.y);
     for (let i=1;i<points.length;i++) ctx.lineTo(points[i].x,points[i].y);
     if (closed) ctx.closePath();
