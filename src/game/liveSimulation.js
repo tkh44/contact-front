@@ -43,7 +43,15 @@ function validFrame(data, state, rows) {
     validUpdates(data.updates, rows);
 }
 
-function publish(state, rows, {frame, updates, angles}) {
+// The render worker can reuse the validated wire update immediately after
+// publication. A skipped tick or new state always requires a fresh snapshot.
+const latest = new WeakMap();
+export function sceneDelta(state, previousTick) {
+  const data = latest.get(state);
+  if (data?.frame.tick === state.tick && previousTick + 1 === state.tick) return data;
+}
+
+export function publish(state, rows, {frame, updates, angles}) {
   // BattleRenderer treats a new root as a new match. Keep retained entities,
   // original arrays and the replay checkpoint's nonenumerable .state getter.
   for (let i=0; i<angles.length; i+=3) {
@@ -105,6 +113,7 @@ export function createLiveSimulation(state, aiFaction) {
     const request = pending;
     pending = null;
     publish(state, rows, data);
+    latest.set(state, data);
     request.onComplete(state, data.aiCommands);
   }
 

@@ -408,7 +408,7 @@ class SoftwareBattleRenderer {
 }
 
 export class BattleRenderer {
-  constructor(canvas, callbacks = {}, {explore=false, spectator=false} = {}) {
+  constructor(canvas, callbacks = {}, {explore=false, spectator=false, hud=null} = {}) {
     this.spectator = spectator;
     this.exploring = explore;
     this.canvas = canvas;
@@ -643,7 +643,10 @@ export class BattleRenderer {
     if (isLaurelGate) this._buildLaurelGateCrossings();
     else if (hasRiver) this._buildCentralBridge();
     this._buildTacticalPreviewGizmos();
-    this._mountHudOverlayCanvas();
+    if (hud) {
+      this.hudCanvas = hud;
+      this.hudCtx = hud.getContext('2d');
+    } else this._mountHudOverlayCanvas();
     this._bindInputEvents();
 
     // Build initial static landmarks from MapData right away so map looks rich on frame 1
@@ -9293,6 +9296,25 @@ export class BattleRenderer {
       this._renderHudOverlay();
       this._lastHudPaint = now;
     }
+    this.callbacks.onView?.();
+  }
+
+  async whenReady() {
+    let count;
+    do {
+      count = this._gltfPromises.size;
+      await Promise.allSettled(this._gltfPromises.values());
+      await new Promise(requestAnimationFrame);
+    } while (!this._disposed && (this._modelSettles.length || count !== this._gltfPromises.size));
+  }
+
+  getDiagnostics() {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const { calls, triangles } = this.renderer.info.render;
+    return { renderer:gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+      error:gl.getError(), pixelRatio:this.renderer.getPixelRatio(), calls, triangles,
+      width:this.canvas.width, height:this.canvas.height, tick:this._latestState?.tick };
   }
 
   _ensureTrackRutPool() {

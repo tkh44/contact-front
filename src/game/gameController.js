@@ -82,7 +82,7 @@ import { openStressDemo } from './stressDemo.js';
 import { createLiveSimulation } from './liveSimulation.js';
 import { computeAiCommands } from './aiCommander.js';
 import { openExplorer } from './mapExplorer.js';
-import { BattleRenderer } from './battleRenderer.js';
+import { createScene } from './sceneClient.js';
 import { CombatAudio } from './combatAudio.js';
 import { missileThreat, missileSmokeHint } from './missileAlerts.js';
 import { componentInfo } from './vehicleDamage.js';
@@ -1504,7 +1504,8 @@ export function initPlayableGame(rootEl) {
     }
     errorBannerEl.hidden = true;
     try {
-      renderer = new BattleRenderer(canvasEl, {
+      renderer = createScene(canvasEl, {
+        onRadio: (entry,ctx) => audio.playRadioChatter?.(entry.tone,entry,ctx),
         onContact: report => pushRadio(report.callsign+' · '+report.text,'danger',report,report.unitId),
         getCoverSpots: (x, z, facingYaw, count) => {
           if (!state) return [];

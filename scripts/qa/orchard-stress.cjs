@@ -35,10 +35,10 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
         await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
       }
       await page.waitForSelector('.stress-result:visible',{timeout:120000});
-      const result=await page.evaluate(()=>{
+      const result=await page.evaluate(async()=>{
         const g=window.__ironCrossingGame;
         return {data:g.getBenchmark(),map:localStorage.getItem('contact-front.last-map'),
-          gl:g.getRenderer().renderer.getContext().getError()};
+          gl:(await g.getRenderer().getDiagnostics()).error};
       });
       const {data}=result;
       console.log(JSON.stringify({...data,uncapped,cpu}));

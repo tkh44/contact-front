@@ -63,7 +63,7 @@ async function verify(browser) {
     }
     await p.evaluate(async()=>{
       const renderer=window.__ironCrossingGame.getRenderer();
-      await Promise.all([...renderer._gltfPromises.values()]);
+      await renderer.whenReady();
       await document.fonts.ready;
     });
     await capture(p,i,'hq');
@@ -91,11 +91,11 @@ async function verify(browser) {
     await p.click('#btn-start-battle-now');
     await p.waitForFunction(()=>window.__ironCrossingGame.getState().tick>=15);
   }));
-  const sample=()=>Promise.all(pages.map(p=>p.evaluate(()=>{
+  const sample=()=>Promise.all(pages.map(p=>p.evaluate(async()=>{
     const game=window.__ironCrossingGame;
-    const s=game.getState(),gl=game.getRenderer().renderer.getContext();
-    return {chapter:s.campaign.chapter,tick:s.tick,error:gl.getError(),hidden:document.hidden,
-      renderer:gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)};
+    const s=game.getState(),gl=await game.getRenderer().getDiagnostics();
+    return {chapter:s.campaign.chapter,tick:s.tick,error:gl.error,hidden:document.hidden,
+      renderer:gl.renderer};
   })));
   const before=await sample();
   await pages[0].waitForTimeout(4500);

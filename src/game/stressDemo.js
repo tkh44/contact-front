@@ -1,4 +1,4 @@
-import { BattleRenderer } from './battleRenderer.js';
+import { createScene } from './sceneClient.js';
 import { CombatAudio } from './combatAudio.js';
 import { createLiveSimulation } from './liveSimulation.js';
 import { SIM_TICK_RATE, computeStateHash, stepGameState } from './simCore.js';
@@ -52,7 +52,7 @@ export function openStressDemo(root) {
   let active=true, destroyed=false, running=false, paused=false, looping=false, audible=false;
   let state, worker, audio, raf, repeat, generation=0, pending=false, carry=0, lastTime=0;
   let frames, previousFrame, lastPaint, started, runtime, view, totals, report, workerTicks, interruptions;
-  const renderer=new BattleRenderer(canvas,{onFrame},{spectator:true});
+  const renderer=createScene(canvas,{onFrame},{spectator:true});
   const enabled=()=>active && !document.hidden && !destroyed && running && !paused;
   function onFrame(now,draw) {
     if (!enabled()) return;
@@ -108,12 +108,12 @@ export function openStressDemo(root) {
     const all=stats(frames);
     report={scenario:'Orchard Vale',seed:STRESS_SEED,ticks:state.tick,hash:computeStateHash(state),
       workerTicks,interruptions,elapsedMs:Math.round(runtime),ticksPerSecond:mean(state.tick*1000,runtime),
-      ...totals,width:canvas.width,height:canvas.height,...all,
+      ...totals,renderWorker:!!renderer.worker,width:(renderer.worker ? renderer.surface : canvas).width,height:(renderer.worker ? renderer.surface : canvas).height,...all,
       views:STRESS_VIEWS.map(({name},i)=>({name,...stats(frames.filter(f=>f.view===i))}))};
     paint(all);
     el('[data-summary]').textContent=`${totals.tracers.toLocaleString()} tracers · ${totals.explosions} explosions · ${report.ticksPerSecond} ticks/s`;
     el('tbody').innerHTML=report.views.map(s=>`<tr><th>${s.name}</th><td>${s.fps}</td><td>${s.p95ms}</td><td>${s.calls}</td><td>${s.triangles.toLocaleString()}</td></tr>`).join('');
-    el('[data-run]').textContent=`${canvas.width} × ${canvas.height} · ${workerTicks}/${state.tick} worker ticks · ${report.hash}`;
+    el('[data-run]').textContent=`${report.width} × ${report.height} · ${workerTicks}/${state.tick} worker ticks · ${report.hash}`;
     result.hidden=false;
     if (looping) repeat=setTimeout(start,3000);
   }
@@ -181,13 +181,8 @@ export function openStressDemo(root) {
     renderer.syncState(state,{playerFaction:'orelia'});
     frame(0);
     // Let model uploads and shader compilation settle before sampling.
-    let count;
-    do {
-      count=renderer._gltfPromises.size;
-      await Promise.allSettled(renderer._gltfPromises.values());
-      await new Promise(requestAnimationFrame);
-      if (destroyed || generation!==token) return;
-    } while (renderer._modelSettles.length || count!==renderer._gltfPromises.size);
+    await renderer.whenReady();
+    if (destroyed || generation!==token) return;
     worker=createLiveSimulation(state,null);
     while (worker && !worker.ready && !worker.failed) {
       await new Promise(requestAnimationFrame);
