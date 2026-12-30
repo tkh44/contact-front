@@ -53,7 +53,8 @@ test('decoded sprite offsets select the correct shout, number and reply, all can
   const ctx={currentTime:0,createGain:()=>({gain:{setTargetAtTime(){}},connect(){}}),
     createBufferSource:()=>({connect(){},start:(...args)=>starts.push(args),stop:t=>stops.push(t)}),
     decodeAudioData:async id=>({id,duration:45})};
-  const api=new RadioVoice(ctx,{},async url=>{
+  const api=new RadioVoice(ctx,{},async (url,options)=>{
+    if (url.includes('contact/')) assert.equal(options.cache,'no-cache');
     fetches.push(url);
     return {ok:!url.endsWith('orelia.ogg'),arrayBuffer:async()=>url};
   });

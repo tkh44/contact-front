@@ -58,7 +58,10 @@ export class RadioVoice {
     for (const ext of opus ? ['ogg','m4a'] : ['m4a','ogg']) {
       if (signal.aborted) return;
       try {
-        const response = await this.fetchFile('./assets/audio/'+name+'/'+side+'.'+ext,{signal});
+        // The cue offsets ship in the JS bundle. Revalidate the shared
+        // contact URL once per bank so a cached older edit cannot shift calls.
+        const options = name==='contact' ? {signal, cache:'no-cache'} : {signal};
+        const response = await this.fetchFile('./assets/audio/'+name+'/'+side+'.'+ext,options);
         if (!response.ok) continue;
         const bank = await this.ctx.decodeAudioData(await response.arrayBuffer());
         if (!signal.aborted) this[name] = bank;
