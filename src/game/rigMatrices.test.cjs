@@ -85,3 +85,71 @@ for (const faction of ['orelia','severia']) test(faction+' optimized clips prese
   t.diagnostic('Maximum matrix entry difference '+maxError);
   assert.ok(maxError<=.00002);
 });
+
+for (const faction of ['orelia','severia']) test(faction+' local palette tracks movement between pose samples and returns to inspection',async t=>{
+  const {Group,Matrix4,OrthographicCamera,Vector3}=await import('three');
+  const {MeshoptSimplifier}=require('three/addons/libs/meshopt_simplifier.module.js');
+  const {UnitLod}=require('./unitLod.js');
+  await MeshoptSimplifier.ready;
+  const data=fs.readFileSync(path.resolve(__dirname,'../../assets/models/field_'+faction+'.glb'));
+  const gltf=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+  const template=extractSoldierRigTemplate(gltf,faction);
+  const camera=new OrthographicCamera(-100,100,100,-100,1,600);
+  const scene=new Group(), group=new Group(), lod=new UnitLod(scene);
+  scene.add(group);
+  const records=new Map(), view={camHeight:300,_viewH:960,_unitRecords:records};
+  const product=new Matrix4(),instance=new Matrix4();
+  let maxDelta=0;
+  const compare=(a,b)=>{
+    for (let i=0;i<16;i++) maxDelta=Math.max(maxDelta,Math.abs(a[i]-b[i]));
+  };
+  for (const role of ['rifle','atgm']) {
+    const normal=createSoldierRig(template,faction,role), rig=createSoldierRig(template,faction,role);
+    trackRigMatrices(rig);
+    group.add(normal.root,rig.root);
+    const rec={id:'one',root:group,bodyGroup:group,displayCenter:new Vector3(),useSkeletalRig:true,
+      soldierSlots:[rig.root],soldierRigs:[rig]};
+    records.set(rec.id,rec);
+    let reused=0;
+    for(let f=0;f<94;f++) {
+      rec.selected=f>=42 && f<45;
+      view.camHeight=f>=75?33:300;
+      group.rotation.y=.025*f;
+      group.position.set(.31*f,.02*f,-16);
+      for(const r of [normal,rig]) {
+        r.root.scale.setScalar(1.5+.004*f);
+        r.root.rotation.y=-.11*f;
+        updateSoldierRig(r,{dt:1/60,camHeight:view.camHeight,speed:f>18?2:0,aimYaw:.5,firing:f===31});
+      }
+      scene.updateMatrixWorld(true);
+      const batch=lod.batches.get(faction+'2'), version=batch?.palette.version;
+      lod.update(view,camera);
+      normal.skeleton.update();
+      for(let j=0;j<rig.kitMeshes.length;j++)
+        compare(normal.kitMeshes[j].matrixWorld.elements,rig.kitMeshes[j].matrixWorld.elements);
+      compare(normal.muzzleAnchor.matrixWorld.elements,rig.muzzleAnchor.matrixWorld.elements);
+      if(rig.launchTip) compare(normal.launchTip.matrixWorld.elements,rig.launchTip.matrixWorld.elements);
+      if (rec.selected || view.camHeight===33) {
+        assert.ok(!rig.batchPose);
+        rig.skeleton.update();
+        assert.deepEqual(rig.skeleton.boneMatrices,normal.skeleton.boneMatrices);
+      } else {
+        assert.ok(rig.batchPose);
+        const current=lod.batches.get(faction+'2');
+        assert.equal(current.mesh.count,1);
+        if (version===current.palette.version) reused++;
+        current.mesh.getMatrixAt(0,instance);
+        for(let i=0;i<rig.skeleton.bones.length;i++) {
+          product.fromArray(current.data,i*16).premultiply(instance);
+          compare(product.elements,normal.skeleton.boneMatrices.subarray(i*16,i*16+16));
+        }
+      }
+    }
+    assert.ok(reused>30,'unchanged poses must retain palette uploads while moving');
+    group.clear();
+    for(const r of [normal,rig]) disposeSoldierRig(r);
+  }
+  lod.dispose();
+  t.diagnostic('Maximum world-space matrix error '+maxDelta);
+  assert.ok(maxDelta < .00001);
+});

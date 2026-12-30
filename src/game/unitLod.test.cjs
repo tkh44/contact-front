@@ -120,3 +120,38 @@ test('zoom out spreads reductions over frames while zoom in restores the whole f
   lod.update(view,camera);
   assert.ok(units.every(unit=>unit.detailTier===0));
 });
+
+test('palette rows follow soldiers with matching pose revisions through visibility changes',async()=>{
+  await MeshoptSimplifier.ready;
+  const {rec,view,lod}=fixture();
+  rec.useSkeletalRig=true;
+  for (const x of [2,7]) {
+    const root=new THREE.Group();
+    root.position.x=x;
+    root.updateMatrixWorld();
+    const data=new Float32Array(16);
+    data[12]=x;
+    rec.soldierRigs.push({root,faction:'orelia',
+      mesh:new THREE.SkinnedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial()),
+      skeleton:{bones:[{}]},batchPose:{data,version:1}});
+  }
+  lod.update(view,camera);
+  const batch=lod.batches.get('orelia2');
+  const version=batch.palette.version;
+  assert.equal(batch.data[12],2);
+  rec.soldierRigs[0].root.visible=false;
+  lod.update(view,camera);
+  assert.equal(batch.mesh.count,1);
+  assert.equal(batch.data[12],7);
+  assert.equal(batch.palette.version,version+1);
+  rec.soldierRigs[1].root.matrixWorld.makeTranslation(13,0,0);
+  lod.update(view,camera);
+  assert.equal(batch.palette.version,version+1);
+  assert.equal(batch.mesh.instanceMatrix.array[12],13);
+  rec.soldierRigs[0].root.visible=true;
+  lod.update(view,camera);
+  assert.equal(batch.data[12],2);
+  assert.equal(batch.data[28],7);
+  assert.equal(batch.palette.version,version+2);
+  lod.dispose();
+});
