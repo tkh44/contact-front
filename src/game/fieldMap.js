@@ -1,5 +1,6 @@
 // Canvas tactical chart for machines without WebGL. Retain the live camera
 // projection so camera controls, hit tests and the normal HUD remain aligned.
+import { hudPath } from './hudClip.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import {
   MAP_BOUNDS, setupZoneFor, ROAD_SEGMENTS, INITIAL_BUILDINGS, INITIAL_FORESTS,
@@ -829,11 +830,10 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     };
     const blocked = aim && ['RIDGE','WOODS','BLOCKED'].includes(reason)
       ? shotBlockPoint(state,u,solution.target) : null;
-    ctx.beginPath();
-    ctx.moveTo(source.x,source.y);
+    let start = source;
     if (blocked) {
       const stop = project(blocked.x,blocked.z);
-      ctx.lineTo(stop.x,stop.y);
+      hudPath(ctx,[source,stop]);
       ctx.strokeStyle = '#94f1c9';
       ctx.lineWidth = 2.2;
       ctx.stroke();
@@ -843,13 +843,17 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
       ctx.fill();
       if (lane === lead && stop.visible && Math.hypot(end.x-stop.x,end.y-stop.y)>78)
         tag(stop,'BLOCKED AT ' + Math.round(Math.hypot(blocked.x-u.x,blocked.z-u.z)) + ' m',color,true,20);
-      ctx.beginPath();
-      ctx.moveTo(stop.x,stop.y);
+      start = stop;
     }
-    if (u.crewWeapon === 'mortar' && !reason) {
+    // Keep ordinary mortar arcs. A point near or behind the eye can turn
+    // a short shot into millions of canvas dashes, so clip that lane first.
+    const safeArc = p => !p.clip || (p.visible && Math.max(Math.abs(p.x),Math.abs(p.y)) < 16384);
+    if (u.crewWeapon === 'mortar' && !reason && safeArc(source) && safeArc(end)) {
+      ctx.beginPath();
+      ctx.moveTo(source.x,source.y);
       const arc = Math.min(94,Math.hypot(end.x-source.x,end.y-source.y)*.22);
       ctx.quadraticCurveTo((source.x+end.x)/2,(source.y+end.y)/2-arc,end.x,end.y);
-    } else ctx.lineTo(end.x,end.y);
+    } else hudPath(ctx,[start,end]);
     stroke(reason ? [3,5] : planned ? [11,4,2,4] : u.crewWeapon === 'mortar' ? [6,4] : [], 1.8);
 
     // Preserve distinct rings when weapons have different effect radii.
@@ -858,26 +862,22 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     marked.add(key);
     let gap = 19;
     if (radius > 0) {
-      ctx.beginPath();
-      for (let i=0; i<=40; i++) {
-        const a = i*tau/40;
-        const p = project(point.x+radius*Math.cos(a), point.z+radius*Math.sin(a));
-        if (i) ctx.lineTo(p.x,p.y);
-        else ctx.moveTo(p.x,p.y);
-        gap = Math.max(gap,end.y-p.y+6);
-      }
+      const ring = r => {
+        const points = [];
+        for (let i=0; i<40; i++) {
+          const a = i*tau/40;
+          const p = project(point.x+r*Math.cos(a),point.z+r*Math.sin(a));
+          points.push(p);
+          if (!p.clip || p.visible) gap = Math.max(gap,end.y-p.y+6);
+        }
+        hudPath(ctx,points,true);
+      };
+      ring(radius);
       ctx.fillStyle = color+'1c';
       ctx.fill();
       stroke(planned ? [5,4] : [], 1.45);
       if (scatter > 0 && (!smoke || support) && !reason) {
-        const outer = radius + scatter;
-        ctx.beginPath();
-        for (let i=0; i<=40; i++) {
-          const a = i*tau/40;
-          const p = project(point.x+outer*Math.cos(a),point.z+outer*Math.sin(a));
-          if (i) ctx.lineTo(p.x,p.y); else ctx.moveTo(p.x,p.y);
-          gap = Math.max(gap,end.y-p.y+6);
-        }
+        ring(radius + scatter);
         stroke([3,5],1);
       }
     }
