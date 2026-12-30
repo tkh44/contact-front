@@ -61,7 +61,8 @@ function order(x,z,extend=append){
   if(game.river&&x===game.sites.T.x&&z===game.sites.T.z&&['MOVE','ATTACK_MOVE'].includes(mode)&&picked().some(u=>u.isVehicle)){
     $('#feedback').textContent='The trestle is broken. Select foot teams or use a bridge for the vehicles.';return;
   }
-  const ok=game.command(picked().map(u=>u.id),x,z,mode,extend);
+  const units=picked(),moving=['MOVE','ATTACK_MOVE'].includes(mode);
+  const ok=game.command(units.map(u=>u.id),x,z,mode,extend);
   const label=game.wings[selection].name;
   $('#feedback').textContent=ok?label+' · '+({MOVE:'Move',ATTACK_MOVE:'Advance',FIRE:'Fire',SMOKE:'Smoke',BOMB:'Air strike',STOP:'Halt'})[mode]+(playing?'':' queued. Press Start.'):
     mode==='BOMB'?'Strike unavailable.':mode==='SMOKE'?'Smoke unavailable.':'Blocked. Choose open ground nearby.';
@@ -71,6 +72,18 @@ function order(x,z,extend=append){
     }
     if(!playing)ghost=engine.projectRoutes(game.s,game.queued);
     mark={x,z,t:game.s.tick,mode};if(mode==='SMOKE'||mode==='STOP'||mode==='BOMB')mode='MOVE'}
+  if((game.last||game.right)&&moving&&units.length){
+    // During withdrawal the simulator keeps blocked teams on their prior
+    // recall or repair. Do not imply that the whole wing is moving.
+    const held=units.filter(u=>u.immobilized||u.carrierId||u.moraleState==='Panicked');
+    if(held.length===units.length&&!ok){
+      $('#feedback').textContent=held.every(u=>u.immobilized)?'Immobilized. Send engineers to repair the vehicle.':
+        held.every(u=>u.moraleState==='Panicked')?'Panicked. Wait for the team to rally.':
+        'No mobile teams. Check transport, morale and vehicle damage.';
+    }else if(ok&&held.length){
+      $('#feedback').textContent+=' '+held.length+' staying behind.';
+    }
+  }
   hud();draw();
 }
 function toggle(){

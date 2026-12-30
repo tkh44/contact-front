@@ -74,6 +74,16 @@ async function check(browser,dir){
   assert(await page.isDisabled('[data-mode=SMOKE]'));
   await hit('#undo');
   assert(await page.isEnabled('[data-mode=SMOKE]'));
+  const stranded=await page.evaluate(()=>{
+    openMap('right');
+    game.confirm(['Pine','Saw'],['Pine','Saw']);
+    const tank=game.blue().find(u=>u.isVehicle);
+    tank.immobilized=true;
+    selectWing(game.wings.findIndex(w=>w.ids.includes(tank.id)),tank.id);
+    order(12,6);
+    return document.querySelector('#feedback').textContent;
+  });
+  assert.match(stranded,/Immobilized/);
   assert.deepEqual(errors,[]);
   console.log('PASS replay size, clock, pointer input, refresh, rollback, live armor and smoke queue');
 }
