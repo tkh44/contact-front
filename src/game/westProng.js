@@ -302,7 +302,7 @@ const vertexShader = `
 
 const fragmentShader = `
   uniform float uTime, uLength, uBlastIntensity;
-  uniform vec3 uSunDir, uBlastPos;
+  uniform vec3 uSunDir, uBlastPos, uSkyTint;
   uniform sampler2D uRiverNormal, uWake, uFowMap;
   uniform vec2 uMapMin, uMapSize;
   varying vec4 vFlow;
@@ -378,7 +378,7 @@ const fragmentShader = `
     }
     float vis = texture2D(uFowMap, clamp((wp - uMapMin) / uMapSize, 0.002, 0.998)).r;
     col *= mix(0.62, 1.0, smoothstep(0.30, 0.88, vis));
-    gl_FragColor = vec4(col, edge * mix(0.63, 0.98, max(pool, foam)));
+    gl_FragColor = vec4(col*uSkyTint, edge * mix(0.63, 0.98, max(pool, foam)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;

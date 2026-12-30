@@ -776,3 +776,34 @@
   border:solid #f1c458; border-width:0 0 2px 2px; rotate:45deg;
 }
 .explore-return:is(:hover,:focus-visible) { border-color:#f1c458 }
+
+.sky-controls {
+  position:relative; z-index:5; color:#ffe0a2; font:600 .87rem/1.25 var(--ui);
+  text-transform:none; letter-spacing:normal;
+}
+.sky-controls summary { min-block-size:2rem; display:flex; align-items:center; gap:.4rem; cursor:pointer; }
+.sky-controls summary::after { content:'▾'; }
+.sky-controls[open] summary::after { content:'▴'; }
+.sky-controls > div {
+  position:absolute; inset-inline-end:0; inline-size:min(18rem,86vw); padding:.85rem;
+  display:grid; gap:.5rem; background:#111b19; border:1px solid #849177;
+  box-shadow:0 7px 24px #0006; color:#faf4df;
+}
+.sky-controls label { display:flex; align-items:center; justify-content:space-between; }
+.sky-controls select, .sky-controls button {
+  background:#1f302c; color:#fff5dc; padding:.4rem; border:1px solid #809189; font:inherit;
+}
+.sky-controls select { inline-size:9.4rem; }
+.sky-controls p { margin:0; font-weight:400; color:#d2d9cf; }
+.brief-metadata .sky-controls { margin-inline-start:auto; }
+.pause-card .sky-controls > div { position:static; inline-size:auto; }
+.game-shell > .sky-controls {
+  position:absolute; inset-block-start:calc(.8rem + env(safe-area-inset-top));
+  inset-inline-end:calc(.8rem + env(safe-area-inset-right));
+}
+.game-shell > .sky-controls summary {
+  background:#131812ed; padding-inline:1rem; border:1px solid #849177; min-block-size:44px;
+}
+@media (max-height:400px) {
+  .game-shell > .sky-controls > div { max-block-size:70dvh; overflow:auto; }
+}

@@ -83,6 +83,7 @@ import {
 import { openStressDemo } from './stressDemo.js';
 import { createLiveSimulation } from './liveSimulation.js';
 import { computeAiCommands } from './aiCommander.js';
+import { viewConditions } from './atmosphereControls.js';
 import { openExplorer } from './mapExplorer.js';
 import { createScene } from './sceneClient.js';
 import { CombatAudio } from './combatAudio.js';
@@ -168,6 +169,7 @@ function getUnitCatalogEntry(faction, typeId) {
 
 export function initPlayableGame(rootEl) {
   const params = new URLSearchParams(window.location.search);
+  const sky=viewConditions(params);
   if (params.get('stress')==='1') return openStressDemo(rootEl);
   if (params.get('explore')==='1') return openExplorer(rootEl,params);
   if (isLaurelGate && typeof document !== 'undefined') {
@@ -650,6 +652,8 @@ export function initPlayableGame(rootEl) {
       ' · ' + formatClock(checkpoint.tick / SIM_TICK_RATE) : '';
     briefingModalEl.innerHTML = boardMarkup(playerFaction, saveLabel);
     briefingModalEl.scrollTop = 0;
+    sky.mount(briefingModalEl.querySelector('.brief-metadata'),()=>renderer,
+      briefingModalEl.querySelectorAll('.explore-link,.mobile-explore'));
     connectBoard(briefingModalEl, playerFaction, live => renderer?.setMenu(true, live));
     briefingModalEl.querySelectorAll('[data-side]').forEach(btn => btn.onclick = () => {
       if (playerFaction === btn.dataset.side) return;
@@ -1761,7 +1765,7 @@ export function initPlayableGame(rootEl) {
             minimapCoordsEl.textContent = `${Math.round(x)}, ${Math.round(z)}`;
           }
         }
-      });
+      },{conditions:sky.settings});
 
       rootEl.querySelector('#chart-status').hidden = renderer.isWebGL;
       reconReveal?.dispose?.();
@@ -4455,6 +4459,7 @@ export function initPlayableGame(rootEl) {
       }
     }
     displaySettings.mount(briefingModalEl.querySelector('.hud-preferences'),renderer);
+    sky.mount(briefingModalEl.querySelector('.hud-preferences'),()=>renderer);
     bindSessionActions();
     if (canResign) {
       const find=selector=>briefingModalEl.querySelector(selector);

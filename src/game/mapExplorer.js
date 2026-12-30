@@ -1,3 +1,4 @@
+import { viewConditions } from './atmosphereControls.js';
 import { bindTouchCamera } from './touchCamera.js';
 import { BattleRenderer } from './battleRenderer.js';
 import { mapId, mapName } from './scenario.js';
@@ -40,9 +41,12 @@ export function openExplorer(root, params) {
     copy.textContent='Copy view';
   }
   function leave() {
-    location.replace(new URL('?map='+mapId, location.href));
+    location.replace(sky.share(new URL('?map='+mapId, location.href)));
   }
-  const renderer = new BattleRenderer(canvas, {}, {explore:true});
+  const sky=viewConditions(params);
+  const renderer = new BattleRenderer(canvas, {}, {explore:true,conditions:sky.settings});
+  const panel=sky.mount(root.querySelector('.game-shell'),()=>renderer,maps.querySelectorAll('a'));
+  canvas.addEventListener('pointerdown',()=>{panel.open=false;});
   const touch=bindTouchCamera(canvas, renderer, ()=>{
     if (!controls.hidden) return hide();
     controls.hidden=false;
@@ -57,7 +61,7 @@ export function openExplorer(root, params) {
   copy.onclick=async()=>{
     clearTimeout(hideTimer);
     const camera=renderer.getCameraFocus();
-    const url=new URL('?map='+mapId+'&explore=1',location.href);
+    const url=sky.share(new URL('?map='+mapId+'&explore=1',location.href));
     for (const k of ['x','z','height','yaw']) url.searchParams.set(k,camera[k].toFixed(4));
     try {
       await navigator.clipboard.writeText(url.href);
