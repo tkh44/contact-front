@@ -57,8 +57,8 @@ function variantNote(g,key,strength){
 function receipt(g,key,strength){
   if(g.result!=='Victory')throw Error('This mission is still open.');
   const row={key,strength,tick:g.s.tick,loss:g.s.stats.oreliaCasualties};
+  if((key==='light'&&!!g.through!==journey.long)||(key==='plain'&&!!g.longPlain!==journey.long))throw Error('Wrong route');
   if(journey.long){
-    if((key==='light'&&!g.through)||(key==='plain'&&!g.longPlain))throw Error('Wrong route');
     row.long=true;
     const evidence=signedOrder(g,key);
     if(evidence)row.order=evidence;
@@ -81,10 +81,75 @@ function receipt(g,key,strength){
     default:throw Error('Unknown review mission');
   }
 }
+// The pass is restored by position, then checked by name at Last Post.
+// Routed crews can still have health, so never infer survival from HP alone.
+const passNames='Bison Reed Wren Kiln Sable Tern Otter Ash Fox Martin Badger Flint Pipit Swift Elm Ox Dove Heath Pine Saw'.split(' ');
+const passTypes='tank rifle rifle support rifle rifle ifv engineer breach support ifv rifle scout rifle engineer tank rifle command scout engineer'.split(' ');
+const bookInt=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
+const bookList=(a,n)=>Array.isArray(a)&&a.length===n;
+function serviceEntry(u,call,type){
+  const size={rifle:12,scout:3,support:5,engineer:5,breach:5,command:4,tank:0,ifv:0}[type];
+  return u?.call===call&&u.type==='otf_'+type&&typeof u.alive==='boolean'&&
+    u.maxHp===(size*100||(type==='tank'?300:184))&&Number.isFinite(u.hp)&&u.hp<=u.maxHp&&
+    bookInt(u.ammo)&&bookInt(u.rockets)&&bookInt(u.count,size||1)&&bookList(u.members,size)&&
+    u.members.every(m=>typeof m?.alive==='boolean'&&Number.isFinite(m.hp)&&m.hp<=100)&&
+    (!u.alive||u.hp>0&&u.count>0&&(!size||u.count===u.members.filter(m=>m.alive).length));
+}
+function validColumn(roll,n){
+  return bookList(roll,n)&&roll.every((u,i)=>serviceEntry(u,passNames[i],passTypes[i]));
+}
+// right.restoreGround restores terrain by index. Reject stale field revisions
+// here, before the player completes the walking shift and tries to return.
+const gatePosts=[
+  'fob_relay','fob_aid','fob_battery','fob_depot',
+  'fob_picket',
+];
+const gateBuildings=[
+  'town_motel_nw','town_chalet_n1','town_chalet_n2','town_inn_center',
+  'town_shop_w1','town_chalet_w2','town_lodge_mid','town_cabin_e1',
+  'town_outfitter_e2','town_river_inn','mynatt_pavilion_w','mynatt_cabin_e',
+  'park_gateway_arch','park_gatehouse','bunker_north_gate','bunker_south_bridge',
+  'bunker_east_knob','bypass_overlook_post','gorge_tool_shed','ravine_watch_cabin',
+  'bunker_lodge_gate','visitor_lodge_hq','hq_ranger_annex','hq_motor_pool',
+  'parkway_diner','town_creek_suites','riverfront_boathouse','highline_timber_office',
+  'mynatt_mill','highline_fire_warden','orchard_packhouse',
+];
+function validGround(items,ids){
+  return bookList(items,ids.length)&&items.every((b,i)=>b?.id===ids[i]&&
+    Number.isFinite(b.x)&&Number.isFinite(b.z)&&Number.isFinite(b.width)&&Number.isFinite(b.depth));
+}
+function validTransfer(p,gate){
+  if(!validColumn(p.roll,20)||!bookList(p.departure,18)||!bookList(p.escorts,2)||
+     !bookInt(p.early,2)||!Array.isArray(p.absent))return false;
+  const names=[...p.departure,...p.escorts];
+  if(new Set(names).size!==20||!passNames.every(n=>names.includes(n))||
+     p.lead!==p.departure.at(-1)||p.absent.includes(p.lead)||
+     p.absent.length!==p.roll.filter(u=>!u.alive).length)return false;
+  return p.escorts.every(n=>p.roll.find(u=>u.call===n).members.length)&&
+    p.roll.every((u,i)=>u.alive!==p.absent.includes(u.call)&&
+      (!u.alive||i>=18||gate.roll[i].alive&&u.count<=gate.roll[i].count));
+}
+function validArrival(p,rows){
+  const transfer=rows[8].parcel;
+  if(p.expected!==24-transfer.absent.length||!bookInt(p.inside,p.expected)||!p.inside)return false;
+  if(!Object.hasOwn(p,'roll'))return true; // Before the illustrated ending.
+  const {roll}=p;
+  try{fareBook(roll,rows[7].parcel)}catch{return false}
+  if(roll.teams.length+roll.absent.length!==p.expected||roll.teams.length!==p.inside||roll.lead!==transfer.lead||
+     !bookList(roll.before,transfer.absent.length)||!transfer.absent.every(n=>roll.before.includes(n)))return false;
+  const district=rows[2].parcel;
+  const relief=district.flatMap((u,i)=>u.alive?[]:[{out:u.call,given:['Linnet','Sedge'][i]}]);
+  if(!bookList(roll.relief,relief.length)||!relief.every((r,i)=>
+    roll.relief[i]?.out===r.out&&roll.relief[i].given===r.given))return false;
+  const counts=new Map([['Lark',12],['Rook',5],...transfer.roll.filter(u=>u.alive).map(u=>[u.call,u.count]),
+    ...district.map((u,i)=>u.alive?[u.call,u.count]:i?['Sedge',12]:['Linnet',3])]);
+  return roll.absent.every(n=>counts.has(n))&&roll.teams.every(t=>counts.has(t.call)&&t.count<=counts.get(t.call));
+}
 function validBook(rows){
   return Array.isArray(rows)&&rows.length<=chapters.length&&rows.every((r,i)=>{
     if(r?.key!==chapters[i][0]||typeof r.note!=='string'||!Number.isSafeInteger(r.tick)||r.tick<=0)return false;
-    if(!!r.long!==journey.long)return false;
+    if((r.long===undefined?false:r.long)!==journey.long||!bookInt(r.loss)||(!journey.long&&r.order!==undefined))return false;
+    if(!(i===2||i===5?[0,14,18,24]:[0]).includes(r.strength))return false;
     if(r.long){
       if(i===0&&(!['N','P'].includes(r.order?.exit)||!['Lark','Rook','Finch','Bison','Kestrel','Ember'].includes(r.order.guard)))return false;
       if(i===2){
@@ -95,49 +160,61 @@ function validBook(rows){
       if(i===5){
         const {recall,circuit}=r.order||{};
         if(!Number.isSafeInteger(recall)||recall<=0||recall>r.tick)return false;
-        if(circuit&&(!Array.isArray(circuit)||!circuit.every(stops=>Array.isArray(stops)&&stops.length<=4&&
+        if(circuit!=null&&(!Array.isArray(circuit)||!circuit.every(stops=>Array.isArray(stops)&&stops.length<=4&&
           stops.every((tick,index)=>Number.isSafeInteger(tick)&&tick>(stops[index-1]||0)&&tick<=r.tick))))return false;
       }
     }
     const p=r.parcel;
     if(!p)return false;
     switch(r.key){
-      case 'light':return Array.isArray(p);
-      case 'anne':return ['foot','lamp','armor'].includes(p.allocation)&&Array.isArray(p.receipts);
-      case 'plain':return p.length===2&&p[0]?.call==='Finch'&&p[1]?.call==='Wick';
-      case 'siversk':return typeof p.lamp==='boolean';
-      case 'shift':return p.teams?.length===3&&p.patients===6;
-      case 'estate':return p.tractors?.length===3;
-      case 'gate':return p.roll?.length===18&&Array.isArray(p.buildings)&&Array.isArray(p.craters);
+      case 'light':return bookList(p,2)&&p.every(c=>['Silenced','Broken','Screened','Displaced','Pinned'].includes(c));
+      case 'anne':return ['foot','lamp','armor'].includes(p.allocation)&&
+        bookList(p.receipts,p.allocation==='foot'?1:2)&&p.receipts.every(t=>
+          [1,2,3].includes(t?.n)&&['west','east'].includes(t.route)&&bookInt(t.tick,r.tick)&&t.tick>0)&&
+        new Set(p.receipts.map(t=>t.n)).size===p.receipts.length;
+      case 'plain':return bookList(p,2)&&serviceEntry(p[0],'Finch','scout')&&serviceEntry(p[1],'Wick','rifle');
+      case 'siversk':{
+        const order=rows[1].parcel.allocation;
+        return p.lamp===(order==='lamp')&&p.road===(order==='armor'?'S':'T')&&typeof p.farm==='boolean';
+      }
+      case 'shift':return p.patients===6&&p.shelter===rows[3].parcel.lamp&&typeof p.latch==='boolean'&&
+        bookList(p.teams,3)&&p.teams.every((t,j)=>t?.pair===j&&bookInt(t.ammo,60)&&
+          bookList(t.people,2)&&t.people.every((m,k)=>m?.id===2*j+k&&typeof m.injured==='boolean'&&
+            Number.isFinite(m.hp)&&m.hp>=0&&m.hp<=100))&&p.teams.some(t=>t.people.some(m=>m.hp>0));
+      case 'estate':return bookList(p.tractors,3)&&p.tractors.every((t,j)=>t?.call==='Tug '+(j+1)&&
+        ['Hit','Taken','Clear'].includes(t.state)&&t.type==='sga_recon'&&t.maxHp===105&&
+        Number.isFinite(t.hp)&&t.hp<=t.maxHp&&(t.state!=='Clear'||t.hp>0&&t.sent>0&&t.end>t.sent))&&
+        p.disabled===p.tractors.filter(t=>t.state!=='Clear').length;
+      case 'gate':return validColumn(p.roll,18)&&typeof p.lodge==='boolean'&&bookInt(p.shortfall)&&
+        validGround(p.posts,gatePosts)&&validGround(p.buildings,gateBuildings)&&
+        Array.isArray(p.craters)&&p.craters.every(c=>Number.isFinite(c?.x)&&Number.isFinite(c.z)&&Number.isFinite(c.radius));
       case 'dusk':
-        try{return !!shiftTickets(p)}catch{return false}
-      case 'right':return p.roll?.length===20&&Array.isArray(p.departure);
-      case 'last':
-        if(!Number.isInteger(p.inside))return false;
-        if(!p.roll)return true; // Reports filed before the illustrated ending.
-        try{return !!fareBook(p.roll,rows[7].parcel)&&p.roll.teams.length===p.inside}catch{return false}
+        if(!Array.isArray(p)||!p.some(t=>t?.state==='Safe'))return false;
+        try{
+          const pairs=rows[4].parcel.teams;
+          return shiftTickets(p).every(t=>!t.punched||pairs[Math.floor(t.id/2)].people[t.id%2].hp>0);
+        }catch{return false}
+      case 'right':return validTransfer(p,rows[6].parcel);
+      case 'last':return validArrival(p,rows);
     }
   });
 }
 function readBook(){
   journey.loaded=true;
-  try{
-    const text=sessionStorage.getItem(journey.key);
-    if(text){
-      let saved;
-      try{saved=JSON.parse(text)}catch{journey.broken=true}
-      if(validBook(saved))journey.rows=saved;
-      else journey.broken=true;
-    }
-    journey.tab=true;
-  }catch{journey.tab=false}
+  let text;
+  try{text=sessionStorage.getItem(journey.key)}catch{journey.tab=false;return}
+  journey.tab=true;
+  let saved;
+  try{saved=text==null?[]:JSON.parse(text)}catch{}
+  journey.broken=!validBook(saved);
+  journey.rows=journey.broken?[]:saved;
 }
 function keepBook(rows){
   if(!validBook(rows))throw Error('Incomplete campaign receipt');
-  journey.rows=structuredClone(rows);
+  journey.rows=structuredClone(rows);journey.broken=false;
   try{
     sessionStorage.setItem(journey.key,JSON.stringify(rows));
-    journey.tab=true;journey.broken=false;
+    journey.tab=true;
   }catch{
     journey.tab=false;
     try{sessionStorage.removeItem(journey.key)}catch{}
@@ -148,7 +225,7 @@ function useRows(rows){
   riverOrder=fuelSlip=parcel(2);
   districtRoll=parcel(3);exchangeSlip=parcel(4);
   entry=parcel(5);fortSlip=parcel(6);
-  gateOrder=fortSlip?{support:'mortar',...fortSlip}:{support:'mortar',disabled:1};
+  gateOrder=fortSlip?{...fortSlip,support:'mortar'}:{support:'mortar',disabled:1};
   dawnRecord=parcel(7);returnRoll=parcel(8);
   dispatchOrder=parcel(9)??{early:1};
 }

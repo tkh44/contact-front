@@ -24,10 +24,15 @@ function fareBook(roll,people){
   const tickets=shiftTickets(people);
   const missing=tickets?.filter(t=>!t.punched);
   const count=tickets?6-missing.length:null;
+  if(!Array.isArray(roll.teams)||!Array.isArray(roll.before)||!Array.isArray(roll.absent)||
+    !Array.isArray(roll.relief)||!Array.isArray(roll.lanes)||roll.lanes.length!==3||
+    !roll.teams.every(t=>typeof t?.call==='string'&&typeof t.vehicle==='boolean'&&
+      Number.isSafeInteger(t.count)&&t.count>0&&t.count<=(t.vehicle?1:12)&&
+      ['Gate','Orchard','Road'].includes(t.wing)))throw Error('Invalid arrival roll');
   const last=roll.teams.at(-1);
   const ward=roll.lanes.slice(0,2);
   if(!last||!['Ward 4','Ward 7'].every(n=>ward.some(c=>c.name===n))||
-    roll.lanes[2]?.name!=='District Six'||!roll.lanes.every(c=>['J','R'].includes(c.path)))
+    roll.lanes[2]?.name!=='District Six'||!roll.lanes.every(c=>['J','R'].includes(c.path)&&Number.isSafeInteger(c.tick)&&c.tick>0))
     throw Error('Incomplete traffic report');
   const teamNames=[...roll.teams.map(t=>t.call),...roll.absent,...roll.before];
   if(new Set(teamNames).size!==teamNames.length||teamNames.length>24)throw Error('Duplicate roll');
