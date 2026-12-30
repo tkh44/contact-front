@@ -1,3 +1,4 @@
+import { bindTerrainChannels, terrainChannels } from './terrainPack.js';
 import { hudPath } from './hudClip.js';
 import { trenchAtPointer, trenchPositions, trenchSpots, trenchTeam } from './trenchOrders.js';
 import { shelterCorner } from './infantryShelter.js';
@@ -1286,7 +1287,7 @@ export class BattleRenderer {
     });
 
     // Async hot-upgrade from baked 1024×1024 ./assets/textures/terrain/{id}_{albedo,normal,roughness}.jpg
-    // Start right after Tier 0 hero GLBs settle so 18 terrain JPEGs never head-of-line block
+    // Start right after Tier 0 hero GLBs settle so terrain JPEGs never head-of-line block
     // preview landmarks on HTTP/1.1 connection pools.
     if (typeof Image !== 'undefined') {
       const upgradeTerrains = () => {
@@ -1329,22 +1330,20 @@ export class BattleRenderer {
         img.src = textureSource(url);
       });
 
+    // The river only samples its normal. Keep two full-resolution
+    // channel sets for other surfaces, even where mesh and ground overlap.
+    const water = id === 'river';
     Promise.all([
-      loadImg(`./assets/textures/terrain/${id}_albedo.jpg`),
+      water ? null : loadImg(`./assets/textures/terrain/${id}_albedo.jpg`),
       loadImg(`./assets/textures/terrain/${id}_normal.jpg`),
-      loadImg(`./assets/textures/terrain/${id}_roughness.jpg`)
+      water ? null : loadImg(`./assets/textures/terrain/${id}_roughness.jpg`)
     ])
       .then(([albImg, nrmImg, rghImg]) => {
         if (this._disposed) return;
-        const S = Math.min(1024, albImg.naturalWidth || 1024);
-
-        // Upload only the source maps bound by shaders/materials to avoid unused 1K texture uploads.
-        const needsSeparateNR = id === 'rubble' || id === 'mudroad';
-        const nextAlb = id !== 'river' ? configTex(new THREE.Texture(albImg), true) : null;
-        const nextNrm = (id === 'river' || needsSeparateNR) ? configTex(new THREE.Texture(nrmImg)) : null;
-        const nextRgh = needsSeparateNR ? configTex(new THREE.Texture(rghImg)) : null;
+        const S = Math.min(1024, nrmImg.naturalWidth || 1024);
+        const nextAlb = water ? null : configTex(new THREE.Texture(albImg), true);
         let nextNR = null;
-        if (id !== 'rubble' && id !== 'river') {
+        if (!water) {
           const canvas = document.createElement('canvas');
           canvas.width = canvas.height = S;
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -1352,10 +1351,11 @@ export class BattleRenderer {
           const packed = ctx.getImageData(0, 0, S, S);
           ctx.drawImage(rghImg, 0, 0, S, S);
           const roughness = ctx.getImageData(0, 0, S, S).data;
-          for (let i = 0; i < roughness.length; i += 4) packed.data[i + 2] = roughness[i];
-          ctx.putImageData(packed, 0, 0);
-          nextNR = configTex(new THREE.CanvasTexture(canvas));
+          nextNR = configTex(terrainChannels(packed.data,roughness,S));
         }
+        const mesh = id === 'mudroad' || id === 'rubble';
+        const nextNrm = water ? configTex(new THREE.Texture(nrmImg)) : mesh ? nextNR : null;
+        const nextRgh = mesh ? nextNR : null;
 
         const oldAlb = slot.albedo;
         const oldNrm = slot.normal;
@@ -1390,16 +1390,12 @@ export class BattleRenderer {
         if (id === 'rubble' && this._rubbleCraterMat) {
           for (const mat of [this._rubbleCraterMat,this._concreteSpillMat,this._impactBowlMat]) {
             mat.map = nextAlb;
-            mat.normalMap = nextNrm;
-            mat.roughnessMap = nextRgh;
-            mat.needsUpdate = true;
+            bindTerrainChannels(mat,nextNR);
           }
         }
         if (id === 'mudroad' && this._trackRutMat) {
           this._trackRutMat.map = nextAlb;
-          this._trackRutMat.normalMap = nextNrm;
-          this._trackRutMat.roughnessMap = nextRgh;
-          this._trackRutMat.needsUpdate = true;
+          bindTerrainChannels(this._trackRutMat,nextNR);
         }
 
         oldAlb?.dispose();
