@@ -1,6 +1,6 @@
 // Canvas tactical chart for machines without WebGL. Retain the live camera
 // projection so camera controls, hit tests and the normal HUD remain aligned.
-import { concreteImpact } from './buildingDamage.js';
+import { structureImpact } from './buildingDamage.js';
 import { hudPath } from './hudClip.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import {
@@ -897,7 +897,8 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     const rounds = !aim && !planned ? u.fireOrder.roundsLeft : Math.min(u.ammo,2);
     let label = smoke ? 'SMOKE' : salvo ? 'HE ×' + rounds : u.coaxAmmo && !u.ammo ? 'COAX MG' : focused ? 'FOCUS FIRE' : 'AREA FIRE';
     const siteId=solution.target?.garrisonBuildingId;
-    const bunker=siteId && state.buildings.find(b=>b.id===siteId && b.kind==='bunker');
+    const structure=siteId && state.buildings.find(b=>b.id===siteId && !b.passable && b.state!=='rubbled' &&
+      (state.battlefieldVersion>=6 || b.kind==='bunker'));
     if (solution.breachShot) label='THERMOBARIC ×1';
     if (solution.sniperShot && units.length === 1) label = 'SNIPER';
     if (point.isVehicle && u.maxRockets) label = 'AT ×' + u.rockets + ' · ' + armorArc(point,u.x,u.z).toUpperCase();
@@ -927,13 +928,13 @@ export function drawFireLanes(ctx, state, units, pending, aim, project, tag, sid
     else if (!focused && !ordnance && !solution.breachShot) label += '  ·  ' + Math.ceil((u.fireOrder.untilTick-state.tick)/SIM_TICK_RATE) + ' s';
     const delay = !problem && !solution.relay && lanes.length===1 && fireDelay(u);
     if (delay) label += '  ·  ' + delay;
-    if (bunker && !smoke && !problem && !solution.relay) {
-      label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*bunker.hp/bunker.maxHp))+'%';
+    if (structure && !smoke && !problem && !solution.relay) {
+      label += '  ·  STRUCTURE '+Math.max(1,Math.round(100*structure.hp/structure.maxHp))+'%';
       if (state.battlefieldVersion>=5 && units.length===1) {
         const kind=solution.breachShot ? 'thermobaric' : u.modelKey==='tank' && u.ammo>0 ? 'tank_he' :
           u.crewWeapon==='mortar' ? 'mortar_he' : u.crewWeapon==='gun' ? 'gun_he' : '';
-        const damage=concreteImpact(kind,getUnitDefinition(u.typeId)?.caliberMm,false,0,0);
-        if (damage) label+=' · '+Math.ceil(bunker.hp/damage)+(bunker.hp<=damage ? ' DIRECT HIT' : ' DIRECT HITS');
+        const damage=structureImpact(structure,kind,getUnitDefinition(u.typeId)?.caliberMm);
+        if (damage) label+=' · '+Math.ceil(structure.hp/damage)+(structure.hp<=damage ? ' DIRECT HIT' : ' DIRECT HITS');
       }
     }
     if (risk) label += '  ·  FRIENDLIES';

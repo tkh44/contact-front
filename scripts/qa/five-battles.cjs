@@ -46,7 +46,7 @@ async function demo(browser,errors,width,height,i) {
     return {...g.getBenchmark(),gl:(await g.getRenderer().getDiagnostics()).error};
   });
   console.log(width,height,data.hash,data.workerTicks,data.interruptions,data.fps,data.ticksPerSecond,data.gl);
-  assert.equal(data.hash,'0x6479CB20');
+  assert.equal(data.hash,'0x799AF72E');
   assert.ok(data.renderWorker);
   assert.equal(data.workerTicks,900);
   assert.equal(data.gl,0);

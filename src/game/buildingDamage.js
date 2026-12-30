@@ -34,6 +34,18 @@ export function concreteImpact(kind,mm,jet,distance,radius) {
   return Math.round(direct * .45 * Math.max(0,1-distance/reach));
 }
 
+// A direct hit in the aiming preview and the impact in the simulation
+// use the same table. Keep v5 concrete and its short splash reach intact.
+export function structureImpact(b,kind,mm,jet=false,distance=0,radius=0,pass=0) {
+  if (b.kind==='bunker') return concreteImpact(kind,mm,jet,distance,radius);
+  const direct = jet ? 130 : kind==='tank_he' ? 125 : kind==='thermobaric' ? 120 :
+    kind==='gun_he' ? (mm>=120 ? 155 : 100) :
+    kind==='mortar_he' ? (mm>=120 ? 115 : mm>=82 ? 60 : 30) :
+    kind==='strafe' ? (pass===1 ? 2 : 1) : 0;
+  if (!distance || !direct) return direct;
+  return Math.round(direct * .35 * Math.max(0,1-distance/(radius*.60)));
+}
+
 // After collapse the ground cover of the rubble is evaluated separately.
 export function buildingProtection(b) {
   const remaining = buildingCondition(b);

@@ -31,7 +31,7 @@ import { controlsObjective, defaultWindowYaw, planObjectiveDefense } from './obj
 import { resolveObjectiveOrder } from './objectiveOrders.js';
 import { isInsideBuilding, segmentIntersectsBox2D } from './buildingFootprint.js';
 export { isInsideBuilding };
-import { buildingCondition, buildingDamageStage, buildingProtection, concreteImpact, fractureGateBunkers } from './buildingDamage.js';
+import { buildingCondition, buildingDamageStage, buildingProtection, structureImpact, fractureGateBunkers } from './buildingDamage.js';
 export { buildingCondition, buildingDamageStage, buildingProtection };
 import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { perimeter, bookings } from './garrisonOverflow.js';
@@ -1397,7 +1397,7 @@ function combatRules(opts) {
   return {
     ...(opts.recoveryVersion===1 ? {recoveryVersion:1} : {}),
     ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
-    ...([1,2,3,4,5].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...([1,2,3,4,5,6].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     ...(opts.coordinationVersion===1 ? {coordinationVersion:1} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
@@ -3653,7 +3653,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
     const building = state.buildings.find(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, point.x, point.z));
     target = { x:point.x, z:point.z, y:getElevationAt(point.x,point.z,state),
       garrisonBuildingId:building?.id, area:true, isVehicle:false };
-    if (building?.kind==='bunker') target.bunker=true;
+    if (building && (state.battlefieldVersion>=6 || building.kind==='bunker')) target.breachable=true;
   }
   const distance = dist2D(unit.x, unit.z, target.x, target.z);
   if (isOrdnance(unit)) {
@@ -3664,7 +3664,7 @@ export function fireSolution(state, unit, point, orderType = 'FIRE') {
     return solution;
   }
   const breachShot = unit.breachCharges>0 && distance<=(def.breachRange || 95) &&
-    (direct ? !target.isVehicle && !!(target.garrisonBuildingId || target.cover>=.45 || distance<60) : !!target.bunker);
+    (direct ? !target.isVehicle && !!(target.garrisonBuildingId || target.cover>=.45 || distance<60) : !!target.breachable);
   const range = direct ? engagementRange(unit, target, distance)
     : breachShot && !unit.ammo ? def.breachRange : unit.ammo > 0 ? (def.mainRange || def.rifleRange || 0) : unit.coaxAmmo ? 170 : 0;
   const radius = direct ? 0 : breachShot ? 13 : def.mainWeapon === 'cannon_125mm' && unit.ammo ? 13.5 : 12;
@@ -4090,8 +4090,12 @@ function updateMoraleAndStamina(state, unit) {
   // a fallback order if the roof becomes critical on a later hit.
   const shelter = state.battlefieldVersion>=5 && unit.moraleState==='Panicked' &&
     unit.garrisonBuildingId && garrisonSite(state,unit.garrisonBuildingId);
-  const abandon = shelter?.kind==='bunker' && buildingDamageStage(shelter)===3;
-  if (abandon) evacuateBuilding(state,unit,{b:shelter});
+  const openPost = state.battlefieldVersion>=6 && shelter?.kind==='fob';
+  const abandon = openPost || (shelter && (state.battlefieldVersion>=6 || shelter.kind==='bunker') &&
+    buildingDamageStage(shelter)===3);
+  // Open posts have no solid wall. Let the team walk out from its station.
+  if (openPost) ungarrisonUnit(state,unit);
+  else if (abandon) evacuateBuilding(state,unit,{b:shelter});
   if (unit.moraleState !== prevState) {
     state.events.push({
       type: 'MORALE_CHANGE',
@@ -5390,7 +5394,7 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
     const first=nextRand(state)<.5 || stations.length===1 ? 0 : 1;
     applyInfantryDamage(state,u,damage*falloff,pressure*falloff*shock,attacker,cover,stations[first].s);
     if (spall && stations.length>1) applyInfantryDamage(state,u,damage*.45,0,attacker,cover,stations[1-first].s);
-    if (u.alive && u.suppression>=86 && !concrete && buildingDamageStage(hit.b)===3)
+    if (!(state.battlefieldVersion>=6) && u.alive && u.suppression>=86 && !concrete && buildingDamageStage(hit.b)===3)
       evacuateBuilding(state,u,hit);
     return;
   }
@@ -5405,6 +5409,10 @@ function hitBlastTeam(state,u,x,z,radius,mm,damage,pressure,attacker,hit,kind) {
   const limit=strafe ? 4 : frag ? 2 : !mortar ? 3 : mm>=120 ? 4 : mm>=82 ? 3 : 2;
   // Pin a fresh team on a close 82 mm hit. Panic still follows repeated
   // impacts, compound casualty shock or an already shaken formation.
+  // A blast inside the perimeter bypasses the sandbags for shock only.
+  // Fragments still have to reach an occupied station to inflict a wound.
+  if (state.battlefieldVersion>=6 && mm>=60 && isPostId(u.garrisonBuildingId) &&
+      isInsideBuilding(garrisonSite(state,u.garrisonBuildingId),x,z)) pressure*=1.3;
   const maxShock=frag ? 78 : mm>=120 ? 80 : mm>=82 ? 68 : 54;
   for (let i=0;i<stations.length && i<limit;i++) {
     const {s,d}=stations[i];
@@ -5457,10 +5465,11 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
     const distance=blastDistanceToBuilding(b,x,z);
     if (distance>radius) continue;
     const bunker=b.kind==='bunker';
-    if (bunker && state.battlefieldVersion>=5) {
-      const damage=concreteImpact(kind,caliberMm,attacker?.flight==='jet',distance,radius);
+    if (state.battlefieldVersion>=6 || (bunker && state.battlefieldVersion>=5)) {
+      const damage=structureImpact(b,kind,caliberMm,attacker?.flight==='jet',distance,radius,attacker?.pass);
       damageBuilding(state,b,damage,faction);
-      if (b.garrisonIds.length && (damage || bunkerBlastDamage(kind,caliberMm))) {
+      // A near miss can still shake a team even if it did not chip the wall.
+      if (b.garrisonIds.length && (damage || bunkerBlastDamage(kind,caliberMm) || (!bunker && paired))) {
         garrisons.set(b.id,{b,distance});
       }
       continue;
@@ -5516,7 +5525,7 @@ function triggerAreaExplosion(state, faction, x, z, radius, rawDamage, suppressi
       applyInfantryDamage(state,u,rawDamage*falloff*core,suppressionPower*falloff*shock,attacker,cover);
       // A panicked team abandons a failing civilian roof. Concrete holds
       // until collapse unless the defenders rout or receive a move order.
-      if (hit && u.alive && u.suppression>=86 && hit.b.kind!=='bunker' && buildingDamageStage(hit.b)===3)
+      if (!(state.battlefieldVersion>=6) && hit && u.alive && u.suppression>=86 && hit.b.kind!=='bunker' && buildingDamageStage(hit.b)===3)
         evacuateBuilding(state,u,hit);
     } else {
       u.suppression = Math.min(100, u.suppression + suppressionPower * 0.45 * falloff);
@@ -6262,7 +6271,7 @@ function updateUnitCombat(state, unit) {
   if (
     !unit.isVehicle &&
     unit.breachCharges > 0 &&
-    (!target.area || target.bunker) && !target.isVehicle &&
+    (!target.area || target.breachable) && !target.isVehicle &&
     dist <= (def.breachRange || 95) &&
     (unit.fireOrder || !(state.mortarVersion>=2 ? friendlyBlastRisk(state,unit.faction,target.x,target.z,16)
       : state.units.some(a => a.alive && !a.carrierId && a.faction === unit.faction &&
@@ -6272,7 +6281,7 @@ function updateUnitCombat(state, unit) {
     unit.breachCharges -= 1;
     // One deliberate FIRE against the structure spends one assault round.
     // Whether anyone is inside has no bearing on this decision.
-    if (target.bunker) unit.fireOrder=null;
+    if (target.breachable) unit.fireOrder=null;
     unit.weaponCooldown = 3.6;
     unit.firingRevealTicks = SIM_TICK_RATE * 4;
     recordShots(state,unit,target,1);
@@ -6462,13 +6471,14 @@ function updateUnitCombat(state, unit) {
         applyVehicleHit(state, target, unit.x, unit.z, def.mainPen, ifvBurst ? 17 : def.mainDamage, false, unit);
       }
     } else {
-      // New Gate battles allow sustained direct hits to finish cracked
-      // concrete. Legacy recordings stop at the original 40% floor.
-      if (isLaurelGate && hit && target.garrisonBuildingId) {
+      // Only hits inside the targeted footprint chip a wall. An open
+      // emplacement has no roof to collapse on the team.
+      if ((state.battlefieldVersion>=6 || isLaurelGate) && hit && target.garrisonBuildingId) {
         const b=garrisonSite(state,target.garrisonBuildingId);
-        if (b?.kind==='bunker' && b.state!=='rubbled' && isInsideBuilding(b,ix,iz)) {
+        if (b && !b.passable && (state.battlefieldVersion>=6 || b.kind==='bunker') &&
+            b.state!=='rubbled' && isInsideBuilding(b,ix,iz)) {
           if (state.battlefieldVersion>=5) {
-            damageBuilding(state,b,2*burstRounds,unit.faction);
+            damageBuilding(state,b,(b.kind==='bunker' ? 2 : 3)*burstRounds,unit.faction);
             const hitSite={b};
             for (const id of [...b.garrisonIds]) {
               const occupant=state.units.find(u=>u.id===id);
