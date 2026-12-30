@@ -61,10 +61,6 @@
  #nowStory{min-height:5.5em}
 }
 @media(max-height:510px) and (min-width:660px) and (max-width:850px){
- [data-show] main{flex-direction:row;max-width:none;align-items:flex-start;gap:.6rem;padding:5px 1.5vw}
- [data-show] #board{position:sticky;top:4px;max-width:54%;flex:1}
- [data-show] #board #camera{height:calc(100dvh - 113px);min-height:210px}
- [data-show] aside{width:43%}
  #nowTitle{font-size:1.44rem}
 }
 [data-show] #key span:nth-child(3) i{height:4px;width:16px;background:#ffe394;box-shadow:0 0 0 1px #332b19}
@@ -74,10 +70,6 @@
 #bothSidesView{min-width:7.1rem;font-size:.85rem;padding:.25rem;min-height:39px}
 #bothSidesView[aria-pressed=true]{background:#723d25;color:#ffe4c9;border-color:#bf7b52}
 @media(max-height:510px) and (min-width:660px) and (max-width:850px){
- [data-wheel]:not([data-show],[data-front]) main{flex-direction:row;max-width:none;align-items:flex-start;gap:.6rem;padding:5px 1.5vw}
- [data-wheel]:not([data-show],[data-front]) #board{position:sticky;top:4px;max-width:54%;flex:1}
- [data-wheel]:not([data-show],[data-front]) #board #camera{height:calc(100dvh - 120px);min-height:205px}
- [data-wheel]:not([data-show],[data-front]) aside{width:43%}
  [data-wheel] #debrief{padding:.7rem;max-height:95%;overflow-y:auto}
  [data-wheel] #debrief h2{font-size:1.25rem}
 }

@@ -687,3 +687,21 @@ Use the same trial syntax and substitute these plans. This checks the public gua
 Each count is out of 64. Use northrelief, platformrelief, northleaderrelief, platformleaderrelief, northreliefswitch and platformleaderreliefswitch. Across the four same-road plans, 38 of 256 results changed from incomplete or lost to won, none went the other way. Same-road relief lost two battles outright, both in the third row. Other unfinished trials remained live. No statistical or human difficulty claim follows.
 
 Timing matters. In browser trials an order issued after the survey sign went up sometimes left a succession of guards stopped even after thirteen minutes. The report checks movement over fifteen seconds in a three-metre circle. It can flag a voluntary stop. It cannot diagnose the reason for every stop or guarantee a move will finish. A fresh order, smoke or a different approach can help. The first four-team checkpoint and the new bend checkpoint give the player a way out. The regular browser script sends the guard before the sign. Set LATE=1 to stress a delayed order. Test the late approach and recovery with human players before making it the campaign default.
+
+## The field and the order book
+
+The clock, camera, pause and time controls stay on screen while the orders scroll. The field is on the left on desktop and landscape phones. Hold a phone upright to put the map above the orders. Tap **Mission**, **Forces**, **Targets** or **Teams** to jump within the order book. Teams opens the individual roster. Targets repeats the selected formation and current order. When the driver needs a decision, **Signal** takes you to the waiting order. A jump by itself never gives an order or advances the clock. The replay and line-drawing tools occupy the order book while in use.
+
+At very small CSS sizes the page returns to ordinary scrolling. The split layout requires at least 500 pixels of height or a 550 × 300 rectangle. HTML dialogs remain separate, with their own scrolling. Neither this layout nor the jump buttons write to the trial's chapter receipts.
+
+```sh
+node desk-check.cjs "$OUT"
+node desk-check.cjs "$OUT" 390x844 844x390 1440x960
+node atlas-check.cjs "$OUT"
+node front-play.cjs "$OUT"
+node watch-play.cjs "$OUT" 320 844
+```
+
+The default layout check exercises 14 viewports from 320 × 568 and 568 × 320 to 1920 × 1080. It compares the camera rectangle before and after orders, checks overflow and button clipping, selects an individual, clicks through both drawing tools, enters every region from the header and opens the campaign. On desktop it also issues and undoes an order from the keyboard. Three widths send the Bell Yard car through the Signal shortcut. An optional LAB_URL environment variable tests the private deployment. CAPTURE=1 captures extra screens for visual inspection.
+
+The browser trials emulate touch in Chromium. Check actual Safari toolbars, notches, OS text sizes and mobile GPU load before adoption. Extremely short screens still show only a portion of the orders at a time. A pending signal takes priority over the mission shortcut. It does not auto-pause play.

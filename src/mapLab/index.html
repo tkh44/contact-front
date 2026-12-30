@@ -44,7 +44,14 @@
   </div>
   <div id="key"><span><i></i>Friendly</span><span><i></i>Enemy</span><span><i></i>Objective</span><span>Drag to pan</span></div>
  </section>
- <aside>
+ <div id="desk">
+  <div id="quick" role="group" aria-label="Jump within orders">
+    <button id="toMission">Mission</button>
+    <button id="toGroups">Forces</button>
+    <button id="toTargets">Targets</button>
+    <button id="toTeams">Teams</button>
+  </div>
+ <aside aria-label="Field orders" tabindex="0">
   <section id="show" aria-labelledby="nowTitle" hidden>
    <div class="showHead"><small>06   /   FORT VEYRA</small><button id="guideLines" aria-pressed="true">Route</button></div>
    <h1 id="nowTitle">The Wheel</h1>
@@ -147,6 +154,7 @@
   </section>
   <details><summary>Field reports</summary><ol id="log"></ol></details>
  </aside>
+ </div>
 </main>
 <dialog id="atlas" aria-labelledby="atlasTitle">
   <div id="atlasBar"><div><small>CONTACT FRONT   /   CAMPAIGN</small><h2 id="atlasTitle">Two Bells</h2></div>

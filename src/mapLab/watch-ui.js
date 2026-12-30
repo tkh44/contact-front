@@ -63,7 +63,7 @@ function showWheel(n){
   $('#program').textContent='Gold marks the plan. Blue trails show where teams actually moved. Take command at any time to finish the battle in practice.';
   document.title='Fort Veyra · The Wheel · '+size+' teams';
   rate=8;cx=cz=0;zoom=1;
-  window.scrollTo(0,0);
+  deskReset();window.scrollTo(0,0);
   hud();draw();
 }
 function showBrief(){
@@ -113,7 +113,7 @@ function takeWheel(){
   ghost=engine.projectRoutes(game.s,game.queued);
   $('#feedback').textContent=game.recall&&!game.backAt?'Your call. Bring troops up to A. Keep B and D guarded.':
     'You have the column. Previous orders are still in effect.';
-  window.scrollTo(0,0);hud();draw();
+  deskReset();window.scrollTo(0,0);hud();draw();
 }
 function watchHud(){
   const {s,column,result}=game,{marks,end}=cuts[size];

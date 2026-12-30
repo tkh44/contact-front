@@ -48,7 +48,7 @@ function beginFront(fromMap=false){
     clearFront();hud();draw();
     $('#board').scrollIntoView({block:'nearest'});
   };
-  surveyLine();hud();
+  surveyLine();hud();deskReset();
   if(!fromMap)$('#board').scrollIntoView({block:'start'});
 }
 function frontAt(v){

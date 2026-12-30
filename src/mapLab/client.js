@@ -46,7 +46,7 @@ function openMap(key,count=key===id?size:0,road=false){
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
   $('#key span:last-child').textContent=game.align?'Right-drag a front':'Drag to pan';
   routeHeader();
-  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();hud();draw();
+  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();hud();deskReset();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -130,7 +130,6 @@ function hud(){
   $('#append').setAttribute('aria-pressed',append);
   $('#append').disabled=!!game.result||!['MOVE','ATTACK_MOVE'].includes(mode);
   $('#append').textContent=append?'Adding waypoints':'Add waypoint';
-  $('#orderLabel').textContent=append?'Tap the next stop in order':'Order to a site or tap the map';
   for(const b of $$('[data-mode]')){
     const sm=b.dataset.mode==='SMOKE';
     b.setAttribute('aria-pressed',mode===b.dataset.mode);
@@ -144,7 +143,7 @@ function hud(){
     b.hidden=!!game.visit&&sm;
     b.disabled=!!game.result||(sm&&(!smoke.smoke||smoke.smokeCooldown>0));
   }
-  morningHud();lightFinish();
+  morningHud();lightFinish();deskCall();
   if(game.result&&$('#debrief').hidden&&!departure&&!convoyEnd){
     playing=false;$('#debrief').hidden=false;$('#result').textContent=game.result.toUpperCase();
     $('#message').textContent=game.message;
@@ -609,7 +608,7 @@ function loop(now){
 }
 new ResizeObserver(draw).observe(field);
 bindVale();bindMorning();
-startBook();
+deskStart();startBook();
 requestAnimationFrame(loop);
 
 // Keep trial evidence in the briefing so a first play is unspoiled.

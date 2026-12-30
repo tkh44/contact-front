@@ -25,10 +25,4 @@
  #frontPanel p{font-size:.78rem}
  [data-front] #camera{height:min(90vw,43dvh)}
 }
-@media(max-height:510px) and (min-width:660px) and (max-width:850px){
- [data-front] main{flex-direction:row;max-width:none;align-items:flex-start;gap:.6rem;padding:5px 1.5vw}
- [data-front] #board{position:sticky;top:4px;max-width:54%;flex:1}
- [data-front] #camera{height:calc(100dvh - 68px)}
- [data-front] aside{width:43%}
-}
 #frontPanel #frontWaiting{color:#ffbf91}

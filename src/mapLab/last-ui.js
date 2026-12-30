@@ -201,7 +201,7 @@ async function retryAt(key){
     if(game.plain)harvestReady();
     if(game.estate){practice=!!game.opening&&!game.recall;hoofIntro=0}
     if(game.light){morningStart();selection=key==='window'?2:0}
-    dialog.close();hud();draw();
+    dialog.close();hud();deskReset();draw();
   }catch(e){
     progress.textContent='Could not restore. Your previous battle is still open.';
   }finally{restoring=false}
