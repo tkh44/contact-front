@@ -8,6 +8,7 @@ export function record(game,seed,entry,start){
   const options=structuredClone(entry);
   for(const name of actions){
     const action=game[name];
+    if(!action)continue;
     game[name]=(...args)=>{
       if(nested)return action(...args);
       nested=true;
@@ -18,8 +19,10 @@ export function record(game,seed,entry,start){
       }finally{nested=false}
     };
   }
+  const checkpoint=(g,key)=>g.light?(key==='window'?g.window:key==='sign'?g.sign:0):
+    key==='link'?g.linkup:key==='bus'?g.busAt:0;
   game.retry=async(key,pause)=>{
-    const stop=key==='link'?game.linkup:key==='bus'?game.busAt:0;
+    const stop=checkpoint(game,key);
     if(!stop)throw Error('Checkpoint unavailable');
     const fresh=start(seed,0,structuredClone(options));
     let index=0;
@@ -32,7 +35,7 @@ export function record(game,seed,entry,start){
       if(fresh.result)throw Error('Replay ended before the checkpoint');
       if(pause&&t%180===0)await pause(t/stop);
     }
-    if((key==='link'?fresh.linkup:fresh.busAt)!==stop)throw Error('Column arrived at a different time');
+    if(checkpoint(fresh,key)!==stop)throw Error('Column arrived at a different time');
     return fresh;
   };
 }

@@ -18,7 +18,7 @@
    <div><button id="go">Start</button><button id="speed" title="Cycle simulation speed">1×</button><button id="reset">Restart</button></div>
   </div>
   <section id="vale" aria-label="Orchard Vale visits" hidden>
-   <button id="learn">01 · First Light</button><button id="homeward">10 · Last Post</button>
+   <button id="learn">Quick drill</button><button id="full">01 · First Light</button><button id="homeward">10 · Last Post</button>
   </section>
   <section id="fort" aria-label="Fort Veyra scale" hidden>
     <button id="compact">Compact · 640 m</button><button id="estate">Estate · 1,440 m</button>
@@ -32,6 +32,7 @@
       <button aria-label="Look at Arsenal" data-sector="D">D</button>
     </div>
    <canvas id="field" aria-label="Battle map. Use the named destination buttons to order a formation without the map."></canvas>
+   <div id="act" hidden></div>
    <div id="tally" hidden></div>
    <div id="trip" hidden></div><div id="beam" hidden></div>
    <div id="zoom"><button id="closer" aria-label="Zoom in">+</button><button id="farther" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
@@ -41,6 +42,10 @@
  </section>
  <aside>
   <section class="brief"><small id="mission"></small><h1 id="title"></h1><b id="goal"></b><div id="report" aria-live="polite"></div><button hidden id="sketch">Plot the retreat</button><button id="manual" hidden></button></section>
+  <section id="exercise" hidden>
+    <div id="gauge"><span id="sight"></span><progress id="coverTime" value="0" max="120" aria-label="Quiet interval"></progress></div>
+    <div id="lessonTools"><button id="frame">Follow action</button><button id="reviewLight">Field notes</button><button id="againRoad">Retry a crossing</button></div>
+  </section>
   <section id="passage" hidden>
     <div class="pair"><button id="locate" hidden></button><button id="come" hidden>Bring them in</button></div>
     <button id="repair" hidden></button>

@@ -162,3 +162,34 @@ main{display:flex;flex-direction:column;gap:.45rem;padding:.5rem 3vw 2rem;max-wi
 
 main:has(#passage:not([hidden])) h1{font-size:clamp(1.4rem,2.1vw,2rem)}
 #passage .pair:has(button[hidden]+button[hidden]){margin:0}
+
+/* The first lesson has one destination. Other orders appear as new
+   problems arise on this street. */
+#act{position:absolute;top:.45rem;left:.45rem;background:#17221be8;padding:.42rem .55rem;border:1px solid #807757;color:#fce7b4;font:600 .8rem/1.3 monospace;pointer-events:none}
+#lessonTools,#gauge:not([hidden]){display:flex;align-items:center;gap:.35rem}
+#lessonTools{padding:.55rem 0;border-bottom:1px solid var(--line)}
+#lessonTools button{flex:1;font-size:.8rem;padding:.4rem .26rem}
+#gauge{margin-top:.6rem}
+#sight{font:500 .87rem monospace;color:var(--gold)}
+#coverTime{flex:1;min-width:0;height:.65rem;accent-color:#7ece9b}
+[data-lesson="0"] :is(#groups,#routes,#modes,#individual,.control>small,#reviewLight),
+[data-lesson="1"] #routes,[data-lesson="3"] #routes{display:none}
+[data-lesson="0"] #targets{grid-template-columns:1fr}
+[data-lesson="0"] #targets button{min-height:3.4rem;font-size:1.08rem;color:var(--gold);background:#433d24;border-color:#d7b068;justify-content:center}
+[data-lesson="0"] #targets button:before{content:"Lark →";color:var(--blue)}
+[data-lesson="0"] #targets b{display:none}
+[data-lesson="0"] #exercise{display:none}
+[data-lesson] #groups{grid-template-columns:repeat(3,1fr)}
+[data-lesson] #groups button{display:block;text-align:center;font-size:.94rem;padding:.45rem .28rem}
+[data-lesson] #groups button span{display:none}
+[data-lesson] #targets{gap:.3rem}
+@media(max-width:850px){
+ #vale button{font-size:.77rem;padding:.29rem .14rem}
+ #act{font-size:.68rem;top:.25rem;left:.25rem}
+ [data-lesson] #groups button{font-size:.82rem;min-height:39px}
+ [data-lesson] #lessonTools button{font-size:.74rem}
+}
+
+.streetPaper{color:#302b21;background:#f1e4c9;padding:.8rem 1rem;margin:.9rem 0 1rem;border-top:3px double #9c6837;border-bottom:3px double #9c6837}
+#body .streetPaper p{color:#302b21;margin:.5rem 0;font:1.02rem/1.45 Georgia,serif}
+#body .streetPaper .plate{font:600 .77rem/1.5 monospace;letter-spacing:.07em;color:#873a24}

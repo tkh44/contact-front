@@ -170,3 +170,35 @@ At seed 2029 the Junction cover plan got all 24 teams in. The rear road is sensi
 ### Limits before production
 
 Departure roll stands in for mission 09. Incoming units have trial equipment and health. The escort choice still needs the cost of removing those people from Laurel Gate. Contact Front simulates the battle. Civil traffic follows fixed safe legs and checks the next road at a shelter. Units do not physically collide with the ambulances and enemy fire cannot damage the patients. Final traffic, passenger history, handling an abandoned hull, replay compatibility, the 3D camera, controller and physical phone tests need work. The current duration is far below the proposed 25–35 minute chapter. Time human runs including decisions and compare them with the 09 withdrawal before expanding this map.
+
+## 01 · First Light
+
+Choose **Orchard Vale → 01 · First Light**. Move Lark to W and start. The camera follows events until you move it. Use Follow action to rejoin. There is no lesson break or scene reset. Lark keeps every spent round, injury and order. The first wall is also the lookout for District Six at the end of the campaign.
+
+* **Two teams.** Put Rook and Lark by the apple tree, or have Rook smoke the window. Watch the quiet interval. Losing sight, breaking or pinning the crew for four seconds opens the lane. Killing the gun crew, forcing abandonment or exhausting its ammunition also works.
+* **Four teams.** Send Finch to the ditch. Move Bison to H, then use Add waypoint for S. A screen can also get the wagon through, leaving a gun in play.
+* **Six teams.** Signal as soon as the bend is clear. Kestrel and Ember join immediately, giving you twelve seconds of free command before the surveyors put the sign up and the enemy reserve comes in. Contest the approaches or put smoke on J. Hold the Junction for twenty continuous seconds. Read the dispatch slip. Try the fight again from White sheets or The Junction. Each retry reconstructs the actual roll and state from orders in this tab.
+
+### Checks
+
+Run after building the lab. The play check uses installed Chrome, visible controls and real elapsed time. Set LAB_URL to the private base review link to check a hosted build. Keep that link off the board. A withdrawal exercises the direct retry and reports a failed run.
+
+```sh
+node src/mapLab/light-check.cjs "$OUT"
+node src/mapLab/light-play.cjs "$OUT" 390 320 1440
+node src/mapLab/light-trial.cjs "$OUT" scoutcoverpush 64 2026 450 vary
+node src/mapLab/light-trial.cjs "$OUT" mistpush 64 2026 450 vary
+```
+
+light-check covers 15 routes, road clearance, both sightlines, interrupted timers, incapacitation, duplicate signals, last-tick contest, elimination, the continuity of unit references and two exact retries. It compares health, ammunition, suppression, waypoints, terrain damage, smoke and battle statistics.
+
+Both scripts below send Bison through the hives. They order the first five teams to J at dispatch plus a reading delay and repeat every 45 seconds. Each run varies the four decision delays over 0–15 seconds independently of combat randomness. Seeds 2026–2089, cutoff 450 simulated seconds. The first plan also scouts the ditch and smokes J two seconds into the assault. The second uses smoke at the mill. Casualty medians include every run. Other medians include wins alone. The last column measures the fraction of each win from dispatch to the end, including any subsequent losses.
+
+| Plan | Won | Withdrew | Still live | Seconds | Casualties | Seconds after dispatch | Share after dispatch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Apple tree and scout | 54 | 8 | 2 | 156 | 3.5 | 78 | 51.4% |
+| Smoke at M | 57 | 4 | 3 | 116 | 0 | 45 | 40.2% |
+
+### Before production
+
+Moving the final two teams up to wagon dispatch gave more time for free command. The script can still finish in two minutes. Check first-time player decisions and the value of smoke before sizing a 13–18 minute chapter. The bus, survey wagon and exit tankers are staged traffic. They do not take damage. The Junction fight uses live simulation. Test the camera on a physical phone, keyboard, controller and Safari. Checkpoints and the dispatch slip are temporary. There is no change to campaign saves.

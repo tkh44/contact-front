@@ -1,3 +1,4 @@
+import {morningForce,opening} from './light.js';
 export {convoy} from './traffic.js';
 import {record} from './return-log.js';
 import {forces,lines,lastPost} from './last.js';
@@ -6,14 +7,14 @@ import {railwayVisit} from './night.js';
 import {deployment,wheel} from './estate.js';
 import {roster,sizes} from './columns.js';
 export {sizes};
-import {createGameState,stepGameState,projectRoutes,rallyInfo,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
+import {createGameState,stepGameState,projectRoutes,hasClearShot,rallyInfo,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
 import {getSpeedMultiplierAt,getElevationAt} from '../game/mapData.js';
 import {soloRules} from '../game/soloRules.js';
 import * as land from './terrain.js';
 import {mapId,mapName} from './scenario.js';
-export {land,mapId,mapName,projectRoutes,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
+export {land,mapId,mapName,projectRoutes,hasClearShot,stepGameState,getSpeedMultiplierAt,SIM_TICK_RATE};
 export const plans={
-  last:forces,
+  last:forces,light:morningForce,
   veyra:[
     ['Line','rifle rifle rifle support command',-161,-119],
     ['Armor','tank tank ifv engineer',-189,-56],
@@ -42,7 +43,7 @@ export const plans={
     ['Picket','rifle',-52,-34],['Lookout','support',-164,36],['Relief','rifle rifle scout',91,-119]
   ]
 };
-const blueCount={last:3,veyra:4,plain:3,yard:3,orchard:6};
+const blueCount={light:6,last:3,veyra:4,plain:3,yard:3,orchard:6};
 export function free(s,x,z,mobility='infantry',pad=4){
   return Math.abs(x)<=land.frame[0]-6&&Math.abs(z)<=land.frame[1]-6&&
     !land.barriers.some(b=>land.inside(b,x,z,pad))&&getSpeedMultiplierAt(x,z,mobility)>0&&
@@ -274,7 +275,10 @@ export function battle(seed=2026,size=0,entry=null){
       if(game.counter>=600)finish(true,'Three tankers clear the Junction. The convoy is yours.');
     }
   }
-  if(mapId==='last'){
+  if(mapId==='light'){
+    visit=opening(game,{all,release,move,announce,set,finish,hasClearShot,getElevationAt});
+    record(game,seed,null,battle);
+  }else if(mapId==='last'){
     visit=lastPost(game,{entry:entry||{},all,set,announce,finish,move,op,place,free,rallyInfo});
     record(game,seed,entry,battle);
   }else if(mapId==='shift'||mapId==='dusk'){

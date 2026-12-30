@@ -1,7 +1,7 @@
 let dispatchOrder={early:1},intro=0,stops=new Set(),restoring=false;
 function valleyStart(){
   intro=0;
-  $('#vale').hidden=!['orchard','last'].includes(id);
+  $('#vale').hidden=!['orchard','light','last'].includes(id);
   $('#learn').setAttribute('aria-pressed',id==='orchard');
   $('#homeward').setAttribute('aria-pressed',id==='last');
   for(const name of ['#passage','#tally','#rallies'])$(name).hidden=!game.last;
@@ -186,6 +186,7 @@ async function retryAt(key){
     $('#debrief').hidden=true;
     $('#feedback').textContent='Checkpoint restored. Orders paused.';
     zoom=1;cx=0;cz=0;
+    if(game.light){morningStart();selection=key==='window'?2:0}
     dialog.close();hud();draw();
   }catch(e){
     progress.textContent='Could not restore. Your previous battle is still open.';
