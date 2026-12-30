@@ -2,6 +2,7 @@ import {
   missionDefs, missionBrief, newCampaign, readCampaign, writeCampaign, offers, requisition, operationalChoice, changeOrders
 } from './campaign.js';
 import { rewindCampaign, swapCampaign } from './campaignRewind.js';
+import { contactBrief, decoration } from './campaignIntel.js';
 import { attritionBrief } from './campaignAttrition.js';
 import { enemyCommander } from './commanderProfiles.js';
 import { componentInfo } from './vehicleDamage.js';
@@ -50,17 +51,21 @@ function manifest(roster, roll) {
     const era = u.eraBlocks===undefined ? '' : u.eraBlocks+'/'+getUnitDefinition(u.typeId).eraBlocks+' reactive armor';
     const team = roll?.[i];
     const lead = team?.[0];
+    const decorated = team?.some(p=>decoration(p));
     return `<li><details class="hq-team"><summary>${unitInsignia(getUnitDefinition(u.typeId))}
       <span><b>${esc(u.name)}</b> · ${esc(u.role)}
-        <small>${lead ? lead.rank+' '+lead.name : 'Names unavailable'}${u.veteran ? ' · '+u.veteran+(u.veteran === 1 ? ' mission' : ' missions') : ''}</small></span>
+        <small>${decorated ? '<b title="Decorations in team details">★</b> ' : ''}${lead ? lead.rank+' '+lead.name : 'Names unavailable'}${u.veteran ? ' · '+u.veteran+(u.veteran === 1 ? ' mission' : ' missions') : ''}</small></span>
       <span><b class="${fault || era || u.hp < u.maxHp || u.soldiers < u.maxSoldiers ? 'hq-worn' : ''}">${esc(strength)}</b>
         ${fault ? '<small class="hq-fault">'+fault.label+' · '+fault.effect+'</small>' : ''}
         ${era ? '<small class="hq-fault">'+era+'</small>' : ''}
         <small>${esc(stores.join(' · '))}</small></span></summary>
-      ${team ? `<div class="hq-people">${team.map(p=>`<div>
+      ${team ? `<div class="hq-people">${team.map(p=>{
+        const honor=decoration(p);
+        return `<div>
         <span><b>${p.rank} ${p.name}</b><small>${dutyLabel(p)}</small></span>
-        <span>${p.tours} ${p.tours===1?'mission':'missions'}<small>${specialty(p)}</small></span>
-      </div>`).join('')}</div>` : '<p class="hq-note">This mission predates individual service records.</p>'}
+        <span>${p.tours} ${p.tours===1?'mission':'missions'}<small>${specialty(p)}</small>${honor?'<small class="hq-task">★ '+honor+'</small>':''}</span>
+      </div>`;
+      }).join('')}</div>` : '<p class="hq-note">This mission predates individual service records.</p>'}
     </details></li>`;
   }).join('')}</ul>`;
 }
@@ -90,7 +95,7 @@ function records(campaign,reports) {
         ${rollSection('First qualifications',report.qualified)}` : ''}
       </details>`;
     }).reverse().join('')}
-    <p>One mission earns a qualification. Three earn veteran status. Promotions come after two and four missions. After two missions, a surviving engineer cuts workshop cost to 1 RP. After three, a surviving officer can bring in five replacements for 2 RP.</p>
+    <p>One mission earns a qualification. Three earn veteran status. Promotions come after two and four missions. After two missions, a surviving engineer cuts workshop cost to 1 RP. After three, a surviving officer can bring in five replacements for 2 RP. Prioritize a squad led by a three-mission veteran for one additional recruit.</p>
   </section>`;
 }
 function orders(items) {
@@ -203,9 +208,9 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       }).join(' · ');
     };
     preview();
-    if (vacancies.length<2 || vacancies.reduce((n,u)=>n+u.maxSoldiers-u.soldiers,0)<=item.quantity) return;
+    if ((!item.veterans.length && vacancies.length<2) || vacancies.reduce((n,u)=>n+u.maxSoldiers-u.soldiers,0)<=item.quantity) return;
     select.innerHTML = '<option value="">Spread by need</option>'+vacancies.map(u=>
-      '<option value="'+esc(u.name)+'">'+esc(u.name)+' · '+esc(u.role)+' · '+u.soldiers+'/'+u.maxSoldiers+'</option>').join('');
+      '<option value="'+esc(u.name)+'">'+esc(u.name)+' · '+esc(u.role)+' · '+u.soldiers+'/'+u.maxSoldiers+(item.veterans.includes(u.name)?' · ★ +1 recruit':'')+'</option>').join('');
     select.onchange = () => {
       next = requisition(campaign,item.id,select.value);
       preview();
@@ -244,6 +249,7 @@ export function mountCampaignHQ(el, { onClose, onLaunch, checkpoint=null }) {
       <p>${esc(missionBrief(selected,fuel))}</p>
       <strong>${esc(campaignObjective(selected,fuel))}</strong>
       <small><b>${esc(commander.name)} · ${esc(commander.style)}</b> · ${esc(commander.brief)}${start.enemyShortfall ? ' '+esc(attritionBrief(start.enemyShortfall)) : ''}</small>
+      ${!locked && start.contact ? '<small><b>Intercept</b> '+esc(contactBrief(start.contact,route[selected-1].place))+'</small>' : ''}
       <small class="hq-task"><b>Optional</b> ${esc(optionalOrder(selected))}</small>
       ${optionalResult(past) ? '<small>'+esc(optionalResult(past))+'</small>' : ''}
       ${note ? `<small>${esc(note)}</small>` : ''}`}</div>`;

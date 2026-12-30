@@ -1,3 +1,4 @@
+import { validContact } from './campaignIntel.js';
 import { reserveVacancies, validShortfall } from './campaignAttrition.js';
 import { validHoles } from './campaignScars.js';
 import { componentInfo, COMPONENT_STEPS } from './vehicleDamage.js';
@@ -56,6 +57,7 @@ export function prepareCampaign(state, campaign, mapId, tickRate) {
   if (!Number.isInteger(chapter) || ![0,1,2].includes(fuel) || mission(chapter, fuel)?.map !== mapId ||
       state.playerFaction !== 'orelia') throw new Error('Campaign mission does not match this battlefield.');
   if (campaign.slowOrders!==undefined && campaign.slowOrders!==true) throw new Error('Invalid command pace.');
+  if (!validContact(campaign)) throw new Error('Invalid returning contact.');
   if (!validShortfall(campaign)) throw new Error('Invalid enemy reserve strength.');
   state.campaign = {chapter, fuel, tickRate, holdTicks:0, lostTicks:0, contact:false};
   if (campaign.slowOrders) state.campaign.slowOrders=true;
@@ -116,6 +118,14 @@ function setStrength(unit,soldiers) {
 // Keep the authored roster order, IDs, station assignments and wave timing.
 // The second element of each type forms the returning foot reserve.
 export function applyReserveLosses(state,campaign) {
+  if (campaign?.contact) {
+    const {call,typeId,vacancies}=campaign.contact;
+    const u=state.units.find(u=>u.faction==='severia' && u.typeId===typeId);
+    if (!u) throw new Error('Missing returning contact.');
+    u.campaignName=call;
+    setStrength(u,u.maxCount-vacancies);
+    state.factions.severia.stats.soldiersInitial-=vacancies;
+  }
   if (!campaign?.enemyShortfall) return;
   for (const [role,vacancies] of Object.entries(reserveVacancies(campaign.enemyShortfall))) {
     if (!vacancies) continue;

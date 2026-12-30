@@ -1,5 +1,6 @@
 // One operation, one accepted history. A retry reads the original launch
 // snapshot. Only committing its proposed result replaces the later chapters.
+import { returningContact, validContact } from './campaignIntel.js';
 import { reserveShortfall, validShortfall } from './campaignAttrition.js';
 import { survivingHoles, validHoles } from './campaignScars.js';
 import { optionalStatus } from './campaignGoals.js';
@@ -52,6 +53,7 @@ function snapshot(c, chapter) {
   if (chapter === c.chapter) {
     const {fuel,points,roster,buildings} = c;
     return {chapter, fuel, points, roster, buildings, ...(c.craters ? {craters:c.craters} : {}),
+      ...(c.contact ? {contact:c.contact} : {}),
       ...(c.enemyShortfall ? {enemyShortfall:c.enemyShortfall} : {}),
       ...(c.slowOrders ? {slowOrders:true} : {})};
   }
@@ -144,13 +146,18 @@ export function offers(c) {
   const add = (id,title,detail,cost)=>result.push({id,title,detail,cost,disabled:c.points<cost});
   // The benefit belongs to the surviving specialist. Newly assigned
   // replacements do not inherit the departed soldier’s qualifications.
-  const people = serviceRecord(c).rolls[c.chapter].flat();
+  const rolls = serviceRecord(c).rolls[c.chapter];
+  const people = rolls.flat();
   if (roster.some(u=>u.soldiers<u.maxSoldiers)) {
     const officer = people.find(p=>p.trade==='officer' && p.tours>=3);
     add('people','Replacements',officer
       ? officer.rank+' '+officer.name+' can bring in five replacements instead of four.'
       : 'Fill up to four empty infantry slots.',2);
-    result.at(-1).quantity = officer ? 5 : 4;
+    const item = result.at(-1);
+    item.quantity = officer ? 5 : 4;
+    item.veterans = roster.filter((u,i)=>!u.isVehicle && u.soldiers<u.maxSoldiers &&
+      rolls[i].some(p=>p.trade==='leader' && p.tours>=3)).map(u=>u.name);
+    if (item.veterans.length) item.detail+=' Prioritize a veteran leader for one extra recruit.';
   }
   if (roster.some(needsWorkshop)) {
     const tech = people.find(p=>p.trade==='engineer' && p.tours>=2);
@@ -182,7 +189,7 @@ export function requisition(c,id,priority) {
   if (!item || item.disabled) throw new Error('Requisition unavailable');
   const next = structuredClone(c);
   next.points -= item.cost;
-  if (id==='people') reinforce(next.roster,item.quantity,priority);
+  if (id==='people') reinforce(next.roster,item.quantity+Number(item.veterans.includes(priority)),priority);
   else if (id==='repair') next.roster.forEach(u=>{ if (u.isVehicle) { u.hp = u.maxHp; clearWear(u); } });
   else if (id==='supply') next.roster.forEach(restock);
   else addTeam(next,id);
@@ -269,6 +276,8 @@ export function finishCampaign(c,state,lossTimes) {
   const next = {version:c.version, revision:c.revision, chapter:chapter+1, fuel:Math.min(2,delivered)||start.fuel,
     points:start.points+earned,roster,buildings,
     history:structuredClone([...c.history.slice(0,chapter),report])};
+  const contact=returningContact(state);
+  if (contact) next.contact=contact;
   if (start.slowOrders) next.slowOrders=true;
   if (chapter===3) {
     const shortfall=reserveShortfall(state);
@@ -310,7 +319,7 @@ function validStart(s) {
   if (s.slowOrders!==undefined && s.slowOrders!==true) return false;
   const {chapter,roster,buildings}=s;
   const complete = chapter===missionDefs.length;
-  return validHoles(s) && validShortfall(s) && Array.isArray(roster) && count(roster.length,complete?0:6,caps[chapter]??14) &&
+  return validContact(s) && validHoles(s) && validShortfall(s) && Array.isArray(roster) && count(roster.length,complete?0:6,caps[chapter]??14) &&
     roster.every(u=>validTeam(u,chapter)) && new Set(roster.map(u=>u.name)).size===roster.length &&
     Array.isArray(buildings) && buildings.length===(chapter>=4?laurelBuildings.length:0) &&
     buildings.every(b=>{
@@ -330,6 +339,7 @@ export function validCampaignSetup(opts) {
     Array.isArray(opts.oreliaLoadout) && opts.oreliaLoadout.length===expected.oreliaLoadout.length &&
     opts.oreliaLoadout.every((id,i)=>id===expected.oreliaLoadout[i]) &&
     (opts.severiaLoadout===undefined || Array.isArray(opts.severiaLoadout) &&
+      (!s.contact || s.chapter===1 || opts.severiaLoadout.includes(s.contact.typeId)) &&
       opts.severiaLoadout.length<=20 && opts.severiaLoadout.every(id=>typeof id==='string' &&
         getUnitDefinition(id)?.faction==='severia'));
 }
