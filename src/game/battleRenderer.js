@@ -78,6 +78,7 @@ import { burnAge } from './fieldFires.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
+import { BaseBatches } from './baseBatches.js';
 import { UnitLod } from './unitLod.js';
 import { EquipmentBatches, UnitLayer } from './liveQuality.js';
 import { trackRigMatrices } from './rigMatrices.js';
@@ -511,10 +512,16 @@ export class BattleRenderer {
     }
     if (this.isWebGL && !this.exploring) {
       this._equipment = new EquipmentBatches(this.unitsGroup);
+      this._bases = new BaseBatches(this.unitsGroup);
       this._unitLod = new UnitLod(this.unitsGroup);
       this.scene.onBeforeRender = (_,scene,camera) => {
         this._unitLod.update(this,camera);
         this._equipment.update(camera);
+        this._bases.update(this);
+      };
+      this.scene.onAfterRender = () => {
+        this._bases.restore();
+        this._equipment.restore?.();
       };
     }
     this.previewGroup = new THREE.Group();
@@ -9266,6 +9273,8 @@ export class BattleRenderer {
         }
       }
     } finally {
+      this._bases?.restore();
+      this._equipment?.restore?.();
       if (timing) monitor.end();
       if (this.spectator) this.callbacks.onFrame?.(now, this.renderer.info.render);
     }
@@ -9584,6 +9593,8 @@ export class BattleRenderer {
     if (this._disposed) return;
     this._disposed = true;
     disposeAircraft(this);
+    this._bases?.dispose();
+    this._equipment?.dispose();
     this._unitLod?.dispose();
     this._modelQuality?.dispose();
 
