@@ -65,3 +65,37 @@ Entries are objectives completed out of eight by 400 seconds. Veyra stand and sw
 All 144 Veyra cases including the longer follow-up stayed within the estate and outside the keep in every sampled tick. With both sides holding fire, the last of the nine withdrawing teams crossed the midpoint at 40.9 seconds at all three sizes. Some teams never crossed under fire. Retain the original fort for first play. Try 24 on Harvest. Before making a large fort the default, give players a clearer way to recognize and break a deadlock in the court.
 
 The simulated step medians in the 24 per side tests were 0.40–0.54 ms across the original 400-second plans with four concurrent Node workers. The separate renderer probe runs 12 seconds at 4× and issues twelve formation selections in headless Chrome on a desktop. It measures animation callbacks and click dispatch to the second callback. Results depend on the host, scheduling and browser. These checks exclude input hardware, real display latency, a physical phone and the production 3D renderer.
+
+## The Wheel · 1,440 m estate
+
+Choose Fort Veyra, then **Estate**. The compact map is still available. Four 720 m quadrants share one continuous battle. A–D on the camera bar jump to a sector without issuing orders. The destination buttons and map labels issue orders. Fit restores the whole estate.
+
+Start at the original strength. **Plot the retreat** sets up editable orders and pauses the drill when the switchboard calls the escort back. Try 4× or 8×. During the pause, choose who can take A while somebody stays at D. Manual play skips that pause. Keep a team at the stables. The route closes after 60 continuous seconds of enemy-only occupation there. Hold D for 15 continuous seconds to trigger a real return order to the escort. Take A, B and D together to win. The fort has no time limit in the trial UI.
+
+The move that pays off at 24 is expensive at 18. The larger enemy has a second armored group. You can spot it moving toward the west side. Leave Reserve at B to meet it. When the second group is absent, that same reserve can help take the arsenal. Scouts, smoke and a choice of direct or sheltered avenues remain available. The northern road is faster but crosses two anti-armor positions.
+
+### Checks
+
+```sh
+node src/mapLab/estate-check.cjs "$OUT"
+node src/mapLab/estate-play.cjs "$OUT"
+node src/mapLab/estate-trial.cjs "$OUT" 24 guard 8 2026 900
+```
+
+The check samples all four boundary lines at 1 m, samples the keep, and follows 468 legal start/destination combinations for rifle, tank and IFV at 0.5 m or finer. In a separate no-fire drill the two tanks reached B in 87 and 94 seconds and completed the lap in 401 and 422 seconds. The attached engineer needed 1,348 seconds to complete it. Movement is independent. Select individual teams to keep the engineer behind. The drill uses the lab's victory override since the underlying skirmish clock can end an unattended movement test prematurely. The checks also interrupt and resume the two mission clocks. estate-play.cjs plays a complete original-strength battle with the controls at desktop and two emulated mobile sizes.
+
+estate-trial.cjs accepts size, plan, run count, starting seed and cutoff. Eight runs per table cell use seeds 2026–33, a 900-second cutoff, and the same simulation as the browser. Wheel sends Reserve with the flanking force. Guard detaches it to B. Stand holds A and sends armor straight across the gallery. The scripts make follow-up orders based on time, presence and the recall. Plot the retreat supplies opening orders only. The user decides how to finish.
+
+| Objectives completed by 15:00 | 14 vs 13 | 14 each | 18 each | 24 each |
+| --- | ---: | ---: | ---: | ---: |
+| Wheel | 8 | 6 | 4 | 1 |
+| Guard | — | — | 2 | 8 |
+| Stand | 5 | 5 | 2 | 0 |
+
+Of 80 battles, seven ended in withdrawal, all in the 24-team wheel with no extra guard. Other unfinished games remained live at cutoff. At 24 the median casualty count fell from 54.5 to 28 with the guard. On the original roster the median successful direct assault took 196 seconds, against 377 seconds for the wheel. The design supports either approach. These are stress tests and a basis for human review.
+
+### Engine boundaries
+
+world.js replaces only the lab bundle's imports of mapData from game modules. It supplies the estate’s symmetric limits and clamps. The ordinary game module still owns the other four fields and the terrain functions. The estate uses exactly 32 buildings including 16 keep segments and four corner ruins. One extra building would exceed the simulation’s 32-bit mask. A production port must address that limit, verify setup zones, placement, collision, visibility and camera behavior, and remeasure the enlarged route cache in the 3D client. The illustrated breaches sit over impassable terrain. Paving, troughs, garden beds and fences are landmarks. Buildings and designated groves govern collision and cover.
+
+The call to the escort depends on uncontested presence at D. The separate switchboard building, recovery tractors, optional results at Laurel Gate, route-specific road closure, campaign saves and persistent damage between missions remain production work. The east patrol reacts to contact and timing. There is no dedicated tower observer. The first prototype’s target duration of 25–35 minutes needs re-evaluation with people. Avoid lengthening the mission by slowing the tanks.

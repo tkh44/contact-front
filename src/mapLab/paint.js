@@ -63,6 +63,7 @@ function survey(engine){
       c.beginPath();c.ellipse(282,8,89,138,-.31,0,Math.PI*2);c.strokeStyle='#d6b977';c.lineWidth=11;c.stroke();
     }
   }
+  if(id==='estate')courtGround({c,tree,rand});
   if(id==='veyra'){
     rect(c,-w,-h,2*w,2*h,'#463f32');
     for(let i=-940;i<640;i+=10)stroke(c,[[i,320],[i+640,-320]],'#68563e',3);
@@ -101,6 +102,7 @@ function survey(engine){
     stroke(c,pts,kind==='asphalt'?'#d5c891':'#c7b989',kind==='asphalt'?1:r*.66,kind==='asphalt'?[6,5]:[]);
   }
   c.lineCap='butt';
+  if(id==='estate')curtain({c,tree,wall,tower,scatter,crater,rand});
   if(id==='veyra'){
     const ring=[[-210,-272],[210,-272],[272,-210],[272,210],[210,272],[-210,272],[-272,210],[-272,-210]];
     ring.forEach(([x,z],i)=>wall(x,z,...ring[(i+1)%8],22));

@@ -3,28 +3,34 @@ const fields={
   orchard:['01','First Light','One section to six teams','Ada needs a clear sightline past the hedge. Move Lark to the low wall. Rook will join you for the next bound. Reach the window, scout the blind bend and signal the survey wagon through. Hold the Junction for twenty clear seconds.'],
   plain:['03','Open Country','Three wings · Twelve teams','Control two of the three assembly areas at once. A team inside an uncontested circle holds it. The reserve moves to the first site you enter. Send tanks around the racecourse, ride the central highway or approach through the western trees.'],
   yard:['05','Two Bells','Six reservists · Three pairs','Send one pair to the line box. Keep a pair at the brake house. To unlock the shortcut, reach the parcel steps before sending the car. A patrol enters after dispatch. Without the shortcut, reach the west switchback. Get every surviving pair to the lower stop.'],
+  estate:['06','The Wheel · Estate','Four formations · Fourteen teams','Vesk has a gun position on the north road. Lose him under the west arcade or stand and fight. His escort will leave the court if you capture the switchboard. Hold the arsenal for 15 clear seconds to trigger the recall. Then hold A, B and D together. Sixty seconds of enemy control at the stables cuts off your column.'],
   veyra:['06','The Wheel','Four formations · Fourteen teams','Keep troops inside the stables, north court and arsenal with no enemy in those circles. Your enemy can take the stables in 25 uncontested seconds. The perimeter and center are blocked. Pull Line down to the stables. Take Armor through the gardens to the arsenal. Leave a guard there while you swing west to retake the court.']
 };
 const field=$('#field'), ctx=field.getContext('2d');
-let size=0,append=false;
+let size=0,append=false,practice=false;
 let id,engine,game,base,playing=false,rate=1,selection,mode,zoom=1,cx=0,cz=0,scale=1,width=0,height=0;
 let siteLabels=[],ghost=new Map(),effects=[],mark=null,press=null,debt=0,shown='',lastTick=0,team=null;
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function openMap(key,count=key===id?size:0){
   id=key;engine=loadField(key);base=survey(engine);
-  const large=['plain','veyra'].includes(key);
+  const fort=key==='estate'||key==='veyra';
+  const large=key==='plain'||fort;
+  $('#fort').hidden=!fort;
+  $('#sector').hidden=key!=='estate';
+  $('#compact').setAttribute('aria-pressed',key==='veyra');
+  $('#estate').setAttribute('aria-pressed',key==='estate');
   size=large&&engine.sizes.includes(count)?count:0;append=false;
   $('#strength').hidden=!large;
   $('#size').value=String(size);
-  $('#size').options[0].textContent=key==='veyra'?'14 vs 13':'12 vs 12';
+  $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
   game=engine.battle(2026,size);
-  playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
+  practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
   $('#individual').open=false;
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
-  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===id);
+  for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(id==='estate'?'veyra':id));
   $('#debrief').hidden=true;hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
@@ -59,9 +65,15 @@ function hud(){
   $('#go').textContent=playing?'Pause':'Start';$('#go').disabled=!!game.result;
   $('#status').textContent=game.result||(!playing?'Paused':'Live');
   $('#speed').textContent=rate+'×';$('#clock').textContent=time(s.timeSec||0);
-  $('#goal').textContent=game.goal+(game.counter?' · '+Math.floor(game.counter/30)+'s':'')+
-    (game.cut?' · '+Math.ceil(25-game.cut/30)+'s to road closure':'');
-  $('#report').textContent=history.at(-1).text;
+  const estate=id==='estate';
+  const objective=estate?(game.recall?'Switchboard taken. Hold A, B and D together.':
+    game.signal?'Keep D clear · '+Math.ceil(15-game.signal/30)+'s to recall':game.goal):game.goal;
+  $('#goal').textContent=objective+(game.counter?' · '+Math.floor(game.counter/30)+'s':'')+
+    (game.cut?' · '+Math.ceil((estate?60:25)-game.cut/30)+'s to road closure':'');
+  $('#sketch').hidden=!estate||!!s.tick||!!game.queued.length||playing;
+  $('#report').textContent=estate&&practice&&!s.tick?
+    'Review the blue routes. Line falls back to B. Armor turns through C to D. Start when ready. The switchboard will pause the drill.':
+    history.at(-1).text;
   $('#manual').hidden=!game.manual||!!game.result;$('#manual').textContent=game.manual;
   const smoke=s.factions.orelia.offmap;
   const queued=game.queued.filter(q=>q.faction==='orelia').length;
@@ -80,7 +92,8 @@ function hud(){
   if(game.result&&$('#debrief').hidden){
     playing=false;$('#debrief').hidden=false;$('#result').textContent=game.result.toUpperCase();
     $('#message').textContent=game.message;
-    $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders';
+    $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders'+
+      (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+' vehicles lost':'');
   }
   const visible=wings.map((w,i)=>w.friendly?game.inPlay(i):[]);
   const list=Object.values(sites).filter(v=>id!=='orchard'||markers.includes(v.id))
@@ -166,7 +179,7 @@ function draw(){
   for(const c of s.craters)dot(ctx,c.x,c.z,c.radius||3,'#4f3d2c98','#b08c5f',1);
   for(const sm of s.smokes)dot(ctx,sm.x,sm.z,sm.radius||18,'#dbded2c4');
   ctx.restore();
-  if(id==='veyra')label(...point(0,0),'KEEP  ×','#eddcc2','#392e22ef',width<550?10:13);
+  if(id==='veyra'||id==='estate')label(...point(0,0),'KEEP  ×','#eddcc2','#392e22ef',width<550?10:13);
   siteLabels=[];
   for(const v of Object.values(sites)){
     if(id==='orchard'&&!markers.includes(v.id)||v.id==='T'&&!markers.includes(v.id))continue;
@@ -225,6 +238,7 @@ function draw(){
   }
   for(const a of siteLabels)label(a.x,a.y,a.title,a.color,'#12251eeb',a.font);
   const claimed=siteLabels.map(({x,y,half})=>[x,y,half]);
+  if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
     const dy=[19,-19,34,-34].find(d=>y+d>8&&y+d<height-9&&
@@ -235,7 +249,7 @@ function draw(){
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
   if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
-  if(size){
+  if(size||id==='estate'){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||i===selection)continue;
@@ -247,7 +261,7 @@ function draw(){
   ctx.restore();
 }
 function focusScale(f,x=width/2,y=height/2){
-  const [wx,wz]=world(x,y),n=Math.max(1,Math.min(4,zoom*f));
+  const [wx,wz]=world(x,y),n=Math.max(1,Math.min(id==='estate'?6:4,zoom*f));
   cx=wx-(wx-cx)*zoom/n;cz=wz-(wz-cz)*zoom/n;zoom=n;draw();
 }
 field.onwheel=e=>{e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)};
@@ -273,11 +287,32 @@ field.onpointerup=e=>{
 };
 $('#closer').onclick=()=>focusScale(1.4);
 $('#farther').onclick=()=>focusScale(1/1.4);
-$('#fit').onclick=()=>focusScale(.2);
+$('#fit').onclick=()=>focusScale(.1);
+$('#compact').onclick=()=>{if(id!=='veyra')switchMap('veyra',size)};
+$('#estate').onclick=()=>{if(id!=='estate')switchMap('estate',size)};
+for(const b of $$('[data-sector]'))b.onclick=()=>{
+  const v=game.sites[b.dataset.sector];if(!v)return;
+  zoom=2.05;cx=v.x;cz=v.z;draw();
+};
+$('#sketch').onclick=()=>{
+  if(id!=='estate'||game.s.tick||game.queued.length)return;
+  for(const [i,path] of [[0,'B'],[1,'BCD'],[3,'CD'],[4,'B'],[5,'CD']]){
+    if(!game.wings[i].friendly)continue;
+    for(const [j,key] of Array.from(path).entries()){
+      const v=game.sites[key];
+      game.command(game.wings[i].ids,v.x,v.z,'MOVE',j>0);
+    }
+  }
+  practice=true;ghost=engine.projectRoutes(game.s,game.queued);
+  selectWing(1);zoom=1;cx=0;cz=0;
+  $('#feedback').textContent='Opening plotted. Edit orders or press Start. Try 4× or 8×.';
+  hud();draw();
+};
 $('#go').onclick=toggle;
 $('#append').onclick=()=>{append=!append;hud()};
 $('#undo').onclick=()=>{
   if(!playing&&game.undo()){
+    if(!game.queued.length)practice=false;
     ghost=engine.projectRoutes(game.s,game.queued);mark=null;
     $('#feedback').textContent='Last pending order removed.';hud();draw();
   }
@@ -286,7 +321,7 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&id==='estate'?8:1;hud()};
 $('#manual').onclick=()=>{game.action();hud();draw()};
 $('#guide').onclick=()=>{
   playing=false;hud();$('#heading').textContent=fields[id][1];
@@ -300,6 +335,13 @@ $('#guide').onclick=()=>{
     'Prototype using Contact Front combat. These are separate trials without campaign saves. Switching maps or restarting discards this battle.']){
     const p=document.createElement('p');p.textContent=text;body.append(p)
   }
+  if(id==='estate'){
+    for(const text of ['Plot the retreat offers a starting plan. Change any order before starting. The drill pauses when the arsenal calls the escort back. The four camera buttons jump to a sector. Fit returns to the whole estate. Speed goes up to 8× on this field.',
+      'Try Armor to B. Turn on Add waypoint, then choose C and D. From rest a tank takes about seven minutes to lap the keep. The engineers on foot take twenty-two. Leave them with the screen if you need a quick turn.',
+      'Look for the avenues under the trees. The fountain trail hugs the east wall. Watch D. Once the escort turns back, bring Line north from the stables.']){
+      const p=document.createElement('p');p.textContent=text;body.append(p);
+    }
+  }
   fieldNotes(body);
   $('#dialog').showModal();
 };
@@ -312,8 +354,11 @@ function switchMap(next,newSize){
 }
 $('#reset').onclick=()=>switchMap(id);
 $('#again').onclick=()=>openMap(id);
-$('#next').onclick=()=>openMap(Object.keys(fields)[(Object.keys(fields).indexOf(id)+1)%4]);
-for(const b of $$('nav button'))b.onclick=()=>switchMap(b.dataset.id);
+$('#next').onclick=()=>{
+  const ids=$$('nav button').map(b=>b.dataset.id);
+  openMap(ids[(ids.indexOf(id==='estate'?'veyra':id)+1)%ids.length]);
+};
+for(const b of $$('nav button'))b.onclick=()=>{if(b.getAttribute('aria-pressed')!=='true')switchMap(b.dataset.id)};
 for(const b of $$('[data-mode]'))b.onclick=()=>{
   mode=b.dataset.mode;if(!['MOVE','ATTACK_MOVE'].includes(mode))append=false;
   if(mode==='STOP')order(0,0);
@@ -332,6 +377,11 @@ function loop(now){
     let ticks=0;
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();game.step();debt--;ticks++;
+      if(practice&&game.recall&&!game.result){
+        practice=false;playing=false;debt=0;
+        zoom=1;cx=0;cz=0;
+        $('#feedback').textContent='Drill paused. Choose who will retake A. Leave guards at B and D.';
+      }
       for(const e of game.s.events)if(e.type==='TRACER'||e.type==='EXPLOSION')effects.push({...e,born:game.s.tick});
     }
     effects=effects.filter(e=>game.s.tick-e.born<=(e.type==='TRACER'?4:10));
@@ -346,9 +396,10 @@ requestAnimationFrame(loop);
 // Keep trial evidence in the briefing so a first play is unspoiled.
 // The rows are frozen at this build. Re-run trials.cjs after any design edit.
 function fieldNotes(body){
-  if(!['plain','veyra'].includes(id))return;
-  const fort=id==='veyra';
-  const data=fort?
+  if(!['plain','veyra','estate'].includes(id))return;
+  const estate=id==='estate',fort=estate||id==='veyra';
+  const data=estate?
+    [['Turn via gardens',[8,6,4,1]],['Hold and rush D',[5,5,2,0]],['Guard the stables',[null,null,2,8]]]:fort?
     [['Turn via gardens',[8,8,2,2]],['Stand in court',[7,6,2,4]],['Cover with smoke',[null,5,0,3]],['Early sweep',[null,6,0,2]]]:
     [['Split the line',[8,6,8,8]],['Hook east',[8,7,8,3]]];
   const notes=document.createElement('details');
@@ -356,7 +407,7 @@ function fieldNotes(body){
     const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
   };
   make('summary',notes,'Designer’s notes · script results');
-  make('p',notes,'Objectives completed by 6:40 in eight scripted runs per plan, seeds 2026–33. A battle in progress at the cutoff counts as unfinished. These are tests of fixed orders, not player win rates.');
+  make('p',notes,'Objectives completed by '+(estate?'15:00':'6:40')+' in eight scripted runs per plan, seeds 2026–33. A battle in progress at the cutoff counts as unfinished. Each script uses the same orders and triggers across seeds. Human difficulty remains untested.');
   const select=make('select',notes,'');
   select.setAttribute('aria-label','Compare forces');
   for(const n of [0,...engine.sizes])make('option',select,n?n+' vs '+n:fort?'14 vs 13':'12 vs 12').value=String(n);
@@ -374,7 +425,7 @@ function fieldNotes(body){
     }
   };
   select.onchange();
-  make('p',notes,fort?'Try the original strength first. At 24 per side, the court often stays contested even after the arsenal falls. Can you hold a reserve back until the return?':
+  make('p',notes,estate?'Both turns follow the same roads. In the first, Reserve goes through the gardens. In the second, it reinforces B. At 24 a second enemy armor group comes down the west side. At 18 it never arrives. Where would you put your extra troops?':fort?'Try the original strength first. At 24 per side, the court often stays contested even after the arsenal falls. Can you hold a reserve back until the return?':
     'At 24 per side, sending the whole center east often left the second objective out of reach. Try drawing the enemy reserve to one end, then attack the other two.');
   body.append(notes);
 }

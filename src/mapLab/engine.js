@@ -1,3 +1,4 @@
+import {deployment,wheel} from './estate.js';
 import {roster,sizes} from './columns.js';
 export {sizes};
 import {createGameState,stepGameState,projectRoutes,isInsideBuilding,SIM_TICK_RATE} from '../game/simCore.js';
@@ -46,7 +47,15 @@ export function place(s,u,x,z){
   for(const a of u.soldiers){a.worldX=x+a.offsetX;a.worldZ=z+a.offsetZ;}
 }
 export function create(seed=2026,size=0){
-  const {rows,split}=roster(mapId,plans[mapId],blueCount[mapId],size);
+  const key=mapId==='estate'?'veyra':mapId;
+  const {rows,split}=roster(key,plans[key],blueCount[key],size);
+  if(mapId==='estate'){
+    rows.forEach(([name,types],i)=>{
+      if(name==='Escort')types='recon support';
+      rows[i]=[name,types,...deployment[name]];
+    });
+    rows.push(['Gallery','atgm',30,-483],['Arch','atgm',-87,-374]);
+  }
   const load=(lo,hi,p)=>rows.slice(lo,hi).flatMap(row=>row[1].split(' ').map(t=>p+t));
   const s=createGameState({...soloRules(mapId),budget:9000,autoStartBattle:true,seed,
     oreliaLoadout:[...load(0,split,'otf_'),'otf_mortar_smoke'],severiaLoadout:load(split,rows.length,'sga_')});
@@ -85,6 +94,13 @@ const crew=(u,n)=>{
   u.maxAmmo=u.ammo=Math.min(n*30,u.ammo);
   if(u.medicIndex>=n)delete u.medicIndex;
 };
+export function advance(s,queued){
+  stepGameState(s,queued.splice(0));
+  if(s.done){
+    s.done=false;s.phase='battle';s.winner=null;s.winReason=null;
+    s.factions.severia.routed=false;
+  }
+}
 export function battle(seed=2026,size=0){
   const {s,wings}=create(seed,size);
   const sites=Object.fromEntries(s.vls.map(v=>[v.id,v]));
@@ -140,13 +156,10 @@ export function battle(seed=2026,size=0){
   // morale, ammunition, damage and casualty resolution to the game.
   function step(){
     if(game.result)return;
-    stepGameState(s,queued.splice(0));
-    if(s.done){
-      s.done=false;s.phase='battle';s.winner=null;s.winReason=null;
-      s.factions.severia.routed=false;
-    }
+    advance(s,queued);
     if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
     if(mapId==='veyra')fortress();
+    if(mapId==='estate')wheel(game,{size,enemy,move,count,announce,finish});
     if(mapId==='plain')harvest();
     if(mapId==='yard')railway();
     if(mapId==='orchard')firstLight();
@@ -257,6 +270,8 @@ export function battle(seed=2026,size=0){
     set(0,'Restore the line at the red box','L','One bell. Send a pair to L. Open P before dispatch for a shorter return.');
   }else if(mapId==='plain'){
     set(0,'Control any two assembly areas','WNE','Choose your attack. The reserve will move toward the first fight.');
+  }else if(mapId==='estate'){
+    set(0,'Hold A and B. Secure D for 15s and keep it.','ABD','Only a bronze hoof is left of the horse. Pull back to the stables or defend the court.');
   }else{
     set(0,'Control North Court, Stables and Arsenal','ABD','Fall back to B. Draw the column south, then strike D through the gardens.');
   }

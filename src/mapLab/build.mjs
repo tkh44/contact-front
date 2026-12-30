@@ -7,13 +7,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(process.argv[2] || 'dist/map-lab');
 await mkdir(out,{recursive:true});
 const lab = name => resolve(here,name);
-const files = {scenario:'scenario.js',orchardData:'terrain.js'};
+const files = {scenario:'scenario.js',orchardData:'terrain.js',mapData:'world.js'};
 // One instance per battlefield. Each owns its own simCore navigation caches.
 const bundle = await build({
   entryPoints:[lab('engine.js')],bundle:true,write:false,format:'iife',
   globalName:'trial',platform:'browser',target:'es2022',minify:true,
   plugins:[{name:'lab-only-terrain',setup(b){
-    b.onResolve({filter:/^\.\/(scenario|orchardData)\.js$/},args=>{
+    b.onResolve({filter:/^\.\/(scenario|orchardData|mapData)\.js$/},args=>{
       if (args.resolveDir!==resolve(here,'../game')) return;
       return {path:lab(files[args.path.slice(2,-3)])};
     });
@@ -24,7 +24,7 @@ await writeFile(resolve(out,'sim.cjs'),source+'\nmodule.exports=loadField;');
 if (!process.argv.includes('--sim')){
   const read = name=>readFile(lab(name),'utf8');
   const [styles, paint, ui] = await Promise.all([read('style.css'),read('paint.js'),read('client.js')]);
-  const client = paint+'\n'+ui;
+  const client = (await read('estate-art.js'))+'\n'+paint+'\n'+ui;
   const html=(await read('index.html')).replace('/*style*/',()=>styles)
     .replace('/*sim*/',()=>source).replace('/*interface*/',()=>client);
   await writeFile(resolve(out,'index.html'),html);
