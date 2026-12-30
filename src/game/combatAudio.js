@@ -1,10 +1,11 @@
 // Combat audio uses the same generated PCM on the web, in the disk build and
 // in scripts/render_audio.cjs. Battle speech adds short local recordings.
 import { chassisBeat, driveLoad, runningGear, mechanicalSeconds, mechanicalSound } from './vehicleAudio.js';
-import { launchSeconds, launchReport } from './weaponReports.js';
+import { riverBed } from './riverAudio.js';
+import { launchSeconds, launchReport, mountSeconds, mountedGun } from './weaponReports.js';
 import { blastRecovery } from './blastRecovery.js';
 import { isInsideBuilding } from './buildingFootprint.js';
-import { getGroundElevationAt, getTerrainTypeAt, getRiverZCenter, INITIAL_BUILDINGS } from './mapData.js';
+import { getGroundElevationAt, getTerrainTypeAt, INITIAL_BUILDINGS } from './mapData.js';
 import { isAxle, isOrchard } from './scenario.js';
 import { syncJets, stopJets } from './jetAudio.js';
 import { RadioVoice } from './radioVoice.js';
@@ -17,8 +18,8 @@ export const MAX_STEREO_PAN = .78;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const TAU = Math.PI * 2;
 const valleyReports = new Set(['heavy', 'collapse', 'cannon', 'fieldgun']);
-const highVelocityFire = new Set(['rifle', 'suppressed', 'mg', 'autocannon', 'cannon', 'fieldgun']);
-const burstReports = new Set(['rifle', 'mg', 'autocannon']);
+const highVelocityFire = new Set(['rifle', 'suppressed', 'mg', 'roofMG', 'coaxMG', 'autocannon', 'cannon', 'fieldgun']);
+const burstReports = new Set(['rifle', 'mg', 'roofMG', 'coaxMG', 'autocannon']);
 const ambience = new Set(['breeze', 'river', 'orchard', 'lark']);
 const blastReports = new Set([...valleyReports, 'medium', 'grenade', 'cookoff', ...Object.keys(launchSeconds), 'tube']);
 const impactReports = new Set(['grit', 'chip', 'splash', 'steel', 'ricochet', 'armor_pen', 'infantry_hit']);
@@ -49,7 +50,7 @@ const impactPoint = ev => ({
   z: ev.toZ ?? ev.targetZ ?? ev.z ?? ev.fromZ ?? 0
 });
 const durations = {
-  tube: .93, fieldgun: 1.35, rifle: .65, suppressed: .24, mg: .43, autocannon: .78, cannon: 1.62, ...launchSeconds, crack: .143,
+  tube: .93, fieldgun: 1.35, rifle: .65, suppressed: .24, mg: .43, autocannon: .78, cannon: 1.62, ...launchSeconds, ...mountSeconds, crack: .143,
   heavy: 2.14, medium: 1.65, grenade:.74, collapse: 2.31, steel: .38, ricochet: .52, grit: .19, smoke: .72,
   chip: .27, splash: .39, shell_pass: .31, incoming: .19, cookoff: 1.88, battle_tail: 2.32,
   ...mechanicalSeconds, motor: .67, diesel: .73, coast: .59, track: .14, tyre: .21, boot: .16,
@@ -211,7 +212,7 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
     layer(.009, .33, 240, 980, .030, .006);
     layer(.021 + rand() * .012, .26, 710, 3900, .018, .004);
     sweep(.001, .36, 2240 + variation * 267, 560, .052, .0008, 90);
-  } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon'].includes(kind) || Object.hasOwn(launchSeconds,kind)) {
+  } else if (['tube','fieldgun','rifle', 'mg', 'autocannon', 'cannon'].includes(kind) || Object.hasOwn(launchSeconds,kind) || Object.hasOwn(mountSeconds,kind)) {
     if (kind === 'rifle') {
       // Dry leading snap, expanding gas, extractor, then closure of the bolt.
       layer(0, 1.22, 2450, 12300, .0035, .00008);
@@ -223,6 +224,8 @@ export function synthesizeSound(kind, variation = 0, distant = false, destinatio
       layer(.053, .29, 835, 4550, .004);
       ring(.053, .12, 1510, .006);
       layer(.025, .23, 113, 1090, .104, .009);
+    } else if (Object.hasOwn(mountSeconds,kind)) {
+      mountedGun(kind,variation,layer,sweep,ring);
     } else if (kind === 'mg') {
       // Belt clatter, a hollow receiver and a fast return spring. Keep the
       // low tail short to leave space for the next round of a long burst.
@@ -730,7 +733,7 @@ export class CombatAudio {
 
   _report(kind, pos, level, range, count = 1, interval = 0, delay = 0) {
     const { dist, pan, volume } = this._space(pos, range);
-    const gap = kind === 'cannon' || kind === 'heavy' ? .15 : kind === 'mg' ? .21 :
+    const gap = kind === 'cannon' || kind === 'heavy' ? .15 : (kind === 'mg' || Object.hasOwn(mountSeconds,kind)) ? .21 :
       this._active.size >= 24 && impactReports.has(kind) ? .13 : count > 1 ? .093 : .063;
     if (volume < .006 || !this._allow(kind, gap)) return;
     const distant = dist > 125;
@@ -815,6 +818,8 @@ export class CombatAudio {
     else if (weapon === 'autocannon' || weapon === 'autocannon_30mm') this._report('autocannon', pos, .53, 480, 3, .095);
     else if (weapon === 'sniper') this._report('suppressed', pos, .30, 224);
     else if (weapon === 'carbine') this._report('suppressed', pos, .22, 158, 2, .12);
+    else if (weapon === 'roofMG') this._report('roofMG',pos,.46,430,3,.106);
+    else if (weapon === 'coaxMG') this._report('coaxMG',pos,.35,366,3,.079);
     else if (weapon === 'mg') this._report('mg', pos, .38, 388, 3 + Math.floor(Math.random()*2), .072);
     else this._report('rifle', pos, .42, 345, 2, .13 + Math.random()*.086);
   }
@@ -854,7 +859,11 @@ export class CombatAudio {
   playRadioChatter(tone = 'info', message, context) {
     if (!this._running || !this._allow('chatter', .35)) return;
     const urgent = tone === 'danger' || tone === 'urgent';
-    const duration = message && this._speech?.transmit(message,context);
+    // The squad shouts from its own position. Its relative contact
+    // direction is spoken, never projected from an unseen attacker.
+    const local=message?.category==='CONTACT_DIRECTION' && Number.isFinite(message.x) && Number.isFinite(message.z);
+    const pan=local ? this._space(message,300).pan*.68 : 0;
+    const duration = message && this._speech?.transmit(message,context,pan);
     if (duration) this._duckField(urgent ? .56 : .72, duration);
     else if (urgent) this._duckField(.68, .18);
     if (!duration || (message?.category !== 'CONTACT_DIRECTION' && !message?.category?.startsWith('AIR_')))
@@ -1000,6 +1009,17 @@ export class CombatAudio {
     for (const ev of ordered) {
       const pos = { x: ev.fromX ?? ev.x ?? 0, z: ev.fromZ ?? ev.z ?? 0 };
       switch (ev.type) {
+        case 'TOW_START':
+        case 'TOW_END':
+        case 'CREW_BAILED':
+        case 'CREW_RETURNED': {
+          if (ev.faction!==this._faction || ev.reason==='blocked' || !this._allow('salvage',.28)) break;
+          const {volume,pan}=this._space(pos,102);
+          const tow=ev.type.startsWith('TOW');
+          this._play('shift',volume*.17,pan,0,tow?1.23:.78);
+          this._play('suspension',volume*.13,pan,tow ? .07:.22,tow ? .9:1.16);
+          break;
+        }
         case 'MISSILE_WARNING':
         case 'GUIDANCE_LOST': {
           // Crew radio is private even when the enemy vehicle is visible.
@@ -1074,7 +1094,8 @@ export class CombatAudio {
             else if (/at_100mm|100mm|fieldgun/.test(weapon)) this.playGunfire(pos, 'fieldgun');
             else if (/cannon|125|tank|shell/.test(weapon)) this.playGunfire(pos, 'cannon');
             else if (ev.sniper || ev.suppressed) this.playGunfire(pos, ev.sniper ? 'sniper' : 'carbine');
-            else this.playGunfire(pos, weapon === 'mg' ? 'mg' : 'rifle');
+            else if (weapon === 'mg') this.playGunfire(pos,ev.roof?'roofMG':ev.coax?'coaxMG':'mg');
+            else this.playGunfire(pos,'rifle');
           }
           break;
         }
@@ -1208,12 +1229,12 @@ export class CombatAudio {
     this._mixEnvironment(now);
     if (now >= this._windAt) {
       this._windSide *= -1;
-      const bank = 1 - Math.min(1, Math.abs(this.listenerZ - getRiverZCenter(this.listenerX)) / 126);
+      const bank = riverBed(this.listenerX,this.listenerZ,this._cos,this._sin);
       const rate = .91 + Math.random() * .14;
       const side = this._windSide * .39;
       this._play('breeze', .029, side, 0, rate);
       if (isOrchard || isAxle) this._play('orchard', .027, -side, .05, rate * .93);
-      else if (bank > 0) this._play('river', bank * .055, -side, .04, rate * .96);
+      else if (bank) this._play('river',bank.level,bank.pan,.04,rate*.96);
       this._windAt = now + 1.81/rate;
     }
     if (isOrchard && now >= this._birdAt) {
@@ -1264,7 +1285,7 @@ export class CombatAudio {
         chassisBeat(voice,unit,now);
       }
       if (unit.isVehicle && now >= voice.engineAt) {
-        const {rpm,load,change} = driveLoad(voice,speed,wheeled);
+        const {rpm,load,change} = driveLoad(voice,speed,wheeled,!!unit.towingId);
         const shift = change > .38 && now >= (voice.shiftAt ?? 0) &&
           Math.floor(voice.speed / (wheeled ? 5 : 3.6)) < Math.floor(speed / (wheeled ? 5 : 3.6));
         const pitch = .79 + .38*rpm + .12*load + Math.random()*.035 - (shift ? .085 : 0);

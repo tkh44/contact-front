@@ -159,7 +159,8 @@ export class RadioChatter {
       entry.text = 'Contact ' + entry.direction + '! · Squad facing';
       // A two-way exchange is occasional, and requires a surviving HQ.
       if (!unit.isOfficer && contactClips[side]?.[number] && this.simTime - this.lastCheckIn >= 45 &&
-          state.units.some(u=>u.faction===side && u.isOfficer && alive(u))) {
+          state.units.some(u=>u.faction===side && u.isOfficer && alive(u) &&
+            !u.stunnedTicks && !['Panicked','Routed'].includes(u.moraleState))) {
         entry.checkIn = number;
         this.lastCheckIn = this.simTime;
       }

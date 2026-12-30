@@ -67,7 +67,7 @@ export class RadioVoice {
     }
   }
 
-  transmit(message, context) {
+  transmit(message, context, pan=0) {
     const now = this.ctx.currentTime;
     const contact = message.category === 'CONTACT_DIRECTION';
     const bank = contact && contactClips[this.side];
@@ -88,7 +88,14 @@ export class RadioVoice {
     source.buffer = buffer;
     const gain = this.ctx.createGain();
     gain.gain.value = urgent ? .54 : .46;
-    source.connect(gain);
+    // Only the initial voice is in the field. The follow-up radio traffic
+    // shares this interruptible gain but bypasses the stereo panner.
+    if (contact && pan && this.ctx.createStereoPanner) {
+      const local=this.ctx.createStereoPanner();
+      local.pan.value=pan;
+      source.connect(local);
+      local.connect(gain);
+    } else source.connect(gain);
     gain.connect(this.output);
     const start = now + .07;
     let end = start + (clip ? clip[1] : buffer.duration);
