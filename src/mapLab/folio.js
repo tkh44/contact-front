@@ -65,7 +65,13 @@ function turnLeaf(want){
   canvas.setAttribute('aria-label',desc);
   printFare(canvas,plate,i===7?roadSeats(rows[7][2]):rows[i]);
   const text=$('#reading');text.replaceChildren();
-  for(const copy of sceneText(i,rows))addLine(text,copy);
+  const copies=sceneText(i,rows);
+  if(edition===3){
+    const row=journey.rows[i];
+    if(i===5&&row.order?.pursuit===false)copies[1]='Vesk’s guns cover the gallery road. You hold the north court and send another force to take the board.';
+    copies.push(...longScene(row));
+  }
+  for(const copy of copies)addLine(text,copy);
   $('#fieldStamp').textContent=(edition===3?'Your report':'Run '+('ABC'[edition]))+'   /   '+mission+'   /   '+time(tick/30);
   $('#ordersReceived').textContent=note;
   $('#storyField').textContent='Practice '+numberOf(i);
@@ -119,6 +125,7 @@ function readAndPlay(exercise){
     if(key==='dusk')entry={...workDay(loadField,rows[4][2]).receipt,shelter:rows[3][2]};
     if(key==='last')returnRoll=roadSeats(rows[7][2]);
   }
-  openMap(key,key==='estate'?18:0);
+  if(edition===3)openMap(...routeField(key,journey.rows[i]));
+  else openMap(key,key==='estate'?18:0);
   window.scrollTo(0,0);
 }

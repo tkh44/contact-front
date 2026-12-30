@@ -6,7 +6,8 @@ const towns=[
 let lookingAt=0;
 function routeHeader(){
   document.body.toggleAttribute('data-run',journey.on);
-  $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+fields[id][1]:'FIELD TRIALS';
+  const title=fields[id][1]+(game.through?' · Two Roads':game.longPlain?' · District Ride':'');
+  $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+title:'FIELD TRIALS';
   $('#routeBook').textContent=journey.on?'Campaign map':'Two Bells';
   if(journey.on){
     document.title=fields[id][0]+' · '+fields[id][1]+' · Two Bells';
@@ -38,7 +39,10 @@ function openLamp(number){
   openMap('dusk');
 }
 function startBook(){
-  readBook();
+  const long=window.trialMap==='long'||location.hash==='#long';
+  selectRoute(long);
+  $('#usualRoute').onclick=()=>changeRoute(false);
+  $('#longRoute').onclick=()=>changeRoute(true);
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
   $('#readStory').onclick=()=>openFolio();
@@ -71,7 +75,7 @@ function startBook(){
     showFare(fareExample(false),'preview');
     return;
   }
-  if(window.trialMap==='campaign'||location.hash==='#campaign'){
+  if(long||window.trialMap==='campaign'||location.hash==='#campaign'){
     try{openLeg()}catch{
       journey.broken=true;journey.rows=[];openLeg();
     }
@@ -79,6 +83,8 @@ function startBook(){
   }else openMap(Object.hasOwn(fields,window.trialMap)?window.trialMap:'veyra',Number(window.trialSize));
 }
 function checkDeparture(){
+  if(game.result==='Victory'&&journey.on&&journey.rows.length<10)
+    return confirm('Leave this victory without filing it? Continue from the report to keep the result.');
   if(game.result||(!game.orders.length&&!game.s.tick&&!game.confirmed&&!game.past?.length))return true;
   return confirm('Leave this battle? Current orders will be discarded. Completed campaign missions are kept.');
 }
@@ -90,7 +96,20 @@ function inspectField(i){
   // Practice sees only earned receipts from earlier chapters. A standalone
   // night visit has no afternoon shift, so first play the car dispatch.
   useRows(journey.rows.slice(0,i));
-  openMap(key,key==='estate'?18:0);window.scrollTo(0,0);
+  openMap(...routeField(key,journey.rows[i]));window.scrollTo(0,0);
+}
+function changeRoute(long){
+  if(long===journey.long||!checkDeparture())return;
+  // The private link carries the review key ahead of its route suffix.
+  // Update only that suffix so a refresh returns to the chosen edition.
+  const first=location.hash.slice(1).split('.')[0];
+  const stem=first.length===43?first+'.':'';
+  history.replaceState(null,'','#'+stem+(long?'long':'campaign'));
+  journey.on=false;
+  selectRoute(long);
+  edition=journey.rows.length?3:0;leafNumber=0;
+  openLeg();
+  showAtlas();
 }
 function againFrom(i){
   const rows=journey.rows;
@@ -108,7 +127,8 @@ function showAtlas(i=Math.min(9,journey.rows.length)){
     const title=document.createElement('strong');
     const place=document.createElement('span');
     number.textContent=numberOf(j);
-    title.textContent=name;
+    title.textContent=journey.long&&key==='light'?'First Light · Two Roads':
+      journey.long&&key==='plain'?'Open Country · District Ride':name;
     place.textContent=hour+'   /   '+town;
     b.append(number,title,place);
     if(j<journey.rows.length)b.dataset.filed='true';
@@ -126,6 +146,11 @@ function showAtlas(i=Math.min(9,journey.rows.length)){
     pin.style.setProperty('--east',(x/720*100)+'%');pin.style.setProperty('--south',(y/416*100)+'%');
   }
   const n=journey.rows.length;
+  $('#usualRoute').setAttribute('aria-pressed',!journey.long);
+  $('#longRoute').setAttribute('aria-pressed',journey.long);
+  $('#routeSummary').textContent=journey.long?
+    'Guard the hill in 01. Lead 18 teams on the plain and 24 at the fort. Each route keeps its own log.':
+    'Start with one section. Command 12 teams on the plain and 18 at the fort. Each route keeps its own log.';
   const follow=$('#followRoute');
   follow.textContent=n===10?'Begin a new run':journey.on?
     (game.result==='Withdrawal'?'Retry ':game.s.tick||game.orders.length||game.confirmed?'Return to ':'Play ')+numberOf(n)+' · '+chapters[n][2]:
@@ -155,12 +180,17 @@ function selectLeg(i,scroll=false){
   const box=$('#chosenLeg');box.replaceChildren();
   addLine(box,dateStamp(i)+'   /   '+place,'routeEyebrow');
   const title=document.createElement('h3');title.textContent=numberOf(i)+'   '+name;box.append(title);
-  addLine(box,row?row.note:copy);
+  const revised=journey.long&&({
+    light:['One team to six · Two Roads','Get Ada past the hedge. After the survey wagon, guard the Junction and signal from either road on the hill.'],
+    plain:['18 teams · District Ride','Control two assembly areas. When the bicycle bell rings, clear the farm track for Finch and Wick.'],
+    estate:['24 teams · Six formations','Follow the tank route through the gardens. The mobile wing can reach the switchboard first. Who waits to stop the western armor?']
+  })[key];
+  addLine(box,row?row.note:revised?revised[1]:copy);
   if(n===10&&i===9){
     const safe=journey.rows[7].parcel.filter(r=>r.state==='Safe').length;
     const seconds=journey.rows.reduce((sum,r)=>sum+r.tick,0)/30;
     addLine(box,time(seconds)+' in battle · '+safe+' tickets · '+row.parcel.inside+' teams home','routeFact');
-  }else addLine(box,row?'Filed · '+time(row.tick/30)+' in battle':strength,'routeFact');
+  }else addLine(box,row?'Filed · '+time(row.tick/30)+' in battle':revised?revised[0]:strength,'routeFact');
   const actions=document.createElement('div');actions.className='atlasActions';box.append(actions);
   if(key==='last'&&row?.parcel.roll){
     button(actions,'Read the ending',()=>showFare(fareBook(row.parcel.roll,journey.rows[7].parcel),'archive'));

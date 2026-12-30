@@ -51,7 +51,26 @@ async function page(b,w,h){
     assert.equal(await p.inputValue('#size'),'18');assert(await p.isVisible('#wheelDesk'));
     await click('#routeBook');await click('#followRoute');assert.equal(await read('#clock'),'00:00');
     assert.equal(await p.locator('#targets button').count(),1);
-    await visual('reset');assert.deepEqual(errors,[]);
+    await visual('reset');
+    allow=false;
+    await click('#targets button','Low wall');await click('#routeBook');
+    await click('#longRoute');
+    assert.equal(await p.getAttribute('#usualRoute','aria-pressed'),'true');
+    allow=true;await click('#longRoute');
+    assert.equal(await p.getAttribute('#longRoute','aria-pressed'),'true');
+    assert.match(await read('#chosenLeg'),/hill/);await visual('long');
+    await p.reload();await p.locator('#atlas').waitFor();
+    assert.equal(await p.getAttribute('#longRoute','aria-pressed'),'true');
+    for(const [key,n,size] of [['plain','03','18'],['estate','06','24']]){
+      await click('#legList [data-key='+key+']');await click('#chosenLeg button','Practice '+n);
+      assert.equal(await p.inputValue('#size'),size);
+      if(key==='plain')assert(await p.isVisible('#battleRide'));
+      await click('#routeBook');
+    }
+    await click('#followRoute');assert.equal(await p.getAttribute('#road','aria-pressed'),'true');
+    await click('#routeBook');await click('#usualRoute');await click('#followRoute');
+    assert.equal(await p.getAttribute('#road','aria-pressed'),'false');
+    assert.deepEqual(errors,[]);
     console.log(w,h,'all ten entries, both shift markers, practice escape and return');
   }finally{await p.close()}
 }

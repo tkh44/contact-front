@@ -197,7 +197,7 @@ function partingShot(){
     $('#debrief').hidden=false;
     $('#result').textContent='01  /  FIRST LIGHT';
     $('#message').textContent=game.message;
-    $('#losses').textContent=time(game.s.timeSec)+' · '+game.orders.length+' orders · '+game.s.stats.oreliaCasualties+' casualties';
+    $('#losses').textContent=time(game.s.timeSec)+' · '+game.orders.length+' orders · '+game.s.stats.oreliaCasualties+(game.s.stats.oreliaCasualties===1?' casualty':' casualties');
     convoyEnd=0;
   }
   draw();

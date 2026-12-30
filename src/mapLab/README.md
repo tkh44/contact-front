@@ -827,3 +827,35 @@ node journey-play.cjs "$OUT" 1440 --read
 ```
 
 The checks compare all 30 printed reports against fresh simulations and all 63 nonempty ticket combinations against the passenger dialogue. The two complete browser runs use different orders. Reading a partial log must preserve the chapter count, the report contents and the ability to restart at 05.
+
+## The long route · a second set of orders
+
+Select **Long route** on the Two Bells map or open `#long`. Standard remains the original ten chapters. Both routes use the same seven places and the same departure and victory rules from 07 onward. The long route makes three changes.
+
+1. **01 · Two Roads.** At the wagon call the whole street comes under your command. Send a team to N or P while holding the Junction. The driver takes down the guard’s name and the road. Try Bison on the straight. If a team stops or breaks, send a replacement and leave someone at J.
+2. **03 · The District Ride.** Eighteen teams. Take two assembly areas. Stay in command as the enemy moves on F. Send cover, then use the two farm lanes. The individual records of Finch and Wick follow you into the final battle. There is no shortcut to Orchard in a campaign.
+3. **06 · Fort Veyra.** Twenty-four teams and a mobile wing. The quick return wins on the default seed with Reserve at the front. To see a complete lap instead, plot the retreat, wait for the board, choose Close the wheel, then send Line and Mobile at the next call. The story gets the tank number only if a tank passes through B, C, D and A in order.
+
+Read your own reports on the campaign map. The first signal, the order in which the two teams got to F and the tank tracks change the illustrated pages. At the very end of a long journey check the paper inside the rubbing. Practice uses the selected route and any completed chapter’s starting strength. A practice win cannot replace that chapter.
+
+**Two separate logs.** The second log uses `contact-front.review.two-bells.1.long` in tab session storage. Switching editions changes the URL and starts the next unfiled mission of the selected route. Finish filing the current battle first to keep it. You can cancel a switch away from pending orders or an unfiled victory. With storage disabled, keep the page open. Reloading never resumes a fight midway. Neither route writes a live game save.
+
+### Reproduce from src/mapLab
+
+```sh
+node build.mjs "$OUT"
+node journey-check.cjs "$OUT" --middle --record
+node journey-check.cjs "$OUT" --record
+node journey-check.cjs "$OUT" --alternate --record
+node journey-check.cjs "$OUT" --long --middle --record
+node journey-check.cjs "$OUT" --long --north
+node journey-check.cjs "$OUT" --long --north --middle --circuit --record
+node route-pair.cjs "$OUT"
+node folio-check.cjs "$OUT"
+node fare-check.cjs "$OUT"
+node atlas-check.cjs "$OUT"
+node journey-play.cjs "$OUT" 390 --long --read --circuit
+node journey-play.cjs "$OUT" 1440 --long --read
+```
+
+The paired check tests every combination of filed chapter counts, rejects a log from the other route and checks memory fallback. The long simulation at seed 2026 reached the hill with Bison at tick 2793. A platform attempt issuing the same movement every 45 seconds lost Kestrel and was still waiting at 450 seconds. The relief plan checks the guards, leaves one at J and posts Lark at tick 7711. Both district teams reached F by tick 10574. The fast return ended at 10872, while tank 2 closed the circuit at 15546 in the other run. These times describe specific scripted orders. A new player still has to spot a stopped guard, recognize a threatened farm and notice the moment to send the second wave.

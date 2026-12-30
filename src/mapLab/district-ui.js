@@ -110,7 +110,7 @@ function farmReturn(body){
   if(order.length===2)addLine(body,'The second bicycle has a good brake and no bell. They agree to put that one in front.');
   else addLine(body,'There is no call from '+district[1-order[0].i].call+'. They leave the other bicycle against the tree, front wheel pointing home.');
   for(const r of order)addLine(body,time(r.tick/30)+'   /   '+r.record.call+'   /   '+r.record.count+' to Orchard','nightStamp');
-  button(body,'10 · See who made it home',()=>{$('#dialog').close();openMap('last');readDeparture()}).className='full';
+  if(!journey.on)button(body,'10 · See who made it home',()=>{$('#dialog').close();openMap('last');readDeparture()}).className='full';
 }
 function farmRoad(c){
   const {sites,slips}=game;

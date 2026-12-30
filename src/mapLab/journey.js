@@ -19,10 +19,51 @@ const chapters=[
 ];
 const numberOf=i=>String(i+1).padStart(2,'0');
 const routeKey='contact-front.review.two-bells.1';
+// Each route has its own session log and, when storage is unavailable,
+// its own temporary log. The short edition keeps its original key.
+const routes=[false,true].map(long=>({
+  on:false,rows:[],tab:false,broken:false,long,loaded:false,
+  key:long?routeKey+'.long':routeKey
+}));
+let journey=routes[0];
+function selectRoute(long){
+  journey=routes[long?1:0];
+  if(!journey.loaded)readBook();
+  return journey;
+}
+function routeField(key,record){
+  const long=journey.long;
+  const base=key==='estate'?(long?24:18):key==='plain'&&long?18:0;
+  return [key,record?.strength??base,long&&(key==='light'||key==='plain')];
+}
+function signedOrder(g,key){
+  switch(key){
+    case 'light':return {exit:g.exit,guard:g.guard};
+    case 'plain':return {farm:g.card,sent:g.slips.map(s=>s?.tick??0)};
+    case 'estate':return {
+      recall:g.recall,pursuit:!!g.pursuit,circuit:g.circuit.map(t=>[...t.times])
+    };
+  }
+}
+function variantNote(g,key,strength){
+  if(!journey.long)return '';
+  switch(key){
+    case 'light':return g.guard+' signaled from '+(g.exit==='P'?'the platform':'the north road')+'. ';
+    case 'plain':return (strength||12)+' teams. '+g.slips.filter(Boolean).length+' of 2 district teams away. ';
+    case 'estate':return (strength||14)+' teams at the fort. ';
+    default:return '';
+  }
+}
 function receipt(g,key,strength){
   if(g.result!=='Victory')throw Error('This mission is still open.');
   const row={key,strength,tick:g.s.tick,loss:g.s.stats.oreliaCasualties};
-  const file=(note,parcel=null)=>({...row,note,parcel:structuredClone(parcel)});
+  if(journey.long){
+    if((key==='light'&&!g.through)||(key==='plain'&&!g.longPlain))throw Error('Wrong route');
+    row.long=true;
+    const evidence=signedOrder(g,key);
+    if(evidence)row.order=evidence;
+  }
+  const file=(note,parcel=null)=>({...row,note:variantNote(g,key,strength)+note,parcel:structuredClone(parcel)});
   switch(key){
     case 'light':return file('Three tankers cleared the Junction. Mill window · '+g.cuts[0]+'. Blind bend · '+g.cuts[1]+'.',g.cuts);
     case 'anne':
@@ -43,6 +84,21 @@ function receipt(g,key,strength){
 function validBook(rows){
   return Array.isArray(rows)&&rows.length<=chapters.length&&rows.every((r,i)=>{
     if(r?.key!==chapters[i][0]||typeof r.note!=='string'||!Number.isSafeInteger(r.tick)||r.tick<=0)return false;
+    if(!!r.long!==journey.long)return false;
+    if(r.long){
+      if(i===0&&(!['N','P'].includes(r.order?.exit)||!['Lark','Rook','Finch','Bison','Kestrel','Ember'].includes(r.order.guard)))return false;
+      if(i===2){
+        const {farm,sent}=r.order||{};
+        if(!Number.isSafeInteger(farm)||farm<=0||farm>r.tick||!Array.isArray(sent)||sent.length!==2)return false;
+        if(!sent.some(Boolean)||!sent.every(t=>t===0||Number.isSafeInteger(t)&&t>=farm&&t<=r.tick))return false;
+      }
+      if(i===5){
+        const {recall,circuit}=r.order||{};
+        if(!Number.isSafeInteger(recall)||recall<=0||recall>r.tick)return false;
+        if(circuit&&(!Array.isArray(circuit)||!circuit.every(stops=>Array.isArray(stops)&&stops.length<=4&&
+          stops.every((tick,index)=>Number.isSafeInteger(tick)&&tick>(stops[index-1]||0)&&tick<=r.tick))))return false;
+      }
+    }
     const p=r.parcel;
     if(!p)return false;
     switch(r.key){
@@ -63,10 +119,10 @@ function validBook(rows){
     }
   });
 }
-const journey={on:false,rows:[],tab:false,broken:false};
 function readBook(){
+  journey.loaded=true;
   try{
-    const text=sessionStorage.getItem(routeKey);
+    const text=sessionStorage.getItem(journey.key);
     if(text){
       let saved;
       try{saved=JSON.parse(text)}catch{journey.broken=true}
@@ -80,11 +136,11 @@ function keepBook(rows){
   if(!validBook(rows))throw Error('Incomplete campaign receipt');
   journey.rows=structuredClone(rows);
   try{
-    sessionStorage.setItem(routeKey,JSON.stringify(rows));
+    sessionStorage.setItem(journey.key,JSON.stringify(rows));
     journey.tab=true;journey.broken=false;
   }catch{
     journey.tab=false;
-    try{sessionStorage.removeItem(routeKey)}catch{}
+    try{sessionStorage.removeItem(journey.key)}catch{}
   }
 }
 function useRows(rows){
@@ -104,7 +160,7 @@ function openLeg(){
     // The last page is the log. Leave a retry of 10 behind it.
     openMap('last');showAtlas(9);return;
   }
-  openMap(next[0],next[0]==='estate'?18:0);
+  openMap(...routeField(next[0]));
 }
 function advanceTo(key){
   if(!journey.on){openMap(key);return}

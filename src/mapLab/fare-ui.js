@@ -112,6 +112,14 @@ function showFare(book,source){
       line('“Where does he get off?”');
       line('“Same place. I owe him an answer about a horse.”');
       line('She unfolds the rubbing from the fort. A single bronze hoof. Underneath, somebody has written in pencil, “One foot still here.”');
+      if((archived||filing)&&journey.long){
+        const {guard,exit}=journey.rows[0].order;
+        const district=journey.rows[2].order.sent;
+        line('Inside the fold is a signal slip in the corporal’s hand. “'+guard+', '+(exit==='P'?'grain platform':'north road')+'. Three loads clear.”');
+        line(district.every(Boolean)?
+          'The driver asks which of the two bicycles is his. “The one without the brakes,” Ada says. “He’ll know.”':
+          '“If you see a bicycle under the apple tree,” Ada says, “we’ve a rack for it on the back.”');
+      }
       line('The woman at the wheel looks up into the mirror.');
       element(page,'p','fareLead','Two small bells.');
       line('The bus leaves the yard.');

@@ -152,3 +152,36 @@ function sceneText(i,rows){
     }
   }
 }
+
+// Short additions to a player's own illustrated pages. No film timings,
+// assumed deaths or fixed speakers. Older reports may lack these orders.
+function longScene(row){
+  const data=row?.long&&row.order;
+  if(!data)return [];
+  switch(row.key){
+    case 'light':return [
+      data.exit==='P'?data.guard+' hangs a coat on the grain platform. A sleeve goes up in the wind. The driver lifts his hand to it.':
+        'The first tanker swings into the straight. The driver can see '+data.guard+' at the top of the hill.',
+      '“How will I know it’s you next time?” Orr asks. A flash of blue from the left mirror answers her.'
+    ];
+    case 'plain':{
+      const [a,b]=data.sent;
+      const first=a&&(!b||a<=b)?'Finch':'Wick';
+      return [
+        '“Tell the lad we got his bicycle,” '+first+' calls from the farm. “Tell him he needs to get the brakes seen to.”',
+        '“I know,” says the boy. “How do you think I got in the ditch?”',
+        a&&b?'The second bicycle has a good brake and no bell. They agree to put that one in front.':
+          'One bicycle stays under the tree. Somebody has turned the front wheel toward home.'
+      ];
+    }
+    case 'estate':{
+      const number=data.circuit?.findIndex(t=>t.length===4)??-1;
+      if(number>=0)return [
+        'Tank '+(number+1)+' comes in from the east. The driver has seen the stables, the gardens and the arsenal through a slit two fingers wide.',
+        '“Didn’t we start here?”\n“Look down.”'
+      ];
+      return data.pursuit===false?['For the whole afternoon the scout has had one foot on the plinth. He moves it to let the other men see.']:[];
+    }
+  }
+  return [];
+}

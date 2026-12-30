@@ -7,7 +7,8 @@ const assert=require('node:assert/strict');
 const dir=resolve(process.argv[2]);
 const width=Number(process.argv[3]||390),phone=width<750;
 const hosted=process.env.LAB_URL;
-const url=hosted?hosted+'.campaign':pathToFileURL(resolve(dir,'index.html')).href+'#campaign';
+const long=process.argv.includes('--long'),route=long?'long':'campaign';
+const url=hosted?hosted+'.'+route:pathToFileURL(resolve(dir,'index.html')).href+'#'+route;
 async function play(b){
   const p=await b.newPage({viewport:{width,height:phone?844:960},isMobile:phone,hasTouch:phone,
     reducedMotion:width===320?'reduce':'no-preference'});
@@ -25,11 +26,12 @@ async function play(b){
   const shot=async name=>{
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
     if(!await p.isVisible('dialog[open]'))await p.evaluate(()=>scrollTo(0,0));
-    await p.screenshot({path:resolve(dir,(hosted?'host':'local')+width+'-'+name+'.jpg'),quality:87});
+    await p.screenshot({path:resolve(dir,(hosted?'host':'local')+(long?'long':'')+width+'-'+name+'.jpg'),quality:87});
   };
   const atlas=async n=>{
     await wait('#atlas',null,30000);
     assert.equal(await p.locator('#legList button[data-filed]').count(),n);
+    assert.equal(await p.getAttribute('#longRoute','aria-pressed'),String(long));
     assert.equal(await p.locator('#towns button').count(),7);
     assert.equal(await p.locator('#legList button').count(),10);
     assert.deepEqual(errors,[]);
@@ -43,6 +45,8 @@ async function play(b){
     else await hit('#leafNav button:nth-child('+n+')');
     assert.match(await read('#fieldStamp'),/Your report/);
     const note=await read('#ordersReceived');
+    if(long&&n===3)assert.match(await read('#reading'),/brakes seen to/);
+    if(long&&n===6&&process.argv.includes('--circuit'))assert.match(await read('#reading'),/Tank 2/);
     if(n===8)assert.match(note,phone?/6 of 6/:/3 of 6/);
     if(n===10)assert.match(await read('#reading'),phone?/on wages/:/Rina Sol/);
     await shot('book'+n);await hit('#backToAtlas');await atlas(n);
@@ -68,6 +72,11 @@ async function play(b){
   };
   try{
     await p.goto(url);await atlas(0);await shot('route');
+    if(long){
+      await hit('#usualRoute');await wait('#routeSummary','12 teams');
+      assert.equal(await p.getAttribute('#longRoute','aria-pressed'),'false');
+      await hit('#longRoute');await atlas(0);
+    }
     await hit('#towns button:nth-child(6)');assert.match(await read('#chosenLeg'),/The Wheel/);
     await hit('#followRoute');await start(1);
     await to('Low wall');await fast(2);await go();
@@ -82,10 +91,25 @@ async function play(b){
         if(await loc('#groups button',name).count())await move(name,'Junction');
       }
     };
-    await march();await go();
+    if(long){
+      await hit('#hillPost');await hit('[aria-label="Bison to North road"]');
+      for(const name of ['Lark','Rook','Finch','Kestrel'])await move(name,'Junction');
+      await shot('hill');
+    }else await march();
+    await go();
     for(let i=0;i<5;i++){
       if(await wait('#debrief',null,14000).then(()=>true,()=>false))break;
-      if(await read('#status')==='Live'){await go();await march();await go()}
+      if(await read('#status')==='Live'){
+        await go();
+        if(long){
+          const post=['Lark','Kestrel','Finch','Rook','Bison'][i];
+          await hit('#hillPost');
+          const choice=loc('[aria-label="'+post+' to North road"]');
+          if(await choice.isVisible())await hit('[aria-label="'+post+' to North road"]');
+          else await hit('#ok');
+        }else await march();
+        await go();
+      }
     }
     await done(1,'Follow the tankers');
     await start(2);
@@ -100,10 +124,22 @@ async function play(b){
     }
     await done(2,phone?'Mountain service':'Siversk');
     await hit('#body button','Open Country');await start(3);
-    await hit('#playbook');await hit('#body button',phone?'Draw them west':'Once round');
-    await fast();await go();await wait('#dustRetry');await wait('#go','Start');
-    if(phone)await hit('#swing');
-    await go();await done(3,'Across the River');
+    if(long){
+      assert.equal(await p.inputValue('#size'),'18');
+      await hit('#battleRide');await fast();await go();
+      await wait('#dustRetry');await wait('#go','Start');await go();
+      await wait('#farmControl');await wait('#go','Start');
+      await hit('#coverF');await hit('#wideF');await shot('farm');await go();
+      await done(3);
+      assert.equal(await loc('#body button','10 · See').count(),0);
+      assert.match(await read('#body'),/Finch · 3/);
+      await hit('#body button','Across the River');
+    }else{
+      await hit('#playbook');await hit('#body button',phone?'Draw them west':'Once round');
+      await fast();await go();await wait('#dustRetry');await wait('#go','Start');
+      if(phone)await hit('#swing');
+      await go();await done(3,'Across the River');
+    }
     await start(4);await hit('#allocation');
     assert.match(await read('#body'),/SIGNED AT SAINT ANNE/);
     assert.equal(await p.locator('#body button').count(),0);await hit('#ok');
@@ -116,9 +152,16 @@ async function play(b){
     await fast(2);await go();await wait('#manual');
     if(!phone)await wait('#report','wedged');
     await hit('#manual');await done(5,'Fort Veyra');
-    await start(6);assert.equal(await p.inputValue('#size'),'18');
+    await start(6);assert.equal(await p.inputValue('#size'),long?'24':'18');
     await hit('#sketch');await fast();await go();await wait('#relieve');
-    await hit('#relieve');await go();await done(6,'Break the Line');
+    if(long&&process.argv.includes('--circuit')){
+      await hit('#completeWheel');await go();await wait('#retake');
+      await hit('#retake');await go();await done(6);
+      assert.match(await read('#body'),/Tank 2 · full circuit/);
+      await hit('#body button','Break the Line');
+    }else{
+      await hit('#relieve');await go();await done(6,'Break the Line');
+    }
     await start(7);assert.match(await read('#towState'),/Citadel/);
     await hit('#bothSides');await fast();await go();
     await done(7,'Find the shift');
@@ -168,7 +211,14 @@ async function play(b){
     assert.equal(await p.locator('.fareTray .stamped').count(),phone?6:3);
     await hit('.turnFare');await shot('lastGuard');assert.match(await read('.fareLead'),/closes the red gate/);
     await hit('.turnFare');await hit('.turnFare');assert.match(await read('#body'),/One foot still here/);
+    if(long)assert.match(await read('#body'),/Three loads clear/);
     await hit('#body button','Campaign report');await atlas(10);await checkReading(10);await shot('closed');
+    if(long){
+      await hit('#usualRoute');await wait('#routeSummary','12 teams');
+      assert.equal(await p.locator('#legList button[data-filed]').count(),0);
+      await p.reload();await wait('#routeSummary','12 teams');
+      await hit('#longRoute');await atlas(10);
+    }
     await p.reload();await atlas(10);await hit('#legList button[data-key=shift]');
     await hit('#chosenLeg button','Restart here');await atlas(10);
     accept=true;await hit('#chosenLeg button','Restart here');await start(5);

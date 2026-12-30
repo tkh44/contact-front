@@ -23,7 +23,7 @@ const fare=await readFile(lab('fare.js'),'utf8');
 const source = 'function loadField(fieldKey) {\n'+bundle.outputFiles[0].text+'\nreturn trial;\n}';
 await writeFile(resolve(out,'sim.cjs'),source+'\nmodule.exports=loadField;');
 await writeFile(resolve(out,'journey.cjs'),fare+'\n'+(await readFile(lab('journey.js'),'utf8'))+
-  '\nmodule.exports={chapters,validBook,receipt,readBook,keepBook,journey,shiftTickets,arrivalRoll,fareBook,fareExample};');
+  '\nmodule.exports={chapters,validBook,receipt,readBook,keepBook,selectRoute,routeField,get journey(){return journey},shiftTickets,arrivalRoll,fareBook,fareExample};');
 if (!process.argv.includes('--sim')){
   const read = name=>readFile(lab(name),'utf8');
   const [styles, paint, ui] = await Promise.all([read('style.css'),read('paint.js'),read('client.js')]);

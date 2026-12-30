@@ -102,3 +102,12 @@ html:has(#atlas[open]){overflow:clip}
   #followRoute{min-block-size:2.5rem}
   #chosenLeg{gap:.3rem}
 }
+
+#routings{display:grid;grid-template-columns:1fr 1fr;gap:.35rem}
+#routings button{min-block-size:2.75rem;padding:.46rem .6rem;color:var(--sand);background:transparent;border:1px solid var(--rule)}
+#routings button[aria-pressed=true]{color:var(--ink);background:var(--sand);border-color:var(--sand)}
+#routeSummary{grid-column:1/-1;color:var(--pale);font:.87rem/1.4 system-ui,sans-serif;padding-block-start:.25rem}
+@media(max-height:29rem){
+  #routeSummary{font-size:.78rem}
+  #routings button{min-block-size:2.5rem}
+}

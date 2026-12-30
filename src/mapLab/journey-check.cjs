@@ -2,7 +2,10 @@
 const assert=require('node:assert/strict');
 const {resolve}=require('node:path'),out=resolve(process.argv[2]);
 const load=require(resolve(out,'sim.cjs'));
-const {chapters,validBook,receipt,readBook,keepBook,journey}=require(resolve(out,'journey.cjs'));
+const api=require(resolve(out,'journey.cjs'));
+const {chapters,validBook,receipt,readBook,keepBook,selectRoute,routeField}=api;
+const long=process.argv.includes('--long');
+const journey=selectRoute(long);
 const carried=(g,w,route,mode='MOVE')=>{
   const units=g.inPlay(w).map(u=>u.id);
   if(!units.length)return;
@@ -30,12 +33,31 @@ function run({order='lamp',open=false,bomb=false,middle=false}){
   }
   const start=(key,entry=null,n=0)=>load(key).battle(2026,n,entry);
   assert(validBook([]));assert(!validBook([null]));
-  const light=start('light');
+  const light=start('light',long?{through:true}:null);
   assert.throws(()=>receipt(light,'light',0));
   carried(light,0,'W');until(light,g=>g.phase===1);
   carried(light,1,'M','SMOKE');until(light,g=>g.phase===2);
   carried(light,3,'HS');until(light,g=>g.manual);light.action();light.step();
-  for(let i=0;i<5;i++)carried(light,i,'J');
+  if(long){
+    const north=process.argv.includes('--north');
+    const startTick=light.s.tick;
+    while(!light.result&&light.s.tick<30*450){
+      if(light.s.tick===startTick){
+        for(let i=0;i<5;i++)carried(light,i,i===(north?3:4)?north?'N':'P':'J');
+      }else if((light.s.tick-startTick)%1350===0){
+        const roll=light.rollCall();
+        if(!roll.some(r=>r.lane&&!r.problem)){
+          const relief=[4,3,0,2,1,5].map(i=>roll[i]).find(r=>!r.stay&&!r.problem&&!r.lane);
+          if(relief)carried(light,relief.i,north?'N':'P');
+        }
+        if(!light.posted('J'))for(const r of light.rollCall()){
+          if(!r.out&&!r.lane&&!r.held)carried(light,r.i,'J');
+        }
+      }
+      light.step();
+    }
+    assert.equal(light.exit,north?'N':'P');
+  }else for(let i=0;i<5;i++)carried(light,i,'J');
   complete(light);file(light,'light');
   const fuel=start('anne');
   if(order==='lamp')fuel.recover();
@@ -44,10 +66,14 @@ function run({order='lamp',open=false,bomb=false,middle=false}){
   if(order==='lamp'){until(fuel,g=>g.recovered&&g.s.tick>=2700);assert(fuel.dispatch(1,'west'))}
   else assert(fuel.dispatch(3,'east'));
   complete(fuel);assert.throws(()=>receipt(fuel,'anne',0));assert(fuel.choose(order));file(fuel,'anne');
-  const field=start('plain');assert(field.plan(open?'ride':'draw'));
+  const field=start('plain',long?{longPlain:true}:null,long?18:0);
+  assert(field.plan(long?'ends':open?'ride':'draw'));
   until(field,g=>g.commitAt);
-  if(!open)assert(field.answer());
-  complete(field);file(field,'plain');
+  if(long){
+    until(field,g=>g.card);
+    assert(field.districtOrder(2));assert(field.districtOrder(0,true));assert(field.districtOrder(1,true));
+  }else if(!open)assert(field.answer());
+  complete(field);file(field,'plain',long?18:0);
   const town=start('siversk',rows[1].parcel);
   assert(town.plot(order==='lamp'?'flats':'crossing'));
   until(town,g=>g.call);
@@ -56,10 +82,16 @@ function run({order='lamp',open=false,bomb=false,middle=false}){
   const day=start('shift');day.shelter=rows[3].parcel.lamp;
   carried(day,1,'L');if(open)carried(day,2,'P');
   until(day,g=>g.manual&&(!open||g.latch));day.action();file(day,'shift');
-  const fort=start('estate',null,18);
+  const fort=start('estate',null,long?24:18);
   assert(fort.plan('guard'));
   if(bomb)assert(fort.command(fort.wings[0].ids,486,-423,'BOMB'));
-  until(fort,g=>g.recall);assert(fort.countermarch(true));complete(fort);file(fort,'estate',18);
+  until(fort,g=>g.recall);
+  const circuit=long&&process.argv.includes('--circuit');
+  if(circuit){
+    assert(fort.longTurn());until(fort,g=>g.s.tick===g.followAt);
+  }
+  assert(fort.countermarch(!circuit));complete(fort);file(fort,'estate',long?24:18);
+  if(circuit)assert.equal(rows[5].order.circuit[1].length,4);
   const gate=start('gate',rows[5].parcel);
   assert(gate.plot('wings'));complete(gate);file(gate,'gate');
   const night=start('dusk',rows[4].parcel);assert.equal(night.latch,open);
@@ -102,13 +134,13 @@ function run({order='lamp',open=false,bomb=false,middle=false}){
   assert.equal(rows[7].parcel.filter(p=>p.state==='Safe').length,middle?5:open?3:6);
   if(middle)assert.equal(rows[7].parcel[5].state,'Lost');
   if(process.argv.includes('--record')){
-    const name=middle?'middle.json':open?'rush.json':'drain.json';
+    const name=circuit?'circuit.json':long?'long.json':middle?'middle.json':open?'rush.json':'drain.json';
     require('node:fs').writeFileSync(resolve(out,name),JSON.stringify(rows));
   }
   // Only the review namespace is permitted here. Simulate a bad log,
   // a successful refresh, a denied write and a denied read.
   let item='{';
-  const key='contact-front.review.two-bells.1';
+  const key='contact-front.review.two-bells.1'+(long?'.long':'');
   const keys=[];
   global.sessionStorage={
     getItem(k){keys.push(k);return item},
@@ -125,6 +157,21 @@ function run({order='lamp',open=false,bomb=false,middle=false}){
   sessionStorage.getItem=k=>{keys.push(k);throw Error('storage off')};
   readBook();assert(!journey.tab);assert.equal(journey.rows.length,4);
   assert.deepEqual([...new Set(keys)],[key]);
-  console.log('Complete',JSON.stringify(rows).length,'characters');
+  const other=selectRoute(!long);
+  assert(!validBook(rows));assert(!other.rows.length);
+  assert.equal(selectRoute(long),journey);assert(validBook(rows));
+  if(long){
+    assert.deepEqual(routeField('light'),['light',0,true]);
+    assert.deepEqual(routeField('plain'),['plain',18,true]);
+    assert.deepEqual(routeField('estate'),['estate',24,false]);
+    assert.equal(rows[2].order.sent.filter(Boolean).length,2);
+    assert.equal(rows[9].parcel.expected,21);
+    for(const i of [0,2,5]){
+      const copy=structuredClone(rows);
+      delete copy[i].order;
+      assert(!validBook(copy));
+    }
+  }
+  console.log(long?'Long':'Standard','complete',JSON.stringify(rows).length,'characters');
 }
 run(process.argv.includes('--middle')?{open:true,middle:true}:process.argv.includes('--alternate')?{order:'armor',open:true,bomb:true}:{});

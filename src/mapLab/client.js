@@ -149,7 +149,7 @@ function hud(){
     playing=false;$('#debrief').hidden=false;$('#result').textContent=game.result.toUpperCase();
     $('#message').textContent=game.message;
     $('#losses').textContent=engine.mapName+' · '+time(s.timeSec)+' · '+game.orders.length+' orders'+
-      (estate?' · '+s.stats.oreliaCasualties+' casualties · '+s.stats.oreliaArmorLost+(s.stats.oreliaArmorLost===1?' vehicle lost':' vehicles lost'):'');
+      (estate?' · '+s.stats.oreliaCasualties+(s.stats.oreliaCasualties===1?' casualty · ':' casualties · ')+s.stats.oreliaArmorLost+(s.stats.oreliaArmorLost===1?' vehicle lost':' vehicles lost'):'');
     stationResult();
     if(game.fuel&&game.allocation)rememberFuel();
     if(game.river&&game.result==='Victory')exchangeSlip={lamp:game.lamp,road:game.required,farm:game.farm};
