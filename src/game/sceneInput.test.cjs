@@ -97,6 +97,11 @@ test('strafe starts on the page before pointer release, radio crosses in the opp
   client.targetingMode='OFFMAP_STRAFE';
   let press;
   client.callbacks.onStrafePress = (e,hit) => { press = [e.currentTarget,hit]; };
+  client.screenToWorld = () => null;
+  emit('pointerdown');
+  emit('pointerup');
+  assert.equal(press,undefined);
+  client.screenToWorld = (x,z) => ({x,z});
   emit('pointerdown');
   assert.deepEqual(press,[canvas,{x:40,z:20}]);
   emit('pointerup');

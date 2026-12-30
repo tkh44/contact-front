@@ -36,7 +36,9 @@ export function connectInput(canvas, callbacks, send, client) {
         // The controller owns this drag on both the map and the minimap.
         // A round trip here could leave a fast click waiting forever for up.
         if (!pan && button === 0 && client.targetingMode === 'OFFMAP_STRAFE') {
-          callbacks.onStrafePress(e, client.screenToWorld(clientX, clientY));
+          // The first camera projection may still be loading on cold starts.
+          const point = client.screenToWorld(clientX, clientY);
+          if (point) callbacks.onStrafePress(e, point);
           return;
         }
         if (pan || (!client.targetingMode && (button === 0 || button === 2))) {
