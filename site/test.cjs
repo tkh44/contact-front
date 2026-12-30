@@ -43,6 +43,17 @@ test('game and campaign continue on the same origin with root-relative assets', 
   assert.deepEqual(routes, ['/', '/play/', '/guide/', '/guide/terrain/']);
 });
 
+test('the solo entry references each separately fingerprinted worker', async () => {
+  const { bundles } = await import('../scripts/releaseSolo.mjs');
+  const { createHash } = require('node:crypto');
+  const files = bundles(path.join(__dirname, 'dist'));
+  assert.deepEqual(files.map(file => file.split('-')[0]), ['app', 'replayWorker', 'liveWorker', 'sceneWorker']);
+  for (const name of files) {
+    const hash = createHash('sha256').update(asset('runtime/' + name)).digest('hex').slice(0, 16);
+    assert.ok(name.endsWith('-' + hash + '.js'), name);
+  }
+});
+
 test('Studio links every original section to a working game entry point', () => {
   const studio = asset('studio/index.html').toString();
   for (const page of [home, asset('guide/terrain/index.html'), asset('map-room/index.html'), asset('map-room/first-look.html')]) {
