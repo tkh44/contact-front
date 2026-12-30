@@ -305,3 +305,21 @@ button:enabled:active{filter:brightness(1.2)}
 [data-river] #groups{display:flex}
 [data-river] #groups button{flex:1;padding:.34rem .3rem;text-align:center}
 [data-river] #groups span{display:block}
+
+/* 03 · Harvest Plain */
+#plainDesk{margin:.6rem 0}
+#plainWatch,#startLine{font:.82rem/1.48 ui-monospace,monospace;color:var(--gold);margin:.4rem 0}
+#startLine{color:var(--blue)}
+#swing,#playbook{color:var(--gold)}
+.raceSlip{display:block;width:100%;height:auto;margin:1rem auto}
+[data-plain] #groups{display:flex;gap:.25rem;flex-wrap:wrap}
+[data-plain] #groups button{flex:auto;min-width:27%;display:block;text-align:center;min-height:45px;font-size:.83rem;padding:.25rem}
+[data-plain] #groups button span{display:block;font-size:.72rem}
+[data-plain] #targets button{font-size:.82rem;padding:.33rem .4rem}
+[data-staging] :is(#modes,#routes,#orderLabel,#targets,#individual,#feedback){display:none}
+@media(max-width:850px){
+  [data-plain] #board #camera{height:clamp(235px,75vw,45dvh);min-height:235px}
+  [data-plain] #groups button{min-width:0;flex:1}
+  [data-plain] #groups:has(button:nth-child(5)) button{min-width:27%;font-size:.77rem}
+  [data-plain] #routes{margin-bottom:.4rem}
+}

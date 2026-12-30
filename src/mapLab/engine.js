@@ -1,3 +1,5 @@
+import {openCountry} from './harvest.js';
+export {rail,railPoint,pads} from './harvest.js';
 import {crossingForce,crossingRoster,river} from './river.js';
 export {EARTHWORKS} from '../game/earthworks.js';
 export {ROAD_SEGMENTS,INITIAL_PROPS,INITIAL_FORESTS,getRiverZCenter,getRiverHalfWidth,getTerrainTypeAt} from '../game/mapData.js';
@@ -203,7 +205,6 @@ export function battle(seed=2026,size=0,entry=null){
     if(!blue().length){if(game.safe)return finish(true,game.safe+' workers reached the bus.');return finish(false,'No friendly team can carry out the order.');}
     if(mapId==='veyra')fortress();
     if(mapId==='estate')wheel(game,{size,enemy,move,count,announce,finish});
-    if(mapId==='plain')harvest();
     if(mapId==='yard')railway();
     if(mapId==='orchard')firstLight();
   }
@@ -251,21 +252,6 @@ export function battle(seed=2026,size=0,entry=null){
     if(game.cut===30)announce('Stables exposed. Re-enter B before the road closes.');
     if(game.cut>=30*25)return finish(false,'Vesk held the stables for 25 seconds.');
     if(['A','B','D'].every(held))finish(true,game.pursuit?'The pursuit is cut off. The north gate opens.':'The court held. Your wing has the arsenal.');
-  }
-  function harvest(){
-    const first=game.markers.find(any);
-    if(!game.committed&&first){
-      game.committed=first;move(enemy+3,first,'MOVE');
-      announce('Enemy reserve moving on '+sites[first].name+'. Its old position is open.');
-    }
-    if(size>=18&&first&&!game.relieved&&game.markers.some(v=>v!==game.committed&&any(v))){
-      game.relieved=true;
-      const second=game.markers.find(v=>v!==game.committed&&any(v));
-      move(enemy+4,second,'MOVE');
-      if(size===24)move(enemy+5,game.markers.find(v=>v!==second&&v!==game.committed),'MOVE');
-      announce('A second column is moving on '+sites[second].name+'.');
-    }
-    if(game.markers.filter(held).length>=2)finish(true,'Two assembly points open. The column can reach the river.');
   }
   function railway(){
     if(!game.latch&&!game.sent&&any('P')){
@@ -335,7 +321,8 @@ export function battle(seed=2026,size=0,entry=null){
     game.safe=0;sites.T={id:'T',name:'Switchback',x:-186,z:84,radius:21};
     set(0,'Restore the line at the red box','L','One bell. Send a pair to L. Open P before dispatch for a shorter return.');
   }else if(mapId==='plain'){
-    set(0,'Control any two assembly areas','WNE','Choose your attack. The reserve will move toward the first fight.');
+    visit=openCountry(game,{size,enemy,move,any,set,announce,finish,free,place});
+    record(game,seed,null,(seed)=>battle(seed,size));
   }else if(mapId==='estate'){
     set(0,'Hold A and B. Secure D for 15s and keep it.','ABD','Only a bronze hoof is left of the horse. Pull back to the stables or defend the court.');
   }else{

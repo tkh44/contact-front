@@ -25,7 +25,7 @@ export const forces=[
   ['Bypass','recon rifle rifle support scout',-249,246]
 ];
 
-const names=['Lark','Rook','Pine','Saw','Bison','Reed','Wren','Kiln',
+const originals=['Lark','Rook','Pine','Saw','Bison','Reed','Wren','Kiln',
   'Finch','Wick','Sable','Tern','Otter','Ash','Fox','Martin',
   'Badger','Flint','Pipit','Swift','Elm','Ox','Dove','Heath'];
 const home=u=>Math.hypot(u.x,u.z-62);
@@ -39,9 +39,17 @@ const kinds={command:'command',tank:'tank',rifle:'rifles',scout:'scouts',ifv:'ca
 // The two foot escorts take the mail road and never enter that queue.
 export function lastPost(game,{entry={},all,set,announce,finish,move,op,place,free,rallyInfo}){
   const {s,sites,wings,queued}=game;
+  const names=originals.slice();
+  if(entry.district){
+    if(entry.district.length!==2||entry.district.some((u,i)=>u.call!==originals[i+8]))throw Error('Unknown district assignment');
+    game.district=entry.district;
+    for(const [i,r] of entry.district.entries())if(!r.alive)names[i+8]=['Linnet','Sedge'][i];
+  }
   const company=all.filter(blue);
   company.forEach((u,i)=>{
     u.call=names[i];u.name=names[i]+' · '+kinds[u.typeId.slice(4)];
+    const assignment=entry.district?.[i-8];
+    if(assignment?.alive)service(u,assignment,{resupply:true});
   });
   const early=entry.early??1;
   const absent=new Set(entry.absent??[]);

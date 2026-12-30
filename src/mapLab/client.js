@@ -35,7 +35,7 @@ function openMap(key,count=key===id?size:0){
   $('#strength').hidden=!large;
   $('#size').value=String(size);
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
-  game=engine.battle(2026,size,id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?dispatchOrder:entry);
+  game=engine.battle(2026,size,id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?{...dispatchOrder,district:districtRoll}:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
   zoom=1;cx=0;cz=0;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
@@ -43,7 +43,7 @@ function openMap(key,count=key===id?size:0){
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
   $('#title').textContent=engine.mapName;
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
-  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();hud();draw();
+  $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();hud();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
@@ -53,6 +53,7 @@ function selectWing(i,unit=null){
 function order(x,z,extend=append){
   if(game.right&&!game.confirmed){escortRoll();return}
   if(game.result)return;
+  if(game.plain&&deploying){stageWing(x,z);return}
   if(game.river&&x===game.sites.T.x&&z===game.sites.T.z&&['MOVE','ATTACK_MOVE'].includes(mode)&&picked().some(u=>u.isVehicle)){
     $('#feedback').textContent='The trestle is broken. Select foot teams or use a bridge for the vehicles.';return;
   }
@@ -71,6 +72,7 @@ function order(x,z,extend=append){
 function toggle(){
   if(game.result)return;
   if(game.right&&!game.confirmed){escortRoll();return}
+  if(game.plain){deploying=false;plainIntro=0;zoom=game.s.tick?zoom:1}
   playing=!playing;
   if(game.passAssault&&playing)$('#feedback').textContent='Orders underway. Watch A and C.';
   if(game.fuel&&playing)$('#feedback').textContent='Drivers wait for blue bends. Hold stops a truck on the road.';
@@ -105,6 +107,7 @@ function hud(){
   $('#manual').hidden=!game.manual||!!game.result;$('#manual').textContent=game.manual;
   if(game.right)dawnHud();
   if(game.river)riverHud();
+  if(game.plain)plainHud();
   const smoke=s.factions.orelia.offmap;
   const queued=game.queued.filter(q=>q.faction==='orelia'&&(!(game.last||game.right)||q.userOrder)).length;
   $('#undo').disabled=playing||!!game.result||!queued;
@@ -136,6 +139,7 @@ function hud(){
     if(game.fuel&&game.allocation)rememberFuel();
     if(game.river&&game.result==='Victory')exchangeSlip={lamp:game.lamp,road:game.required,farm:game.farm};
     if(game.dawn)dawnRecord=game.dawn;
+    if(game.district&&game.plain)districtRoll=structuredClone(game.district);
     if(game.last)lastResult();
     if(game.light)$('#feedback').textContent=game.result==='Victory'?'Read the dispatch slip for the next order.':'Choose a crossing to try again.';
   }
@@ -224,6 +228,7 @@ function draw(){
   if(game.fuel)parishOverlay();
   if(game.passAssault||game.right)gateDetails(ctx,game);
   if(game.right)dawnRoads();
+  if(game.plain)trackDamage(ctx);
   if(id==='yard'||id==='shift'){
     const off=departure?Math.min(210,(performance.now()-departure)*.12):game.sent?Math.min(200,(s.tick-game.sent)*.22):0;
     rect(ctx,-17,off-41,16,34,'#423d36');rect(ctx,-15,off-39,12,30,'#ecbc59');
@@ -235,19 +240,21 @@ function draw(){
   if(id==='veyra'||id==='estate')label(...point(0,0),'KEEP  ×','#eddcc2','#392e22ef',width<550?10:13);
   siteLabels=[];
   for(const v of Object.values(sites)){
+    if(game.plain&&v.waypoint&&!deploying&&scale<1.22)continue;
     if(game.river&&'NH'.includes(v.id)&&scale<1.15)continue;
+    if(game.plain&&deploying&&v.waypoint)continue;
     if(id==='orchard'&&!markers.includes(v.id)||!showPoint(v))continue;
     const [x,y]=point(v.x,v.z),r=v.radius*scale,held=game.held(v.id);
     const color=game.ada&&v.id!=='P'?'#a2a59c':held?'#8ad9fc':v.contested?'#ff886a':markers.includes(v.id)?'#ffdf7f':'#f8f1d8';
     ctx.setLineDash([5,3]);dot(ctx,x,y,r,held?'#0b77ac30':'#fff3a41f',color,2);ctx.setLineDash([]);
-    const title=game.river&&scale<.75?v.id:game.river?v.id+'  '+({S:'Steel Span',F:'Flats',T:'Trestle',N:'Ramp',P:'Pontoon',Y:'Farm',M:'Market',B:'Bakery',H:'Rail houses'})[v.id]:(game.last||game.light||game.fuel||game.passAssault||game.right||game.river)&&scale<.68?v.id:v.id+'  '+v.name;
+    const title=game.river&&scale<.75?v.id:game.river?v.id+'  '+({S:'Steel Span',F:'Flats',T:'Trestle',N:'Ramp',P:'Pontoon',Y:'Farm',M:'Market',B:'Bakery',H:'Rail houses'})[v.id]:(game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain)&&scale<.68?v.id:v.id+'  '+v.name;
     const font=width<500?10:12;
     ctx.font='bold '+font+'px system-ui';
     const half=ctx.measureText(title).width/2+5;
     let labelX=x>=left&&x<=left+2*w*scale?
       Math.min(left+2*w*scale-half-2,Math.max(left+half+2,x)):x;
     let labelY=(game.river&&'BNY'.includes(v.id)||game.right&&v.id==='X'||game.last&&v.id==='P'||game.light&&v.id==='D')?y+r+9:y-r-10;
-    if(game.last||game.light||game.fuel||game.passAssault||game.right||game.river){
+    if(game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain){
       for(const other of siteLabels){
         if(Math.abs(other.y-labelY)<19&&Math.abs(other.x-labelX)<other.half+half+5){
           labelX=other.x+(other.half+half+5)*(labelX>=other.x?1:-1);
@@ -267,7 +274,7 @@ function draw(){
     const wing=game.wings.find(w=>w.ids.includes(u.id));
     // Show one representative trace per formation at command-map scale.
     const end=route.at(-1);
-    const trailKey=game.last?wing.name+':'+Math.round(end.x/40)+','+Math.round(end.z/40):wing;
+    const trailKey=game.last||game.plain?wing.name+':'+Math.round(end.x/40)+','+Math.round(end.z/40):wing;
     if(zoom<1.35&&!team&&trails.has(trailKey))continue;
     trails.add(trailKey);
     const path=[point(u.x,u.z),...route.map(p=>point(p.x,p.z))];
@@ -306,6 +313,7 @@ function draw(){
   if(game.last)trafficLabels();
   if(game.right)dawnTraffic();
   if(game.river)riverDust();
+  if(game.plain)countryLabels();
   const badges=game.fuel?driverLabels():[];
   truckMarkers=badges;
   if(game.fuel)pumpBanners();
@@ -316,16 +324,16 @@ function draw(){
   if(id==='estate'&&width<560)claimed.push([75,height-30,80],[width-53,height-30,59]);
   function wingLabel(lead,title,selected){
     const [x,y]=point(lead.x,lead.z);
-    const dy=(game.last||game.light||game.fuel||game.passAssault||game.right||game.river?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
+    const dy=(game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain?[20,-20,40,-40,60,-60]:[19,-19,34,-34]).find(d=>y+d>8&&y+d<height-9&&
       claimed.every(p=>Math.abs(p[0]-x)>p[2]+23||Math.abs(p[1]-y-d)>16));
-    if(dy===undefined&&(!selected||game.last||game.light||game.fuel||game.passAssault||game.right||game.river))return;
+    if(dy===undefined&&(!selected||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain))return;
     const offset=dy??19;
     if(game.fuel&&Math.abs(offset)>25)stroke(ctx,[[x,y],[x,y+offset]],'#173948cd',1.2);
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
   if(chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
-  if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river){
+  if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||i===selection)continue;
@@ -358,8 +366,13 @@ field.onpointercancel=()=>press=null;
 field.onpointerup=e=>{
   if(!press||press.id!==e.pointerId)return;
   const click=!press.drag;press=null;if(!click)return;
+  if(game.plain&&deploying){
+    const area=engine.pads.find(([a,b])=>{const [x,y]=point(a,b);return Math.hypot(x-e.offsetX,y-e.offsetY)<19});
+    const [x,z]=area||world(e.offsetX,e.offsetY);
+    stageWing(x,z);return;
+  }
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
-  if((game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river)&&!site&&mode==='MOVE'&&!append){
+  if((game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain)&&!site&&mode==='MOVE'&&!append){
     const distance=u=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
@@ -407,7 +420,7 @@ $('#size').onchange=()=>{
   const requested=Number($('#size').value);
   if(!switchMap(id,requested))$('#size').value=String(size);
 };
-$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river)?8:1;hud()};
+$('#speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4&&(id==='estate'||id==='last'||game.fuel||game.passAssault||game.right||game.river||game.plain)?8:1;hud()};
 $('#roll').onclick=readRoll;
 function showPoint(v){
   if(game.river)return true;
@@ -442,15 +455,16 @@ $('#manual').onclick=()=>{
 $('#guide').onclick=()=>{
   playing=false;hud();$('#heading').textContent=fields[id][1];
   const body=$('#body');body.replaceChildren();
+  if(game.plain)countryBrief(body);
   if(game.light)streetJournal(body);
   if(game.fuel)parishBrief(body);
   if(game.passAssault)passBrief(body);
   if(game.right)rightBrief(body);
   if(game.river){shopPrint(body);riverBrief(body);$('#dialog').showModal();$('#dialog').scrollTop=0;return}
   const roster=size?game.wings.filter(w=>w.friendly).length+' formations · '+size+' teams per side':fields[id][2];
-  for(const text of [roster,fields[id][3],
+  for(const text of [roster,...(game.plain?[]:[fields[id][3]]),
     'Choose a formation and tap a named site or open ground. Move keeps going under fire. Advance stops to engage. Fire aims from the current position. Select individual teams to leave a guard behind.',
-    'Select Add waypoint to chain destinations for the current formation. A route through the stables, gardens and arsenal can be one plan. Undo removes the last pending order while paused. Selecting another formation ends waypoint mode.',
+    'Select Add waypoint to chain destinations for the current formation. Undo removes the last pending order while paused. Selecting another formation ends waypoint mode.',
     'Queue orders while paused. Press Start to execute. Blue teams are yours. Red teams appear when spotted. Tap a destination button for precise orders on a phone.',
     'Tap an objective name directly on the map to order its center. At overview scale one route represents each formation. Zoom in to see every team’s route.',
     'Prototype using Contact Front combat. These are separate trials without campaign saves. Switching maps or restarting discards this battle.']){
@@ -475,7 +489,7 @@ $('#guide').onclick=()=>{
 };
 $('#ok').onclick=()=>$('#dialog').close();
 function switchMap(next,newSize){
-  if((!game.result&&(game.confirmed||game.s.tick||game.queued.some(q=>q.faction==='orelia')))||(entry&&next==='shift')){
+  if((!game.result&&(game.confirmed||game.past?.length||game.s.tick||game.queued.some(q=>q.faction==='orelia')))||(entry&&next==='shift')){
     playing=false;hud();if(!confirm('Discard this trial and start '+fields[next][1]+'?'))return;
   }
   openMap(next,newSize);return true;
@@ -489,6 +503,7 @@ $('#again').onclick=()=>{
   else openMap(id);
 };
 $('#next').onclick=()=>{
+  if(game.plain&&game.result==='Victory'){raceCard();return}
   if(game.river&&game.result==='Victory'){exchange();return}
   if(game.right&&game.transfer){finishRoll();return}
   if(game.passAssault&&game.result==='Victory'){dawnPreview();return}
@@ -514,6 +529,7 @@ function loop(now){
   const dt=Math.min(100,Math.max(0,now-lastTick));lastTick=now;
   if(departure)departureFrame();
   if(intro)pullBack(now);
+  if(plainIntro)openWheat(now);
   if(convoyEnd)partingShot();
   if(playing){
     debt+=dt*rate*engine.SIM_TICK_RATE/1000;
@@ -521,6 +537,7 @@ function loop(now){
     while(debt>=1&&ticks<14&&!game.result){
       ghost.clear();game.step();debt--;ticks++;
       if(game.light)morningCamera();
+      if(game.plain&&game.commitAt===game.s.tick&&!game.result){playing=false;debt=0;harvestReady()}
       if(game.river&&game.call===game.s.tick&&!game.result){playing=false;debt=0;firstCall()}
       if(game.right&&pauseDawn()){playing=false;debt=0}
       if(game.last&&pauseAtSignal()){playing=false;debt=0}
@@ -549,13 +566,13 @@ function fieldNotes(body){
   const data=estate?
     [['Turn via gardens',[8,6,4,1]],['Hold and rush D',[5,5,2,0]],['Guard the stables',[null,null,2,8]]]:fort?
     [['Turn via gardens',[8,8,2,2]],['Stand in court',[7,6,2,4]],['Cover with smoke',[null,5,0,3]],['Early sweep',[null,6,0,2]]]:
-    [['Split the line',[8,6,8,8]],['Hook east',[8,7,8,3]]];
+    [['Split the line',[8,6,2,8]],['Both flanks',[4,4,4,7]],['Once round',[7,7,8,8]],['Draw them west',[3,0,3,4]],['Forward draw',[1,3,2,4]]];
   const notes=document.createElement('details');
   const make=(tag,parent,text)=>{
     const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
   };
   make('summary',notes,'Designer’s notes · script results');
-  make('p',notes,'Objectives completed by '+(estate?'15:00':'6:40')+' in eight scripted runs per plan, seeds 2026–33. A battle in progress at the cutoff counts as unfinished. Each script uses the same orders and triggers across seeds. Human difficulty remains untested.');
+  make('p',notes,'Objectives completed by '+(estate?'15:00':fort?'6:40':'7:20')+' in eight scripted runs per plan, seeds 2026–33. A battle in progress at the cutoff counts as unfinished. Each script uses the same orders and triggers across seeds. Human difficulty remains untested.');
   const select=make('select',notes,'');
   select.setAttribute('aria-label','Compare forces');
   for(const n of [0,...engine.sizes])make('option',select,n?n+' vs '+n:fort?'14 vs 13':'12 vs 12').value=String(n);
@@ -574,6 +591,6 @@ function fieldNotes(body){
   };
   select.onchange();
   make('p',notes,estate?'Both turns follow the same roads. In the first, Reserve goes through the gardens. In the second, it reinforces B. At 24 a second enemy armor group comes down the west side. At 18 it never arrives. Where would you put your extra troops?':fort?'Try the original strength first. At 24 per side, the court often stays contested even after the arsenal falls. Can you hold a reserve back until the return?':
-    'At 24 per side, sending the whole center east often left the second objective out of reach. Try drawing the enemy reserve to one end, then attack the other two.');
+    'At 18, splitting the line often stalls. Try sending armor around the track. Forward draw moves Center to stake 1 before drawing the reserve west. At 24, both feints won four times. The forward start cost twelve extra troops at the median across all eight runs.');
   body.append(notes);
 }

@@ -161,6 +161,7 @@ function readDeparture(){
       addLine(body,'By the time Vesk gets his guns through the arch, the road has been empty for an hour. Ada goes inside. The tea is cold.');
     }
   }
+  if(game.district)addLine(body,'From Harvest Plain · '+districtReport(game.district),'plate');
   if(!end&&returnRoll)addLine(body,'From Bell Yard · '+returnRoll.filter(p=>p.state==='Safe').length+' tickets punched','plate');
   if(!end)addLine(body,'Returning by trunk road · first to last','plate');
   if(!end)addLine(body,game.departure.filter(n=>game.manifest.some(u=>u.call===n)).reverse().join(' → '));
@@ -197,6 +198,7 @@ async function retryAt(key){
     $('#debrief').hidden=true;
     $('#feedback').textContent='Checkpoint restored. Orders paused.';
     zoom=1;cx=0;cz=0;
+    if(game.plain)harvestReady();
     if(game.light){morningStart();selection=key==='window'?2:0}
     dialog.close();hud();draw();
   }catch(e){

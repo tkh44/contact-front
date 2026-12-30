@@ -1,7 +1,7 @@
 // A checkpoint is an in-memory input history up to the very first tick of
 // an arrival. Replay into a new battle. The previous battle stays intact if
 // replay is cancelled. Never read or write a production replay or save.
-const actions=['command','confirm','load','dispatch','undo','plan','route','setRally','action','comeHome','rescue'];
+const actions=['command','deploy','restoreWing','answer','confirm','load','dispatch','undo','plan','route','setRally','action','comeHome','rescue'];
 export function record(game,seed,entry,start){
   let nested=false;
   const log=[];
@@ -20,6 +20,7 @@ export function record(game,seed,entry,start){
     };
   }
   const checkpoint=(g,key)=>{
+    if(g.plain)return key==='dust'?g.commitAt:0;
     if(g.river)return key==='market'?g.call:0;
     if(g.right)return key==='ward'?g.ward:key==='clear'?g.clearAt:0;
     if(g.passAssault)return key==='arch'?g.breach:key==='train'?g.convoyAt:0;

@@ -38,6 +38,8 @@ verify.cjs samples complete projected routes at one metre or less, checks zero s
 
 ## Company trials · second build
 
+The original Harvest results below predate the racecourse and reserve changes. See Open Country for the current comparison.
+
 Choose the original roster or equal strengths of 14, 18, or 24 teams per side on Harvest and Veyra. The extra forces deploy on the map at the start. They commit on sightings, objective contact or a timed dispatch. A formation is a selection shortcut. Its teams still move and fight individually. The lab uses its own rosters, separate from the campaign's service record.
 
 To try the wheel, leave Screen at B and pull Line there. Select Armor. Tap B, turn on Add waypoint, then tap C and D. Zoom in to check the individual paths. Switching formations ends waypoint mode. Undo order withdraws one pending instruction while paused. After a simulation step the order is committed. The briefing includes a collapsible comparison chart. Its selector only changes the chart.
@@ -380,3 +382,42 @@ Eight seeds per row (2026–33). The two plans run at default simulation speed i
 | One load | Flats | 7 | 1 | 1 | 6.5 | 0.5 | 177 |
 
 The printed run sends the generator uphill. Try the Flats first, then repeat with the rail attack. Check whether the bakery route is legible and whether the player can recover the trestle after sending a wing away. The small sample is a tuning signal. A close check on 2029 found the enemy reaching the captured rail crossing. Test how long a human needs, especially on the slower flanks. Scripted completion times are well under the book’s 16–22 minute budget. The farm is an end-of-battle report only. The driver waits for vehicle clearance in the story. No separate bus simulation or cross-battle logistics for this section yet. The shelter has a visual and narrative change only. Physical phone testing remains.
+
+## Open Country · 03 at Harvest Plain
+
+Take two uncontested circles at once. Try Battle plans → Once round and inspect the white rail on the far side of the grandstand. Infantry go straight in. Armor gets its own four waypoints. Posts fall where vehicles hit them. The racecourse is scenery over the existing ground, with no speed bonus or collision penalty. A, B, C and D only appear on the later fort map. Here W, N and E are the assembly areas. R, K, Q and G are optional landmarks.
+
+Before plotting orders use Deploy wings to move a whole formation into the blue strip. The nine stakes help with touch placement. An order that would put one team on occupied ground, on an obstacle or outside the strip moves nobody. Undo position reverses moves in order. After giving orders, undo those first.
+
+For the feint, draw the enemy to W. The battle pauses on their first order. Read where the dust is headed and choose Turn east. West drops smoke if available. Center leaves through the copse. The other wings make for N and E. You can also continue west, issue replacement orders or retry from the first signal. A second reserve answers the next incursion at 18 teams. A third covers the remaining objective at 24. Arrival requires physical movement.
+
+Victory writes the district roll and shows the back of the race card. Continue to Siversk with the signed tanker allocation if present. Opening Last Post in the same tab now takes Finch and Wick from the farm track with the personnel they had on departure. Ammunition is replenished. A missing team is relieved by Linnet or Sedge. The roll survives map changes in the tab until replaced by another victory or the page is closed. The game save stays separate.
+
+### Reproduce the field tests
+
+From src/mapLab with OUT set to a directory outside the tree, run
+
+```sh
+node build.mjs "$OUT"
+node harvest-check.cjs "$OUT"
+node harvest-play.cjs "$OUT" 320 390 1440
+for n in 0 14 18 24; do
+  for plan in split ends ride draw forward; do
+    node harvest-trial.cjs "$OUT" "$plan" 8 2026 "$n" 440
+  done
+done
+```
+
+Victories by 440 seconds. Each cell uses eight fixed starts, seeds 2026 through 2033. Every unfinished trial counts against the plan. Forward moves Center to the first stake before executing the feint.
+
+| Opening | 12 | 14 | 18 | 24 |
+| --- | ---: | ---: | ---: | ---: |
+| Split the line | 8 | 6 | 2 | 8 |
+| Leave the highway empty | 4 | 4 | 4 | 7 |
+| Once round | 7 | 7 | 8 | 8 |
+| Draw them west | 3 | 0 | 3 | 4 |
+| Forward | 1 | 3 | 2 | 4 |
+
+At 18 the ride won all eight but took a median 215 seconds with median losses of 23.5 people. At 24 the two feints both won four. Starting forward cut median winning time from 222 to 193 seconds. Median personnel losses across all eight rose from 20.5 to 32.5. Keep forward deployment optional. Try a human-controlled feint at 14 before tuning the reserve or teaching it as the recommended opening. An early probe without armor stalled outside the circle. The default uses two wings.
+
+The six retry checks cover both feints on the review seed and the racecourse at every strength. They compare positions, personnel, ammo, contacts, orders, broken rails and final control, then read the muster at Last Post. Browser checks use the visible controls including a failed placement, undo, retry, the race card and the farm roll. Remaining work includes human timings, signaling the cost of a feint and a full campaign sequence through the intervening missions.

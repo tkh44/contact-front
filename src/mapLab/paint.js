@@ -107,6 +107,7 @@ function survey(engine){
   c.lineCap='butt';
   if(id==='gate'||id==='right')mountainMarks(c,land.park);
   if(id==='siversk')crossings(c,rand,engine);
+  if(id==='plain')countryArt(c,rand,tree,engine);
   if(id==='anne')parishArt(c,tree,scatter);
   if(id==='estate')curtain({c,tree,wall,tower,scatter,crater,rand});
   if(id==='veyra'){
