@@ -35,16 +35,16 @@ export function throughRoad(g,{move,announce,finish,fit,all}){
     const lane=route();
     if(!g.firstGuard&&lane){
       g.firstGuard=s.tick;
-      announce('The driver spots the signal at '+sites[lane].name+'. Keep the Junction clear.');
+      announce('Exit secured at '+sites[lane].name+'. Keep the Junction clear.');
     }
     if(g.posted('J')){
       g.counter=Math.min(600,g.counter+1);
       if(g.counter===600&&!lane&&!g.both){
         g.both=s.tick;
-        announce('“All I can see is you lot.” Leave one team here. Post another at N or P to wave the drivers on.');
+        announce('Junction secure. Leave one team here. Send another to North road or the Platform to release the tankers.');
       }
     }else{
-      if(g.counter>=90)announce('The Junction is open to attack. The drivers stop counting.');
+      if(g.counter>=90)announce('You lost control of the Junction. Clear it and hold for another 20 seconds.');
       g.counter=0;
     }
     if(g.counter===600&&lane){
@@ -52,9 +52,9 @@ export function throughRoad(g,{move,announce,finish,fit,all}){
       const u=guard(lane);
       g.guard=g.wings.find(w=>w.ids.includes(u.id)).name;
       g.goal='The fuel road is open';g.phase=5;g.markers=['J',lane];g.stages.push(s.tick);
-      finish(true,'Three tankers follow '+g.guard+'’s signal at '+(lane==='N'?'the north road.':'the grain platform.'));
+      finish(true,'Three tankers cleared the Junction via '+(lane==='N'?'the north road.':'the grain platform.'));
     }else if(!canSignal()){
-      finish(false,'One team cannot cover both signals. Try the crossing again.');
+      finish(false,'You need separate teams at the Junction and the exit. Retry the crossing.');
     }
   }
   function attack(t){
@@ -62,10 +62,10 @@ export function throughRoad(g,{move,announce,finish,fit,all}){
     // The reserve runs on a fixed clock, with no knowledge of player orders.
     if(t===0)move(11,'N','MOVE');
     if(t===30*7){move(9,'J','MOVE');move(10,'J','MOVE')}
-    if(t===30*6&&g.inPlay(11).length)announce('An armored car on the north road. The youngster knows a way round by the grain platform.');
+    if(t===30*6&&g.inPlay(11).length)announce('Enemy armored car on the north road. The Platform is an alternate exit.');
     if(t===30*42){move(11,'J','MOVE');move(8,'J','MOVE')}
     if(t===30*74){move(9,'J','MOVE');move(10,'J','MOVE')}
-    if(t===30*110&&!g.counter)announce('Regroup behind the wall. Smoke J and come in from two sides. Keep a team for the far signal.');
+    if(t===30*110&&!g.counter)announce('Drop smoke on the Junction and attack from two sides. Save one team for North road or the Platform.');
   }
   const update=signalDuty(g,all);
   return t=>{attack(t);approach();update()};

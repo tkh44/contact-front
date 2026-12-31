@@ -37,16 +37,16 @@ export function opening(game,{through,all,release,move,announce,set,finish,hasCl
   Object.assign(game,{light:true,stages:[],cuts:[],bus:null,wagon:null});
   s.factions.orelia.offmap.smoke=1;
   const checkpoint=()=>{
-    const names=game.wings.slice(0,6).filter((w,i)=>game.inPlay(i).length).map(w=>w.name);
+    const names=['Rifles','Machine gun','Scouts','Tank','Command','Mortar'].filter((_,i)=>game.inPlay(i).length);
     announce('Roll at crossing · '+names.join(', '));
   };
   const scene=(n,goal,marks,line)=>{
     game.stages.push(s.tick);set(n,goal,marks,line);
   };
-  scene(0,'Move Lark to the low wall','W','Ada cannot see around the hedge. Put Lark where she can see them.');
+  scene(0,'Move Rifles to the low wall','W','The hedge blocks the driver’s view. Move Rifles into the circle to signal the bus.');
   const crisis=(u,p)=>{
     if(underFire(u,p)){
-      game.safeTicks=0;game.condition='Watching the lane';return false;
+      game.safeTicks=0;game.condition='Lane under threat';return false;
     }
     game.condition=reason(u,p);
     game.safeTicks++;
@@ -56,46 +56,46 @@ export function opening(game,{through,all,release,move,announce,set,finish,hasCl
     if(!at('W'))return;
     game.bus=s.tick;game.safeTicks=0;
     release(1,6);
-    scene(1,'Break the gun’s view of the lane','MA','Rook is on the road. Keep the window quiet for four seconds. Try the apple tree or smoke at M.');
+    scene(1,'Stop fire from the mill for 4s','MA','Move both teams to the apple tree to pin the gun or drop smoke on the mill window.');
   }
   function window(){
     if(!crisis(picket,road)){
-      if(s.tick-game.bus===30*45)announce('No need to rush the house. Send Rook and Lark to A or screen the window at M.');
+      if(s.tick-game.bus===30*45)announce('Select Smoke and target the mill window. Keep the lane clear for four seconds.');
       return;
     }
     game.cuts.push(game.condition);
-    game.window=s.tick;game.safeTicks=0;game.condition='Watching the lane';
+    game.window=s.tick;game.safeTicks=0;game.condition='Lane under threat';
     release(2,3,7,8);
     move(8,'J','MOVE');
     checkpoint();
-    scene(2,'Clear the blind bend','DBHS','Finch sees wheels behind the sheets. Scout from D or take Bison round the hives. A clear bend lets you signal the wagon.');
+    scene(2,'Clear the blind bend','DBHS','Send Scouts to the ditch to spot the enemy. The tank can flank through the hives.');
   }
   function washing(){
     if(!game.spotted&&gun.alive&&gun.spottedByOrelia){
       game.spotted=s.tick;
-      announce('“It’s a gun. Straight down the road.” Swing Bison through H to S or screen the sheets.');
+      announce('Anti-tank gun behind the sheets. Use smoke there or send the tank past the hives to flank it.');
     }
     if(!game.seenHives&&at('H')){
       game.seenHives=true;
-      announce('The hives are behind the pear trees. Press on toward the sheets to turn the gun.');
+      announce('You’ve reached the hives. Move toward the sheets to attack from the side.');
     }
     if(!game.manual&&crisis(gun,bend)){
       game.cuts.push(game.condition);
       if(through)game.bendAt=s.tick;
-      game.manual='Wave the wagon through';
-      game.goal='The driver can see the bend';
-      announce('Up goes the sheet. Signal the survey wagon when you’re ready.');
+      game.manual='Wave the truck through';
+      game.goal='Signal the truck to advance';
+      announce('The blind bend is clear. Wave the truck through to bring up Command and Mortar.');
     }
     if(s.tick-game.window===30*90&&!game.manual)
-      announce('Try smoke on the sheets or run Bison past the hives toward S.');
+      announce('Drop smoke on the sheets or move the tank past the hives toward the sheets.');
   }
   function send(){
     if(game.result||game.phase!==2||!game.manual)return false;
     game.manual='';game.wagon=s.tick;
     release(4,5,9,10);move(9,'G','MOVE');move(10,'E','MOVE');
     s.factions.orelia.offmap.smoke=2;
-    if(through)scene(3,'Hold J for 20s and guard N or P','JNP','Kestrel and Ember are yours. Put a team up the road to signal the tankers. One clear exit is enough.');
-    else scene(3,'Take the Junction · 20 clear seconds','BJGE','Kestrel and Ember come up behind the wagon. Two wings on the ridge. The gap between them is yours.');
+    if(through)scene(3,'Hold the Junction for 20s and guard one exit','JNP','Command and Mortar are ready. Keep a team at the Junction. Send another to North road or the Platform.');
+    else scene(3,'Hold the Junction for 20s','BJGE','Command and Mortar are ready. Move a team into the Junction and keep enemy troops outside the circle.');
     return true;
   }
   function roadSign(){
@@ -105,8 +105,8 @@ export function opening(game,{through,all,release,move,announce,set,finish,hasCl
     move(9,'G','MOVE');move(10,'E','MOVE');
     const held=game.counter;
     checkpoint();
-    if(through)scene(4,'Hold J for 20s and guard N or P','JNP','Two men unload a box of arrows. One says SIVERSK. Under it lies MAIL.');
-    else scene(4,'Hold the Junction for 20 clear seconds','JGE','Two men unload a box of arrows. The top one says SIVERSK. The one underneath it says MAIL.');
+    if(through)scene(4,'Hold the Junction for 20s and guard one exit','JNP','The tankers need two teams in place. Hold the Junction and either North road or the Platform at the same time.');
+    else scene(4,'Hold the Junction for 20s','JGE','Keep a team inside the Junction. If you leave or the enemy gets in, the 20-second count restarts.');
     game.counter=held;
   }
   function crossroads(){
@@ -114,23 +114,23 @@ export function opening(game,{through,all,release,move,announce,set,finish,hasCl
     if(drive)return drive(t);
     if(t===30*7){move(9,'J','MOVE');move(10,'J','MOVE')}
     if(t===0)move(11,'J','MOVE');
-    if(t===30*6&&game.inPlay(11).length)announce('Engines on the north road. The corporal still has his hand up.');
+    if(t===30*6&&game.inPlay(11).length)announce('Enemy vehicle approaching from the north road. Cover the Junction.');
     if(t===30*74){move(8,'J','MOVE');move(9,'J','MOVE');move(10,'J','MOVE')}
-    if(t===30*115&&!game.counter)announce('The wagons are sheltered. Regroup behind the wall, smoke J and move in from two sides.');
+    if(t===30*115&&!game.counter)announce('Regroup at the low wall. Drop smoke on the Junction and move in from two sides.');
     if(game.held('J')&&at('J'))game.counter++;
     else{
-      if(game.counter>=90)announce('The road is contested. The tankers stop at the hedge.');
+      if(game.counter>=90)announce('You lost control of the Junction. Clear it and hold for another 20 seconds.');
       game.counter=0;
     }
     if(game.counter>=600){
       game.horns=s.tick;
-      scene(5,'The fuel road is open','J','The corporal brings his hand down. Three windscreens flash past the hedge.');
-      finish(true,'Three tankers clear the Junction. The column is yours.');
+      scene(5,'The fuel road is open','J','The Junction is secure. The fuel convoy is moving.');
+      finish(true,'Three tankers cleared the Junction. Escort them to Saint Anne.');
     }
   }
   game.visibleSite=k=>through&&game.phase>=3?(game.phase===5?game.markers.includes(k):'JNPGEW'.includes(k)):['W','WMA','ADHBSM','JGEWMBN','JGEWMBN','J'][game.phase].includes(k);
   function step(){
-    if(!game.blue().length)return finish(false,'Nobody can give Ada the signal. Retry from the last crossing.');
+    if(!game.blue().length)return finish(false,'No teams left to protect the convoy. Retry the crossing.');
     if(game.phase===0)wall();
     else if(game.phase===1)window();
     else if(game.phase===2)washing();
