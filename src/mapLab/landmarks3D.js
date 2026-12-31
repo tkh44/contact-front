@@ -198,6 +198,178 @@ function firstLight(group){
   };
 }
 
+// Tangent-aligned deck and rails for Bell Yard and the white rail at Harvest.
+function beam(batch,color,x,z,a,b,width,height,lift){
+  const y=ground(x,z),v=ground(a,b),span=Math.hypot(a-x,b-z);
+  batch.box(color,(x+a)/2,(y+v)/2+lift,(z+b)/2,width,height,Math.hypot(span,v-y),
+    Math.atan2(a-x,b-z),Math.atan2(y-v,span));
+}
+
+function bellYard(group,key){
+  const b=architecturalBatch('Bell Yard · mountain railway');
+  for(const x of [-9,46,70]){
+    const start=x===-9?-43:-46;
+    for(let z=start;z<146;z+=1.2){
+      const y=ground(x,z);
+      b.box(0x453e31,x,y+.09,z,3.15,.23,.34,0,.105);
+      for(const side of [-1,1])b.box(iron,x+side*.75,y+.23,z,.32,.08,.28);
+    }
+    for(const d of [-.75,.75]){
+      beam(b,iron,x+d,start,x+d,146,.16,.19,.35);
+      beam(b,zinc,x+d,start,x+d,146,.19,.075,.49);
+    }
+  }
+  beam(b,iron,-9,-72,-9,146,.115,.1,.32);
+  for(const x of [-13,-5]){
+    for(let i=0;i<118;i++){
+      const z=-43+1.6*i;
+      b.box(i%5?0x8b6e4e:0x785839,x,ground(x,z)+.38,z,4.6,.92,1.54,0,.105);
+      b.box(cream,x+(x===-13?1.95:-1.95),ground(x,z)+.853,z,.36,.056,1.52,0,.105);
+    }
+  }
+  for(const [x,z] of [[46,2],[46,29],[70,-23],[70,4],[70,31]]){
+    const y=ground(x,z);
+    b.box(iron,x,y+1.34,z,3.42,.5,16,0,.105);
+    for(let i=-10;i<=10;i++)b.box(i%5?0x9a7049:oak,x,ground(x,z+i*.74)+1.68,z+i*.74,3.32,.19,.7,0,.105);
+    for(const n of [-1,1]){
+      for(let i=-2;i<=2;i++)b.box(iron,x+1.64*n,ground(x,z+i*3.31)+2.15,z+i*3.31,.12,1.51,.15);
+      for(const d of [-5.36,5.36])b.box(0x252723,x+n,ground(x,z+d)+.9,z+d,.64,.93,2.4,0,.105);
+    }
+  }
+  const gear=[];
+  for(const [x,z,r] of [[-11,-73,3.8],[-33,-133,1.35]]){
+    const y=ground(x,z);
+    const lamp=r<2,h=lamp?12:2.6;
+    gear.push(['tube',iron,x,y+h*.5,z,r*1.5,h,r*1.5]);
+    for(const top of [h,h+2])gear.push(['tube',zinc,x,y+top,z,r*2.1,.25,r*2.1]);
+    gear.push(['tube',lamp?0xfbe5a8:oak,x,y+h+1,z,2*r,2,2*r]);
+    if(lamp)gear.push(['taper',iron,x,y+h+2.59,z,r*2.36,1.13,r*2.36]);
+    else for(let i=0;i<9;i++)gear.push(['tube',iron,x,y+h+.18+i*.2,z,r*2+.05,.078,r*2+.05]);
+  }
+  for(const [x,z] of [[-132,-24],[43,-103]]){
+    const y=ground(x,z);
+    b.box(iron,x,y+1.3,z,.42,2.71,.42);
+    b.box(red,x,y+2,z,1.55,1.94,.94);
+    for(let i=0;i<5;i++)b.box(iron,x,y+2.5-i*.17,z+.49,.94,.068,.046);
+    b.box(zinc,x,y+3,z,1.82,.15,1.26);
+  }
+  const gate=architecturalBatch('Bell Yard · parcel barrier');
+  for(let i=0;i<34;i++){
+    const x=-127.4+i*.75;
+    gate.box(i%2?oak:0x856344,x,ground(x,79)+1.92,79,.718,4,.33);
+  }
+  for(const h of [.7,3.2])gate.box(iron,-115,ground(-115,79)+h,79,25.8,.28,.38);
+  for(const [x,len] of [[-164,36],[-102,82]])stoneRun(b,x,79,len,false,3.4);
+  const door=gate.finish(),tram=coach(true);
+  tram.name='Bell Yard · incline car';
+  tram.scale.setScalar(1.28);
+  group.add(b.finish(),door,equipmentMesh(gear),tram);
+  return ({s,sent},{departure}={})=>{
+    door.visible=!s.buildings.some(v=>v.name==='Parcel gate'&&v.hp<=0);
+    const run=key==='dusk'||sent?161:departure?Math.min(161,(performance.now()-departure)*.12):0;
+    place(tram,-9,-25+run,0);
+    tram.position.y+=.52;
+  };
+}
+
+function racecourse(group){
+  // Keep a single draw for all 96 sections. Remove only the panels broken
+  // by a vehicle. Rebuilding on a replay restores the exact starting rail.
+  const b=architecturalBatch('Harvest Plain · racecourse');
+  const sections=[];
+  for(const [i,[x,z]] of rail.entries()){
+    const [a,v]=rail[(i+1)%rail.length];
+    sections.push(b.indexCount);
+    for(const h of [.73,1.39])beam(b,0xeadcc1,x,z,a,v,.16,.21,h);
+    for(const f of [0,.5]){
+      const px=x+(a-x)*f,pz=z+(v-z)*f;
+      b.box(cream,px,ground(px,pz)+.75,pz,.22,1.62,.22);
+    }
+  }
+  const mesh=b.finish(),index=mesh.geometry.index;
+  const original=index.array.slice();
+  sections.push(index.count);
+  group.add(mesh);
+  let previous,broken=-1;
+  return ({breaks})=>{
+    if(!breaks||(breaks===previous&&breaks.size===broken))return;
+    previous=breaks;broken=breaks.size;
+    index.array.set(original);
+    for(const i of breaks.keys())index.array.fill(0,sections[i],sections[i+1]);
+    index.needsUpdate=true;
+  };
+}
+
+function castle(group,large){
+  // Fixed collision tiles enclose one continuous citadel. Build its outer
+  // faces once, without spawning dozens of identical residential buildings.
+  const keep=architecturalBatch('Veyra · curtain wall and watch towers');
+  const a=large?200:108,b=large?200:96,h=large?40:23;
+  const tops=[];
+  for(let k=0;k<4;k++){
+    const angle=k*pi/2,dx=Math.cos(angle),dz=-Math.sin(angle);
+    const span=k%2?b:a,edge=k%2?a:b;
+    function wall(color,u,y,inset,w,height,d,tilt=0){
+      const out=edge-inset;
+      keep.box(color,dx*u-dz*out,y,dz*u+dx*out,w,height,d,angle,tilt);
+    }
+    wall(0x776b56,0,h/2,11,span*2,h,22);
+    wall(0x554d42,0,h-.3,10,span*2,.77,20);
+    for(const y of [8,h-3,h])wall(0xb8a283,0,y,-.22,span*2,.62,1.66);
+    const n=Math.round(2*span/7),step=2*span/n;
+    for(let i=0;i<n;i++){
+      const u=-span+(i+.5)*step;
+      wall(0x998566,u,h+1.14,.8,step*.6,2.25,2.65);
+      wall(0xc4b393,u,h+2.38,.8,step*.67,.31,2.82);
+      wall(iron,u,h-7,-.11,.98,3.14,.31);
+      if(i%3===1)wall(0x897960,u,h*.45,.05,2.91,h*.9,3.21);
+      for(let j=0;j<5;j++)wall(lightStone[(i+j)%5],u,3+j*3,-.05,step-.24,2.88,.25);
+    }
+    for(const u of [-span+21,0,span-21]){
+      const x=dx*u-dz*(edge-15),z=dz*u+dx*(edge-15);
+      tops.push(['tube',0xa18d72,x,(h+8)/2,z,26,h+8,26],
+        ['tube',0xb4a08a,x,h+7,z,28,1,28],
+        ['taper',0x4c5a5a,x,h+15,z,29,15,29],
+        ['tube',0xb99c67,x,h+23,z,1.2,4,1.2]);
+    }
+    const corner=large?596:245;
+    const x=corner*(dx-dz),z=corner*(dz+dx);
+    tops.push(['tube',0x8d8066,x,17,z,56,42,56],
+      ['tube',0xb29872,x,39,z,61,3,61],
+      ['taper',0x514d48,x,47,z,59,14,59]);
+  }
+  keep.box(0x7d725c,0,17,0,2*a-32,34,2*b-32);
+  if(large){
+    for(const x of [-590,-288])for(const z of [224,340,479]){
+      for(const dx of [0,54]){
+        for(const lift of [.8,1.56])beam(keep,oak,x+dx,z,x+dx,z+94,.2,.21,lift);
+        for(let j=0;j<=94;j+=6)keep.box(cream,x+dx,ground(x+dx,z+j)+.93,z+j,.29,1.97,.29);
+      }
+    }
+  }
+  group.add(keep.finish(),equipmentMesh(tops));
+}
+
+function civilianColumn(group,returning){
+  const cars=[coach(false),coach(false),coach(true)];
+  for(const car of cars)car.scale.setScalar(1.33);
+  group.add(...cars);
+  const lorry=returning?fuelTruck(0,'parked').truck:null;
+  if(lorry)group.add(lorry);
+  return game=>{
+    for(const [i,v] of game.cars.entries()){
+      const car=cars[i];
+      car.visible=v.stage!=='in'&&(returning?!game.clearAt:!game.ada&&(i!==2||!!game.busAt));
+      if(car.visible)place(car,v.x,v.z,pi/2-v.heading);
+    }
+    if(lorry){
+      const v=game.lorry;
+      lorry.visible=!!game.clearAt&&v.stage!=='in';
+      if(lorry.visible)place(lorry,v.x,v.z,pi/2-v.heading);
+    }
+  };
+}
+
 export function addLandmarks(renderer,game,key){
   const group=new THREE.Group();
   group.name='Mission landmarks · '+key;
@@ -205,6 +377,10 @@ export function addLandmarks(renderer,game,key){
   let update=()=>{};
   if(key==='light'||key==='last'||key==='orchard')orchard(group);
   if(key==='light')update=firstLight(group);
+  if(key==='shift'||key==='dusk'||key==='yard')update=bellYard(group,key);
+  if(key==='estate'||key==='veyra')castle(group,key==='estate');
+  if(key==='plain')update=racecourse(group);
+  if(key==='right'||key==='last')update=civilianColumn(group,key==='right');
   update(game);
   return update;
 }
