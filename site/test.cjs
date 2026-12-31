@@ -7,8 +7,10 @@ const asset = file => read('dist/assets/' + file);
 const manifest = JSON.parse(read('target/build-manifest.json'));
 const home = asset('index.html').toString();
 
-test('Two Bells remains available by direct link for existing saves', () => {
-  assert.deepEqual(readdirSync(path.join(__dirname, 'dist/assets/two-bells')), ['index.html']);
+test('Two Bells includes the 3D battle client and reconnaissance imagery', () => {
+  assert.ok(home.includes('href="/two-bells/"'));
+  assert.deepEqual(readdirSync(path.join(__dirname, 'dist/assets/two-bells')), ['battle.js','index.html','plates']);
+  assert.equal(readdirSync(path.join(__dirname,'dist/assets/two-bells/plates')).filter(f=>f.endsWith('.webp')).length,10);
   const page = asset('two-bells/index.html').toString();
   assert.match(page, /data-edition="tactical"/);
   assert.match(page, /id="atlas"/);

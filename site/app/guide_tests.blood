@@ -12,7 +12,7 @@ test "server markup launches every map without JavaScript" {
     assert html.contains("/play/?map=axle")
     assert html.contains("/play/?map=siversk")
     assert html.contains("/play/?map=laurelgate")
-    assert html.contains("campaign=hq")
+    assert html.contains("/two-bells/")
     assert !html.contains(".glb")
 }
 

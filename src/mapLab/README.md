@@ -2,7 +2,9 @@
 
 ## Tactical campaign
 
-The public [Two Bells campaign](https://contact-front-solo.tkh.workers.dev/two-bells/) uses an overhead client of the shared battle simulator. Run `npm run build:site` to include it in the solo site. Serve `site/dist/assets` at the web root and open `/two-bells/`. Only the generated HTML ships from this directory.
+The public [Two Bells campaign](https://contact-front-solo.tkh.workers.dev/two-bells/) uses the shared 3D battle renderer and simulation with a campaign-specific overhead camera, orders and HUD. Run `npm run build:site` to include it in the solo site. Serve `site/dist/assets` at the web root and open `/two-bells/`. The site includes the generated HTML, WebGL bundle and mission plates.
+
+Run `node src/mapLab/release-check.cjs http://127.0.0.1:4761` against the assembled site to exercise all ten dossiers, live 3D targeting, mission completion and browser save recovery. For a terrain change, run the private review below, then `BASE=http://127.0.0.1:4761 node src/mapLab/plate-capture.cjs /path/to/review` against the new build. The capture uses the actual WebGL scene with a vertical camera and hides combat units. Check the generated WebPs and site coordinates against the plans before rebuilding. AGY drew the first Harvest Plain and Siversk overlays. All plans are illustrations and issue no orders.
 
 Both routes have ten missions. File a victory from its report to keep the result and carry decisions into later missions. Reloading restarts the current mission. Restarting an earlier chapter replaces subsequent results on that route after confirmation. Practice has no effect on the log. The browser stores each route separately in local storage under `contact-front.two-bells.v1` and `contact-front.two-bells.v1.long`. Clearing site data removes this progress. The 3D campaign has its own saves.
 

@@ -18,7 +18,7 @@ function morningCamera(){
   if(!following||!game.light)return;
   const {s,phase}=game;
   const shot=[
-    [-6,69,4],[-30,26,3.05],[-98,58,2.18],
+    tacticalEdition?[-4,65,Math.min(7.6,Math.max(4,field.clientWidth*640/111/Math.max(1,field.clientHeight)))]:[-6,69,4],[-30,26,3.05],[-98,58,2.18],
     [-27,2,1.78],[-27,2,1.78],[-27,2,1.78]
   ];
   if(game.through)shot.fill([-16,-36,Math.min(1.9,(height-50)/424/Math.min(width/960,height/640))],3);

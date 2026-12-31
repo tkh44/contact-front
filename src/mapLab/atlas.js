@@ -125,7 +125,7 @@ function rememberRoute(long){
   const first=location.hash.slice(1).split('.')[0];
   const stem=first.length===43?first+'.':'';
   const hash='#'+stem+(long?'long':'campaign');
-  if(location.hash!==hash)history.replaceState(history.state,'',hash);
+  if(location.hash!==hash)history.replaceState(history.state,'',new URL(hash,location.href).href);
 }
 function changeRoute(long){
   if(long===journey.long||!checkDeparture())return;
@@ -324,6 +324,7 @@ function appendDossier(box,key){
   const summary=add(sheet,'summary','intelToggle');
   add(summary,'span','intelTitle','Intelligence & plans');
   add(summary,'span','intelCount','3D models');
+  let chart,planIndex=0;
   const content=add(sheet,'div','intelBody');
   const briefing=add(content,'div','intelBrief');
   add(briefing,'p','intelReport',intel);
@@ -338,6 +339,7 @@ function appendDossier(box,key){
     option.setAttribute('aria-pressed',i===0);
     option.onclick=()=>{
       for(const el of choices.children)el.setAttribute('aria-pressed',el===option);
+      planIndex=i;chart?.choose(i);
       copy.textContent=description;
       reveal();
     };
@@ -355,6 +357,11 @@ function appendDossier(box,key){
   }
   function reveal(){
     if(!sheet.open||!sheet.isConnected)return;
+    if(tacticalEdition&&!chart){
+      chart=planCard(key,plans);
+      chart.choose(planIndex);
+      content.before(chart.card);
+    }
     // Reveal the new content inside the scrolling map, keeping the title
     // in view when the entire briefing fits.
     const panel=$('#itinerary');

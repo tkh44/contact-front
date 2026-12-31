@@ -90,6 +90,7 @@ function dawnPlate(parent,reverse){
   p.translate(480,220);if(reverse)p.rotate(Math.PI);
   p.drawImage(base,-480,-320,960,640);
   for(const b of game.s.buildings){
+    if(tacticalEdition&&b.hp>=b.maxHp)continue;
     p.save();p.translate(b.x,b.z);p.rotate(b.rotY||0);
     rect(p,-b.width/2,-b.depth/2,b.width,b.depth,b.hp<=0?'#51412e':b.hp<b.maxHp/2?'#794038':'#9c5c40');
     if(b.hp>0)rect(p,-b.width/2,-b.depth/2,b.width,b.depth*.42,'#f2b980');

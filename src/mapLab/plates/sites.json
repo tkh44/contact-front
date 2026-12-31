@@ -1,0 +1,427 @@
+{
+  "light": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "W": [
+        684,
+        566,
+        "Low wall"
+      ],
+      "M": [
+        660,
+        429,
+        "Mill window"
+      ],
+      "A": [
+        603,
+        521,
+        "Apple tree"
+      ],
+      "D": [
+        558,
+        618,
+        "Ditch"
+      ],
+      "H": [
+        377,
+        611,
+        "Hives"
+      ],
+      "B": [
+        543,
+        603,
+        "Blind bend"
+      ],
+      "S": [
+        450,
+        420,
+        "Sheets"
+      ],
+      "J": [
+        720,
+        480,
+        "Junction"
+      ],
+      "G": [
+        588,
+        375,
+        "Garden"
+      ],
+      "E": [
+        858,
+        533,
+        "East lane"
+      ],
+      "N": [
+        720,
+        297,
+        "North road"
+      ]
+    }
+  },
+  "anne": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "F": [
+        720,
+        570,
+        "Fork"
+      ],
+      "W": [
+        248,
+        134,
+        "West Depot"
+      ],
+      "E": [
+        1193,
+        133,
+        "East Silos"
+      ],
+      "M": [
+        495,
+        383,
+        "Mill Bend"
+      ],
+      "C": [
+        954,
+        360,
+        "Cottage"
+      ]
+    }
+  },
+  "plain": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "W": [
+        332,
+        380,
+        "Terraces"
+      ],
+      "N": [
+        698,
+        203,
+        "Elevator"
+      ],
+      "E": [
+        1109,
+        393,
+        "Racecourse"
+      ],
+      "R": [
+        1278,
+        579,
+        "Home straight"
+      ],
+      "K": [
+        1248,
+        366,
+        "Far bend"
+      ],
+      "Q": [
+        1091,
+        299,
+        "White rail"
+      ],
+      "G": [
+        333,
+        651,
+        "West copse"
+      ]
+    }
+  },
+  "siversk": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "S": [
+        720,
+        480,
+        "Steel Span"
+      ],
+      "N": [
+        720,
+        363,
+        "North ramp"
+      ],
+      "F": [
+        593,
+        263,
+        "Town Square Flats"
+      ],
+      "T": [
+        252,
+        480,
+        "Rail Trestle"
+      ],
+      "Y": [
+        506,
+        719,
+        "Birch Lane Farm"
+      ],
+      "P": [
+        1134,
+        486,
+        "Pontoon"
+      ],
+      "B": [
+        495,
+        291,
+        "Bakery turn"
+      ],
+      "M": [
+        444,
+        183,
+        "Fruit market"
+      ],
+      "H": [
+        318,
+        272,
+        "Rail houses"
+      ]
+    }
+  },
+  "shift": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "H": [
+        849,
+        171,
+        "Brake house"
+      ],
+      "L": [
+        351,
+        393,
+        "Line box"
+      ],
+      "P": [
+        375,
+        645,
+        "Parcel gate"
+      ],
+      "T": [
+        153,
+        786,
+        "Switchback"
+      ],
+      "S": [
+        552,
+        834,
+        "Lower stop"
+      ],
+      "W": [
+        141,
+        186,
+        "Drain walk"
+      ]
+    }
+  },
+  "estate": {
+    "width": 1440,
+    "height": 1440,
+    "sites": {
+      "A": [
+        308,
+        311,
+        "North Court"
+      ],
+      "B": [
+        293,
+        1139,
+        "Stables"
+      ],
+      "C": [
+        1125,
+        1139,
+        "Gardens"
+      ],
+      "D": [
+        1126,
+        307,
+        "Arsenal"
+      ]
+    }
+  },
+  "gate": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "B": [
+        442,
+        567,
+        "River Inn"
+      ],
+      "H": [
+        773,
+        192,
+        "Highline"
+      ],
+      "A": [
+        738,
+        489,
+        "Arch"
+      ],
+      "S": [
+        897,
+        636,
+        "Shoulder"
+      ],
+      "C": [
+        1272,
+        459,
+        "Citadel"
+      ],
+      "Y": [
+        1142,
+        385,
+        "Y bridge"
+      ],
+      "M": [
+        1053,
+        744,
+        "Mynatt"
+      ],
+      "G": [
+        974,
+        465,
+        "Gun line"
+      ]
+    }
+  },
+  "dusk": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "H": [
+        849,
+        171,
+        "Brake house"
+      ],
+      "L": [
+        351,
+        393,
+        "Line box"
+      ],
+      "P": [
+        375,
+        645,
+        "Parcel gate"
+      ],
+      "T": [
+        153,
+        786,
+        "Switchback"
+      ],
+      "S": [
+        552,
+        834,
+        "Lower stop"
+      ],
+      "W": [
+        141,
+        186,
+        "Drain walk"
+      ]
+    }
+  },
+  "right": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "A": [
+        702,
+        471,
+        "Arch"
+      ],
+      "T": [
+        1251,
+        462,
+        "White stripe"
+      ],
+      "L": [
+        1005,
+        465,
+        "Lorry"
+      ],
+      "X": [
+        1380,
+        465,
+        "Trunk exit"
+      ],
+      "H": [
+        668,
+        768,
+        "Highline"
+      ],
+      "B": [
+        606,
+        469,
+        "Stone bridge"
+      ],
+      "R": [
+        1268,
+        293,
+        "Mail cut"
+      ],
+      "C": [
+        173,
+        441,
+        "Lodge"
+      ]
+    }
+  },
+  "last": {
+    "width": 1440,
+    "height": 960,
+    "sites": {
+      "P": [
+        720,
+        573,
+        "Post yard"
+      ],
+      "W": [
+        684,
+        566,
+        "Low wall"
+      ],
+      "J": [
+        720,
+        480,
+        "Junction"
+      ],
+      "R": [
+        897,
+        788,
+        "Rear road"
+      ],
+      "A": [
+        1205,
+        480,
+        "Mail stop"
+      ],
+      "D": [
+        897,
+        357,
+        "Depot"
+      ],
+      "O": [
+        543,
+        603,
+        "Orchard"
+      ],
+      "M": [
+        650,
+        462,
+        "Mill"
+      ],
+      "F": [
+        371,
+        480,
+        "Farm track"
+      ]
+    }
+  }
+}

@@ -37,9 +37,15 @@ function walkField(){
   walk.toggleAttribute('data-fort',!!game.estate);
   const print=game.estate?fortStops():plainStops(),[w,h]=engine.land.frame;
   const view=photo.getContext('2d'),lens=detail.getContext('2d');
-  photo.width=base.width;photo.height=base.height;
+  if(tacticalEdition&&!base.complete){
+    const waiting=base;
+    waiting.addEventListener('load',()=>{if(waiting===base)walkField()},{once:true});
+    return;
+  }
+  photo.width=w*4;photo.height=h*4;
   view.scale(2,2);view.translate(w,h);
   view.drawImage(base,-w,-h,2*w,2*h);
+  if(!tacticalEdition){
   const roof=game.estate?estateRoof:farmRoof;
   for(const b of game.s.buildings)if(!b.fixed)roof(view,b);
   if(game.estate)wheelGround(view,true);
@@ -47,6 +53,7 @@ function walkField(){
     if(game.breaks.has(i))continue;
     stroke(view,[[x,z],engine.rail[(i+1)%engine.rail.length]],'#f6f1d8',2.4);
     dot(view,x,z,1.45,'#64432b');
+  }
   }
   const choices=$('#walkChoices');choices.replaceChildren();
   const showMark=$('#walkMark');

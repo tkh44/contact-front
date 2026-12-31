@@ -33,8 +33,8 @@ priv fn navigation(area: str) -> str {
             }
             v.a("/play/?map=orchard&campaign=hq") { v =>
                 v.class("signal-campaign")
-                v.aria_label("Single-player campaign")
-                v.text("Campaign")
+                v.aria_label("The Relief Column · 5 missions")
+                v.text("Relief Column")
             }
             v.button { v =>
                 v.attr("popovertarget", "signal-index")
@@ -90,7 +90,8 @@ priv fn navigation(area: str) -> str {
                     menu_link(mut v, "/guide/#axle", "Broken Axle")
                     menu_link(mut v, "/guide/#siversk", "The Last Span")
                     menu_link(mut v, "/guide/#laurelgate", "Laurel Gate")
-                    menu_link(mut v, "/play/?map=orchard&campaign=hq", "Campaign HQ")
+                    menu_link(mut v, "/two-bells/", "Two Bells · 10 missions")
+                    menu_link(mut v, "/play/?map=orchard&campaign=hq", "The Relief Column · 5 missions")
                     menu_link(mut v, "/play/", "Briefing & replays")
                 }
                 v.div { v =>

@@ -75,7 +75,9 @@ cp .blood-web/LICENSE dist/assets/blood-web-LICENSE.txt
 # Keep simulator fixtures, trial reports and development tools off the public host.
 node "$game/src/mapLab/build.mjs" "$work/target/two-bells" --release
 mkdir -p dist/assets/two-bells
-cp target/two-bells/index.html dist/assets/two-bells/
+cp target/two-bells/{index.html,battle.js} dist/assets/two-bells/
+mkdir -p dist/assets/two-bells/plates
+cp "$game"/src/mapLab/plates/*.{webp,svg} dist/assets/two-bells/plates/
 cp "$site/signal/_redirects" dist/assets/
 bash "$site/builder/films.sh" "$site" "$game"
 (cd dist/assets && node "$site/signal/assemble.mjs")

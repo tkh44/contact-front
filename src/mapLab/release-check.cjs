@@ -17,12 +17,33 @@ async function check(browser){
     const p=await context.newPage();
     await p.goto(base);
     await p.locator('#atlas').waitFor();
+    assert.equal(new URL(p.url()).pathname,'/two-bells/');
     assert.equal(await p.locator('#legList button').count(),10);
+    assert(await p.evaluate(()=>view3D.isWebGL&&view3D.canvas.isConnected));
+    assert.equal(await p.locator('canvas.landscape').count(),1);
     return p;
   }
   let p=await open();
   assert.equal(new URL(p.url()).hash,'#campaign');
+  // Exercise actual dossier artwork, both plans and the annotation toggle.
+  for(const leg of await p.locator('#legList button').all()){
+    await leg.click();
+    await p.click('.intelToggle');
+    await p.click('#chosenLeg .reconCard');
+    for(let i=0;i<2;i++){
+      await p.locator('.reconTools button').nth(i).click();
+      await p.evaluate(()=>Promise.all([...document.querySelectorAll('.reconFull img')].map(img=>img.decode())));
+    }
+    await p.getByRole('button',{name:'Ink',exact:true}).click();
+    assert.equal(await p.locator('#reconViewer img:visible').count(),1);
+    await p.keyboard.press('Escape');
+  }
   await p.click('#followRoute');
+  const error=await p.evaluate(()=>{
+    const {x,z}=game.sites.W,[sx,sy]=point(x,z),[wx,wz]=world(sx,sy);
+    return Math.hypot(x-wx,z-wz);
+  });
+  assert(error<.5,'Low wall picking error '+error);
   // Advance the real battle in ticks rather than waiting on the animation clock.
   const outcome=await p.evaluate(()=>{
     const send=(wing,route,mode='MOVE')=>{
@@ -44,12 +65,14 @@ async function check(browser){
   await p.click('#next');
   await p.getByRole('button',{name:/Follow the tankers/}).click();
   assert.match(await p.textContent('#routeName'),/Fuel Run/);
+  await p.waitForLoadState('networkidle');
   await p.close();
   p=await open();
   assert.match(await p.textContent('#filing'),/^1 of 10/);
   assert.match(await p.textContent('#chosenLeg h3'),/Fuel Run/);
   await p.click('#longRoute');
   assert.match(await p.textContent('#filing'),/^0 of 10/);
+  await p.waitForLoadState('networkidle');
   await p.close();
   p=await open();
   assert.equal(new URL(p.url()).hash,'#long');
@@ -61,18 +84,22 @@ async function check(browser){
     keepBook([]);showAtlas();
   });
   assert.match(await p.textContent('#filing'),/Storage unavailable/);
+  await p.waitForLoadState("networkidle");
   await p.reload();
   assert.match(await p.textContent('#filing'),/^1 of 10/);
   await context.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}}));
+  await p.waitForLoadState("networkidle");
   await p.reload();
   assert.match(await p.textContent('#filing'),/Storage unavailable/);
   await p.click('#followRoute');
   assert.match(await p.textContent('#routeName'),/First Light/);
+  await p.waitForLoadState("networkidle");
   await context.close();
   assert.deepEqual(errors,[]);
   console.log('Passed',base,outcome,'chapter filing, reopen, independent routes, quota and blocked storage');
 }
 (async()=>{
-  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/opt/google/chrome/chrome'});
+  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/opt/google/chrome/chrome',
+    args:process.platform==='linux'?['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface']:[]});
   try{await check(browser)}finally{await browser.close()}
 })().catch(e=>{console.error(e,errors);process.exitCode=1});

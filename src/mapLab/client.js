@@ -25,7 +25,7 @@ function openMap(key,count=key===id?size:0,road=false){
   if(key==='shift')entry=null;
   if(key==='shift'||key==='dusk')returnRoll=null;
   departure=null;
-  id=key;engine=loadField(key);base=survey(engine);
+  id=key;engine=loadField(key);base=tacticalEdition?(plateFrames[key]?platePhoto(key):null):survey(engine);
   const fort=key==='estate'||key==='veyra';
   const large=key==='plain'||fort;
   $('#fort').hidden=!fort;
@@ -47,6 +47,17 @@ function openMap(key,count=key===id?size:0,road=false){
   for(const b of $$('nav button'))b.setAttribute('aria-pressed',b.dataset.id===(isStation(id)?'yard':id==='estate'?'veyra':id==='right'?'gate':(id==='last'||id==='light')?'orchard':id));
   $('#key span:last-child').textContent=game.align?'Right-drag a front':'Drag to pan';
   routeHeader();
+  if(tacticalEdition){
+    const brief=$('#firstBrief');
+    brief.replaceChildren();
+    if(game.light){
+      const title=document.createElement('small');
+      title.textContent='Field intelligence   /   01';
+      const text=document.createElement('p');
+      text.textContent='District Six is waiting at the red gate. Get eyes on the road before you wave the bus through.';
+      brief.append(title,text,planCard('light',legDossier('light').plans).card);
+    }
+  }
   $('#debrief').hidden=true;valleyStart();morningStart();parishStart();passStart();dawnStart();riverStart();shelterStatus();plainStart();wheelStart();lampStart();hud();deskReset();draw();
 }
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
@@ -219,8 +230,8 @@ function label(x,y,text,color='#ffedc0',bg='#10251de8',size=12){
 // Turn the board with the convoy, keeping lettering upright. The same
 // projection applies to hit testing, drag, zoom, previews and combat.
 const facing=()=>game.right?-1:1;
-const point=(x,z)=>[(x-cx)*scale*facing()+width/2,(z-cz)*scale*facing()+height/2];
-const world=(x,y)=>[(x-width/2)/scale*facing()+cx,(y-height/2)/scale*facing()+cz];
+const point=(x,z)=>tacticalEdition&&view3D?view3D.point(x,z):[(x-cx)*scale*facing()+width/2,(z-cz)*scale*facing()+height/2];
+const world=(x,y)=>tacticalEdition&&view3D?view3D.world(x,y):[(x-width/2)/scale*facing()+cx,(y-height/2)/scale*facing()+cz];
 function draw(){
   if(!game)return;
   const {s,sites,markers}=game,[w,h]=engine.land.frame;
@@ -234,6 +245,11 @@ function draw(){
   scale=Math.min(width/(2*w),height/(2*h))*zoom;
   const clamp=(v,lim)=>Math.max(-lim,Math.min(lim,v));
   cx=clamp(cx,Math.max(0,w-width/(2*scale)));cz=clamp(cz,Math.max(0,h-height/(2*scale)));
+  if(tacticalEdition){
+    showScene();
+    drawBattleHud();
+    return;
+  }
   const [left,top]=point(-w*facing(),-h*facing());
   ctx.save();ctx.beginPath();ctx.rect(left,top,2*w*scale,2*h*scale);ctx.clip();
   ctx.save();ctx.translate(...point(0,0));ctx.scale(scale*facing(),scale*facing());
@@ -392,7 +408,7 @@ function draw(){
 }
 function focusScale(f,x=width/2,y=height/2){
   following=false;morningHud();
-  const [wx,wz]=world(x,y),n=Math.max(1,Math.min(id==='estate'?6:4,zoom*f));
+  const [wx,wz]=world(x,y),n=Math.max(1,Math.min(tacticalEdition?28:id==='estate'?6:4,zoom*f));
   cx=wx-(wx-cx)*zoom/n;cz=wz-(wz-cz)*zoom/n;zoom=n;draw();
 }
 field.onwheel=e=>{intro=0;e.preventDefault();focusScale(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)};
@@ -441,7 +457,7 @@ field.onpointerup=e=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
     };
-    const u=game.blue().filter(u=>distance(u)<10).sort((a,b)=>distance(a)-distance(b))[0];
+    const u=(tacticalEdition&&hudUnitAt(e.offsetX,e.offsetY))||game.blue().filter(u=>distance(u)<10).sort((a,b)=>distance(a)-distance(b))[0];
     if(game.fuel&&truckMarkers.some(t=>Math.hypot(t.x-e.offsetX,t.y-e.offsetY)<12)){roadReport();return}
     if(u){selectWing(game.wings.findIndex(w=>w.ids.includes(u.id)));return}
   }
@@ -604,6 +620,7 @@ window.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){playing=false;hud()}});
 function loop(now){
   const dt=Math.min(100,Math.max(0,now-lastTick));lastTick=now;
+  if(tacticalEdition&&view3D)view3D.timeScale=playing?rate:0;
   if(departure)departureFrame();
   if(intro)pullBack(now);
   if(plainIntro)openWheat(now);
@@ -634,6 +651,7 @@ function loop(now){
         zoom=1;cx=0;cz=0;
         $('#feedback').textContent='Drill paused. Choose who will retake A. Leave guards at B and D.';
       }
+      if(tacticalEdition&&view3D&&viewKey===id)view3D.consumeEvents(game.s.events);
       for(const e of game.s.events)if(e.type==='TRACER'||e.type==='EXPLOSION')effects.push({...e,born:game.s.tick});
     }
     effects=effects.filter(e=>game.s.tick-e.born<=(e.type==='TRACER'?4:10));

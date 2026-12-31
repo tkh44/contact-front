@@ -1,0 +1,254 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 960" width="1440" height="960" role="img" aria-label="Open Country Plan 01: Draw West cartographic overlay">
+  <defs>
+    <!-- Crisp open cartographer arrow tips (gold primary, cream/amber reaction) -->
+    <marker id="arrow-gold" viewBox="0 0 18 14" refX="14.5" refY="7" markerWidth="14" markerHeight="11" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M2 1.8 L15.5 7 L2 12.2 L5.2 7 Z" fill="#f4cf62" stroke="#10203a" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-gold-sm" viewBox="0 0 14 12" refX="11" refY="6" markerWidth="11" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1.8 1.6 L12 6 L1.8 10.4" fill="none" stroke="#f4cf62" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 16 14" refX="12.5" refY="7" markerWidth="12" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M2 2 L13.5 7 L2 12" fill="none" stroke="#ffdf8a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <!-- Subtle shadow for callout plates only (text remains razor sharp) -->
+    <filter id="plate-shadow" x="-15%" y="-25%" width="130%" height="160%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#071120" flood-opacity="0.55"/>
+    </filter>
+    <!-- Soft drafting frame gradient -->
+    <linearGradient id="navy-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#172c4f" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#0f1e38" stop-opacity="0.94"/>
+    </linearGradient>
+    <style>
+      .mono { font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+      .disp { font-family: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, sans-serif; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+      .halo { fill: none; stroke: #0d1b33; stroke-opacity: 0.56; stroke-linecap: round; stroke-linejoin: round; }
+      .pencil { fill: none; stroke: #f4cf62; stroke-linecap: round; stroke-linejoin: round; }
+      .pencil-soft { fill: none; stroke: #ffdf8a; stroke-linecap: round; stroke-linejoin: round; }
+      .plate { fill: url(#navy-plate); stroke: #f4cf62; stroke-width: 1.4; }
+      .plate-muted { fill: #10203a; fill-opacity: 0.86; stroke: #f4cf62; stroke-opacity: 0.72; stroke-width: 1.1; }
+      .code { fill: #f4cf62; font-size: 13px; font-weight: 700; }
+      .lbl { fill: #edf3f9; font-size: 12px; font-weight: 600; }
+      .lbl-gold { fill: #f4cf62; font-size: 11px; font-weight: 700; }
+      .step-num { fill: #f4cf62; font-size: 14px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+    </style>
+  </defs>
+
+  <!-- 1. Blueprint drafting frame & corner registration notches -->
+  <g id="frame" opacity="0.9">
+    <rect x="20" y="20" width="1400" height="920" fill="none" stroke="#f4cf62" stroke-width="0.9" stroke-opacity="0.34"/>
+    <!-- Subtle inner mid-edge drafting ticks -->
+    <path d="M720 14 V28 M720 932 V946 M14 480 H28 M1412 480 H1426" stroke="#f4cf62" stroke-width="1.2" stroke-opacity="0.58"/>
+    <!-- Corner L-notches (echoing blueprint.html) -->
+    <path d="M12 20 H34 M20 12 V34 M1406 20 H1428 M1420 12 V34 M12 940 H34 M20 926 V948 M1406 940 H1428 M1420 926 V948"
+          fill="none" stroke="#edf3f9" stroke-width="1.8" stroke-linecap="square" stroke-opacity="0.9"/>
+  </g>
+
+  <!-- 2. Maneuver routes (drawn under site rings & callout chips) -->
+  <g id="routes">
+    <!-- STEP 1a: West (329, 800) -> Terraces W (332, 380), skirting West copse G (333, 651) -->
+    <path class="halo" stroke-width="7.5" d="M326 782 C292 706, 260 632, 270 546 C278 486, 298 448, 316 426"/>
+    <path class="pencil" stroke-width="3.4" stroke-dasharray="12 8" marker-end="url(#arrow-gold)"
+          d="M326 782 C292 706, 260 632, 270 546 C278 486, 298 448, 316 426"/>
+
+    <!-- STEP 1b: Center (645, 827) -> Terraces W (332, 380), diagonal wheat sweep -->
+    <path class="halo" stroke-width="7.5" d="M628 814 C560 732, 488 618, 434 522 C406 472, 384 440, 366 419"/>
+    <path class="pencil" stroke-width="3.4" stroke-dasharray="12 8" marker-end="url(#arrow-gold)"
+          d="M628 814 C560 732, 488 618, 434 522 C406 472, 384 440, 366 419"/>
+
+    <!-- Enemy Reserve reaction arc: Reserve (813, 120) -> sweeps north of Elevator barn into W (332, 380) -->
+    <path class="halo" stroke-width="5.5" d="M792 114 C694 62, 540 68, 434 196 C400 238, 376 286, 358 332"/>
+    <path class="pencil-soft" stroke-width="2.2" stroke-dasharray="4 7" stroke-opacity="0.92" marker-end="url(#arrow-warn)"
+          d="M792 114 C694 62, 540 68, 434 196 C400 238, 376 286, 358 332"/>
+
+    <!-- STEP 2a: Pivot from W (332, 380) behind smoke -> Elevator N (698, 203) -->
+    <path class="halo" stroke-width="7.2" d="M368 360 C456 312, 546 270, 646 226"/>
+    <path class="pencil" stroke-width="3.2" stroke-dasharray="11 7" marker-end="url(#arrow-gold)"
+          d="M368 360 C456 312, 546 270, 646 226"/>
+
+    <!-- STEP 2b: East (1086, 795) -> Racecourse E (1109, 393), sweeping inside/east of oval -->
+    <path class="halo" stroke-width="7.5" d="M1088 776 C1094 700, 1084 612, 1088 538 C1092 496, 1098 468, 1104 447"/>
+    <path class="pencil" stroke-width="3.4" stroke-dasharray="12 8" marker-end="url(#arrow-gold)"
+          d="M1088 776 C1094 700, 1084 612, 1088 538 C1092 496, 1098 468, 1104 447"/>
+
+    <!-- Subtle hand-sketched smoke screen barrier between W and Reserve sightline -->
+    <g id="smoke-screen" transform="translate(508, 252) rotate(-28)">
+      <!-- soft navy pillow halo -->
+      <path d="M-56 6 C-56 -12, -36 -20, -20 -12 C-10 -24, 14 -24, 24 -10 C40 -18, 60 -6, 56 10 C56 22, 34 26, 20 18 C8 26, -16 26, -26 16 C-42 24, -58 18, -56 6 Z"
+            fill="#0f1e38" fill-opacity="0.34" stroke="#0d1b33" stroke-width="5" stroke-opacity="0.45"/>
+      <!-- dashed gold cloud outline -->
+      <path d="M-56 6 C-56 -12, -36 -20, -20 -12 C-10 -24, 14 -24, 24 -10 C40 -18, 60 -6, 56 10 C56 22, 34 26, 20 18 C8 26, -16 26, -26 16 C-42 24, -58 18, -56 6 Z"
+            fill="#f4cf62" fill-opacity="0.14" stroke="#f4cf62" stroke-width="1.8" stroke-dasharray="5 4"/>
+      <!-- light internal hatch wisps -->
+      <path d="M-32 4 Q-16 -4 0 4 T32 4" fill="none" stroke="#edf3f9" stroke-width="1.1" stroke-opacity="0.7" stroke-dasharray="3 4"/>
+    </g>
+  </g>
+
+  <!-- 3. Cartographer site circles (exact coordinates from sites.json) -->
+  <g id="sites">
+    <!-- W: Terraces (332, 380) — Primary Step 1 -->
+    <g transform="translate(332, 380)">
+      <circle r="48" class="halo" stroke-width="3.2"/>
+      <circle r="48" class="pencil" stroke-width="1.3" stroke-dasharray="4 5" stroke-opacity="0.75"/>
+      <circle r="38" class="halo" stroke-width="6"/>
+      <circle r="38" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
+      <path d="M0 -55 V-43 M0 43 V55 M-55 0 H-43 M43 0 H55" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
+      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+    </g>
+
+    <!-- N: Elevator (698, 203) — Primary Step 2 -->
+    <g transform="translate(698, 203)">
+      <circle r="54" class="halo" stroke-width="3.2"/>
+      <circle r="54" class="pencil" stroke-width="1.3" stroke-dasharray="4 5" stroke-opacity="0.75"/>
+      <circle r="44" class="halo" stroke-width="6"/>
+      <circle r="44" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
+      <path d="M0 -61 V-49 M0 49 V61 M-61 0 H-49 M49 0 H61" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
+      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+    </g>
+
+    <!-- E: Racecourse (1109, 393) — Primary Step 2 -->
+    <g transform="translate(1109, 393)">
+      <circle r="52" class="halo" stroke-width="3.2"/>
+      <circle r="52" class="pencil" stroke-width="1.3" stroke-dasharray="4 5" stroke-opacity="0.75"/>
+      <circle r="42" class="halo" stroke-width="6"/>
+      <circle r="42" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
+      <path d="M0 -59 V-47 M0 47 V59 M-59 0 H-47 M47 0 H59" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
+      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+    </g>
+
+    <!-- G: West copse (333, 651) — Secondary reference -->
+    <g transform="translate(333, 651)">
+      <circle r="20" class="halo" stroke-width="3.4"/>
+      <circle r="20" class="pencil-soft" stroke-width="1.4" stroke-dasharray="4 4" stroke-opacity="0.8"/>
+      <circle r="2.8" fill="#f4cf62" stroke="#10203a" stroke-width="1"/>
+    </g>
+
+    <!-- Q: White rail (1091, 299) — Quiet tick -->
+    <g transform="translate(1091, 299)">
+      <circle r="7" fill="#10203a" fill-opacity="0.78" stroke="#f4cf62" stroke-width="1.4"/>
+      <circle r="2" fill="#f4cf62"/>
+    </g>
+
+    <!-- Reserve marker at (813, 120) — hollow dashed diamond -->
+    <g transform="translate(813, 120)">
+      <polygon points="0,-16 16,0 0,16 -16,0" fill="#10203a" fill-opacity="0.62" stroke="#ffdf8a" stroke-width="2" stroke-dasharray="4 3"/>
+      <circle r="3.5" fill="#ffdf8a"/>
+    </g>
+  </g>
+
+  <!-- 4. Starting unit pips (exact coordinates from sites.json) -->
+  <g id="units">
+    <g transform="translate(329, 800)">
+      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="4" fill="#f4cf62"/>
+    </g>
+    <g transform="translate(645, 827)">
+      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="4" fill="#f4cf62"/>
+    </g>
+    <g transform="translate(1086, 795)">
+      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="4" fill="#f4cf62"/>
+    </g>
+  </g>
+
+  <!-- 5. Step medallions on maneuver arrows -->
+  <g id="steps" filter="url(#plate-shadow)">
+    <!-- Step 1 on West/Center arcs -->
+    <g transform="translate(274, 536)">
+      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <text class="mono step-num" y="0.5">1</text>
+    </g>
+    <g transform="translate(476, 594)">
+      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <text class="mono step-num" y="0.5">1</text>
+    </g>
+    <!-- Step 2 on W->N and East->E arcs -->
+    <g transform="translate(556, 270)">
+      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <text class="mono step-num" y="0.5">2</text>
+    </g>
+    <g transform="translate(1089, 578)">
+      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <text class="mono step-num" y="0.5">2</text>
+    </g>
+  </g>
+
+  <!-- 6. Short gold + navy callout chips -->
+  <g id="callouts" filter="url(#plate-shadow)">
+    <!-- W · Terraces -->
+    <path d="M276 380 L234 380" stroke="#f4cf62" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="276" cy="380" r="2.5" fill="#f4cf62"/>
+    <rect x="116" y="365" width="118" height="30" rx="3" class="plate"/>
+    <text x="175" y="384" class="mono" text-anchor="middle"><tspan class="code">W</tspan> <tspan class="lbl">TERRACES</tspan></text>
+
+    <!-- N · Elevator -->
+    <path d="M752 178 L790 178" stroke="#f4cf62" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="752" cy="178" r="2.5" fill="#f4cf62"/>
+    <rect x="790" y="163" width="118" height="30" rx="3" class="plate"/>
+    <text x="849" y="182" class="mono" text-anchor="middle"><tspan class="code">N</tspan> <tspan class="lbl">ELEVATOR</tspan></text>
+
+    <!-- E · Racecourse -->
+    <path d="M1162 393 L1196 393" stroke="#f4cf62" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="1162" cy="393" r="2.5" fill="#f4cf62"/>
+    <rect x="1196" y="378" width="136" height="30" rx="3" class="plate"/>
+    <text x="1264" y="397" class="mono" text-anchor="middle"><tspan class="code">E</tspan> <tspan class="lbl">RACECOURSE</tspan></text>
+
+    <!-- Reserve / dust cue -->
+    <path d="M830 112 L866 94" stroke="#ffdf8a" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <rect x="866" y="79" width="84" height="26" rx="3" class="plate-muted"/>
+    <text x="908" y="96" class="mono lbl-gold" text-anchor="middle">RESERVE</text>
+
+    <!-- Reserve turns mini label above reaction arc (clear of Elevator barn) -->
+    <rect x="444" y="66" width="132" height="24" rx="3" class="plate-muted"/>
+    <text x="510" y="82" class="mono lbl-gold" text-anchor="middle">RESERVE TURNS</text>
+
+    <!-- Smoke label -->
+    <rect x="424" y="206" width="66" height="23" rx="3" class="plate-muted"/>
+    <text x="457" y="221" class="mono lbl-gold" text-anchor="middle">SMOKE</text>
+
+    <!-- G · West copse (quiet) -->
+    <path d="M354 651 L386 651" stroke="#f4cf62" stroke-width="1.1" stroke-opacity="0.78"/>
+    <rect x="386" y="638" width="86" height="26" rx="3" class="plate-muted"/>
+    <text x="429" y="655" class="mono" text-anchor="middle"><tspan class="code" font-size="11.5">G</tspan> <tspan class="lbl" font-size="11">COPSE</tspan></text>
+
+    <!-- Q · White rail (tiny clean tag above racecourse) -->
+    <path d="M1091 291 L1091 268" stroke="#f4cf62" stroke-width="1.1" stroke-opacity="0.78"/>
+    <rect x="1032" y="242" width="118" height="25" rx="3" class="plate-muted"/>
+    <text x="1091" y="258" class="mono" text-anchor="middle"><tspan class="code" font-size="11.5">Q</tspan> <tspan class="lbl" font-size="11">WHITE RAIL</tspan></text>
+
+    <!-- Starting unit chips -->
+    <rect x="299" y="819" width="60" height="24" rx="3" class="plate"/>
+    <text x="329" y="835" class="mono lbl-gold" text-anchor="middle">WEST</text>
+
+    <rect x="607" y="846" width="76" height="24" rx="3" class="plate"/>
+    <text x="645" y="862" class="mono lbl-gold" text-anchor="middle">CENTER</text>
+
+    <rect x="1056" y="814" width="60" height="24" rx="3" class="plate"/>
+    <text x="1086" y="830" class="mono lbl-gold" text-anchor="middle">EAST</text>
+  </g>
+
+  <!-- 7. Compact Studio title plate (top-left quiet pasture) -->
+  <g id="title-plate" transform="translate(38, 36)" filter="url(#plate-shadow)">
+    <rect width="218" height="72" rx="3" class="plate"/>
+    <rect x="0" y="0" width="5" height="72" rx="2" fill="#f4cf62"/>
+    <text x="18" y="25" class="mono" fill="#f4cf62" font-size="11" font-weight="600">OPEN COUNTRY  /  PLAN 01</text>
+    <text x="18" y="55" class="disp" fill="#edf3f9" font-size="29">DRAW WEST</text>
+  </g>
+
+  <!-- 8. Minimal cartographic north arrow + legend strip (top-right / bottom-left) -->
+  <g id="compass" transform="translate(1372, 74)" filter="url(#plate-shadow)">
+    <circle r="24" fill="#10203a" fill-opacity="0.88" stroke="#f4cf62" stroke-width="1.3"/>
+    <polygon points="0,-16 5.5,2 0,-2 -5.5,2" fill="#f4cf62"/>
+    <polygon points="0,16 4,2 0,4 -4,2" fill="#edf3f9" fill-opacity="0.45"/>
+    <text y="-28" class="mono lbl-gold" text-anchor="middle" font-size="10">N</text>
+  </g>
+
+  <g id="legend" transform="translate(38, 886)" filter="url(#plate-shadow)">
+    <rect width="196" height="34" rx="3" fill="#10203a" fill-opacity="0.86" stroke="#f4cf62" stroke-opacity="0.65" stroke-width="1.1"/>
+    <line x1="14" y1="17" x2="40" y2="17" stroke="#f4cf62" stroke-width="2.4" stroke-dasharray="6 4"/>
+    <text x="48" y="21" class="mono" fill="#edf3f9" font-size="10">MOVE</text>
+    <line x1="94" y1="17" x2="120" y2="17" stroke="#ffdf8a" stroke-width="2" stroke-dasharray="3 4"/>
+    <text x="128" y="21" class="mono" fill="#ffdf8a" font-size="10">RESERVE</text>
+  </g>
+</svg>
