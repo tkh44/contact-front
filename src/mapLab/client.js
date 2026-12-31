@@ -520,7 +520,7 @@ $('#guide').onclick=()=>{
     'Select Add waypoint to chain destinations for the current formation. Undo removes the last pending order while paused. Selecting another formation ends waypoint mode.',
     'Queue orders while paused. Press Start to execute. Blue teams are yours. Red teams appear when spotted. Tap a destination button for precise orders on a phone.',
     'Tap an objective name directly on the map to order its center. At overview scale one route represents each formation. Zoom in to see every team’s route.',
-    journey.on?'Two Bells stores completed chapters for this tab. Use the campaign map to review earlier orders. Refreshing restarts the current chapter.':
+    journey.on?'File victories from the report to keep completed chapters. '+progressNote():
     'Open Two Bells to start the campaign. Practice does not change the campaign record. Switching fields restarts this trial.']){
     const p=document.createElement('p');p.textContent=text;body.append(p)
   }
@@ -538,7 +538,7 @@ $('#guide').onclick=()=>{
   }
   if(game.last)homeBriefing(body);
   if(game.light)morningBrief(body);
-  fieldNotes(body);
+  if(!tacticalEdition)fieldNotes(body);
   $('#dialog').showModal();
 };
 $('#ok').onclick=()=>$('#dialog').close();

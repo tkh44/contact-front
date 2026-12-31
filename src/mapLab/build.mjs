@@ -1,4 +1,4 @@
-// Private, opt-in campaign trials. The shipping build never loads this file.
+// The site publishes only index.html. Review builds retain tab-scoped saves.
 import {build} from 'esbuild';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -29,7 +29,11 @@ if (!process.argv.includes('--sim')){
   const [styles, paint, ui] = await Promise.all([read('style.css'),read('paint.js'),read('client.js')]);
   const client = (await read('itinerary.js'))+'\n'+(await read('woodcuts.js'))+'\n'+(await read('folio.js'))+'\n'+(await read('district-ui.js'))+'\n'+(await read('lantern.js'))+'\n'+(await read('lantern-ui.js'))+'\n'+(await read('desk.js'))+'\n'+(await read('watch.js'))+'\n'+(await read('watch-ui.js'))+'\n'+(await read('front-ui.js'))+'\n'+fare+'\n'+(await read('fare-ui.js'))+'\n'+(await read('fare-art.js'))+'\n'+(await read('journey.js'))+'\n'+(await read('atlas.js'))+'\n'+(await read('route-art.js'))+'\n'+(await read('wheel-ui.js'))+'\n'+(await read('wheel-art.js'))+'\n'+(await read('survey-ui.js'))+'\n'+(await read('harvest-ui.js'))+'\n'+(await read('harvest-art.js'))+'\n'+(await read('river-ui.js'))+'\n'+(await read('river-art.js'))+'\n'+(await read('right-ui.js'))+'\n'+(await read('pass-ui.js'))+'\n'+(await read('pass-art.js'))+'\n'+(await read('anne-ui.js'))+'\n'+(await read('light-ui.js'))+'\n'+(await read('last-ui.js'))+'\n'+(await read('visit-ui.js'))+'\n'+(await read('estate-art.js'))+'\n'+paint+'\n'+ui;
   const atlasStyles=(await read('atlas.css'))+'\n'+(await read('fare.css'))+'\n'+(await read('front.css'))+'\n'+(await read('watch.css'))+'\n'+(await read('desk.css'))+'\n'+(await read('lantern.css'))+'\n'+(await read('folio.css'))+'\n'+(await read('survey.css'));
-  const html=(await read('index.html')).replace('/*style*/',()=>styles+'\n'+atlasStyles)
+  let html=(await read('index.html')).replace('/*style*/',()=>styles+'\n'+atlasStyles)
     .replace('/*sim*/',()=>source).replace('/*interface*/',()=>client);
+  if(process.argv.includes('--release')){
+    html=html.replace('<html lang="en">','<html lang="en" data-edition="tactical">')
+      .replace('</head>','<link rel="stylesheet" href="/src/game/type.css"></head>');
+  }
   await writeFile(resolve(out,'index.html'),html);
 }

@@ -1,11 +1,21 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 const read = file => readFileSync(path.join(__dirname, file));
 const asset = file => read('dist/assets/' + file);
 const manifest = JSON.parse(read('target/build-manifest.json'));
 const home = asset('index.html').toString();
+
+test('Two Bells ships as an isolated tactical campaign alongside the 3D game', () => {
+  assert.match(home, /href="\/two-bells\/"/);
+  assert.deepEqual(readdirSync(path.join(__dirname, 'dist/assets/two-bells')), ['index.html']);
+  const page = asset('two-bells/index.html').toString();
+  assert.match(page, /data-edition="tactical"/);
+  assert.match(page, /id="atlas"/);
+  assert.match(page, /name="robots" content="noindex/);
+  assert.ok(asset('src/game/type.css').length);
+});
 
 test('both landing routes serve the Blood-rendered guide before hydration', () => {
   assert.equal(asset('guide/index.html').toString(), home);

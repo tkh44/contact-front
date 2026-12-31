@@ -1,4 +1,10 @@
-# The Relief Column · Field trials
+# Two Bells
+
+## Tactical campaign
+
+The public [Two Bells campaign](https://contact-front-solo.tkh.workers.dev/two-bells/) uses an overhead client of the shared battle simulator. Run `npm run build:site` to include it in the solo site. Serve `site/dist/assets` at the web root and open `/two-bells/`. Only the generated HTML ships from this directory.
+
+Both routes have ten missions. File a victory from its report to keep the result and carry decisions into later missions. Reloading restarts the current mission. Restarting an earlier chapter replaces subsequent results on that route after confirmation. Practice has no effect on the log. The browser stores each route separately in local storage under `contact-front.two-bells.v1` and `contact-front.two-bells.v1.long`. Clearing site data removes this progress. The 3D campaign has its own saves.
 
 ## Run the private review
 

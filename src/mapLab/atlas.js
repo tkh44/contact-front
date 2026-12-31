@@ -7,13 +7,13 @@ let lookingAt=0;
 function routeHeader(){
   document.body.toggleAttribute('data-run',journey.on);
   const title=fields[id][1]+(game.through?' · Two Roads':game.longPlain?' · District Ride':'');
-  $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+title:'FIELD TRIALS';
+  $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+title:'PRACTICE';
   $('#routeBook').textContent=journey.on?'Campaign map':'Two Bells';
   if(journey.on){
     rememberRoute(journey.long);
     document.title=fields[id][0]+' · '+fields[id][1]+' · Two Bells';
     window.scrollTo(0,0);
-  }else document.title='Contact Front · Field trials';
+  }else document.title='Two Bells · Practice';
 }
 function journeyHud(){
   if(game.result==='Withdrawal')$('#next').textContent='Campaign map';
@@ -40,7 +40,11 @@ function openLamp(number){
   openMap('dusk');
 }
 function startBook(){
-  const long=window.trialMap==='long'||location.hash==='#long';
+  const fromHome=tacticalEdition&&!location.hash&&!window.trialMap;
+  let long=window.trialMap==='long'||location.hash==='#long';
+  if(fromHome){
+    try{long=localStorage.getItem(routeKey+'.route')==='long'}catch{}
+  }
   selectRoute(long);
   $('#usualRoute').onclick=()=>changeRoute(false);
   $('#longRoute').onclick=()=>changeRoute(true);
@@ -88,7 +92,7 @@ function startBook(){
     showFare(fareExample(false),'preview');
     return;
   }
-  if(long||window.trialMap==='campaign'||location.hash==='#campaign'){
+  if(fromHome||long||window.trialMap==='campaign'||location.hash==='#campaign'){
     try{openLeg()}catch{
       journey.broken=true;journey.rows=[];openLeg();
     }
@@ -112,6 +116,9 @@ function inspectField(i){
   openMap(...routeField(key,journey.rows[i]));window.scrollTo(0,0);
 }
 function rememberRoute(long){
+  if(tacticalEdition){
+    try{localStorage.setItem(routeKey+'.route',long?'long':'campaign')}catch{}
+  }
   // The private link carries the review key ahead of its route suffix.
   // Update only that suffix so a refresh returns to the chosen edition.
   const first=location.hash.slice(1).split('.')[0];
@@ -194,7 +201,7 @@ function showAtlas(i=Math.min(9,journey.rows.length)){
   };
   $('#atlasClose').textContent=journey.on?'Back to field':'Back to practice';
   $('#filing').textContent=journey.broken?'Could not read the old log. Start a fresh run.':
-    n+' of 10 complete. '+(journey.tab?'Refresh returns to the current mission start. Close the tab to end this run.':'This run lasts until you refresh or close the tab.');
+    n+' of 10 complete. '+progressNote();
   if(!d.open)d.showModal();
   selectLeg(i);
   $('#itinerary').scrollTop=0;

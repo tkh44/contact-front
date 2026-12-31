@@ -18,9 +18,15 @@ const chapters=[
   ['last','07.25','Last Post','Orchard Vale','Up to 24 teams','The enemy got home first. Get eyes back on the wall, wave the bus through and bring the last guard inside.']
 ];
 const numberOf=i=>String(i+1).padStart(2,'0');
-const routeKey='contact-front.review.two-bells.1';
-// Each route has its own session log and, when storage is unavailable,
-// its own temporary log. The short edition keeps its original key.
+const tacticalEdition=typeof document!=='undefined' && document.documentElement.dataset.edition==='tactical';
+const routeKey=tacticalEdition?'contact-front.two-bells.v1':'contact-front.review.two-bells.1';
+// Accessing storage itself can throw in restricted browsers.
+const bookStorage=()=>tacticalEdition?localStorage:sessionStorage;
+function progressNote(){
+  if(!journey.tab)return 'Storage unavailable. Progress lasts until you reload or close this tab.';
+  return tacticalEdition?'Saved in this browser. Reloading restarts the current mission.':
+    'Refresh returns to the current mission start. Close the tab to end this run.';
+}
 const routes=[false,true].map(long=>({
   on:false,rows:[],tab:false,broken:false,long,loaded:false,
   key:long?routeKey+'.long':routeKey
@@ -202,7 +208,7 @@ function validBook(rows){
 function readBook(){
   journey.loaded=true;
   let text;
-  try{text=sessionStorage.getItem(journey.key)}catch{journey.tab=false;return}
+  try{text=bookStorage().getItem(journey.key)}catch{journey.tab=false;return}
   journey.tab=true;
   let saved;
   try{saved=text==null?[]:JSON.parse(text)}catch{}
@@ -213,11 +219,12 @@ function keepBook(rows){
   if(!validBook(rows))throw Error('Incomplete campaign receipt');
   journey.rows=structuredClone(rows);journey.broken=false;
   try{
-    sessionStorage.setItem(journey.key,JSON.stringify(rows));
+    bookStorage().setItem(journey.key,JSON.stringify(rows));
     journey.tab=true;
   }catch{
     journey.tab=false;
-    try{sessionStorage.removeItem(journey.key)}catch{}
+    // A quota error must leave the last durable checkpoint intact.
+    if(!tacticalEdition)try{sessionStorage.removeItem(journey.key)}catch{}
   }
 }
 function useRows(rows){

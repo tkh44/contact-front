@@ -102,7 +102,6 @@ function homeBriefing(body){
     'The game pauses for a disabled vehicle, both dispatches and the final recall. Give the signal to resume. Drivers wait under the roof at the fork if the next road closes. Clear it or cover the other lane and switch. Once a driver leaves the fork they finish that leg.',
     'When the bus calls, you can start bringing Orchard back while Road stays out to cover the lane. Call them too early and the riders get the garden track. Wait too long and your last guard can break.',
     'After Six is through, press Bring them in. Use Find to follow the farthest team. Send engineers to any damaged tracks. Smoke can cover a crew at work. The recall stands after a panic unless you give the team a different order.',
-    'In eight scripted rear-road trials, two finished with Orchard left out among the trees. Seven finished when the player sent Orchard to the wall at 02:32. Try a different time. A script can miss a chance you see.',
     'If the enemy controls the empty yard for 25 seconds before Six clears, you lose the road. Checkpoints replay your previous orders in this tab. Reloading or switching maps clears them.'
   ]){const p=document.createElement('p');p.textContent=line;body.append(p)}
 }
