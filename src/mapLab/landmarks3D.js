@@ -61,11 +61,25 @@ function coach(bus){
       box(cream,0,roof+.11,z,1.33,.29,1.04);
       for(let i=0;i<7;i++)box(iron,0,roof+.26,z-.33+i*.11,.91,.018,.052);
     }
+    // Raised rain gutters, weathered transverse seams, escape hatch, step ladder.
+    for(const side of [-1,1]){
+      box(oak,side*1.11,roof-.035,0,.087,.068,9.84);
+      box(0x83402a,side*1.17,roof-.18,0,.084,.17,10.1);
+    }
+    for(let i=-5;i<=5;i++){
+      if(Math.abs(i)<2)continue;
+      box(0x857c68,0,roof+.001,i*.9,2.1,.019,.07);
+    }
+    box(iron,0,roof+.024,-1.92,1.53,.074,.94);
+    box(0xc3b592,0,roof+.067,-1.92,1.38,.06,.77);
+    box(red,0,roof+.112,-1.77,.39,.047,.1);
+    for(const x of [.35,.87])box(zinc,x,1.89,-end-.123,.05,2.9,.064);
+    for(let i=0;i<9;i++)box(iron,.61,.84+i*.28,-end-.134,.57,.053,.064);
     // White roof plate with the route number readable at command zoom.
     box(0x282d2a,0,roof+.025,0,1.42,.08,2.17);
     for(const z of [-.78,0,.78])box(cream,0,roof+.08,z,1.02,.04,.21);
-    box(cream,-.44,roof+.08,0,.21,.04,1.57);
-    box(cream,.44,roof+.08,-.39,.21,.04,.78);
+    box(cream,.44,roof+.08,0,.21,.04,1.57);
+    box(cream,-.44,roof+.08,-.39,.21,.04,.78);
   }else{
     box(0xf8f2d5,0,roof+.04,-.4,1.85,.09,2.07);
     box(0x135958,0,roof+.1,-.4,1.45,.04,.43);
@@ -97,7 +111,10 @@ function stoneRun(batch,x,z,length,alongZ,height=1.38){
   for(let i=0;i<n;i++){
     const u=(i+.5)*size;
     add(0x756e61,u,height*.4,size+.01,height*1.2,.69);
-    add(0xcabb9d,u,height+.095,size-.026,.19,1.02);
+    const cap=lightStone[(3*i+1)%lightStone.length];
+    add(cap,u,height+.092+.026*Math.sin(i*29),size-.047,.19,1.06+.09*Math.sin(i*5),.047*Math.sin(i));
+    if(i%4<2)add(0x686940,u-.11,height+.21,size*.61,.038,.23,.3);
+    if(i%3===0)add(0x636136,u,.22,size*.51,.62,.49,-.52);
   }
   for(let j=0;j<layers;j++){
     const shift=j%2?.5:0;
@@ -111,19 +128,22 @@ function stoneRun(batch,x,z,length,alongZ,height=1.38){
 
 function orchard(group){
   const b=architecturalBatch('Vale · Ada’s wall and red gate');
-  stoneRun(b,-31,42,12,true);stoneRun(b,-31,56,15,true);
-  stoneRun(b,-30.5,42,19.5,false);
-  for(const z of [51,69]){
+  stoneRun(b,-28,49,8,true);stoneRun(b,-28,61,6,true);
+  stoneRun(b,-27.5,49,15,false);
+  for(const z of [53,68]){
     const y=ground(9,z);
     for(const x of [9,18.6]){
-      b.box(cream,x,y+1.12,z,.47,2.42,.47);
-      b.box(iron,x,y+2.33,z,.57,.16,.57);
+      b.box(0x9b896a,x,y+1.12,z,1.05,2.42,1.12);
+      b.box(0xc8b78a,x,y+2.39,z,1.19,.22,1.29);
+      b.box(iron,x,y+2.61,z,.56,.26,.56);
     }
     for(const side of [-1,1]){
       const x=13.8+side*2.23;
-      for(const h of [.49,1.52])b.box(red,x,y+h,z,4.49,.18,.21);
+      for(const h of [.49,1.52])b.box(red,x,y+h,z,4.49,.24,.46);
+      b.box(0xb34125,x,y+1.89,z,4.51,.19,.71);
+      b.box(iron,x+side*1.5,y+1.99,z,.21,.05,.67);
       b.box(0x903027,x,y+1,z,4.52,.14,.16,0,0,-side*.23);
-      for(let i=-3;i<=3;i++)b.box(red,x+i*.63,y+1,z,.115,1.41,.14);
+      for(let i=-3;i<=3;i++)b.box(red,x+i*.63,y+1,z,.27,1.55,.2);
     }
   }
   const y=ground(9.3,74);
