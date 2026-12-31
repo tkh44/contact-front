@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -470,6 +471,46 @@ class Software3DRenderer {
   }
 }
 
+// Draw from the live model so every pose and faction uses its own silhouette.
+// Alpha isolates the paper from the model. The grid is a drafting guide, not a ruler.
+function drawingPass() {
+  return new ShaderPass({
+    uniforms: {tDiffuse:{value:null}, pixelRatio:{value:1}},
+    vertexShader: `varying vec2 uvSheet;
+      void main(){uvSheet=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader: `
+      varying vec2 uvSheet;
+      uniform sampler2D tDiffuse;
+      uniform float pixelRatio;
+      vec2 sampleLine(vec2 uv) {
+        vec4 c=texture2D(tDiffuse,uv);
+        float l=max(dot(c.rgb,vec3(.2126,.7152,.0722)),0.);
+        return vec2(sqrt(l/(.17+l)),c.a);
+      }
+      float line(float distanceToLine) {
+        return 1.-smoothstep(.2,1.1,abs(distanceToLine)*pixelRatio);
+      }
+      void main(){
+        vec2 size=vec2(textureSize(tDiffuse,0));
+        vec2 p=(uvSheet-.5)*size/pixelRatio;
+        vec2 grid=mod(p+12.,24.)-12.;
+        float minor=max(line(grid.x),line(grid.y));
+        float axis=max(line(p.x),line(p.y));
+        float ring=line(length(p)-min(size.x,size.y)*.37/pixelRatio);
+        vec3 paper=vec3(.046,.16,.29)+vec3(.025,.08,.12)*(1.-length(uvSheet-.5)*1.45);
+        paper+=vec3(.16,.41,.53)*(.13*minor+.29*axis+.34*ring);
+        vec2 d=max(.78,pixelRatio*.7)/size;
+        vec2 c=sampleLine(uvSheet);
+        vec2 gx=sampleLine(uvSheet+vec2(d.x,0.))-sampleLine(uvSheet-vec2(d.x,0.));
+        vec2 gy=sampleLine(uvSheet+vec2(0.,d.y))-sampleLine(uvSheet-vec2(0.,d.y));
+        vec2 edge=sqrt(gx*gx+gy*gy);
+        vec3 fill=vec3(.035,.17,.30)+vec3(.17,.37,.46)*c.x;
+        float ink=max(smoothstep(.07,.45,edge.x),edge.y);
+        gl_FragColor=vec4(mix(mix(paper,fill,c.y),vec3(.83,.96,1.),min(1.,ink)),1.);
+      }`
+  });
+}
+
 export class Studio3D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -483,7 +524,7 @@ export class Studio3D {
       pose: 'standing',
       buildingState: 'cutaway2',
       canopyFade: false,
-      renderMode: 'studio', // 'studio' | 'cc2'
+      renderMode: 'studio', // 'studio' | 'cc2' | 'blueprint'
       cameraPreset: 'iso',
       autoRotate: false
     };
@@ -641,7 +682,8 @@ export class Studio3D {
       const w = Math.max(320, this.canvas.parentElement?.clientWidth || 640);
       const h = Math.max(260, this.canvas.parentElement?.clientHeight || 400);
       const rtOptions = {
-        type: THREE.HalfFloatType,
+        type: this.canvas.closest('.inspection-sheet') && !this.renderer.extensions.has('EXT_color_buffer_float')
+          ? THREE.UnsignedByteType : THREE.HalfFloatType,
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter
       };
@@ -668,7 +710,7 @@ export class Studio3D {
   _renderScene() {
     // Preserve WebGL multisampling on model edges. Bloom is only needed
     // while a live flash, smoke trail or impact needs an HDR surface.
-    if (this.composer && this.isWebGL && this.vfxItems?.length) {
+    if (this.composer && this.isWebGL && (this.drawing?.enabled || this.vfxItems?.length)) {
       this.renderPass.camera = this.activeCamera;
       this.composer.render();
     } else {
@@ -1982,6 +2024,7 @@ export class Studio3D {
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(w, h, false);
     if (this.composer && this.isWebGL) {
+      if (this.drawing) this.drawing.uniforms.pixelRatio.value = pixelRatio;
       this.composer.setPixelRatio(pixelRatio);
       this.composer.setSize(w, h);
       this.bloomPass?.setSize(w, h);
@@ -2062,7 +2105,18 @@ export class Studio3D {
     const pos = this.activeCamera.position.clone();
     const target = this.controls.target.clone();
 
-    this.activeCamera = isCC2 ? this.orthoCamera : this.perspCamera;
+    const sheet = this.state.renderMode === 'blueprint' && !!this.composer;
+    if (sheet && !this.drawing) {
+      this.drawing = drawingPass();
+      this.composer.addPass(this.drawing);
+    }
+    if (this.drawing) {
+      this.drawing.enabled = sheet;
+      this.renderPass.clearAlpha = sheet ? 0 : null;
+      this.bloomPass.enabled = this.outputPass.enabled = !sheet;
+      this.plinthGroup.visible = !sheet;
+    }
+    this.activeCamera = isCC2 || sheet ? this.orthoCamera : this.perspCamera;
     this.activeCamera.position.copy(pos);
     this.controls.object = this.activeCamera;
     this.controls.target.copy(target);
@@ -2070,10 +2124,10 @@ export class Studio3D {
 
     const drafting = document.querySelector('.signal') && !isCC2;
     const bgHex = isCC2 ? 0x1c211d : drafting ? 0x102b4a : 0x16191d;
-    this.scene.background = new THREE.Color(bgHex);
+    this.scene.background = sheet ? null : new THREE.Color(bgHex);
     if (this.scene.fog) this.scene.fog.color.setHex(bgHex);
     this.sun.intensity = isCC2 ? 2.25 : 1.95;
-    this.grid.visible = !isCC2;
+    this.grid.visible = !isCC2 && !sheet;
     this.resize();
   }
 
@@ -2089,7 +2143,9 @@ export class Studio3D {
     const aspect = this.perspCamera.aspect;
     const radius = this._radius;
     const ortho = this.orthoCamera;
-    ortho.zoom = 1;
+    // Reserve room for the measurement strip when it sits over a short canvas.
+    ortho.zoom = this.drawing?.enabled && this.canvas.clientWidth > 600
+      ? Math.min(1, Math.max(.88, 1.15 - 82 / this.canvas.clientHeight)) : 1;
     ortho.left = -aspect*halfHeight;
     ortho.right = aspect*halfHeight;
     ortho.top = halfHeight;
@@ -2450,6 +2506,7 @@ export class Studio3D {
     if (this.grid) this._disposeObjectTree(this.grid);
     if (this._envRT) this._envRT.dispose();
     if (this._pmrem) this._pmrem.dispose();
+    this.drawing?.dispose();
     if (this.composer) this.composer.dispose();
     if (this._composerRT) this._composerRT.dispose();
 
