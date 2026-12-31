@@ -50,6 +50,7 @@ function startBook(){
   $('#longRoute').onclick=()=>changeRoute(true);
   $('#routeBook').onclick=()=>showAtlas();
   $('#atlasClose').onclick=()=>$('#atlas').close();
+  $('#atlasExit').onclick=e=>{if(!checkDeparture())e.preventDefault()};
   $('#readStory').onclick=()=>openFolio();
   if(window.trialMap==='book'||location.hash.split('.')[0]==='#book'){
     const n=Number(window.trialSize||location.hash.split('.')[1]);
@@ -345,7 +346,7 @@ function appendDossier(box,key){
   add(rack,'span','intelLabel','Inspect in 3D');
   for(const [id,name,role] of models){
     const link=add(rack,'a','intelModel');
-    link.href='/studio3d/?model='+id;
+    link.href='/studio3d/?model='+id+'&sheet=blueprint';
     link.target='_blank';
     link.rel='noopener noreferrer';
     link.setAttribute('aria-label',name+' · '+role+' · Inspect in 3D in a new tab');

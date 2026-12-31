@@ -19,7 +19,7 @@ html:has(#atlas[open]){overflow:clip}
   [data-run] header:has(#strength:not([hidden])) #routeName{order:4;flex-basis:100%;padding-block-end:.18rem}
 }
 
-#atlas{
+:root{
   --ink:oklch(24% .075 256);
   --sheet:oklch(31% .092 255);
   --paper:oklch(96% .021 239);
@@ -28,6 +28,8 @@ html:has(#atlas[open]){overflow:clip}
   --gold:oklch(88% .139 85);
   --mark:var(--gold);
   --line:color-mix(in oklch,var(--blue) 38%,transparent);
+}
+#atlas{
   --gutter:clamp(.9rem,2vw,2rem);
   --space:clamp(.7rem,1.25vw,1.3rem);
   --head:var(--display,"Arial Narrow",system-ui,sans-serif);
@@ -202,7 +204,8 @@ html:has(#atlas[open]){overflow:clip}
   #followRoute,#routings button{min-block-size:2.5rem}
   #chosenLeg{gap:.3rem}
 }
-#atlasTitle:focus-visible{outline:1px solid var(--line);outline-offset:.15em}
+/* Initial dialog focus is the static heading. Controls retain their own focus rings. */
+#atlasTitle:focus{outline:none}
 @media(width >= 66rem){
   #atlas{
     inline-size:min(97vi,86rem,max(65rem,143dvh));max-block-size:99dvh;
@@ -217,3 +220,21 @@ html:has(#atlas[open]){overflow:clip}
 @media(width < 23rem){
   #atlas #atlasTitle{font-size:1.37rem}
 }
+
+/* Keep the first dossier control in view on laptop displays. */
+@media(width >= 66rem) and (height <= 48rem){
+  #atlas{--space:.4rem}
+  #atlasBar,#atlasFoot{padding-block:.35rem}
+  #itinerary{grid-template-columns:minmax(0,1fr) 23rem}
+  #atlasMissions{position:sticky;inset-block-start:0}
+}
+
+/* Battle orders share the atlas lettering. Reports retain their paper treatment. */
+body #desk .brief h1{
+  font-family:var(--display,"Arial Narrow",system-ui,sans-serif);
+  font-weight:700;letter-spacing:-.01em;text-transform:uppercase
+}
+body #desk{border-color:var(--line);scrollbar-color:var(--blue) var(--ink)}
+body #board #camera{border-color:var(--line)}
+#routeBook,#guide,.bar button{border-radius:0}
+#routeBook{font-family:var(--display,system-ui,sans-serif);font-weight:700;font-size:1.06rem;text-transform:uppercase}
