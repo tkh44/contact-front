@@ -260,10 +260,9 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                     v.span { v => v.text("Play ${m.title}") }
                     icon(mut v, "0 0 24 24", "2.3", "M3 12h17m-7-7 7 7-7 7")
                 }
-                v.a("/two-bells/") { v =>
+                v.a("/play/?map=orchard&campaign=hq") { v =>
                     v.id("campaign")
-                    v.aria_label("Two Bells · ten-mission tactical campaign")
-                    v.text("Two Bells campaign")
+                    v.text("Solo campaign")
                 }
             }
             v.div { v =>

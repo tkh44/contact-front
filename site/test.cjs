@@ -9,6 +9,8 @@ const home = asset('index.html').toString();
 
 test('Two Bells includes the 3D battle client and reconnaissance imagery', () => {
   assert.ok(home.includes('href="/two-bells/"'));
+  assert.ok(home.includes("Two Bells · Preview"));
+  assert.ok(home.includes('href="/play/?map=orchard&amp;campaign=hq" id="campaign"'));
   assert.deepEqual(readdirSync(path.join(__dirname, 'dist/assets/two-bells')), ['battle.js','index.html','plates']);
   assert.equal(readdirSync(path.join(__dirname,'dist/assets/two-bells/plates')).filter(f=>f.endsWith('.webp')).length,10);
   const page = asset('two-bells/index.html').toString();
