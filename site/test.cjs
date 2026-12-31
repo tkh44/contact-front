@@ -7,8 +7,7 @@ const asset = file => read('dist/assets/' + file);
 const manifest = JSON.parse(read('target/build-manifest.json'));
 const home = asset('index.html').toString();
 
-test('Two Bells ships as an isolated tactical campaign alongside the 3D game', () => {
-  assert.match(home, /href="\/two-bells\/"/);
+test('Two Bells remains available by direct link for existing saves', () => {
   assert.deepEqual(readdirSync(path.join(__dirname, 'dist/assets/two-bells')), ['index.html']);
   const page = asset('two-bells/index.html').toString();
   assert.match(page, /data-edition="tactical"/);
