@@ -317,7 +317,7 @@ function castle(group,large){
   // Fixed collision tiles enclose one continuous citadel. Build its outer
   // faces once, without spawning dozens of identical residential buildings.
   const keep=architecturalBatch('Veyra · curtain wall and watch towers');
-  const a=large?200:108,b=large?200:96,h=large?40:23;
+  const a=large?200:108,b=large?200:96,h=large?40:30;
   const tops=[];
   for(let k=0;k<4;k++){
     const angle=k*pi/2,dx=Math.cos(angle),dz=-Math.sin(angle);
@@ -351,8 +351,43 @@ function castle(group,large){
       ['tube',0xb29872,x,39,z,61,3,61],
       ['taper',0x514d48,x,47,z,59,14,59]);
   }
-  keep.box(0x7d725c,0,17,0,2*a-32,34,2*b-32);
+  // Elevation already raises the impassable keep to 34 m (24 on the small
+  // drill). Keep paving safely above that surface, even at distant zoom.
+  const floor=large?35:25;
+  keep.box(0x403931,0,floor/2,0,2*a-32,floor,2*b-32);
   if(large){
+    // Roofless basilica, apse, collapsed ribs and the surviving columns.
+    for(let i=0;i<24;i++)for(let j=0;j<23;j++){
+      keep.box((i*53+j*57)%7<4?0x5e5347:0x524942,-161+i*14,floor+.35,-165+j*15,13.3,.8,14.3);
+    }
+    for(let i=0;i<24;i++){
+      const theta=pi+i*pi/23;
+      const x=84*Math.cos(theta),z=84*Math.sin(theta)-62;
+      const height=8+9*Math.cos(theta*7)**2;
+      keep.box(0x92795c,x,floor+height/2,z,18,height,11,pi/2-theta);
+      keep.box(0xb69973,x,floor+height,z,20,1.24,11.6,pi/2-theta);
+    }
+    for(const k of [-1,1]){
+      for(let i=0;i<5;i++){
+        const h=12+((i+1)*(k+2)*13)%22,z=-68+i*46;
+        tops.push(['tube',0x73624c,k*38,floor+2,z,21,4,21],
+          ['tube',0x9b8668,k*38,floor+h/2,z,14,h,14],
+          ['tube',0xb19a78,k*38,floor+h,z,17,2,17]);
+        keep.box(0x87725a,83*k,floor+7,z,17,14,45);
+        keep.box(0xad896b,83*k,floor+14,z,19,1.1,45);
+      }
+    }
+    for(let i=0;i<6;i++)keep.box(0x947d61,0,floor+1.1+i*.55,118+i*7,167,1,6.5);
+    for(let i=0;i<175;i++){
+      const u=i*2.39,r=Math.sqrt(i)*11.8;
+      keep.box(lightStone[i%5],Math.cos(u)*r,floor+1.41,Math.sin(u)*r,
+        2+i%7,1.3+i%3,2+(i*7)%5,u,.38*Math.sin(u),.26*Math.cos(u));
+    }
+    const water=ground(473,252);
+    tops.push(['tube',0xa29a86,473,water+.45,252,62,1.53,62],
+      ['tube',0x446d72,473,water+1.32,252,55,.23,55],
+      ['tube',0x82715b,473,water+3,252,12,6,12]);
+
     for(const x of [-590,-288])for(const z of [224,340,479]){
       for(const dx of [0,54]){
         for(const lift of [.8,1.56])beam(keep,oak,x+dx,z,x+dx,z+94,.2,.21,lift);
