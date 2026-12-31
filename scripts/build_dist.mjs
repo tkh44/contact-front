@@ -147,12 +147,13 @@ async function main() {
   // must resolve the same versioned assets for this build.
   const shared = {
     __SOLO_BUILD__: String(solo),
+    __LIGHTING_LAB__: 'false',
     __MODEL_VERSIONS__: JSON.stringify(modelVersions)
   };
   const workers = buildSync({
     absWorkingDir: ROOT_DIR,
     entryPoints: ['src/game/replayWorker.js', 'src/game/liveWorker.js', 'src/game/sceneWorker.js'],
-    define: { ...shared, __SIGHT_WASM__: JSON.stringify(fs.readFileSync(path.join(ROOT_DIR, 'blood/sight.wasm'), 'base64')) },
+    define: { ...shared, __LIGHTING_LAB__: String(process.argv.includes('--lighting-lab')), __SIGHT_WASM__: JSON.stringify(fs.readFileSync(path.join(ROOT_DIR, 'blood/sight.wasm'), 'base64')) },
     entryNames: 'runtime/[name]-[hash]',
     outdir: DIST_DIR,
     format: 'esm',

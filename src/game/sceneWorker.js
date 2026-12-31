@@ -1,7 +1,12 @@
+import { ShaderChunk } from 'three';
+import { guardPointLights } from './pointLightGuard.js';
 import { BattleRenderer } from './battleRenderer.js';
 import { battleRows, publish } from './liveSimulation.js';
 import { installPlatform } from './workerPlatform.js';
 import { handleInput, workerCallbacks } from './sceneInput.js';
+
+// In a lab build the spectator can compare the original and guarded shaders.
+if (typeof __LIGHTING_LAB__ === 'undefined' || !__LIGHTING_LAB__) guardPointLights(ShaderChunk);
 
 let renderer, platform, state, rows, previousView;
 const send = message => self.postMessage(message);

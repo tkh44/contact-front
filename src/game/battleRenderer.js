@@ -39,6 +39,7 @@ import { loadModel, textureSource } from '../assetSource.js';
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
+import { installLightingLab } from './lightingLab.js';
 import { buildWestProng, bedSampler } from './westProng.js';
 import { craterGround, fitRing, installRingHeights, ringHeightShader } from './craterGround.js';
 import { impactBowl } from './impactBowl.js';
@@ -653,6 +654,9 @@ export class BattleRenderer {
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
+    if (typeof __LIGHTING_LAB__ !== 'undefined' && __LIGHTING_LAB__ && this.isWebGL && spectator) {
+      this._lightingLab = installLightingLab(this);
+    }
     if (this.isWebGL) this.environment=new Environment(this,landscapeId ?? mapId,conditions);
     if (isLaurelGate) this._buildLaurelGateCrossings();
     else if (hasRiver) this._buildCentralBridge();
@@ -9381,6 +9385,7 @@ export class BattleRenderer {
     const monitor = this._modelQuality;
     const timing = monitor?.begin(now, delta, !document.hidden && liveScenery(this));
     try {
+      if (typeof __LIGHTING_LAB__ !== 'undefined' && __LIGHTING_LAB__) this._lightingLab?.update();
       if (useComposer && this.composer) {
         this._bloomIdleSec = 0;
         this.renderPass.camera = this.activeCamera;
@@ -9427,9 +9432,13 @@ export class BattleRenderer {
     const gl = this.renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const { calls, triangles } = this.renderer.info.render;
-    return { renderer:gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+    const diagnostics = { renderer:gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
       error:gl.getError(), pixelRatio:this.renderer.getPixelRatio(), calls, triangles,
       width:this.canvas.width, height:this.canvas.height, tick:this._latestState?.tick };
+    if (typeof __LIGHTING_LAB__ !== 'undefined' && __LIGHTING_LAB__ && this._lightingLab) {
+      Object.assign(diagnostics, this._lightingLab.stats);
+    }
+    return diagnostics;
   }
 
   _ensureTrackRutPool() {
@@ -9776,6 +9785,7 @@ export class BattleRenderer {
     this.hudCanvas = null;
     this.hudCtx = null;
 
+    if (typeof __LIGHTING_LAB__ !== 'undefined' && __LIGHTING_LAB__) this._lightingLab?.dispose();
     if (this._shadowCache) {
       this._shadowCache.dispose();
       this._shadowCache = null;
