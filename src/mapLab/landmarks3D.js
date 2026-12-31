@@ -260,6 +260,19 @@ function bellYard(group,key){
   }
   for(const h of [.7,3.2])gate.box(iron,-115,ground(-115,79)+h,79,25.8,.28,.38);
   for(const [x,len] of [[-164,36],[-102,82]])stoneRun(b,x,79,len,false,3.4);
+  if(key==='dusk'){
+    const lamps=architecturalBatch('Bell Yard · station lights');
+    for(const [x,z] of [[-52,120],[-125,-28],[67,-98]]){
+      const y=ground(x,z);
+      b.box(iron,x,y+2.3,z,.16,4.72,.16);
+      lamps.box(cream,x,y+4.82,z,.8,.64,.8);
+    }
+    lamps.box(cream,-33,ground(-33,-133)+13,-132,1.5,1.5,1.5);
+    const bulbs=lamps.finish();
+    bulbs.material.emissive.setHex(0xffbe55);
+    bulbs.material.emissiveIntensity=2.4;
+    group.add(bulbs);
+  }
   const door=gate.finish(),tram=coach(true);
   tram.name='Bell Yard · incline car';
   tram.scale.setScalar(1.28);
@@ -370,6 +383,55 @@ function civilianColumn(group,returning){
   };
 }
 
+function streetFront(group,game,key){
+  const batch=architecturalBatch(key+' · mission frontage');
+  const {box}=batch;
+  if(key==='anne'){
+    // Set each pump back from the actual paved destination and the tanker.
+    for(const k of ['W','E']){
+      const {x,z}=game.sites[k];
+      const pad=z+(k==='W'?-12:12),y=ground(x,pad);
+      for(const d of [-3,3]){
+        box(iron,x+d,y+2.51,pad,.26,5.34,.26);
+        box(red,x+d,y+1,pad,1.21,2.1,1.21);
+        box(cream,x+d,y+1.68,pad,1.28,.55,1.27);
+        box(iron,x+d+.86,y+1,pad,.1,1.41,.1);
+        box(iron,x+d+.52,y+1.72,pad,.73,.12,.11);
+      }
+      box(red,x,y+5.14,pad,11.18,.57,4.33);
+      for(let i=-5;i<=5;i++)box(i%2?zinc:cream,x+i,y+5.46,pad,.97,.13,4.18);
+    }
+  }else if(key==='siversk'){
+    for(const x of [-205,-190,-175,-160])for(const z of [-222,-187]){
+      if(game.s.buildings.some(b=>Math.abs(b.x-x-5)<b.width/2+6&&Math.abs(b.z-z-3)<b.depth/2+4))continue;
+      const y=ground(x+5,z+3);
+      for(const a of [.3,9.7])for(const d of [.3,6.7])box(oak,x+a,y+1.52,z+d,.18,3.46,.18);
+      for(let i=0;i<9;i++)for(const side of [-1,1]){
+        box(i%2?red:cream,x+i*1.13+.57,y+3.54,z+3.5+1.78*side,1.135,.1,3.79,0,side*.29);
+      }
+      for(let i=0;i<5;i++){
+        box(oak,x+1+2*i,y+.5,z+7.4,1.92,.99,1.22);
+        box(i%2?0xa04129:0xd7a73d,x+1+2*i,y+1.03,z+7.4,1.75,.16,1.08);
+      }
+    }
+  }else{
+    // The lodge flag and the covered roadside waiting bay on the return.
+    for(const x of [352,386]){
+      const y=ground(x,-14);
+      box(zinc,x,y+4,-14,.23,8.4,.23);
+      for(let i=0;i<3;i++)box([cream,red,0xb08c45][i],x+1.54,y+7.69-i*.55,-14,3,.56,.09);
+    }
+    if(key==='right'){
+      const y=ground(77,19);
+      for(const x of [65,77,89])for(const z of [16,22])box(oak,x,y+2.24,z,.37,5.3,.37);
+      for(const side of [-1,1])box(0x864d30,77,y+5,19+side*2,27,.32,4.24,0,.28*side);
+      box(oak,77,y+5.63,19,27,.26,.29);
+      for(let z=-1;z<=23;z+=2)box(cream,-357,ground(-357,z)+.043,z,1.67,.065,1.95);
+    }
+  }
+  if(batch.indexCount)group.add(batch.finish());
+}
+
 export function addLandmarks(renderer,game,key){
   const group=new THREE.Group();
   group.name='Mission landmarks · '+key;
@@ -381,6 +443,7 @@ export function addLandmarks(renderer,game,key){
   if(key==='estate'||key==='veyra')castle(group,key==='estate');
   if(key==='plain')update=racecourse(group);
   if(key==='right'||key==='last')update=civilianColumn(group,key==='right');
+  if(['anne','siversk','gate','right'].includes(key))streetFront(group,game,key);
   update(game);
   return update;
 }
