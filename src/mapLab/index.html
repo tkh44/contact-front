@@ -202,12 +202,9 @@
  </div>
 </dialog>
 <dialog id="atlas" aria-labelledby="atlasTitle">
-  <div id="atlasBar">
-    <h2 id="atlasTitle" tabindex="-1" autofocus>Two Bells</h2>
-    <small>Campaign map</small>
-    <a id="atlasExit" href="/">Exit to home</a>
-    <button id="readStory">Read story</button>
-    <button id="atlasClose">Back to field</button>
+  <div id="atlasBar"><div><small><a id="atlasExit" href="/" aria-label="Exit to home">CONTACT FRONT</a><span> / CAMPAIGN</span></small>
+      <h2 id="atlasTitle" tabindex="-1" autofocus>Two Bells</h2></div>
+    <button id="readStory">Read story</button><button id="atlasClose">Back to field</button>
   </div>
   <div id="itinerary">
     <div id="district">
@@ -222,10 +219,7 @@
       </div>
       <div id="chosenLeg" aria-live="polite"></div>
     </div>
-    <section id="atlasMissions" aria-labelledby="atlasOrder">
-      <h3 id="atlasOrder">Mission order <span>10 missions</span></h3>
-      <div id="legList" aria-label="All ten missions"></div>
-    </section>
+    <div id="legList" aria-label="All ten missions"></div>
   </div>
   <div id="atlasFoot"><div id="filing"></div><button id="followRoute">Start at Orchard</button></div>
 </dialog>

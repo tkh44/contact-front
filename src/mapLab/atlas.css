@@ -30,206 +30,108 @@ html:has(#atlas[open]){overflow:clip}
   --line:color-mix(in oklch,var(--blue) 38%,transparent);
 }
 #atlas{
-  --gutter:clamp(.9rem,2vw,2rem);
-  --space:clamp(.7rem,1.25vw,1.3rem);
-  --head:var(--display,"Arial Narrow",system-ui,sans-serif);
-  --type:var(--mono,ui-monospace,monospace);
-  --body:var(--ui,system-ui,sans-serif);
-  font:400 1rem/1.45 var(--body);
-  color:var(--paper);
-  background:radial-gradient(ellipse at 35% 38%,var(--sheet),var(--ink) 79%);
-  padding:0;border:1px solid var(--line);
-  inline-size:min(97vi,86rem);max-inline-size:100vi;
-  max-block-size:97dvh;overflow:clip;
+  --gold:#ffd37b;--paper:#f3eedf;--pale:#afc5ba;--line:#3f544a;
+  --ink:#0d201b;--sheet:#243d34;--blue:#72cffe;
+  font:1rem/1.45 system-ui,sans-serif;
+  --gutter:clamp(.85rem,2.35vw,1.85rem);
+  --map-ink:oklch(24% .028 169);
+  --sand:oklch(90% .046 86);
+  --stamp:oklch(45% .15 32);
+  --mark:oklch(87% .117 80);
+  --rule:color-mix(in oklch,var(--sand) 25%,var(--map-ink));
+  padding:0;inline-size:min(96vi,76rem);max-inline-size:98vi;
+  max-block-size:96dvh;background:var(--map-ink);color:var(--paper);
+  border:1px solid var(--rule);overflow:clip;
 }
 #atlas[open]{display:flex;flex-direction:column}
-#atlas::backdrop{background:oklch(14% .051 258/.97)}
-#atlas :where(div,section,button,h2,h3,p){min-inline-size:0}
-#atlas :where(button,a){border-radius:0;touch-action:manipulation}
-#atlas :is(button,a):focus-visible,#routeBook:focus-visible{outline:3px solid var(--paper);outline-offset:-3px}
-#atlas :is(button,a):active,#routeBook:active{transform:scale(.97)}
+#atlas::backdrop{background:oklch(11% .02 167/.93)}
 #atlasBar,#atlasFoot{
-  display:flex;align-items:center;gap:.65rem;flex:none;
-  padding-inline:var(--gutter);padding-block:.85rem;background:var(--ink);
+  flex:none;display:flex;align-items:center;gap:.7rem;
+  padding-inline:var(--gutter);padding-block:.75rem;
 }
-#atlasBar{padding-block-start:max(.85rem,env(safe-area-inset-top));border-block-end:1px solid var(--line)}
-#atlas #atlasTitle{
-  display:flex;align-items:center;margin:0;padding:0;white-space:nowrap;
-  font:700 clamp(1.68rem,1.05rem + 1.9vw,3.12rem)/1 var(--head);
-  text-transform:uppercase;letter-spacing:-.022em;
+#atlasBar{padding-block-start:max(.8rem,env(safe-area-inset-top,0px));border-block-end:1px solid var(--rule)}
+#atlas #atlasBar small{display:block;font-size:clamp(.6rem,1.1vw,.76rem)}
+@media(max-width:32rem),(max-height:29rem){
+  #atlasBar small span{display:none}
 }
-#atlasTitle::before{
-  content:"";inline-size:.14em;block-size:.72em;
-  background:var(--gold);box-shadow:.215em 0 var(--gold),.43em 0 var(--gold);
-  transform:skew(-18deg);margin-inline:.12em .7em;
-}
-#atlas #atlasBar small,#atlasOrder span,#atlas .routeEyebrow{
-  font:500 .74rem/1.4 var(--type);letter-spacing:.08em;text-transform:uppercase;color:var(--blue);
-}
-#atlas #atlasBar small{padding-inline-start:1rem;margin-inline-start:.6rem;border-inline-start:1px solid var(--line)}
-#atlasBar :is(a,button),#atlas .atlasActions button{
-  display:inline-flex;align-items:center;justify-content:center;
-  font:600 .88rem/1.2 var(--body);min-block-size:2.75rem;
-  padding-inline:1rem;background:transparent;border:1px solid var(--line);
-  color:var(--paper);text-decoration:none;
-}
-#atlasBar #readStory{margin-inline-start:auto;color:var(--paper)}
-#atlasBar #atlasClose{border-color:var(--blue);color:var(--blue)}
-#atlasBar #atlasExit{order:1;padding-inline:.75rem 0;border-color:transparent;color:var(--pale)}
-#atlasBar #atlasExit::after{
-  content:"";inline-size:.55em;block-size:.55em;transform:rotate(45deg);
-  border-block-start:2px solid;border-inline-end:2px solid;margin-inline:.6rem .25rem;
-}
+#atlasTitle:focus{outline:none}
+#atlasExit{color:var(--gold);text-underline-offset:.2em}
+#atlasTitle{margin:0;padding:0;font:normal clamp(2rem,4.5vw,3.5rem)/1.06 Georgia,serif;letter-spacing:-.04em}
+#atlasClose{margin-inline-start:auto;flex:none;background:transparent;font-size:.8rem;padding-inline:.6rem}
 #itinerary{
-  flex:auto;overflow-y:auto;overscroll-behavior:contain;scrollbar-color:var(--blue) var(--ink);
-  display:grid;grid-template-columns:minmax(0,1fr) clamp(17.5rem,25vw,22rem);
-  gap:var(--gutter);align-items:start;
-  padding-inline:var(--gutter);padding-block:var(--space);
+  flex:auto;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-wrap:wrap;align-items:start;gap:var(--gutter);
+  padding:var(--gutter);
 }
-#district{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space)}
-#routings{
-  display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;
-}
-#routings button{
-  min-block-size:2.85rem;padding-inline:1rem;
-  border:1px solid var(--line);background:var(--ink);color:var(--pale);
-}
-#routings button[aria-pressed=true]{
-  background:color-mix(in oklch,var(--blue) 20%,var(--ink));
-  color:var(--paper);border-color:var(--blue);
-}
-#routeSummary{color:var(--pale);font-size:.85rem;line-height:1.4;padding-inline-start:var(--space)}
-#surveySheet{display:grid;isolation:isolate;border:1px solid var(--line);background:var(--sheet)}
+#district{flex:999 1 0;min-inline-size:56%;display:flex;flex-direction:column;gap:1.1rem}
+#surveySheet{display:grid;inline-size:min(100%,max(36rem,80dvh));align-self:center;isolation:isolate;box-shadow:0 .25rem 1rem oklch(0% 0 none/.3)}
 #surveySheet>*{grid-area:1/1}
 #routeArt{display:block;inline-size:100%;block-size:auto;min-inline-size:0}
 #towns{position:relative;container-type:inline-size}
 #towns button{
   position:absolute;inset-inline-start:var(--east);inset-block-start:var(--south);
   translate:-50% -50%;min-block-size:0;min-inline-size:0;
-  font:500 clamp(.66rem,2.2cqi,1.1rem)/1 var(--type);letter-spacing:-.03em;
-  color:var(--paper);border:1px solid var(--blue);background:var(--ink);
-  padding-inline:clamp(.28rem,1.15cqi,.68rem);padding-block:clamp(.24rem,.85cqi,.45rem);
-  box-shadow:0 0 0 2px color-mix(in oklch,var(--ink) 74%,transparent);
+  font:700 clamp(.61rem,2.2cqi,1rem)/1 ui-monospace,monospace;
+  color:var(--sand);border-radius:.2rem;border:1px solid var(--sand);
+  background:var(--map-ink);padding-inline:clamp(.27rem,1.3cqi,.57rem);padding-block:clamp(.19rem,1cqi,.4rem);
 }
-#towns button::after{content:"";position:absolute;inset:-.56rem -.35rem}
-#towns button span{
-  position:absolute;inset-block-start:calc(100% + .24rem);inset-inline-start:50%;translate:-50% 0;
-  white-space:nowrap;font:600 clamp(.6rem,2.08cqi,1.01rem)/1.28 var(--body);
-  padding-inline:.28rem;background:var(--ink);
+#towns button::after{content:'';position:absolute;inset:-.6rem -.33rem}
+#towns button[aria-pressed=true]{background:var(--stamp);color:var(--paper);box-shadow:0 0 0 2px var(--stamp)}
+#chosenLeg{display:flex;flex-direction:column;gap:.5rem}
+#chosenLeg p,#chosenLeg h3{margin:0;overflow-wrap:anywhere}
+#chosenLeg h3{font:400 clamp(1.5rem,2.4vw,2rem)/1.1 Georgia,serif}
+#chosenLeg p:not([class]){max-inline-size:61ch}
+#chosenLeg .routeEyebrow,#chosenLeg .routeFact{
+  font:.82rem/1.45 ui-monospace,monospace;letter-spacing:.015em;color:var(--pale)
 }
-#towns button[aria-pressed=true],#towns button[aria-pressed=true] span{
-  color:var(--ink);background:var(--gold);border-color:var(--gold);
-}
-#atlas #towns button:focus-visible{outline-offset:2px}
-#chosenLeg{display:flex;flex-direction:column;gap:.48rem;padding-block-end:.35rem}
-#chosenLeg p,#chosenLeg h3{margin:0;overflow-wrap:anywhere;color:var(--paper)}
-#chosenLeg h3{
-  font:700 clamp(1.6rem,1rem + 1.3vw,2.35rem)/1.08 var(--head);
-  text-transform:uppercase;letter-spacing:-.01em;
-}
-#chosenLeg p:not([class]){max-inline-size:70ch}
-#chosenLeg .routeEyebrow{color:var(--gold)}
-#chosenLeg .routeFact{font:500 .8rem/1.45 var(--type);color:var(--pale)}
+#chosenLeg .routeEyebrow{text-transform:uppercase;color:var(--gold)}
 .atlasActions{display:flex;flex-wrap:wrap;gap:.5rem}
 .atlasActions:empty{display:none}
-#atlasMissions{border:1px solid var(--line);background:var(--ink)}
-#atlasOrder{
-  display:flex;justify-content:space-between;align-items:center;gap:.6rem;
-  margin:0;padding-inline:1rem;min-block-size:2.85rem;
-  font:700 1.03rem/1 var(--head);text-transform:uppercase;letter-spacing:.045em;
-}
-#atlasOrder span{font-size:.67rem;letter-spacing:.025em}
-#legList{display:grid}
+#legList{flex:1 1 19.5rem;display:flex;flex-direction:column}
 #legList button{
-  position:relative;display:grid;grid-template-columns:2.5rem 1fr;text-align:start;
-  align-content:center;align-items:center;row-gap:.17rem;column-gap:.65rem;
-  border:none;border-block-start:1px solid var(--line);
-  min-block-size:clamp(3rem,6.55dvh,4.4rem);
-  padding-block:.49rem;padding-inline:.7rem;background:transparent;
+  display:grid;grid-template-columns:auto 1fr;text-align:start;
+  align-items:center;row-gap:.17rem;column-gap:1rem;
+  border:none;border-radius:0;border-block-end:1px solid var(--rule);
+  padding-block:.62rem;padding-inline:.8rem;background:transparent;
 }
-#legList span:first-child{grid-row:1/3;color:var(--blue);font:500 1rem/1 var(--type);text-align:center}
-#legList strong{font:600 .98rem/1.18 var(--body)}
-#legList span:last-child{font:500 .73rem/1.28 var(--type);color:var(--pale)}
-#legList [data-filed] span:first-child{color:oklch(86% .12 174);text-decoration:underline;text-underline-offset:.28rem}
-#legList [aria-current]{box-shadow:inset .2rem 0 0 var(--gold)}
-#legList [aria-pressed=true]{
-  background:color-mix(in oklch,var(--blue) 17%,var(--ink));color:var(--gold);
-}
-#legList [aria-pressed=true] span:first-child{color:var(--gold)}
-#atlasFoot{border-block-start:1px solid var(--line);padding-block-end:max(.85rem,env(safe-area-inset-bottom))}
-#filing{color:var(--pale);font:.86rem/1.38 var(--body);flex:auto}
-#followRoute{
-  flex:none;inline-size:clamp(17.5rem,25vw,22rem);min-block-size:3.25rem;
-  display:flex;align-items:center;justify-content:center;gap:.65em;
-  background:var(--gold);border-color:var(--gold);color:var(--ink);
-  font:700 1.14rem/1.12 var(--head);text-transform:uppercase;letter-spacing:.02em;
-}
-#followRoute::before{content:"";flex:none;border-inline-start:.46em solid;border-block:.3em solid transparent}
+#legList span:first-child{grid-row:1/3;font:1.1rem/1 ui-monospace,monospace;color:var(--pale)}
+#legList strong{font:600 .97rem/1.2 system-ui,sans-serif}
+#legList span:last-child{font:.74rem/1.25 ui-monospace,monospace;color:var(--pale)}
+#legList [data-filed] span:first-child{color:var(--blue);text-decoration:underline;text-underline-offset:.25rem}
+#legList [aria-current]{box-shadow:inset .23rem 0 0 var(--mark)}
+#legList [aria-pressed=true]{background:color-mix(in oklch,var(--mark) 19%,var(--map-ink));color:var(--mark)}
+#atlasFoot{border-block-start:1px solid var(--rule);flex-wrap:wrap;padding-block-end:max(.8rem,env(safe-area-inset-bottom,0px))}
+#filing{color:var(--pale);font:.78rem/1.42 system-ui,sans-serif;flex:999 1 23rem}
+#followRoute{flex:1 1 16rem;background:var(--mark);border-color:var(--mark);min-block-size:3rem;color:var(--ink)}
+#atlas button:focus-visible,#routeBook:focus-visible{outline:3px solid var(--blue);outline-offset:.15rem}
+#atlas button:active,#routeBook:active{transform:scale(.97)}
 @media(hover:hover) and (pointer:fine){
-  #atlasBar :is(a,button):hover,#routings button:hover,#legList button:hover,
-  #atlas .atlasActions button:hover,#routeBook:hover{
-    background:color-mix(in oklch,var(--blue) 17%,var(--ink));color:var(--paper);
-  }
-  #towns button:hover{box-shadow:0 0 0 2px var(--paper)}
-  #followRoute:hover{background:var(--paper)}
+  #legList button:hover,#atlasClose:hover,#routeBook:hover{background:color-mix(in oklch,var(--paper) 12%,var(--ink))}
 }
-@media(width < 66rem){
-  #routings{grid-template-columns:repeat(2,1fr);row-gap:.54rem}
-  #routeSummary{grid-column:1/-1;padding:0}
+#towns button span{
+  position:absolute;inset-block-start:calc(100% + .17rem);inset-inline-start:50%;translate:-50% 0;
+  white-space:nowrap;font:700 clamp(.575rem,2.36cqi,1.125rem)/1.18 system-ui,sans-serif;
+  background:var(--sand);padding-inline:.21rem;color:var(--map-ink)
 }
-@media(width < 52rem){
-  #atlas{inline-size:100vi;max-block-size:100dvh;border:none}
-  #itinerary{grid-template-columns:minmax(0,1fr)}
-  #atlas #atlasBar small{display:none}
-  #atlasBar :is(a,button){font-size:.79rem;padding-inline:.6rem}
-  #atlasBar #atlasExit{padding-inline:.4rem}
-  #atlasBar #atlasExit::after{display:none}
-  #atlasBar,#atlasFoot{gap:.4rem}
-  #filing{font-size:.78rem}
-  #legList{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
-}
-@media(width < 36rem){
-  #atlasBar{display:grid;grid-template-columns:1fr 1fr;padding-block-end:.6rem}
-  #atlasBar #readStory,#atlasBar #atlasClose{margin:0;min-block-size:2.75rem}
-  #atlasBar #atlasExit{order:0;justify-self:end;padding-inline:1rem;border-color:var(--line)}
-  #atlasFoot{flex-direction:column;padding-block-start:.6rem}
-  #followRoute,#filing{inline-size:100%}
-  #routeSummary{font-size:.8rem}
-  #chosenLeg p:not([class]){font-size:.94rem}
-}
-@media(height < 29rem){
-  #atlasBar small,#filing{display:none}
+#towns button[aria-pressed=true] span{background:var(--stamp);color:var(--paper)}
+@media(max-height:29rem){
+  #filing{display:none}
   #atlasBar,#atlasFoot{padding-block:.35rem}
-  #atlas #atlasTitle{font-size:1.55rem}
-  #followRoute,#routings button{min-block-size:2.5rem}
+  #atlasTitle{font-size:1.55rem}
+  #followRoute{min-block-size:2.5rem}
   #chosenLeg{gap:.3rem}
 }
-/* Initial dialog focus is the static heading. Controls retain their own focus rings. */
-#atlasTitle:focus{outline:none}
-@media(width >= 66rem){
-  #atlas{
-    inline-size:min(97vi,86rem,max(65rem,143dvh));max-block-size:99dvh;
-    --space:clamp(.65rem,1.45dvh,1.15rem);
-  }
-  #atlasBar,#atlasFoot{padding-block:.55rem}
-  #atlasBar #atlasExit{padding-inline-end:.7rem}
-  #legList button{padding-block:.34rem;min-block-size:clamp(2.95rem,6.45dvh,4.4rem)}
-  #atlasOrder{min-block-size:2.7rem}
-  #chosenLeg{gap:.22rem}
-}
-@media(width < 23rem){
-  #atlas #atlasTitle{font-size:1.37rem}
+
+#routings{display:grid;grid-template-columns:1fr 1fr;gap:.35rem}
+#routings button{min-block-size:2.75rem;padding:.46rem .6rem;color:var(--sand);background:transparent;border:1px solid var(--rule)}
+#routings button[aria-pressed=true]{color:var(--ink);background:var(--sand);border-color:var(--sand)}
+#routeSummary{grid-column:1/-1;color:var(--pale);font:.87rem/1.4 system-ui,sans-serif;padding-block-start:.25rem}
+@media(max-height:29rem){
+  #routeSummary{font-size:.78rem}
+  #routings button{min-block-size:2.5rem}
 }
 
-/* Keep the first dossier control in view on laptop displays. */
-@media(width >= 66rem) and (height <= 48rem){
-  #atlas{--space:.4rem}
-  #atlasBar,#atlasFoot{padding-block:.35rem}
-  #itinerary{grid-template-columns:minmax(0,1fr) 23rem}
-  #atlasMissions{position:sticky;inset-block-start:0}
-}
-
-/* Battle orders share the atlas lettering. Reports retain their paper treatment. */
+/* Battle orders keep their own lettering. Reports retain their paper treatment. */
 body #desk .brief h1{
   font-family:var(--display,"Arial Narrow",system-ui,sans-serif);
   font-weight:700;letter-spacing:-.01em;text-transform:uppercase
