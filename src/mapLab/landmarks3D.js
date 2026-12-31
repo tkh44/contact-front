@@ -209,6 +209,9 @@ function bellYard(group,key){
   const b=architecturalBatch('Bell Yard · mountain railway');
   for(const x of [-9,46,70]){
     const start=x===-9?-43:-46;
+    // At full-yard zoom the two railheads are just a pixel apart. A worn
+    // bed of cinders under the sleepers keeps both sidings legible.
+    beam(b,0x575147,x,start,x,146,4.15,.28,.01);
     for(let z=start;z<146;z+=1.2){
       const y=ground(x,z);
       b.box(0x453e31,x,y+.09,z,3.15,.23,.34,0,.105);
@@ -216,7 +219,7 @@ function bellYard(group,key){
     }
     for(const d of [-.75,.75]){
       beam(b,iron,x+d,start,x+d,146,.16,.19,.35);
-      beam(b,zinc,x+d,start,x+d,146,.19,.075,.49);
+      beam(b,zinc,x+d,start,x+d,146,.23,.085,.49);
     }
   }
   beam(b,iron,-9,-72,-9,146,.115,.1,.32);
@@ -261,6 +264,10 @@ function bellYard(group,key){
   for(const h of [.7,3.2])gate.box(iron,-115,ground(-115,79)+h,79,25.8,.28,.38);
   for(const [x,len] of [[-164,36],[-102,82]])stoneRun(b,x,79,len,false,3.4);
   if(key==='dusk'){
+    const waiting=coach(true);
+    waiting.scale.setScalar(1.43);
+    place(waiting,-39,128,-pi/2);
+    group.add(waiting);
     const lamps=architecturalBatch('Bell Yard · station lights');
     for(const [x,z] of [[-52,120],[-125,-28],[67,-98]]){
       const y=ground(x,z);
@@ -273,9 +280,22 @@ function bellYard(group,key){
     bulbs.material.emissiveIntensity=2.4;
     group.add(bulbs);
   }
-  const door=gate.finish(),tram=coach(true);
-  tram.name='Bell Yard · incline car';
-  tram.scale.setScalar(1.28);
+  const door=gate.finish(),car=architecturalBatch('Bell Yard · incline car');
+  car.box(iron,0,.58,0,2.44,.72,15.8);
+  car.box(0xb94625,0,1.61,0,3.04,1.55,15.5);
+  car.box(0xbf9962,0,2.87,0,3.02,1.35,15.4);
+  for(let i=-4;i<=4;i++)for(const side of [-1,1]){
+    car.box(0x1d393d,side*1.53,2.81,i*1.68,.08,1.17,1.37);
+    car.box(cream,side*1.59,3.39,i*1.68,.08,.12,1.44);
+    car.box(zinc,side*.85,4.04,i*1.68,1.72,.11,1.59,0,0,-side*.15);
+  }
+  for(const side of [-1,1]){
+    car.box(0x1d393d,0,2.81,side*7.73,2.77,1.17,.06);
+    car.box(iron,0,1.06,side*7.93,3.06,.18,.48);
+  }
+  car.box(0x605646,0,3.77,0,3.33,.26,15.99);
+  car.box(iron,0,4.2,0,.15,.19,15.2);
+  const tram=car.finish();
   group.add(b.finish(),door,equipmentMesh(gear),tram);
   return ({s,sent},{departure}={})=>{
     door.visible=!s.buildings.some(v=>v.name==='Parcel gate'&&v.hp<=0);
