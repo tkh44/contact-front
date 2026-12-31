@@ -1547,3 +1547,17 @@ dialog.lightbox::backdrop {
   .audio-toolbar .btn { padding-inline:.55rem; white-space:normal }
   .audio-stats { grid-template-columns:1fr }
 }
+
+/* Campaign model inspection */
+#panel-studio3d.inspection-sheet #studio-category { color: #ffcf69; }
+.inspection-sheet .viewport-hud-top :is(button,select) {
+  background: #0a213c;
+  border-color: #5081a9;
+  color: #e8f6ff;
+}
+.inspection-sheet .viewport-hud-bottom {
+  color: #ffe09a;
+  background: linear-gradient(transparent, #06172ce6);
+}
+.inspection-sheet .studio-tip { color: #b8e1ff; }
+.inspection-sheet select[name="renderMode"] { color: #ffcf69; }

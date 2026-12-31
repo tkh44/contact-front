@@ -763,6 +763,7 @@ function studioLink() {
   const url = new URL(hostedSite ? '/studio3d/' : location.pathname, location.href);
   if (!hostedSite) url.hash = 'studio3d';
   url.searchParams.set('model', studioUiState.asset);
+  if (studioUiState.renderMode === 'blueprint') url.searchParams.set('sheet','blueprint');
   for (const [key] of studioVariants(studioSelection())) url.searchParams.set(key, studioUiState[key]);
   return url.href;
 }
@@ -770,6 +771,10 @@ function studioLink() {
 function initStudioTabMarkup() {
   const root = document.getElementById('panel-studio3d');
   const params = new URLSearchParams(window.location.search);
+  if (params.get('sheet') === 'blueprint') {
+    root.classList.add('inspection-sheet');
+    studioUiState.renderMode = 'blueprint';
+  }
   const requested = STUDIO_ASSETS.find(a => a.id === params.get('model'));
   if (requested) {
     studioUiState.asset = requested.id;
@@ -1124,7 +1129,10 @@ function syncStudioControls() {
   const root = document.getElementById('panel-studio3d');
   const asset = studioSelection();
   root.querySelector('#studio-hud-asset').textContent = asset.name;
-  root.querySelector('#studio-category').textContent = asset.category;
+  const inspection = root.classList.contains('inspection-sheet');
+  root.querySelector('#studio-category').textContent = inspection
+    ? 'CF / ' + String(STUDIO_ASSETS.indexOf(asset)+1).padStart(3,'0') + ' · ' + asset.category
+    : asset.category;
   root.querySelector('#studio-description').textContent = asset.description;
   root.querySelector('#studio-angle').value = studioUiState.cameraPreset;
   root.querySelector('#btn-auto-rotate').setAttribute('aria-pressed', String(studioUiState.autoRotate));
@@ -1138,7 +1146,9 @@ function syncStudioControls() {
   const context = root.querySelector('#studio-context-controls');
   if (context.dataset.model !== asset.id) {
     context.dataset.model = asset.id;
-    const controls = [...studioVariants(asset), ['renderMode', 'View', [['studio', 'Perspective'], ['cc2', 'Classic']]]];
+    const modes = [['studio', 'Perspective'], ['cc2', 'Classic']];
+    if (inspection) modes.unshift(['blueprint','Blueprint']);
+    const controls = [...studioVariants(asset), ['renderMode', 'View', modes]];
     context.innerHTML = controls.map(([key, label, options]) => `
       <label><span class="studio-label">${label}</span><select name="${key}">
         ${options.map(([value, caption]) => `<option value="${value}">${caption}</option>`).join('')}
