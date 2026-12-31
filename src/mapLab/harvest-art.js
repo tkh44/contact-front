@@ -267,12 +267,7 @@ function trackDamage(c){
       }
     }
   }
-  if(deploying){
-    rect(c,-441,149,882,149,'#b9e1a772');
-    const edge=[[-441,149],[441,149],[441,298],[-441,298],[-441,149]];
-    stroke(c,edge,'#141815be',5,[9,4]);
-    stroke(c,edge,'#b9e1a7',3,[9,4]);
-  }
+  if(deploying)deploymentStrip(c,(x,z)=>[x,z]);
   for(const group of columns){
     if(s.tick-group.tick>1470||group.arrival)continue;
     const lead=group.units.find(u=>u.alive&&u.speed>.6);
@@ -285,8 +280,25 @@ function trackDamage(c){
     }
   }
 }
+// Match harvest.deploy's bounds in metres, including clicks between the pads.
+function deploymentStrip(c,project){
+  // Follow the rolling southern slope as the 3D camera tilts at close zoom.
+  const edge=[];
+  for(let x=-441;x<441;x+=21)edge.push(project(x,149));
+  for(let z=149;z<298;z+=15)edge.push(project(441,z));
+  for(let x=441;x>-441;x-=21)edge.push(project(x,298));
+  for(let z=298;z>149;z-=15)edge.push(project(-441,z));
+  c.beginPath();
+  for(const [x,y] of edge)c.lineTo(x,y);
+  c.closePath();
+  c.fillStyle='#b9e1a74d';c.fill();
+  edge.push(edge[0]);
+  stroke(c,edge,'#141815be',4,[9,4]);
+  stroke(c,edge,'#b9e1a7',2,[9,4]);
+}
 function countryLabels(){
   if(deploying){
+    if(tacticalEdition)deploymentStrip(ctx,point);
     for(const [i,[x,z]] of engine.pads.entries()){
       const [a,b]=point(x,z);
       dot(ctx,a,b,11,'#141815','#b9e1a7',1.5);
