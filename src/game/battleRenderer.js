@@ -75,6 +75,7 @@ import { buildGristmill } from './laurelGristmill.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
 import { bakeHousePlots } from './housePlots.js';
+import { clearPlantingSite } from './hedges.js';
 import { fieldMap, harvestShader, clearTreeMargins } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
 import { addSettlement } from './settlement.js';
@@ -109,7 +110,7 @@ import {
 import { attachModelDecoders } from './modelDecoders.js';
 
 // Campaign chapters may revisit a known landscape or supply their own landmarks.
-const { landscapeId = mapId } = MapData;
+const { landscapeId = mapId, landscapeScreens, houseStyle } = MapData;
 const hasRiver = !isOrchard && !isAxle;
 const hasSiverskRiver = hasRiver && !isLaurelGate;
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
@@ -1742,7 +1743,12 @@ export class BattleRenderer {
         return vec2(lobe,seam);
       }
     ` : '';
-    const parcels = fieldMap(THREE, bounds);
+    // Keep Orchard's crop strips off paved estates and the cable yard.
+    const cultivated = landscapeId || mapId === 'plain';
+    const parcels = !cultivated
+      ? new THREE.DataTexture(new Uint8Array(4), 1, 1)
+      : fieldMap(THREE, bounds);
+    if (!cultivated) parcels.needsUpdate = true;
     this._fowTexture.addEventListener('dispose', () => parcels.dispose());
     this._craterGround = craterGround(bounds,getSurfaceY,(x,z)=>
       MapData.isOnBridge(x,z) || MapData.isOnFootbridge(x,z) || MapData.isOnFord(x,z) || MapData.isWaterAt(x,z));
@@ -2911,7 +2917,10 @@ export class BattleRenderer {
       if (!landscapeId) {
         // The authored map provides its own roads, forest stands, props and
         // landmarks. Keep the terrain and cover shared with the simulation.
-        this._woodlandScreens = [];
+        this._woodlandScreens = landscapeScreens(mapId, THREE, this.worldGroup,
+          this._woodlandKit, placeTrees, clearPlantingSite, MapData);
+        if (mapId === 'plain') clearTreeMargins(this._terrainUniforms.uFieldMap.value,
+          getMapBounds(), this._woodlandScreens);
         dressEarthworks(this.worldGroup);
       } else if (isLaurelGate) {
         this._woodlandScreens = this._buildLaurelGateLandscape();
@@ -3033,6 +3042,7 @@ export class BattleRenderer {
   }
 
   _createBuildingRecord(b) {
+    if (!landscapeId && houseStyle[b.name]) b = {...b, style:houseStyle[b.name]};
     const group = new THREE.Group();
     const y = getGroundY(b.x, b.z);
     group.position.set(b.x, y, b.z);
@@ -3043,6 +3053,21 @@ export class BattleRenderer {
     const localW = b.width || 24;
     const localD = b.depth || 16;
     const localH = b.height || 14;
+    if (!landscapeId) {
+      // Cable-yard plots sit on a 10.5% grade. Extend the footing down to
+      // the low corner without raising the entrance or the garrison plane.
+      let footing = 0;
+      for (const dx of [-localW/2, localW/2]) for (const dz of [-localD/2, localD/2]) {
+        footing = Math.max(footing, y - getGroundY(b.x+dx,b.z+dz));
+      }
+      if (footing > .55) {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(localW,footing+.15,localD),
+          new THREE.MeshStandardMaterial({color:0x736b5f,roughness:.95}));
+        base.position.y = -footing/2;
+        base.castShadow = base.receiveShadow = true;
+        group.add(base);
+      }
+    }
 
     // Terrain-conforming rubble ground scree apron (activated when building collapses to rubbled state!)
     const rubbleApron = this._createTerrainConformingPatch(
@@ -8501,13 +8526,15 @@ export class BattleRenderer {
     // Terrain raymarch + 6-step binary bisection against this._surfaceY(x, z):
     // pixel-accurate on Laurel Gate +22m/+38m escarpments as well as flat maps & bridge decks.
     if (ray.direction.y < -1e-4) {
-      const maxH = isLaurelGate ? 54.0 : 22.0;
-      const minH = -4.0;
+      // The hillside station spans +53 to -15 m, and the estate keep rises to +34.
+      const highRelief = isLaurelGate || !landscapeId;
+      const maxH = !landscapeId ? 56 : isLaurelGate ? 54 : 22;
+      const minH = landscapeId ? -4 : -17;
       const tTop = (maxH - ray.origin.y) / ray.direction.y;
       const tBot = (minH - ray.origin.y) / ray.direction.y;
       const tStart = Math.max(0.5, Math.min(tTop, tBot));
       const tEnd = Math.max(tStart + 1.0, Math.max(tTop, tBot));
-      const steps = isLaurelGate ? 40 : 16;
+      const steps = highRelief ? 40 : 16;
       const dt = (tEnd - tStart) / steps;
       let prevT = tStart;
       let prevDiff = (ray.origin.y + ray.direction.y * prevT) - this._surfaceY(

@@ -18,3 +18,4 @@ export const landscapeId = ({
   orchard:'orchard',light:'orchard',last:'orchard',
   anne:'axle',siversk:'siversk',gate:'laurelgate',right:'laurelgate'
 })[mapId] ?? null;
+export {landscapeScreens,houseStyle} from './terrain3D.js';
