@@ -37,10 +37,10 @@ async function test(b,width){
     await tap('#targets button','Low wall');
     await tap('#speed');await tap('#speed');await pause();
     await act('Mill House');await pause();
-    await tap('#groups button','Rook');await tap('[data-mode=SMOKE]');await tap('#targets button','Mill window');
+    await tap('#groups button','Machine gun');await tap('[data-mode=SMOKE]');await tap('#targets button','Mill window');
     await pause();await act('White sheets');await pause();
     assert.equal(await item('#groups button').count(),4);
-    await send('Bison','Hives');await tap('#append');await tap('#targets button','Sheets');
+    await send('Tank','Hives');await tap('#append');await tap('#targets button','Sheets');
     await pause();await expect('#manual','Wave');await tap('#manual');await pause();
     assert.equal(await item('#groups button').count(),6);
     await capture('wagon');
@@ -49,7 +49,7 @@ async function test(b,width){
       await pause();await act('The Junction');await pause();await capture('sign');
     }
     console.log(width,await read('#clock'),'taking command');
-    const exit=north?'North road':'Platform',first=north?'Bison':'Kestrel';
+    const exit=north?'North road':'Platform',first=north?'Tank':'Command';
     const guard=async(name,k=exit)=>{
       await tap('#hillPost');await expect('#heading','Guard the hill');
       await tap('[aria-label="'+name+' to '+k+'"]');
@@ -57,7 +57,7 @@ async function test(b,width){
     await tap('#hillPost');await capture('roster');await tap('#ok');
     await guard(first);await tap('#undo');assert(await item('#undo').isDisabled());
     if(process.env.RADIO){
-      for(const u of ['Lark','Rook','Finch','Bison','Kestrel'])await send(u,'Junction');
+      for(const u of ['Rifles','Machine gun','Scouts','Tank','Command'])await send(u,'Junction');
       await pause();await expect('#dialog[open] .radioStatus','No guard assigned',45000);
       assert.equal(await read('#status'),'Paused');assert.match(await read('#junctionTime'),/Clear/);
       const call=await read('#clock');
@@ -72,11 +72,11 @@ async function test(b,width){
       await tap('#hillPost');await expect('#body button','calls · Off');
       await tap('#body button','radio calls');await expect('#body button','calls · On');
       const ready=await item('.guardRow button[aria-label$="North road"]').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label')));
-      const name=(ready.find(n=>n.startsWith('Bison'))||ready[0]).split(' ')[0];
+      const name=(ready.find(n=>n.startsWith('Tank'))||ready[0]).split(' to ')[0];
       await tap('[aria-label="'+name+' to North road"]');assert.equal(await read('#status'),'Paused');
       await tap('#undo');assert(await item('#undo').isDisabled());
       if(process.env.RADIO==='dark'){
-        for(const u of ['Lark','Rook','Finch','Bison','Kestrel']){
+        for(const u of ['Rifles','Machine gun','Scouts','Tank','Command']){
           if(await item('#groups button',u).count())await send(u,'Low wall');
         }
         await pause();await expect('#dialog[open] .radioStatus','Both signals out',45000);
@@ -114,14 +114,14 @@ async function test(b,width){
       const eligible=rows.filter(r=>r.ready&&!/pinned|cowering|stopped|contested/.test(r.state));
       const free=eligible.filter(r=>r.name!==last);
       const stalled=rows.find(r=>r.ready&&r.state.includes('stopped'));
-      const next=free.find(r=>r.name===first)||free.find(r=>r.name==='Kestrel')||free.find(r=>r.name==='Lark')||free[0]||eligible[0]||stalled;
+      const next=free.find(r=>r.name===first)||free.find(r=>r.name==='Command')||free.find(r=>r.name==='Rifles')||free[0]||eligible[0]||stalled;
       await tap('#ok');
       const marching=eligible.find(r=>/^(To |At [PN])/.test(r.state));
       const clear=(await read('#junctionTime')).includes('Clear');
       const posted=marching||next;
       if(!clear){
         for(const r of rows){
-          if(!r.ready||r===posted||r.name==='Ember'&&rows.filter(x=>x.ready).length>2)continue;
+          if(!r.ready||r===posted||r.name==='Mortar'&&rows.filter(x=>x.ready).length>2)continue;
           await send(r.name,'Junction');
         }
       }
@@ -148,8 +148,8 @@ async function test(b,width){
       await tap('#againRoad');await tap('#body button','Before the wagon');await expect('#manual','Wave');
       assert.equal(await read('#status'),'Paused');
       assert.equal(await item('#groups button').count(),4);await tap('#manual');
-      await guard('Bison','North road');
-      for(const u of ['Lark','Rook','Finch','Kestrel'])await send(u,'Junction');
+      await guard('Tank','North road');
+      for(const u of ['Rifles','Machine gun','Scouts','Command'])await send(u,'Junction');
       await pause();
     }
     await expect('#debrief','tankers',55000);await capture('end');

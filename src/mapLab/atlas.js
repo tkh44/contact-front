@@ -41,6 +41,7 @@ function openLamp(number){
 }
 function startBook(){
   bindDistrict();
+  setupFieldControls();
   const fromHome=tacticalEdition&&!location.hash&&!window.trialMap;
   let long=window.trialMap==='long'||location.hash==='#long';
   if(fromHome){
@@ -218,12 +219,12 @@ function legDossier(key){
   switch(key){
     case 'light':return {
       intel:long?'The mill overlooks the lane. Save a second team for the hill signal while the first holds the Junction.':
-        'The mill window overlooks the lane. Get Lark to the low wall at W so Ada can see when to move.',
+        'The mill window overlooks the lane. Get your rifle squad to the low wall to signal the bus driver.',
       plans:[
-        ['Apple tree','Move Lark to W. When Rook arrives, send both teams to the apple tree at A. Save smoke for the blind bend.'],
+        ['Apple tree','Move the rifles to the wall. When the machine gun arrives, send both teams to the apple tree. Save smoke for the blind bend.'],
         ['Smoke screen','Start at W. Cover the mill window at M with smoke. Use the four quiet seconds to bring the next teams through.']
       ],
-      models:[['field','Rifleman','Lark'],['support','Machine gun','Rook']]
+      models:[['field','Rifleman','Rifle squad'],['support','Machine gun','Fire support']]
     };
     case 'anne':return {
       intel:'Tanker One is in the ditch. The other trucks can pass it. Each load needs 18 quiet seconds at a friendly pump.',
@@ -394,7 +395,7 @@ function selectLeg(i,scroll=false){
   const title=document.createElement('h3');title.textContent=numberOf(i)+'   '+name;cover.append(title);
   addLine(box,dateStamp(i),'startTime');
   const revised=journey.long&&({
-    light:['One team to six · Two Roads','Get Ada past the hedge. After the survey wagon, guard the Junction and signal from either road on the hill.'],
+    light:['One team to six · Two Roads','Get the bus and truck through the ambush. Hold the junction and post a guard on either hill road to guide the tankers.'],
     plain:['18 teams · District Ride','Control two assembly areas. When the bicycle bell rings, clear the farm track for Finch and Wick.'],
     estate:['24 teams · Six formations','Follow the tank route through the gardens. The mobile wing can reach the switchboard first. Who waits to stop the western armor?']
   })[key];

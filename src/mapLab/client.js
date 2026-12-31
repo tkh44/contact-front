@@ -4,9 +4,9 @@ const fields={
   right:['09','Right of Way','A fighting departure','Pick two foot teams to take the mail cut to Orchard. Hold the arch and the white stripe until both ambulances and District Six pass the town bridge. Withdraw the remaining teams west on the trunk road.'],
   gate:['07','Break the Line','Twenty teams · Five commands','Guard the arch and the Citadel at the same time for 45 seconds without enemy troops in either circle. Keep the Visitor Lodge at half strength or better if you can. The return passes through the ground you damage.'],
   anne:['02','The Fuel Run','Five teams · Three tankers','Two loads buy a choice at the river. If only one can get through, the valley gets its fuel and you cross on foot.'],
-  light:['01','First Light','One section to six teams','Ada needs eyes at the low wall. Each time the road opens, new people join the fight on this same field. You can give orders while paused.'],
+  light:['01','First Light','One section to six teams','Your convoy is stuck at the red gate. Send the rifle squad across the road to give the driver a clear signal. More units arrive as you open the route.'],
   last:['10','Last Post','Three columns · 24 teams','You are back at the hedge. District Six and two ambulances are coming down the east road. Choose a route and plot a screen. You need eyes at the low wall and a guard on the road when you wave them through. Once Six clears, call every living team back to the post yard.'],
-  orchard:['01','First Light','One section to six teams','Ada needs a clear sightline past the hedge. Move Lark to the low wall. Rook will join you for the next bound. Reach the window, scout the blind bend and signal the survey wagon through. Hold the Junction for twenty clear seconds.'],
+  orchard:['01','First Light','One section to six teams','The bus driver needs a clear view past the hedge. Move the rifles to the low wall to bring up your machine gun. Reach the window, scout the blind bend and signal the survey wagon through. Hold the Junction for twenty clear seconds.'],
   plain:['03','Open Country','Three wings · Twelve teams','Control two of the three assembly areas at once. A team inside an uncontested circle holds it. The reserve moves to the first site you enter. Send tanks around the racecourse, ride the central highway or approach through the western trees.'],
   shift:['05','Two Bells · Day shift','Six reservists · Three pairs','The car carries six patients. You are the six workers staying behind. Send a pair to L. One operator at H can then release the brake. Wedge P open first if you want to use the parcel steps at night. Press Send car to commit the shift. The car cannot come back.'],
   dusk:['08','The Walking Shift','Return to Bell Yard','Ada is at the lower stop. Bring every surviving worker to S. Follow the drain from W to T to avoid the light. If the gate is open you can go straight down via P. Time the crossing or draw the patrol uphill. A lit team gives away a position. The lamp does no damage.'],
@@ -21,6 +21,8 @@ let truckMarkers=[],siteLabels=[],ghost=new Map(),effects=[],mark=null,press=nul
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function openMap(key,count=key===id?size:0,road=false){
   leaveShow();clearFront();press=null;
+  document.body.removeAttribute('data-map-only');
+  $('#orderPanel').setAttribute('aria-expanded','true');
   if(key==='dusk'&&!entry)key='shift';
   if(key==='shift')entry=null;
   if(key==='shift'||key==='dusk')returnRoll=null;
@@ -52,9 +54,9 @@ function openMap(key,count=key===id?size:0,road=false){
     brief.replaceChildren();
     if(game.light){
       const title=document.createElement('small');
-      title.textContent='Field intelligence   /   01';
+      title.textContent='Crossing plan';
       const text=document.createElement('p');
-      text.textContent='District Six is waiting at the red gate. Get eyes on the road before you wave the bus through.';
+      text.textContent='The bus is at the red gate. The mill overlooks its route past the apple tree.';
       brief.append(title,text,planCard('light',legDossier('light').plans).card);
     }
   }
@@ -63,9 +65,9 @@ function openMap(key,count=key===id?size:0,road=false){
 const picked=()=>game.inPlay(selection).filter(u=>!team||u.id===team);
 function selectWing(i,unit=null){
   selection=i;team=unit;mode='MOVE';append=false;shown='';
-  $('#feedback').textContent=(unit?picked()[0]?.name:game.wings[i].name)+' selected. Pick a destination.';hud();draw();
+  $('#feedback').textContent=(unit?picked()[0]?.name:roleName(game.wings[i].name))+' selected. Pick a destination.';hud();draw();
 }
-function order(x,z,extend=append){
+function order(x,z,extend=append,groupIds=null){
   if(game.right&&!game.confirmed){escortRoll();return}
   if(game.result)return;
   if(game.plain&&deploying){stageWing(x,z);return}
@@ -73,8 +75,8 @@ function order(x,z,extend=append){
     $('#feedback').textContent='The trestle is broken. Select foot teams or use a bridge for the vehicles.';return;
   }
   const units=picked(),moving=['MOVE','ATTACK_MOVE'].includes(mode);
-  const ok=game.command(units.map(u=>u.id),x,z,mode,extend);
-  const label=game.wings[selection].name;
+  const ok=game.command(groupIds??units.map(u=>u.id),x,z,mode,extend);
+  const label=groupIds?groupIds.length+(groupIds.length===1?' team':' teams'):roleName(game.wings[selection].name);
   $('#feedback').textContent=ok?label+' · '+({MOVE:'Move',ATTACK_MOVE:'Advance',FIRE:'Fire',SMOKE:'Smoke',BOMB:'Air strike',STOP:'Halt'})[mode]+(playing?'':' queued. Press Start.'):
     mode==='BOMB'?'Strike unavailable.':mode==='SMOKE'?'Smoke unavailable.':'Blocked. Choose open ground nearby.';
   if(ok){
@@ -111,9 +113,12 @@ function toggle(){
   if(game.plain){deploying=false;plainIntro=0;zoom=game.s.tick?zoom:1}
   playing=!playing;
   if(game.passAssault&&playing)$('#feedback').textContent='Orders underway. Watch A and C.';
-  if(game.fuel&&playing)$('#feedback').textContent='Drivers wait for blue bends. Hold stops a truck on the road.';
-  if(game.light&&!playing){morningCamera();draw()}
-  hud();
+  if(game.fuel&&playing)$('#feedback').textContent='Drivers wait for the bends marked green. Hold stops a truck on the road.';
+  if(game.light){
+    if(playing)$('#feedback').textContent='';
+    else morningCamera();
+  }
+  hud();if(game.light)draw();
 }
 function button(parent,txt,go){
   const b=document.createElement('button');b.textContent=txt;b.onclick=go;parent.append(b);return b;
@@ -137,7 +142,7 @@ function hud(){
     (game.cut?' · '+Math.ceil((estate?60:25)-game.cut/30)+'s to road closure':'');
   $('#sketch').hidden=!estate||!!s.tick||!!game.queued.length||playing;
   $('#report').textContent=estate&&practice&&!s.tick&&game.opening!=='stand'?
-    'Review the blue routes. Line falls back to B. Armor turns through C to D. Start when ready. The switchboard will pause the drill.':
+    'Review the green routes. Line falls back to B. Armor turns through C to D. Start when ready. The switchboard will pause the drill.':
     history.at(-1).text;
   if(game.last&&!game.result&&!playing&&game.canRescue&&!game.manual&&!game.ada){
     $('#report').textContent='Track hit. Send engineers to repair it or press Start to keep them in position.';
@@ -195,18 +200,20 @@ function hud(){
     .filter(showPoint);
   const signature=JSON.stringify([selection,team,history.length,game.phase,game.result,visible.map((wing,i)=>wing.map(u=>[u.id,u.aliveCount,u.moraleState,i===selection&&u.isVehicle?vehicleHealth(u):null])),
     list.map(v=>[v.id,game.held(v.id),v.contested])]);
-  if(signature===shown)return;
+  if(signature===shown){lessonHud();return}
   shown=signature;
   const group=$('#groups');group.replaceChildren();
   visible.forEach((units,i)=>{
     if(!units.length)return;
-    const b=button(group,wings[i].name,()=>selectWing(i));
+    const b=button(group,roleName(wings[i].name),()=>selectWing(i));
+    b.dataset.wing=i;
     const n=document.createElement('span');n.textContent=game.visit?units[0].aliveCount+' / 2':units.length+' / '+wings[i].ids.length;b.append(n);
     b.setAttribute('aria-pressed',i===selection&&!team);
   });
   const dest=$('#targets');dest.replaceChildren();
   for(const v of list){
     const b=button(dest,v.name,()=>order(v.x,v.z));
+    b.dataset.site=v.id;
     const sign=document.createElement('b');sign.textContent=v.id;b.prepend(sign);
     b.className=game.held(v.id)?'ours':v.contested?'red':'';
   }
@@ -220,6 +227,7 @@ function hud(){
   for(const e of history.slice().reverse()){
     const li=document.createElement('li');li.textContent=time(e.time)+'  '+e.text;log.append(li)
   }
+  lessonHud();
 }
 function label(x,y,text,color='#ffedc0',bg='#10251de8',size=12){
   ctx.font='bold '+size+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
@@ -391,13 +399,13 @@ function draw(){
     claimed.push([x,y+offset,23]);
     label(x,y+offset,title,selected?'#fff':'#ccf1ff',selected?'#084166ef':'#10394cd9',width<500?10:12);
   }
-  if(!frontage&&chosen.length)wingLabel(chosen[0],team?'Detail':game.wings[selection].name,true);
+  if(!frontage&&chosen.length)wingLabel(chosen[0],team?'Detail':roleName(game.wings[selection].name),true);
   if(size||id==='estate'||game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain){
     // Keep unselected formations legible when attention moves to the other front.
     for(const [i,w] of game.wings.entries()){
       if(!w.friendly||!frontage&&i===selection)continue;
       const unit=game.inPlay(i)[0];
-      if(unit)wingLabel(unit,w.name,!!frontage?.groups.includes(i));
+      if(unit)wingLabel(unit,roleName(w.name),!!frontage?.groups.includes(i));
     }
   }
   if(show?.both)labelPursuit(claimed);
@@ -416,6 +424,12 @@ field.oncontextmenu=e=>e.preventDefault();
 $('#walkGround').onclick=walkField;
 $('#drawFront').onclick=()=>beginFront();
 field.onpointerdown=e=>{
+  // Campaign orders can also be issued with the usual RTS right click.
+  // Keep the existing right-drag formation tool for larger formations.
+  if(e.button===2&&!show&&!game.align&&!game.result&&!press){
+    issueFieldOrder(e);
+    return;
+  }
   const drawLine=e.button===2&&!show&&game.align;
   if(press||game.result||(!drawLine&&e.button!==0))return;
   if(drawLine)beginFront(true);
@@ -446,13 +460,16 @@ field.onpointerup=e=>{
   if(show)return;
   if(frontage){markFront(e.offsetX,e.offsetY,!click);return}
   if(!click)return;
+  issueFieldOrder(e);
+};
+function issueFieldOrder(e){
   if(game.plain&&deploying){
     const area=engine.pads.find(([a,b])=>{const [x,y]=point(a,b);return Math.hypot(x-e.offsetX,y-e.offsetY)<19});
     const [x,z]=area||world(e.offsetX,e.offsetY);
     stageWing(x,z);return;
   }
   const site=siteLabels.find(a=>Math.abs(e.offsetX-a.x)<=a.half+2&&Math.abs(e.offsetY-a.y)<=13);
-  if((game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain||game.estate)&&!site&&mode==='MOVE'&&!append){
+  if(e.button!==2&&(game.visit||game.last||game.light||game.fuel||game.passAssault||game.right||game.river||game.plain||game.estate)&&!site&&mode==='MOVE'&&!append){
     const distance=u=>{
       const [x,y]=point(u.x,u.z);
       return Math.hypot(x-e.offsetX,y-e.offsetY);
@@ -461,9 +478,12 @@ field.onpointerup=e=>{
     if(game.fuel&&truckMarkers.some(t=>Math.hypot(t.x-e.offsetX,t.y-e.offsetY)<12)){roadReport();return}
     if(u){selectWing(game.wings.findIndex(w=>w.ids.includes(u.id)));return}
   }
-  const [x,z]=site?[site.v.x,site.v.z]:world(e.offsetX,e.offsetY);
+  const [wx,wz]=world(e.offsetX,e.offsetY);
+  const hint=game.light&&lessonTarget?game.sites[lessonTarget]:null;
+  const destination=site?.v||(hint&&Math.hypot(wx-hint.x,wz-hint.z)<=hint.radius?hint:null);
+  const [x,z]=destination?[destination.x,destination.z]:[wx,wz];
   order(x,z,append||e.shiftKey);
-};
+}
 $('#closer').onclick=()=>focusScale(1.4);
 $('#farther').onclick=()=>focusScale(1/1.4);
 $('#fit').onclick=()=>focusScale(.1);
@@ -515,6 +535,7 @@ $('#manual').onclick=()=>{
     if(!lowMotion.matches)departure=performance.now();
     $('#report').textContent='Two bells. Six patients aboard.';
   }
+  if(game.light&&following)morningCamera();
   if(game.right&&game.confirmed&&!game.result){playing=true;debt=0}
   if(game.last&&!game.manual&&!game.result){playing=true;debt=0}
   hud();draw();
@@ -525,7 +546,15 @@ $('#guide').onclick=()=>{
   const body=$('#body');body.replaceChildren();
   if(game.plain)countryBrief(body);
   if(game.estate)wheelBrief(body);
-  if(game.light)streetJournal(body);
+  if(game.light){
+    addLine(body,'Select a team. Right-click the map or tap a marked position to give an order. Press Start to carry it out. The gold prompt suggests one action at a time.');
+    morningBrief(body);
+    addLine(body,'After the first crossing use M to move, A to advance, F to fire, S for smoke and H to halt. Hold Shift to add a waypoint.');
+    const story=document.createElement('details'),title=document.createElement('summary');
+    title.textContent='From the convoy journal';story.append(title);
+    streetJournal(story);body.append(story);
+    $('#dialog').showModal();$('#dialog').scrollTop=0;return;
+  }
   if(game.fuel)parishBrief(body);
   if(game.passAssault)passBrief(body);
   if(game.right)rightBrief(body);
@@ -534,7 +563,7 @@ $('#guide').onclick=()=>{
   for(const text of [roster,...(game.plain?[]:[fields[id][3]]),
     'Choose a formation and tap a named site or open ground. Move keeps going under fire. Advance stops to engage. Fire aims from the current position. Select individual teams to leave a guard behind.',
     'Select Add waypoint to chain destinations for the current formation. Undo removes the last pending order while paused. Selecting another formation ends waypoint mode.',
-    'Queue orders while paused. Press Start to execute. Blue teams are yours. Red teams appear when spotted. Tap a destination button for precise orders on a phone.',
+    'Queue orders while paused. Press Start to execute. Green marks your teams. Gold marks the selection and objectives. Red teams appear when spotted. Tap a destination button for precise orders on a phone.',
     'Tap an objective name directly on the map to order its center. At overview scale one route represents each formation. Zoom in to see every team’s route.',
     journey.on?'File victories from the report to keep completed chapters. '+progressNote():
     'Open Two Bells to start the campaign. Practice does not change the campaign record. Switching fields restarts this trial.']){
@@ -553,7 +582,6 @@ $('#guide').onclick=()=>{
     }
   }
   if(game.last)homeBriefing(body);
-  if(game.light)morningBrief(body);
   if(!tacticalEdition)fieldNotes(body);
   $('#dialog').showModal();
 };
@@ -600,10 +628,10 @@ for(const b of $$('nav button'))b.onclick=()=>{if(b.getAttribute('aria-pressed')
 for(const b of $$('[data-mode]'))b.onclick=()=>{
   mode=b.dataset.mode;if(!['MOVE','ATTACK_MOVE'].includes(mode))append=false;
   if(mode==='STOP')order(0,0);
-  else{$('#feedback').textContent=b.textContent+' · choose a destination.';hud()}
+  else{$('#feedback').textContent=b.textContent+' · choose a destination.';hud();draw()}
 };
 window.addEventListener('keydown',e=>{
-  if($('#walk').open||$('#dialog').open||$('#atlas').open||$('#folio').open||e.repeat||e.target.closest('select'))return;
+  if($('dialog[open]')||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('select,input'))return;
   if(show){
     if(e.key==='Escape'&&show.pending)stopSeeking();
     if(e.code==='Space'&&!e.target.closest('button,input')){e.preventDefault();toggle()}
@@ -615,6 +643,11 @@ window.addEventListener('keydown',e=>{
     return;
   }
   if(e.code==='Space'&&!e.target.closest('button,summary')){e.preventDefault();toggle()}
+  if(game.light&&!game.result){
+    const command={KeyM:'MOVE',KeyA:'ATTACK_MOVE',KeyF:'FIRE',KeyS:'SMOKE',KeyH:'STOP'}[e.code];
+    if(command&&game.phase>0)$('[data-mode="'+command+'"]').click();
+    if(e.key==='Escape'){mode='MOVE';append=false;hud();draw()}
+  }
   if(/^[1-6]$/.test(e.key))$('#groups').children[+e.key-1]?.click()
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden){playing=false;hud()}});
@@ -632,7 +665,9 @@ function loop(now){
     // switching back to 1× can spend minutes catching up at full speed.
     debt=Math.min(14,debt+dt*rate*engine.SIM_TICK_RATE/1000);
     while(debt>=1&&!game.result){
+      const oldPhase=game.phase,oldManual=game.manual;
       ghost.clear();if(show)playWheel(game,size);else game.step();debt--;
+      if(game.light)lessonPause(oldPhase,oldManual);
       if(game.light)morningCamera();
       if(game.through)callFromRoad();
       if(stopAtMark(game)){

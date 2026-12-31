@@ -1,13 +1,13 @@
 // Campaign ink over the live renderer. Keep projected text and pointer bounds
 // in CSS pixels, including when Right of Way reverses the column's camera.
-const hudGold='#ffda75',hudBlue='#8dddfd',hudRed='#ff907a',hudInk='#061a2d';
+const hudGold='#ffda75',hudFriendly='#b9e1a7',hudRed='#ff907a',hudInk='#111511';
 const hudPlates=[];
 function hudUnitAt(x,y){
   return hudPlates.find(p=>Math.abs(p.x-x)<=p.half+2&&Math.abs(p.y-y)<=12)?.unit??null;
 }
 function hudLine(path,color=hudGold,weight=2,dash=[8,5]){
   const coords=path.map(p=>point(p[0],p[1]));
-  stroke(ctx,coords,'#061629b0',weight+2);
+  stroke(ctx,coords,'#141610b0',weight+2);
   stroke(ctx,coords,color,weight,dash);
 }
 function hudRing(v,radius,color,progress=1,solid=false){
@@ -17,7 +17,7 @@ function hudRing(v,radius,color,progress=1,solid=false){
     const a=(progress*j/16-.5)*Math.PI;
     pts.push(point(v.x+radius*Math.cos(a),v.z+radius*Math.sin(a)));
   }
-  stroke(ctx,pts,'#08101b90',solid?5:3.5);
+  stroke(ctx,pts,'#10140e90',solid?5:3.5);
   stroke(ctx,pts,color,solid?3:1.7,solid?[]:[8,4]);
 }
 function hudRoutes(units,chosen){
@@ -33,27 +33,28 @@ function hudRoutes(units,chosen){
     seen.add(key);
     const path=[point(u.x,u.z),...route.map(p=>point(p.x,p.z))];
     stroke(ctx,path,hudInk,selected?4:2.5);
-    stroke(ctx,path,selected?'#a6ebff':'#75badbbd',selected?2.2:1.6,[7,4]);
+    stroke(ctx,path,selected?'#ccffac':'#a3d38abd',selected?2.2:1.6,[7,4]);
     if(!selected)continue;
     for(let j=1;j<path.length;j++){
       const [x,y]=path[j-1],[nx,ny]=path[j];
       if(Math.hypot(ny-y,nx-x)<30)continue;
       ctx.save();ctx.translate(x+.6*(nx-x),y+.6*(ny-y));ctx.rotate(Math.atan2(ny-y,nx-x));
       stroke(ctx,[[-6,-4],[0,0],[-6,4]],hudInk,4);
-      stroke(ctx,[[-6,-4],[0,0],[-6,4]],'#d6f8ff',2);ctx.restore();
+      stroke(ctx,[[-6,-4],[0,0],[-6,4]],'#e3ffd8',2);ctx.restore();
     }
-    dot(ctx,...path.at(-1),4,hudBlue,hudInk,1.5);
+    dot(ctx,...path.at(-1),4,hudFriendly,hudInk,1.5);
   }
 }
 function hudMission(){
   const g=game;
   if(g.light){
+    drawLessonMarker();
     if((g.phase===1||g.phase===2)&&!g.manual){
       const v=g.sites[g.phase===1?'M':'S'],q=g.sites.B;
       hudLine([[v.x,v.z],g.phase===1?[-54,30]:[q.x,q.z]],g.safeTicks?'#9ceed3':hudRed);
     }
     if(g.through&&g.phase>=3)for(const [key,path] of Object.entries(engine.fuelLanes)){
-      if(!g.exit||g.exit===key)hudLine(path,g.posted(key)?hudBlue:hudGold);
+      if(!g.exit||g.exit===key)hudLine(path,g.posted(key)?hudFriendly:hudGold);
     }
   }
   if(g.last){
@@ -69,21 +70,21 @@ function hudMission(){
     }
   }
   if(g.right){
-    hudLine(engine.mailPath);hudLine(engine.trunkPath,hudBlue);
-    if(g.clearAt)label(...point(-275,-60),'Trunk →',hudBlue,hudInk);
+    hudLine(engine.mailPath);hudLine(engine.trunkPath,hudFriendly);
+    if(g.clearAt)label(...point(-275,-60),'Trunk →',hudFriendly,hudInk);
     else if(g.cars.every(c=>c.x>100))label(...point(335,185),'West →',hudGold,hudInk);
   }
   if(g.fuel){
     for(const [name,road] of Object.entries(g.roads)){
       const active=g.trucks.some(t=>t.alive&&(pending(t)||t.route)===name&&!t.immobilized);
-      hudLine(road.slice(2).map(p=>[p.x,p.z]),active?hudGold:'#f4e0a8aa',active?2.5:1.5);
+      hudLine(road.slice(2).map(p=>[p.x,p.z]),active?hudFriendly:'#f4e0a8aa',active?2.5:1.5);
     }
     if(!g.call&&!g.intercepted)hudLine([[g.bearing.x,g.bearing.z],[g.sites.E.x,g.sites.E.z]],hudRed);
     pumpBanners();
   }
   if(g.longPlain&&g.card&&g.blocked)hudRing(g.sites.F,g.sites.F.radius+6,hudRed,g.blocked/1350,true);
   if(g.estate){
-    if(g.signal&&!g.recall)hudRing(g.sites.D,g.sites.D.radius-10,hudBlue,g.signal/450,true);
+    if(g.signal&&!g.recall)hudRing(g.sites.D,g.sites.D.radius-10,hudFriendly,g.signal/450,true);
     for(const a of g.column){
       if(a.end||a.state==='Moving'&&!a.u.spottedByOrelia&&!show?.both)continue;
       if(zoom<1.75&&scale<=.72&&a.state==='Parked')continue;
@@ -118,7 +119,7 @@ function hudMission(){
       ctx.closePath();ctx.fillStyle='#ffe28761';ctx.fill();
       ctx.strokeStyle=hudGold;ctx.lineWidth=1.5;ctx.stroke();
       const [stopX,stopY]=point(-56,133);
-      for(let n=0;n<6;n++)dot(ctx,stopX+(n-2.5)*7,stopY,2.6,g.atStop[n]?'#fff3b0':'#061a2d','#c2d5df',.9);
+      for(let n=0;n<6;n++)dot(ctx,stopX+(n-2.5)*7,stopY,2.6,g.atStop[n]?'#fff3b0':'#111511','#c2d5df',.9);
       hudLine(g.latch?[[-115,56],[-115,95],[-56,118]]:[[-193,-98],[-189,102],[-56,118]],'#b8f6d0bc');
     }
   }
@@ -162,7 +163,7 @@ function drawBattleHud(){
   }
   function paint(box,color,selected=false){
     const {x,y,half,title}=box;
-    rect(ctx,x-half,y-11,half*2,22,selected?'#fff6de':'#05182ceb');
+    rect(ctx,x-half,y-11,half*2,22,selected?'#fff6de':'#101410eb');
     rect(ctx,x-half,y-11,3,22,color);
     ctx.font=face;ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.fillStyle=selected?hudInk:color;ctx.fillText(title,x+1,y);
@@ -182,7 +183,7 @@ function drawBattleHud(){
     const lead=[...chosen].find(u=>visible(...point(u.x,u.z)));
     if(!lead)return;
     const [x,y]=point(lead.x,lead.z);
-    const text=team?'Detail':game.wings[selection].name;
+    const text=team?'Detail':roleName(game.wings[selection].name);
     const box=position(x,y,text,Math.max(28,Math.min(44,scale*7+15)),true)||position(x,y,text,72,true);
     if(box)focusTag={lead,box};
   };
@@ -190,7 +191,7 @@ function drawBattleHud(){
     if(!primary(v))reserveFocus();
     const [x,y]=point(v.x,v.z),r=Math.max(7,scale*v.radius);
     if(x< -r||x>width+r||y< -r||y>height+r)continue;
-    const color=v.contested?hudRed:game.held(v.id)?hudBlue:primary(v)?hudGold:'#fff5da';
+    const color=v.contested?hudRed:game.held(v.id)?hudFriendly:primary(v)?hudGold:'#fff5da';
     hudRing(v,v.radius,color);
     if(!visible(x,y))continue;
     const compact=!primary(v)&&(scale<.7||width<500);
@@ -207,7 +208,7 @@ function drawBattleHud(){
     const [x,y]=point(u.x,u.z);
     if(!visible(x,y))continue;
     const focus=chosen.has(u);
-    const color=focus?hudGold:u.faction==='orelia'?hudBlue:hudRed;
+    const color=focus?hudGold:u.faction==='orelia'?hudFriendly:hudRed;
     // A pair of ground brackets leaves the model and gun silhouette visible.
     const r=Math.min(22,Math.max(7,scale*(u.isVehicle?5:6)));
     if(focus&&scale<3&&(chosen.size===1||scale>1.1))for(const side of [-1,1]){
@@ -226,10 +227,10 @@ function drawBattleHud(){
     if(!visible(x,y))return;
     const box=reserved||position(x,y,text,Math.max(26,Math.min(40,scale*6+15)),!enemy);
     if(!box)return;
-    const color=enemy?hudRed:chosen.has(u)?hudGold:hudBlue;
+    const color=enemy?hudRed:chosen.has(u)?hudGold:hudFriendly;
     const padding=Math.min(.55,Math.max(6,scale*3)/Math.hypot(box.x-x,box.y-y));
     const leader=[[x+(box.x-x)*padding,y+(box.y-y)*padding],[box.x,box.y]];
-    stroke(ctx,leader,'#061a2dcc',2.5);
+    stroke(ctx,leader,'#111511cc',2.5);
     stroke(ctx,leader,color,1);
     paint(box,color,selected);
     if(!enemy)hudPlates.push({...box,unit:u});
@@ -238,7 +239,7 @@ function drawBattleHud(){
   for(const [i,w] of game.wings.entries()){
     if(!w.friendly||!frontage&&i===selection)continue;
     const unit=game.inPlay(i).find(u=>visible(...point(u.x,u.z)));
-    if(unit)wingTag(unit,w.name,!!frontage?.groups.includes(i));
+    if(unit)wingTag(unit,roleName(w.name),!!frontage?.groups.includes(i));
   }
   if(show?.both)labelPursuit(claimed);
   else for(const w of game.wings){

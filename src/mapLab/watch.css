@@ -20,8 +20,8 @@
 #jump button{display:grid;grid-template-rows:auto 1fr;gap:.32rem;padding:.65rem .1rem;font-weight:500}
 #jump b{font-size:.84rem}
 #jump span{font:500 .85rem/1.25 monospace}
-#jump button[aria-pressed=true]{background:#9bdcf5;border-color:#b6e7ef}
-#scrub{width:100%;min-width:0;height:42px;margin:0;accent-color:#83d7ff;cursor:pointer;touch-action:pan-y}
+#jump button[aria-pressed=true]{background:#b9e1a7;border-color:#c2d9b5}
+#scrub{width:100%;min-width:0;height:42px;margin:0;accent-color:#b9e1a7;cursor:pointer;touch-action:pan-y}
 #scrub:focus-visible{outline:2px solid var(--gold)}
 #runtime,#watchTeams{font:500 .84rem/1.2 monospace;color:#c3d6c9}
 #takeDesk button{flex:1;min-height:3.1rem}
@@ -32,7 +32,7 @@
 #watchTugs{display:grid;grid-template-columns:repeat(3,1fr);gap:.32rem}
 #watchTugs span{background:#263d32;font:500 .78rem/1.22 monospace;text-align:center;padding:.54rem .1rem;color:#d0dbbf}
 #watchTugs [data-state=Moving],#watchTugs [data-state=Clear]{color:#ffd792;background:#563d22}
-#watchTugs [data-state=Hit],#watchTugs [data-state=Taken]{background:#154966;color:#b5edfa}
+#watchTugs [data-state=Hit],#watchTugs [data-state=Taken]{background:#33462e;color:#c2e9b0}
 #program{font-size:.9rem;line-height:1.5;color:var(--pale)}
 @media(max-width:850px){
   [data-show] header{gap:.32rem}
@@ -76,5 +76,5 @@
 #roundTrip{display:flex;gap:.3rem;justify-content:space-between;margin-top:.9rem;
   font:500 clamp(.67rem,1vw,.82rem)/1.4 monospace;letter-spacing:-.04em;color:#9cb0a7}
 #roundTrip b{color:var(--gold)}
-#roundTrip [data-in]{color:#9fe1ff}
+#roundTrip [data-in]{color:#b9e1a7}
 #completeWheel{width:100%;background:#ffcf73;color:#192922;margin-block:.37rem}

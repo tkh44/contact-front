@@ -43,7 +43,7 @@ export function opening(game,{through,all,release,move,announce,set,finish,hasCl
   const scene=(n,goal,marks,line)=>{
     game.stages.push(s.tick);set(n,goal,marks,line);
   };
-  scene(0,'Move Rifles to the low wall','W','The hedge blocks the driver’s view. Move Rifles into the circle to signal the bus.');
+  scene(0,'Move Rifles to the low wall','W','The bus driver can’t see past the hedge. Your rifle squad can signal from the wall.');
   const crisis=(u,p)=>{
     if(underFire(u,p)){
       game.safeTicks=0;game.condition='Lane under threat';return false;

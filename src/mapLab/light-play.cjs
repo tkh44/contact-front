@@ -43,17 +43,17 @@ async function play(b,width){
     await act('Mill House');await go();await shot('window');
     assert.equal(await count('#groups button'),2);
     if(smoke){
-      await group('Rook');await hit('[data-mode=SMOKE]');await order('Mill window');
+      await group('Machine gun');await hit('[data-mode=SMOKE]');await order('Mill window');
     }else{
-      await group('Rook');await order('Apple tree');
-      await group('Lark');await order('Apple tree');
+      await group('Machine gun');await order('Apple tree');
+      await group('Rifles');await order('Apple tree');
     }
     await go();await act('White sheets');await go();await shot('sheets');
     assert.equal(await count('#groups button'),4);
     await hit('#closer');assert.equal(await p.getAttribute('#frame','aria-pressed'),'false');
     await hit('#frame');assert.equal(await p.getAttribute('#frame','aria-pressed'),'true');
-    if(!smoke){await group('Finch');await order('Ditch')}
-    await group('Bison');await order('Hives');await hit('#append');await order('Sheets');
+    if(!smoke){await group('Scouts');await order('Ditch')}
+    await group('Tank');await order('Hives');await hit('#append');await order('Sheets');
     await go();
     await p.locator('#manual').waitFor({timeout:26000});
     await hit('#manual');
@@ -61,7 +61,7 @@ async function play(b,width){
     assert.equal(await count('#groups button'),6);
     console.log(width,'full battle',await read('#clock'));
     const march=async()=>{
-      for(const n of ['Lark','Rook','Finch','Bison','Kestrel']){
+      for(const n of ['Rifles','Machine gun','Scouts','Tank','Command']){
         const loc=p.locator('#groups button').filter({hasText:n});
         if(await loc.count()){await group(n);await order('Junction')}
       }

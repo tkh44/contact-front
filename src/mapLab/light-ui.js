@@ -11,7 +11,7 @@ function morningStart(){
   for(const name of ['#act','#exercise'])$(name).hidden=!game.light;
   if(!game.light){delete document.body.dataset.lesson;return}
   if(game.through)$('#mission').textContent='01  /  FIRST LIGHT    ·    TWO ROADS';
-  if(!game.phase)$('#feedback').textContent='Lark is selected. Tap Low wall, then Start.';
+  if(!game.phase)$('#feedback').textContent='Right-click the wall or tap its marker.';
   morningCamera();
 }
 function morningCamera(){
@@ -51,15 +51,15 @@ function morningHud(){
     $('#sight').textContent=manual?'Clear to signal':condition||'Watching the lane';
     $('#coverTime').value=manual?120:Math.min(120,safeTicks||0);
   }
-  if(!phase&&game.queued.length)$('#report').textContent='Press Start. Keep an eye on the red gate.';
-  if(!phase&&s.tick&&playing)$('#report').textContent='Get inside the gold circle at W. The bus will move when she sees Lark.';
+  if(!phase&&game.queued.length)$('#report').textContent='The squad will signal the bus when it reaches the wall.';
+  if(!phase&&s.tick&&playing)$('#report').textContent='The bus moves when the rifles reach the gold circle.';
 }
 function morningBrief(body){
   for(const text of [
-    'Ada is trying to get District Six past the hedge. Lark is already selected. Choose W and press Start.',
-    'Once the bus moves, Rook joins. A clear view lets a gun fire down the lane. Four quiet seconds let Finch and Bison get through. Send Rook to the apple tree, cover the move with Lark or drop smoke on M.',
-    'Use Finch at D to look under the washing. With Bison selected, choose H, then Add waypoint, then S. That takes the tank past the hives and around the gun. Or use smoke and send the wagon while the gun is still there. A live gun can turn back on you.',
-    'The moment you wave the wagon through, two more teams arrive. Ember is a mortar team. Kestrel brings two fresh smoke calls. Hold J for twenty continuous seconds. Your opponent can reset that clock.',
+    'Your rifles are selected. Order them to the low wall and press Start to signal the bus driver.',
+    'A machine gun team joins after the bus moves. Screen the mill window with smoke, or move both teams to the apple tree. Keep the road safe for four seconds to bring in scouts and a tank.',
+    'Send scouts to the ditch to spot the gun. Select the tank, choose Hives, then Add waypoint and Sheets. This takes the tank around the gun. Signal the truck when the bend is clear. A live gun can turn back on you.',
+    'Once the truck passes, you get a mortar and a command team with two smoke calls. Hold the junction for twenty continuous seconds. Your opponent can reset that clock.',
     ...(game.through?[
       'The last task takes two signals. Keep a team at J and put a second at the top of the hill. N is straight up the asphalt. P is the long turn past the depot.',
       'Once J is clear, the first driver calls if nobody is heading up the hill. Keep waiting runs the battle. Picking a team queues a move while paused. You can turn off radio pauses in Assign guard.',
@@ -220,7 +220,7 @@ function streetJournal(body){
     addLine(page,'“Which way were the bicycles going?” Orr asks.');
     addLine(page,'He has to think about that. “Home,” he says.');
     if(game.through){
-      addLine(page,game.exit==='N'?'The lead driver can see '+game.guard+' at the top of the straight. “I could do this road with my eyes shut.”':'At the grain platform '+game.guard+' hang a coat on the rail. The lead driver makes the turn. “We used to pick up empties here on Saturdays.”');
+      addLine(page,game.exit==='N'?'The lead driver can see '+morningRole(game.guard)+' at the top of the straight. “I could do this road with my eyes shut.”':'At the grain platform '+morningRole(game.guard)+' hang a coat on the rail. The lead driver makes the turn. “We used to pick up empties here on Saturdays.”');
       addLine(page,'“How do I know it’s you next time?” Orr asks.');
       addLine(page,'“Left mirror. There’s a piece of blue glass in the corner. I’ll flash it at you.”');
       addLine(page,'At the top of the hill, once, he does.');
@@ -248,15 +248,15 @@ function signalHud(){
   $('#hillPost').toggleAttribute('data-ready',!!road);
   if(result==='Victory')$('#next').textContent='Dispatch slip';
   if(result)return;
-  $('#goal').textContent=clear?'Keep J and signal from N or P':road?'Keep the guard up the hill. Hold J for 20s.':'Hold J for 20s and guard N or P';
+  $('#goal').textContent=clear?'Hold the junction. Guard a hill road.':road?'Keep the guard in place. Hold the junction for 20s.':'Hold the junction for 20s and guard one hill road';
   if(road)return;
   const assignments=game.rollCall().filter(r=>r.lane).sort((a,b)=>b.when-a.when);
   const lead=assignments.find(r=>!r.problem)||assignments[0];
   if(lead?.problem){
-    $('#report').textContent=lead.name+' to '+lead.lane+' · '+lead.problem+(game.both&&!game.posted('J')?'. Get back to J. The drivers need both signals.':'. Send another team or try the other road.');
+    $('#report').textContent=morningRole(lead.name)+' to '+lead.lane+' · '+lead.problem+(game.both&&!game.posted('J')?'. Get back to J. The drivers need both signals.':'. Send another team or try the other road.');
     $('#hillPost').textContent='Change guard';
   }else if(lead&&clear){
-    $('#report').textContent=lead.name+' heading to '+lead.lane+' · '+lead.detail+' m from the post. Keep the Junction clear.';
+    $('#report').textContent=morningRole(lead.name)+' heading to '+lead.lane+' · '+lead.detail+' m from the post. Keep the Junction clear.';
   }else if(clear)$('#report').textContent='Leave someone at the Junction. Send another team up the north road or around to the platform.';
 }
 function callFromRoad(){
@@ -286,7 +286,7 @@ function pickGuard(call){
     const r=call.lead;
     addLine(body,r?'“I’ve got your man at the junction. Who am I looking for up the hill?”':
       '“That’s three engines running down here. Which way are we going?”','radioLine');
-    addLine(body,'Paused  ·  '+time(game.s.timeSec)+'  /  '+(r?r.name+' to '+r.lane+' · '+r.problem:'No guard assigned'),'radioStatus');
+    addLine(body,'Paused  ·  '+time(game.s.timeSec)+'  /  '+(r?morningRole(r.name)+' to '+r.lane+' · '+r.problem:'No guard assigned'),'radioStatus');
     button(body,'Keep waiting',()=>{$('#dialog').close();toggle()}).className='full';
   }
   addLine(body,'Leave someone at J. N goes straight up the asphalt. P is the long road past the grain store. Choose a team and an exit to queue a move.');
@@ -294,7 +294,7 @@ function pickGuard(call){
     const row=document.createElement('div');row.className='guardRow';body.append(row);
     const note=r.out||(r.stay?'Last at J':r.at?'At '+r.lane:r.lane?'To '+r.lane:r.held?'At J':'Ready');
     const label=document.createElement('div');
-    label.textContent=r.name;
+    label.textContent=morningRole(r.name);
     const sub=document.createElement('small');
     sub.textContent=!r.problem||r.out?note:note==='Ready'?r.problem:note+' · '+r.problem;
     label.append(sub);row.append(label);
@@ -304,7 +304,7 @@ function pickGuard(call){
         const v=game.sites[k];
         $('#dialog').close();selectWing(r.i);order(v.x,v.z);
       });
-      b.setAttribute('aria-label',r.name+' to '+game.sites[k].name);
+      b.setAttribute('aria-label',morningRole(r.name)+' to '+game.sites[k].name);
     }
   }
   const toggleCalls=button(body,'',()=>{radio=!radio;refresh()});

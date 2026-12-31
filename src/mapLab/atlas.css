@@ -19,16 +19,6 @@ html:has(#atlas[open]){overflow:clip}
   [data-run] header:has(#strength:not([hidden])) #routeName{order:4;flex-basis:100%;padding-block-end:.18rem}
 }
 
-:root{
-  --ink:oklch(24% .075 256);
-  --sheet:oklch(31% .092 255);
-  --paper:oklch(96% .021 239);
-  --blue:oklch(80% .114 234);
-  --pale:oklch(83% .069 236);
-  --gold:oklch(88% .139 85);
-  --mark:var(--gold);
-  --line:color-mix(in oklch,var(--blue) 38%,transparent);
-}
 @font-face{
   font-family:Fieldhand;src:url('/assets/type/atlas/caveat-latin-700.woff2') format('woff2');
   font-weight:700;font-display:swap;
@@ -244,12 +234,3 @@ html:has(#atlas[open]){overflow:clip}
 @media(orientation:portrait) and (max-width:950px){
   #districtTitle p{display:none}
 }
-/* Battle orders keep their own lettering. Reports retain their paper treatment. */
-body #desk .brief h1{
-  font-family:var(--display,"Arial Narrow",system-ui,sans-serif);
-  font-weight:700;letter-spacing:-.01em;text-transform:uppercase
-}
-body #desk{border-color:var(--line);scrollbar-color:var(--blue) var(--ink)}
-body #board #camera{border-color:var(--line)}
-#routeBook,#guide,.bar button{border-radius:0}
-#routeBook{font-family:var(--display,system-ui,sans-serif);font-weight:700;font-size:1.06rem;text-transform:uppercase}

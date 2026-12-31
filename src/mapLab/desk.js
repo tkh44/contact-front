@@ -69,7 +69,7 @@ function deskCall(){
   const order=$('[data-mode="'+mode+'"]');
   const label=$('#orderLabel');
   if(name&&order){
-    const cue=name+(team?' · One team':'')+'   /   '+(append?'Add stop':order.textContent);
+    const cue=roleName(name)+(team?' · One team':'')+'   /   '+(append?'Add stop':order.textContent);
     if(label.textContent!==cue)label.textContent=cue;
   }
   const waiting=game.manual&&!game.result;

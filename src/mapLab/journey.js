@@ -5,8 +5,12 @@ function districtReport(list){
 }
 // Review itinerary. A receipt belongs to a completed mission. Replaying from
 // an earlier start discards only the selected receipt and the ones after it.
+// Save files keep radio callsigns. Orders show what each team actually does.
+function morningRole(name){
+  return ({Lark:'Rifles',Rook:'Machine gun',Finch:'Scouts',Bison:'Tank',Kestrel:'Command',Ember:'Mortar'})[name]||name;
+}
 const chapters=[
-  ['light','5:35 AM','First Light','Orchard Vale','One team at the wall','Move Lark to the low wall so Ada can see past the hedge. Take command of the other teams as they arrive.'],
+  ['light','5:35 AM','First Light','Orchard Vale','One team at the wall','Guide a bus past an ambush. Move your rifle squad to the low wall, then cover the convoy as reinforcements arrive.'],
   ['anne','8:10 AM','The Fuel Run','Saint Anne','Five teams and three tankers','Bring a load to either pump. A second load buys a carrier at the river or a generator at the mountain railway.'],
   ['plain','10:20 AM','Open Country','Harvest Plain','12 to 24 teams','Split across the wheat, threaten one flank or take the armor around the racecourse. Hold two assembly areas together.'],
   ['siversk','12:40 PM','Across the River','Siversk','Three formations','Find the telephone exchange in a block of bridal shops. Keep the Flats and your assigned crossing open.'],
@@ -54,7 +58,7 @@ function signedOrder(g,key){
 function variantNote(g,key,strength){
   if(!journey.long)return '';
   switch(key){
-    case 'light':return g.guard+' signaled from '+(g.exit==='P'?'the platform':'the north road')+'. ';
+    case 'light':return morningRole(g.guard)+' signaled from '+(g.exit==='P'?'the platform':'the north road')+'. ';
     case 'plain':return (strength||12)+' teams. '+g.slips.filter(Boolean).length+' of 2 district teams away. ';
     case 'estate':return (strength||14)+' teams at the fort. ';
     default:return '';
