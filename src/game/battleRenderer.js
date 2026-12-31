@@ -108,6 +108,8 @@ import {
 } from './renderBatching.js';
 import { attachModelDecoders } from './modelDecoders.js';
 
+// Campaign chapters may revisit a known landscape or supply their own landmarks.
+const { landscapeId = mapId } = MapData;
 const hasRiver = !isOrchard && !isAxle;
 const hasSiverskRiver = hasRiver && !isLaurelGate;
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
@@ -501,7 +503,7 @@ export class BattleRenderer {
     this.gltfLoader = new GLTFLoader();
     this._gltfPromises = new Map();
     this._sharedTextureCache = new Map();
-    this._assetPriority = new AssetPriorityLoader({ mapId, paceTier2: this.isWebGL });
+    this._assetPriority = new AssetPriorityLoader({ mapId: landscapeId ?? mapId, paceTier2: this.isWebGL });
     this._priorityFetchGltf = createPriorityGltfFetcher(this.gltfLoader, loadModel);
     this._modelSettles = [];
     this._soldierTemplates = new Map(); // key: `${faction}_${pose}` -> THREE.Object3D[]
@@ -650,7 +652,7 @@ export class BattleRenderer {
     this._initTerrainPbrTextures();
     this._initVfxShaders();
     this._buildTerrainAndRiver();
-    if (this.isWebGL) this.environment=new Environment(this,mapId,conditions);
+    if (this.isWebGL) this.environment=new Environment(this,landscapeId ?? mapId,conditions);
     if (isLaurelGate) this._buildLaurelGateCrossings();
     else if (hasRiver) this._buildCentralBridge();
     this._buildTacticalPreviewGizmos();
@@ -1430,7 +1432,7 @@ export class BattleRenderer {
     if (isLaurelGate) segments.push(...MapData.RIDGE_TRAILS, ...wornTracks);
     // Paving gives way to compacted soil at the farm entrances. These
     // ruts are surface wear only, with no speed bonus beyond the hardtop.
-    if (hasSiverskRiver || isOrchard) {
+    if (hasSiverskRiver || landscapeId === 'orchard') {
       const track = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
       if (hasSiverskRiver) {
         // The lateral highways meet the ford tracks in worn turning aprons.
@@ -1490,6 +1492,8 @@ export class BattleRenderer {
       for (const x of [-144,-65,63,108]) lane(x,-78,x,-97,3.45);
     }
     for (const { kind, x1, z1, x2, z2, halfWidth } of segments) {
+      // The movement graph also uses road-shaped barriers for impassable masonry.
+      if (!Object.hasOwn(channels, kind)) continue;
       const dx = x2 - x1;
       const dz = z2 - z1;
       const invLenSq = 1 / Math.max(0.001, dx * dx + dz * dz);
@@ -2065,7 +2069,7 @@ export class BattleRenderer {
             colMud *= 1.-.29*rut*damaged-.21*smoothstep(.78,1.1,roadDist.z);
             paint *= (1.-.63*tarPatch-.29*pothole)*(1.-.73*chips)*(.63+.34*microN);
           ` : ''}
-          ${isOrchard || hasSiverskRiver ? `
+          ${landscapeId === 'orchard' || hasSiverskRiver ? `
             // Broken paving gives way to wheel ruts before the rounded cap.
             // Only erode the ends, leaving through streets intact.
             ${isOrchard ? `
@@ -2726,7 +2730,7 @@ export class BattleRenderer {
 
   _registerModelSettle(target, url) {
     if (!target || !this.isWebGL || this._disposed) return;
-    if (classifyAssetTier(url, mapId) === 0) return;
+    if (classifyAssetTier(url, landscapeId ?? mapId) === 0) return;
     if (!this._assetPriority?.getProgress?.().ready) return;
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
     const baseScale = target.scale.clone();
@@ -2794,7 +2798,7 @@ export class BattleRenderer {
   }
 
   _finishScenery(model) {
-    this._scenerySkin ??= scenerySkin(mapId, new URLSearchParams(globalThis.location?.search).get('skin'));
+    this._scenerySkin ??= scenerySkin(landscapeId ?? mapId, new URLSearchParams(globalThis.location?.search).get('skin'));
     this._scenerySkin(model);
   }
 
@@ -2904,7 +2908,12 @@ export class BattleRenderer {
 
     if (this.isWebGL && !this._woodlandKit) {
       this._woodlandKit = createWoodlandKit();
-      if (isLaurelGate) {
+      if (!landscapeId) {
+        // The authored map provides its own roads, forest stands, props and
+        // landmarks. Keep the terrain and cover shared with the simulation.
+        this._woodlandScreens = [];
+        dressEarthworks(this.worldGroup);
+      } else if (isLaurelGate) {
         this._woodlandScreens = this._buildLaurelGateLandscape();
         buildLaurelTown(this.worldGroup, getSurfaceY);
         this._woodlandScreens.push(...buildAppleRows(this.worldGroup, this._woodlandKit, getSurfaceY));
@@ -2929,7 +2938,7 @@ export class BattleRenderer {
       for (const screen of this._woodlandScreens || []) {
         prepareCanopyMeshes(screen.canopyMeshes);
       }
-      this.worldGroup.add(parkLorry(mapId, getSurfaceY));
+      if (landscapeId) this.worldGroup.add(parkLorry(landscapeId, getSurfaceY));
       // Dressing is built once. Replay seeks and simulation ticks reuse it.
       freezeStaticMatrices(this.worldGroup, { exclude: [this.waterMesh, this.bridgeGroup] });
     }
@@ -2937,6 +2946,8 @@ export class BattleRenderer {
     // 1. Buildings (with automatic roof cutaway & rubble hot-swapping!)
     const buildings = state.buildings || MapData.INITIAL_BUILDINGS || [];
     for (const b of buildings) {
+      // Fixed collision tiles are rendered by their parent landmark.
+      if (!landscapeId && b.fixed) continue;
       if (!this._buildingRecords.has(b.id)) {
         this._createBuildingRecord(b);
       }

@@ -11,3 +11,10 @@ export function clampToMap(x,z,margin=8){
   const limit=720-margin;
   return {x:Math.min(limit,Math.max(-limit,x)),z:Math.min(limit,Math.max(-limit,z))};
 }
+
+// A mission key identifies a chapter, not a scenery layout. Keep custom
+// battlefield IDs out of the stock maps' fixed-position landmark catalogs.
+export const landscapeId = ({
+  orchard:'orchard',light:'orchard',last:'orchard',
+  anne:'axle',siversk:'siversk',gate:'laurelgate',right:'laurelgate'
+})[mapId] ?? null;
