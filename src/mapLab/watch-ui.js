@@ -60,7 +60,7 @@ function showWheel(n){
   };
   slider.onchange=()=>seekTo(Number(slider.value));
   $('#leaveSeek').onclick=stopSeeking;
-  $('#program').textContent='Gold marks the plan. Blue trails show where teams actually moved. Take command at any time to finish the battle in practice.';
+  $('#program').textContent='Gold marks the plan. Green trails show where teams actually moved. Take command at any time to finish the battle in practice.';
   document.title='Fort Veyra · The Wheel · '+size+' teams';
   rate=8;cx=cz=0;zoom=1;
   deskReset();window.scrollTo(0,0);
@@ -202,13 +202,13 @@ function drawManeuver(){
     if((!n&&game.s.tick===0&&i<3)||i===n)arrow(pts,n===i);
   }
   if(game.track)for(const u of game.s.units){
-    const blue=u.faction==='orelia';
-    if(!u.alive||!blue&&!show.both)continue;
+    const friendly=u.faction==='orelia';
+    if(!u.alive||!friendly&&!show.both)continue;
     const trace=game.track.get(u.id);
     if(!trace?.length||Math.hypot(trace[0][0]-u.x,trace[0][1]-u.z)<8)continue;
     const line=trace.map(([x,z])=>point(x,z)).concat([point(u.x,u.z)]);
-    stroke(ctx,line,blue?'#073745be':'#661c10bd',Math.max(2,trailWidth));
-    stroke(ctx,line,blue?'#7cdfffeb':'#ff906bd8',Math.max(1,trailWidth*.5));
+    stroke(ctx,line,friendly?'#141815be':'#661c10bd',Math.max(2,trailWidth));
+    stroke(ctx,line,friendly?'#b9e1a7eb':'#ff906bd8',Math.max(1,trailWidth*.5));
   }
   if(n===3||!game.s.tick)arrow([[320,-412],[198,-440],[-216,-441],[-320,-417]],n===3);
 }

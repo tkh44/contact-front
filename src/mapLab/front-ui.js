@@ -99,13 +99,13 @@ function frontMarks(){
   const start=point(...a);
   if(!b){dot(ctx,...start,7,'#f5d583','#212721',2);return}
   const {ok,slots,block,x,z,nx,nz}=draftFront;
-  const color=ok?'#ffe1a0':'#ff9373',ink='#142921';
+  const color=ok?'#ffe1a0':'#ff9373',ink='#141815';
   const path=[start,point(...b)];
   stroke(ctx,path,ink,4);stroke(ctx,path,color,2,[6,3]);
   for(const v of path)dot(ctx,...v,4,color,ink,1.5);
   for(const p of slots){
     const [sx,sy]=point(p.x,p.z),r=Math.min(6,Math.max(2.6,scale*5));
-    const fill=p.blocked?'#ff7659':ok?'#9ff3ef':'#dfa089';
+    const fill=p.blocked?'#ff7659':ok?'#b9e1a7':'#dfa089';
     if(p.vehicle){rect(ctx,sx-r-1,sy-r-1,2*r+2,2*r+2,ink);rect(ctx,sx-r,sy-r,2*r,2*r,fill)}
     else dot(ctx,sx,sy,r,fill,ink,1.4);
   }
@@ -140,10 +140,10 @@ function frontQueue(){
     const units=new Set(game.queued.slice(i,j).flatMap(q=>q.unitIds));
     if(game.queued.slice(j).some(q=>!q.queue&&q.unitIds?.some(id=>units.has(id))))continue;
     const [a,b]=c.frontEnds.map(p=>point(...p));
-    stroke(ctx,[a,b],'#0a2229',3);stroke(ctx,[a,b],'#fed585',1.6);
+    stroke(ctx,[a,b],'#141815',3);stroke(ctx,[a,b],'#fed585',1.6);
     ctx.save();ctx.translate((a[0]+b[0])/2,(a[1]+b[1])/2);
     ctx.rotate(Math.atan2(Math.cos(c.facingYaw),Math.sin(c.facingYaw)));
-    for(const [color,w] of [['#15241e',5],['#fed585',2.7]]){
+    for(const [color,w] of [['#141815',5],['#fed585',2.7]]){
       stroke(ctx,[[1,0],[23,0]],color,w);
       stroke(ctx,[[15,-6],[23,0],[15,6]],color,w);
     }

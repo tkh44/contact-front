@@ -60,7 +60,7 @@ function reconDrawing(frame,plan){
   let strokes='',labels='';
   for(const path of plan.lines){
     const points=path.map(p=>at(p).slice(0,2).join(',')).join(' ');
-    strokes+='<polyline points="'+points+'" stroke="#061b30" stroke-width="15"/>'+
+    strokes+='<polyline points="'+points+'" stroke="#141815" stroke-width="15"/>'+
       '<polyline points="'+points+'" stroke="#ffda73" stroke-width="8" stroke-dasharray="26 16" marker-end="url(#tip)"/>';
   }
   for(const [site,dx,dy,name] of plan.tags){
@@ -69,17 +69,17 @@ function reconDrawing(frame,plan){
     const left=Math.max(10,Math.min(width-w-10,x+dx-w/2));
     labels+='<g transform="translate('+x+' '+y+')">'+
       '<path stroke="#ffda73" stroke-width="4" d="M0 0L'+dx+' '+dy+'"/>'+
-      '<circle r="32" stroke="#061b30" stroke-width="10"/><circle r="32" stroke="#ffda73" stroke-width="5"/>'+
-      '<g transform="translate('+(left-x)+' '+dy+')"><rect y="-31" width="'+w+'" height="62" fill="#061b30" stroke="#ffda73" stroke-width="2"/>'+
+      '<circle r="32" stroke="#141815" stroke-width="10"/><circle r="32" stroke="#ffda73" stroke-width="5"/>'+
+      '<g transform="translate('+(left-x)+' '+dy+')"><rect y="-31" width="'+w+'" height="62" fill="#141815" stroke="#ffda73" stroke-width="2"/>'+
       '<rect y="-31" width="57" height="62" fill="#ffda73"/>'+
-      '<text x="28" y="12" text-anchor="middle" fill="#061b30">'+site+'</text>'+
+      '<text x="28" y="12" text-anchor="middle" fill="#141815">'+site+'</text>'+
       '<text x="73" y="12" fill="#ffdf8c" textLength="'+(w-91)+'" lengthAdjust="spacingAndGlyphs">'+label+'</text></g></g>';
   }
   // Local authored site names only. Render in an isolated image, outside the document.
   return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'">'+
     '<defs><marker id="tip" orient="auto" refX="8" refY="4" markerWidth="9" markerHeight="8">'+
-    '<path fill="#ffda73" stroke="#061b30" stroke-width=".4" d="M1 1L8 4L1 7L3 4Z"/></marker></defs>'+
+    '<path fill="#ffda73" stroke="#141815" stroke-width=".4" d="M1 1L8 4L1 7L3 4Z"/></marker></defs>'+
     '<g fill="none" stroke-linejoin="round" font-family="monospace" font-weight="bold" font-size="34">'+strokes+labels+'</g></svg>');
 }
 

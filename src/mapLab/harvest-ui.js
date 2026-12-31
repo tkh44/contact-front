@@ -8,7 +8,7 @@ function plainStart(){
   farmStart();
   $('#staging').onclick=()=>{
     deploying=!deploying;mode='MOVE';team=null;append=false;zoom=1;cx=cz=0;
-    $('#feedback').textContent=deploying?'Choose a wing and tap a vacant spot in the blue band.':'Ready to plot orders.';
+    $('#feedback').textContent=deploying?'Choose a wing and tap a vacant spot in the green strip.':'Ready to plot orders.';
     hud();draw();
   };
   $('#undoPad').onclick=()=>{if(game.restoreWing()){hud();draw()}};
@@ -42,7 +42,7 @@ document.addEventListener('keydown',stopWheat,true);
 function stageWing(x,z){
   const name=game.wings[selection].name;
   const ok=game.deploy(selection,Math.round(x),Math.round(z));
-  $('#feedback').textContent=ok?name+' in place. Select another wing or finish deployment.':'Keep the whole wing in the blue strip, clear of other teams.';
+  $('#feedback').textContent=ok?name+' in place. Select another wing or finish deployment.':'Keep the whole wing in the green strip, clear of other teams.';
   $('#startLine').textContent=ok?name+' in place. Move another wing or choose Done.':'No room for '+name+' there. Try another position.';
   hud();draw();
 }
@@ -58,7 +58,7 @@ function plainHud(){
   $('#playbook').hidden=!planning||deploying;
   $('#undoPad').hidden=!game.past.length||!planning;
   $('#startLine').hidden=!deploying;
-  if(!deploying)$('#startLine').textContent='Pick a wing, then tap the blue strip to reposition it.';
+  if(!deploying)$('#startLine').textContent='Pick a wing, then tap the green strip to reposition it.';
   $('#swing').hidden=playing||committed!=='W'||!!game.result;
   $('#swing').disabled=game.lastTurn===s.tick&&orders.length>=game.turnCount;
   $('#dustRetry').hidden=!game.commitAt;
@@ -94,7 +94,7 @@ function countryBrief(body){
   addLine(body,'Survey shows the ground without troops. Tap a place to inspect it. Before your first order you can plot its opening and edit the routes while paused.');
   addLine(body,'Only W, N and E count. Put a living team inside any two circles at once and keep enemies out. Ground you leave empty is up for grabs.');
   if(game.longPlain)farmBrief(body);
-  addLine(body,'Before you give orders, use Deploy wings to move a formation into the blue strip. Place Center near the westernmost stake to get tanks to the terraces sooner. Done returns the map to movement orders.');
+  addLine(body,'Before you give orders, use Deploy wings to move a formation into the green strip. Place Center near the westernmost stake to get tanks to the terraces sooner. Done returns the map to movement orders.');
   addLine(body,'The reserve moves when you enter the first circle. You can turn back immediately. At eighteen teams a second group covers the next circle. At twenty-four a third goes to the remaining one. Orders appear on the board. Dust follows the actual column.');
   addLine(body,'Draw a front pauses the clock. Pick several wings, then drag a line, tap both ends or choose a site. Right-drag on desktop opens the same tool. A longer line spreads out fire and leaves gaps. An arrow shows where your teams will face when they get there.');
   addLine(body,'At 18 try West and Center in one rank across Terraces. Queue it. Select East, add Mobile in Draw a front and send that rank to the Racecourse. The enemy has to pick a side first.');

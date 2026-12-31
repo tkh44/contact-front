@@ -2,7 +2,7 @@
   <defs>
     <!-- Crisp open cartographer arrow tips (gold primary, cream/amber reaction) -->
     <marker id="arrow-gold" viewBox="0 0 18 14" refX="14.5" refY="7" markerWidth="14" markerHeight="11" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M2 1.8 L15.5 7 L2 12.2 L5.2 7 Z" fill="#f4cf62" stroke="#10203a" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M2 1.8 L15.5 7 L2 12.2 L5.2 7 Z" fill="#f4cf62" stroke="#141815" stroke-width="1.2" stroke-linejoin="round"/>
     </marker>
     <marker id="arrow-gold-sm" viewBox="0 0 14 12" refX="11" refY="6" markerWidth="11" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1.8 1.6 L12 6 L1.8 10.4" fill="none" stroke="#f4cf62" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -12,23 +12,23 @@
     </marker>
     <!-- Subtle shadow for callout plates only (text remains razor sharp) -->
     <filter id="plate-shadow" x="-15%" y="-25%" width="130%" height="160%">
-      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#071120" flood-opacity="0.55"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#141815" flood-opacity="0.55"/>
     </filter>
     <!-- Soft drafting frame gradient -->
-    <linearGradient id="navy-plate" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#172c4f" stop-opacity="0.94"/>
-      <stop offset="100%" stop-color="#0f1e38" stop-opacity="0.94"/>
+    <linearGradient id="graphite-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#29312a" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#141815" stop-opacity="0.94"/>
     </linearGradient>
     <style>
       .mono { font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
       .disp { font-family: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, sans-serif; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-      .halo { fill: none; stroke: #0d1b33; stroke-opacity: 0.56; stroke-linecap: round; stroke-linejoin: round; }
+      .halo { fill: none; stroke: #141815; stroke-opacity: 0.56; stroke-linecap: round; stroke-linejoin: round; }
       .pencil { fill: none; stroke: #f4cf62; stroke-linecap: round; stroke-linejoin: round; }
       .pencil-soft { fill: none; stroke: #ffdf8a; stroke-linecap: round; stroke-linejoin: round; }
-      .plate { fill: url(#navy-plate); stroke: #f4cf62; stroke-width: 1.4; }
-      .plate-muted { fill: #10203a; fill-opacity: 0.86; stroke: #f4cf62; stroke-opacity: 0.72; stroke-width: 1.1; }
+      .plate { fill: url(#graphite-plate); stroke: #f4cf62; stroke-width: 1.4; }
+      .plate-muted { fill: #141815; fill-opacity: 0.86; stroke: #f4cf62; stroke-opacity: 0.72; stroke-width: 1.1; }
       .code { fill: #f4cf62; font-size: 13px; font-weight: 700; }
-      .lbl { fill: #edf3f9; font-size: 12px; font-weight: 600; }
+      .lbl { fill: #b9e1a7; font-size: 12px; font-weight: 600; }
       .lbl-gold { fill: #f4cf62; font-size: 11px; font-weight: 700; }
       .step-num { fill: #f4cf62; font-size: 14px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
     </style>
@@ -41,7 +41,7 @@
     <path d="M720 14 V28 M720 932 V946 M14 480 H28 M1412 480 H1426" stroke="#f4cf62" stroke-width="1.2" stroke-opacity="0.58"/>
     <!-- Corner L-notches (echoing blueprint.html) -->
     <path d="M12 20 H34 M20 12 V34 M1406 20 H1428 M1420 12 V34 M12 940 H34 M20 926 V948 M1406 940 H1428 M1420 926 V948"
-          fill="none" stroke="#edf3f9" stroke-width="1.8" stroke-linecap="square" stroke-opacity="0.9"/>
+          fill="none" stroke="#b9e1a7" stroke-width="1.8" stroke-linecap="square" stroke-opacity="0.9"/>
   </g>
 
   <!-- 2. Maneuver routes (drawn under site rings & callout chips) -->
@@ -73,14 +73,14 @@
 
     <!-- Subtle hand-sketched smoke screen barrier between W and Reserve sightline -->
     <g id="smoke-screen" transform="translate(508, 252) rotate(-28)">
-      <!-- soft navy pillow halo -->
+      <!-- soft graphite pillow halo -->
       <path d="M-56 6 C-56 -12, -36 -20, -20 -12 C-10 -24, 14 -24, 24 -10 C40 -18, 60 -6, 56 10 C56 22, 34 26, 20 18 C8 26, -16 26, -26 16 C-42 24, -58 18, -56 6 Z"
-            fill="#0f1e38" fill-opacity="0.34" stroke="#0d1b33" stroke-width="5" stroke-opacity="0.45"/>
+            fill="#141815" fill-opacity="0.34" stroke="#141815" stroke-width="5" stroke-opacity="0.45"/>
       <!-- dashed gold cloud outline -->
       <path d="M-56 6 C-56 -12, -36 -20, -20 -12 C-10 -24, 14 -24, 24 -10 C40 -18, 60 -6, 56 10 C56 22, 34 26, 20 18 C8 26, -16 26, -26 16 C-42 24, -58 18, -56 6 Z"
             fill="#f4cf62" fill-opacity="0.14" stroke="#f4cf62" stroke-width="1.8" stroke-dasharray="5 4"/>
       <!-- light internal hatch wisps -->
-      <path d="M-32 4 Q-16 -4 0 4 T32 4" fill="none" stroke="#edf3f9" stroke-width="1.1" stroke-opacity="0.7" stroke-dasharray="3 4"/>
+      <path d="M-32 4 Q-16 -4 0 4 T32 4" fill="none" stroke="#b9e1a7" stroke-width="1.1" stroke-opacity="0.7" stroke-dasharray="3 4"/>
     </g>
   </g>
 
@@ -93,7 +93,7 @@
       <circle r="38" class="halo" stroke-width="6"/>
       <circle r="38" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
       <path d="M0 -55 V-43 M0 43 V55 M-55 0 H-43 M43 0 H55" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- N: Elevator (698, 203) — Primary Step 2 -->
@@ -103,7 +103,7 @@
       <circle r="44" class="halo" stroke-width="6"/>
       <circle r="44" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
       <path d="M0 -61 V-49 M0 49 V61 M-61 0 H-49 M49 0 H61" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- E: Racecourse (1109, 393) — Primary Step 2 -->
@@ -113,25 +113,25 @@
       <circle r="42" class="halo" stroke-width="6"/>
       <circle r="42" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
       <path d="M0 -59 V-47 M0 47 V59 M-59 0 H-47 M47 0 H59" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- G: West copse (333, 651) — Secondary reference -->
     <g transform="translate(333, 651)">
       <circle r="20" class="halo" stroke-width="3.4"/>
       <circle r="20" class="pencil-soft" stroke-width="1.4" stroke-dasharray="4 4" stroke-opacity="0.8"/>
-      <circle r="2.8" fill="#f4cf62" stroke="#10203a" stroke-width="1"/>
+      <circle r="2.8" fill="#f4cf62" stroke="#141815" stroke-width="1"/>
     </g>
 
     <!-- Q: White rail (1091, 299) — Quiet tick -->
     <g transform="translate(1091, 299)">
-      <circle r="7" fill="#10203a" fill-opacity="0.78" stroke="#f4cf62" stroke-width="1.4"/>
+      <circle r="7" fill="#141815" fill-opacity="0.78" stroke="#f4cf62" stroke-width="1.4"/>
       <circle r="2" fill="#f4cf62"/>
     </g>
 
     <!-- Reserve marker at (813, 120) — hollow dashed diamond -->
     <g transform="translate(813, 120)">
-      <polygon points="0,-16 16,0 0,16 -16,0" fill="#10203a" fill-opacity="0.62" stroke="#ffdf8a" stroke-width="2" stroke-dasharray="4 3"/>
+      <polygon points="0,-16 16,0 0,16 -16,0" fill="#141815" fill-opacity="0.62" stroke="#ffdf8a" stroke-width="2" stroke-dasharray="4 3"/>
       <circle r="3.5" fill="#ffdf8a"/>
     </g>
   </g>
@@ -139,15 +139,15 @@
   <!-- 4. Starting unit pips (exact coordinates from sites.json) -->
   <g id="units">
     <g transform="translate(329, 800)">
-      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="11" fill="#141815" stroke="#f4cf62" stroke-width="2.2"/>
       <circle r="4" fill="#f4cf62"/>
     </g>
     <g transform="translate(645, 827)">
-      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="11" fill="#141815" stroke="#f4cf62" stroke-width="2.2"/>
       <circle r="4" fill="#f4cf62"/>
     </g>
     <g transform="translate(1086, 795)">
-      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="11" fill="#141815" stroke="#f4cf62" stroke-width="2.2"/>
       <circle r="4" fill="#f4cf62"/>
     </g>
   </g>
@@ -156,25 +156,25 @@
   <g id="steps" filter="url(#plate-shadow)">
     <!-- Step 1 on West/Center arcs -->
     <g transform="translate(274, 536)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">1</text>
     </g>
     <g transform="translate(476, 594)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">1</text>
     </g>
     <!-- Step 2 on W->N and East->E arcs -->
     <g transform="translate(556, 270)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">2</text>
     </g>
     <g transform="translate(1089, 578)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">2</text>
     </g>
   </g>
 
-  <!-- 6. Short gold + navy callout chips -->
+  <!-- 6. Short gold + graphite callout chips -->
   <g id="callouts" filter="url(#plate-shadow)">
     <!-- W · Terraces -->
     <path d="M276 380 L234 380" stroke="#f4cf62" stroke-width="1.3" stroke-linecap="round"/>
@@ -233,21 +233,21 @@
     <rect width="218" height="72" rx="3" class="plate"/>
     <rect x="0" y="0" width="5" height="72" rx="2" fill="#f4cf62"/>
     <text x="18" y="25" class="mono" fill="#f4cf62" font-size="11" font-weight="600">OPEN COUNTRY  /  PLAN 01</text>
-    <text x="18" y="55" class="disp" fill="#edf3f9" font-size="29">DRAW WEST</text>
+    <text x="18" y="55" class="disp" fill="#b9e1a7" font-size="29">DRAW WEST</text>
   </g>
 
   <!-- 8. Minimal cartographic north arrow + legend strip (top-right / bottom-left) -->
   <g id="compass" transform="translate(1372, 74)" filter="url(#plate-shadow)">
-    <circle r="24" fill="#10203a" fill-opacity="0.88" stroke="#f4cf62" stroke-width="1.3"/>
+    <circle r="24" fill="#141815" fill-opacity="0.88" stroke="#f4cf62" stroke-width="1.3"/>
     <polygon points="0,-16 5.5,2 0,-2 -5.5,2" fill="#f4cf62"/>
-    <polygon points="0,16 4,2 0,4 -4,2" fill="#edf3f9" fill-opacity="0.45"/>
+    <polygon points="0,16 4,2 0,4 -4,2" fill="#b9e1a7" fill-opacity="0.45"/>
     <text y="-28" class="mono lbl-gold" text-anchor="middle" font-size="10">N</text>
   </g>
 
   <g id="legend" transform="translate(38, 886)" filter="url(#plate-shadow)">
-    <rect width="196" height="34" rx="3" fill="#10203a" fill-opacity="0.86" stroke="#f4cf62" stroke-opacity="0.65" stroke-width="1.1"/>
+    <rect width="196" height="34" rx="3" fill="#141815" fill-opacity="0.86" stroke="#f4cf62" stroke-opacity="0.65" stroke-width="1.1"/>
     <line x1="14" y1="17" x2="40" y2="17" stroke="#f4cf62" stroke-width="2.4" stroke-dasharray="6 4"/>
-    <text x="48" y="21" class="mono" fill="#edf3f9" font-size="10">MOVE</text>
+    <text x="48" y="21" class="mono" fill="#b9e1a7" font-size="10">MOVE</text>
     <line x1="94" y1="17" x2="120" y2="17" stroke="#ffdf8a" stroke-width="2" stroke-dasharray="3 4"/>
     <text x="128" y="21" class="mono" fill="#ffdf8a" font-size="10">RESERVE</text>
   </g>

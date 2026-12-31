@@ -80,7 +80,7 @@ function parishBrief(body){
   addLine(body,'A sliver of blue glass, low in the ditch. One has his mirror tilted until the church tower hangs upside down in it.');
   addLine(body,'“Still got the load?”\n“Yes.”\n“Still got the road?”\nThere is a considerable pause. “Some of it.”');
   addLine(body,'Choose the escorts before you start. Recover tanker sends Spanner to One. They work automatically while stationary near the wheel. Fire can interrupt the lift. After a retreat, order recovery again to resume. Order One west after the horn stops.');
-  addLine(body,'The others can pass One. Once a bend turns blue the drivers leave the Fork and commit to that road. West is long. Give the escort a head start. The east patrol can signal a carrier when it reaches the silos. Try to beat them there.');
+  addLine(body,'The others can pass One. Once a bend turns green, the drivers leave the Fork and commit to that road. West is long. Give the escort a head start. The east patrol can signal a carrier when it reaches the silos. Try to beat them there.');
   addLine(body,'Each pump needs a captured site and 18 quiet seconds per truck. Hold stops a driver on the road. A truck can change destinations until it leaves the Fork. A receipt counts even if the pump falls later.');
 }
 function roadReport(){
@@ -145,7 +145,7 @@ function parishArt(c,tree,scatter){
 function parishOverlay(){
   for(const [route,road] of Object.entries(game.roads)){
     const active=game.trucks.some(t=>t.alive&&(pending(t)||t.route)===route&&!t.immobilized);
-    stroke(ctx,road.slice(2).map(p=>[p.x,p.z]),active?'#ffe282':'#f4e0a8ad',active?4:2,[7,4]);
+    stroke(ctx,road.slice(2).map(p=>[p.x,p.z]),active?'#b9e1a7':'#f4e0a8ad',active?4:2,[7,4]);
   }
   const {bearing,sites}=game;
   if(!game.call&&!game.intercepted){
@@ -174,10 +174,10 @@ function driverLabels(){
     const y0=used.reduce((v,p)=>Math.abs(p.x-x)<2*r+2&&Math.abs(p.y-v)<2*r+2?p.y+2*r+2:v,y);
     used.push({x,y:y0});
     if(y!==y0)stroke(ctx,[[x,y],[x,y0]],'#fff6bd',1);
-    dot(ctx,x,y0,r,t.immobilized?'#953728':'#172d2b','#ffe59c',2);
+    dot(ctx,x,y0,r,t.immobilized?'#953728':'#141815','#ffe59c',2);
     if(t.trackService){
       ctx.beginPath();ctx.arc(x,y0,r+3,-Math.PI/2,Math.PI*(t.trackService/3-.5));
-      ctx.strokeStyle='#9aefa6';ctx.lineWidth=3;ctx.stroke();
+      ctx.strokeStyle='#b9e1a7';ctx.lineWidth=3;ctx.stroke();
     }
     ctx.fillStyle='#fff6bd';ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.font='bold '+Math.round(r*1.35)+'px ui-monospace,monospace';ctx.fillText(t.truckNumber,x,y0+.5);
@@ -192,6 +192,6 @@ function pumpBanners(){
     const count=game.receipts.filter(t=>t.route===(key==='W'?'west':'east')).length;
     if(!at&&!count)continue;
     const info=at?(at.convoyStatus==='blocked'?'Blocked':at.unloadLeft+' s'):'Signed · '+count;
-    label(x,y+v.radius*scale+11,info,at?'#311f0e':'#ebffe2',at?'#ffdc8e':'#145345',width<500?10:12);
+    label(x,y+v.radius*scale+11,info,at?'#311f0e':'#b9e1a7',at?'#ffdc8e':'#141815',width<500?10:12);
   }
 }

@@ -2,7 +2,7 @@
   <defs>
     <!-- Crisp open cartographer arrow tips -->
     <marker id="arrow-gold" viewBox="0 0 18 14" refX="14.5" refY="7" markerWidth="14" markerHeight="11" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M2 1.8 L15.5 7 L2 12.2 L5.2 7 Z" fill="#f4cf62" stroke="#10203a" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M2 1.8 L15.5 7 L2 12.2 L5.2 7 Z" fill="#f4cf62" stroke="#141815" stroke-width="1.2" stroke-linejoin="round"/>
     </marker>
     <marker id="arrow-warn" viewBox="0 0 16 14" refX="12.5" refY="7" markerWidth="12" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M2 2 L13.5 7 L2 12" fill="none" stroke="#ffdf8a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -12,22 +12,22 @@
       <line x1="5" y1="2" x2="5" y2="20" stroke="#f4cf62" stroke-width="3.2" stroke-linecap="round"/>
     </marker>
     <filter id="plate-shadow" x="-15%" y="-25%" width="130%" height="160%">
-      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#071120" flood-opacity="0.58"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#141815" flood-opacity="0.58"/>
     </filter>
-    <linearGradient id="navy-plate" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#172c4f" stop-opacity="0.94"/>
-      <stop offset="100%" stop-color="#0f1e38" stop-opacity="0.94"/>
+    <linearGradient id="graphite-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#29312a" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#141815" stop-opacity="0.94"/>
     </linearGradient>
     <style>
       .mono { font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
       .disp { font-family: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, sans-serif; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-      .halo { fill: none; stroke: #0c1a30; stroke-opacity: 0.6; stroke-linecap: round; stroke-linejoin: round; }
+      .halo { fill: none; stroke: #141815; stroke-opacity: 0.6; stroke-linecap: round; stroke-linejoin: round; }
       .pencil { fill: none; stroke: #f4cf62; stroke-linecap: round; stroke-linejoin: round; }
       .pencil-soft { fill: none; stroke: #ffdf8a; stroke-linecap: round; stroke-linejoin: round; }
-      .plate { fill: url(#navy-plate); stroke: #f4cf62; stroke-width: 1.4; }
-      .plate-muted { fill: #10203a; fill-opacity: 0.88; stroke: #f4cf62; stroke-opacity: 0.72; stroke-width: 1.1; }
+      .plate { fill: url(#graphite-plate); stroke: #f4cf62; stroke-width: 1.4; }
+      .plate-muted { fill: #141815; fill-opacity: 0.88; stroke: #f4cf62; stroke-opacity: 0.72; stroke-width: 1.1; }
       .code { fill: #f4cf62; font-size: 13px; font-weight: 700; }
-      .lbl { fill: #edf3f9; font-size: 12px; font-weight: 600; }
+      .lbl { fill: #b9e1a7; font-size: 12px; font-weight: 600; }
       .lbl-gold { fill: #f4cf62; font-size: 11px; font-weight: 700; }
       .step-num { fill: #f4cf62; font-size: 14px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
     </style>
@@ -38,7 +38,7 @@
     <rect x="20" y="20" width="1400" height="920" fill="none" stroke="#f4cf62" stroke-width="0.9" stroke-opacity="0.34"/>
     <path d="M720 14 V28 M720 932 V946 M14 480 H28 M1412 480 H1426" stroke="#f4cf62" stroke-width="1.2" stroke-opacity="0.58"/>
     <path d="M12 20 H34 M20 12 V34 M1406 20 H1428 M1420 12 V34 M12 940 H34 M20 926 V948 M1406 940 H1428 M1420 926 V948"
-          fill="none" stroke="#edf3f9" stroke-width="1.8" stroke-linecap="square" stroke-opacity="0.9"/>
+          fill="none" stroke="#b9e1a7" stroke-width="1.8" stroke-linecap="square" stroke-opacity="0.9"/>
   </g>
 
   <!-- 2. Maneuver routes (drawn under site rings & callout chips) -->
@@ -85,7 +85,7 @@
       <circle r="34" class="halo" stroke-width="6"/>
       <circle r="34" class="pencil" stroke-width="2.5" stroke-dasharray="9 5"/>
       <path d="M0 -51 V-39 M0 39 V51 M-51 0 H-39 M39 0 H51" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- S: Steel Span (720, 480) -->
@@ -95,7 +95,7 @@
       <circle r="36" class="halo" stroke-width="6"/>
       <circle r="36" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
       <path d="M0 -53 V-41 M0 41 V53 M-53 0 H-41 M41 0 H53" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- P: Pontoon (1134, 486) -->
@@ -105,7 +105,7 @@
       <circle r="32" class="halo" stroke-width="6"/>
       <circle r="32" class="pencil" stroke-width="2.4" stroke-dasharray="9 5"/>
       <path d="M0 -49 V-37 M0 37 V49 M-49 0 H-37 M37 0 H49" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- F: Town Square Flats (593, 263) -->
@@ -115,24 +115,24 @@
       <circle r="34" class="halo" stroke-width="6"/>
       <circle r="34" class="pencil" stroke-width="2.5" stroke-dasharray="10 6"/>
       <path d="M0 -51 V-39 M0 39 V51 M-51 0 H-39 M39 0 H51" stroke="#f4cf62" stroke-width="1.8" stroke-linecap="round"/>
-      <circle r="4" fill="#f4cf62" stroke="#10203a" stroke-width="1.4"/>
+      <circle r="4" fill="#f4cf62" stroke="#141815" stroke-width="1.4"/>
     </g>
 
     <!-- N: North ramp (720, 363) — quiet bridgehead tick -->
     <g transform="translate(720, 363)">
-      <circle r="11" fill="#10203a" fill-opacity="0.82" stroke="#f4cf62" stroke-width="1.6"/>
+      <circle r="11" fill="#141815" fill-opacity="0.82" stroke="#f4cf62" stroke-width="1.6"/>
       <circle r="3" fill="#f4cf62"/>
     </g>
 
     <!-- B: Bakery turn (495, 291) — watch approach diamond -->
     <g transform="translate(495, 291)">
-      <polygon points="0,-13 13,0 0,13 -13,0" fill="#10203a" fill-opacity="0.72" stroke="#ffdf8a" stroke-width="1.8" stroke-dasharray="4 2"/>
+      <polygon points="0,-13 13,0 0,13 -13,0" fill="#141815" fill-opacity="0.72" stroke="#ffdf8a" stroke-width="1.8" stroke-dasharray="4 2"/>
       <circle r="3" fill="#ffdf8a"/>
     </g>
 
     <!-- Y: Birch Lane Farm (506, 719) — quiet secondary reference -->
     <g transform="translate(506, 719)">
-      <circle r="8" fill="#10203a" fill-opacity="0.75" stroke="#f4cf62" stroke-width="1.4"/>
+      <circle r="8" fill="#141815" fill-opacity="0.75" stroke="#f4cf62" stroke-width="1.4"/>
       <circle r="2.2" fill="#f4cf62"/>
     </g>
   </g>
@@ -140,15 +140,15 @@
   <!-- 4. Starting unit pips (exact coordinates from sites.json) -->
   <g id="units">
     <g transform="translate(231, 662)">
-      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="11" fill="#141815" stroke="#f4cf62" stroke-width="2.2"/>
       <circle r="4" fill="#f4cf62"/>
     </g>
     <g transform="translate(696, 708)">
-      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="11" fill="#141815" stroke="#f4cf62" stroke-width="2.2"/>
       <circle r="4" fill="#f4cf62"/>
     </g>
     <g transform="translate(1074, 675)">
-      <circle r="11" fill="#10203a" stroke="#f4cf62" stroke-width="2.2"/>
+      <circle r="11" fill="#141815" stroke="#f4cf62" stroke-width="2.2"/>
       <circle r="4" fill="#f4cf62"/>
     </g>
   </g>
@@ -157,25 +157,25 @@
   <g id="steps" filter="url(#plate-shadow)">
     <!-- 1: Guard T & cross S -->
     <g transform="translate(242, 588)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">1</text>
     </g>
     <g transform="translate(711, 608)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">1</text>
     </g>
     <!-- 2: Push to Flats via S & P -->
     <g transform="translate(686, 326)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">2</text>
     </g>
     <g transform="translate(1078, 220)">
-      <circle r="14" fill="#10203a" stroke="#f4cf62" stroke-width="2"/>
+      <circle r="14" fill="#141815" stroke="#f4cf62" stroke-width="2"/>
       <text class="mono step-num" y="0.5">2</text>
     </g>
   </g>
 
-  <!-- 6. Short gold + navy callout chips -->
+  <!-- 6. Short gold + graphite callout chips -->
   <g id="callouts" filter="url(#plate-shadow)">
     <!-- T · Shallows + foot only note -->
     <path d="M208 480 L178 480" stroke="#f4cf62" stroke-width="1.3" stroke-linecap="round"/>
@@ -233,24 +233,24 @@
     <rect width="294" height="72" rx="3" class="plate"/>
     <rect x="0" y="0" width="5" height="72" rx="2" fill="#f4cf62"/>
     <text x="18" y="25" class="mono" fill="#f4cf62" font-size="11" font-weight="600">SIVERSK  /  PLAN 01</text>
-    <text x="18" y="55" class="disp" fill="#edf3f9" font-size="28">CROSSING FIRST</text>
+    <text x="18" y="55" class="disp" fill="#b9e1a7" font-size="28">CROSSING FIRST</text>
   </g>
 
   <!-- 8. Minimal cartographic north arrow + legend strip -->
   <g id="compass" transform="translate(1372, 74)" filter="url(#plate-shadow)">
-    <circle r="24" fill="#10203a" fill-opacity="0.88" stroke="#f4cf62" stroke-width="1.3"/>
+    <circle r="24" fill="#141815" fill-opacity="0.88" stroke="#f4cf62" stroke-width="1.3"/>
     <polygon points="0,-16 5.5,2 0,-2 -5.5,2" fill="#f4cf62"/>
-    <polygon points="0,16 4,2 0,4 -4,2" fill="#edf3f9" fill-opacity="0.45"/>
+    <polygon points="0,16 4,2 0,4 -4,2" fill="#b9e1a7" fill-opacity="0.45"/>
     <text y="-28" class="mono lbl-gold" text-anchor="middle" font-size="10">N</text>
   </g>
 
   <g id="legend" transform="translate(38, 886)" filter="url(#plate-shadow)">
-    <rect width="174" height="54" rx="3" fill="#10203a" fill-opacity="0.86" stroke="#f4cf62" stroke-opacity="0.65" stroke-width="1.1"/>
+    <rect width="174" height="54" rx="3" fill="#141815" fill-opacity="0.86" stroke="#f4cf62" stroke-opacity="0.65" stroke-width="1.1"/>
     <line x1="12" y1="18" x2="36" y2="18" stroke="#f4cf62" stroke-width="2.4" stroke-dasharray="6 4"/>
-    <text x="44" y="22" class="mono" fill="#edf3f9" font-size="10">PUSH</text>
+    <text x="44" y="22" class="mono" fill="#b9e1a7" font-size="10">PUSH</text>
     <line x1="94" y1="18" x2="116" y2="18" stroke="#f4cf62" stroke-width="2.4" stroke-dasharray="5 3"/>
     <line x1="116" y1="12" x2="116" y2="24" stroke="#f4cf62" stroke-width="2.4"/>
-    <text x="124" y="22" class="mono" fill="#edf3f9" font-size="10">GUARD</text>
+    <text x="124" y="22" class="mono" fill="#b9e1a7" font-size="10">GUARD</text>
     <line x1="12" y1="39" x2="36" y2="39" stroke="#ffdf8a" stroke-width="2" stroke-dasharray="3 4"/>
     <text x="44" y="43" class="mono" fill="#ffdf8a" font-size="10">WATCH</text>
   </g>

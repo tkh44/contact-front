@@ -268,8 +268,10 @@ function trackDamage(c){
     }
   }
   if(deploying){
-    rect(c,-441,149,882,149,'#0c6ba572');
-    stroke(c,[[-441,149],[441,149],[441,298],[-441,298],[-441,149]],'#cbf6ff',3,[9,4]);
+    rect(c,-441,149,882,149,'#b9e1a772');
+    const edge=[[-441,149],[441,149],[441,298],[-441,298],[-441,149]];
+    stroke(c,edge,'#141815be',5,[9,4]);
+    stroke(c,edge,'#b9e1a7',3,[9,4]);
   }
   for(const group of columns){
     if(s.tick-group.tick>1470||group.arrival)continue;
@@ -287,7 +289,7 @@ function countryLabels(){
   if(deploying){
     for(const [i,[x,z]] of engine.pads.entries()){
       const [a,b]=point(x,z);
-      dot(ctx,a,b,11,'#14435e','#e9f5dc',1.5);
+      dot(ctx,a,b,11,'#141815','#b9e1a7',1.5);
       ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 12px system-ui';
       ctx.fillStyle='#fff4d8';ctx.fillText(i+1,a,b);
     }
