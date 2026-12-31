@@ -102,15 +102,23 @@ function hudMission(){
     const gate=[[-128,79],g.latch?[-128,99]:[-102,79]];
     hudLine(gate,g.latch?'#b9f7cd':hudRed,3,[]);
     if(g.night){
-      const beam=lampAhead?engine.wedge(g.s.tick+30*lampAhead):g.beam;
-      if(beam){
-        const line=i=>point(beam.x-330*Math.sin(beam.angle+i*beam.spread),beam.z+330*Math.cos(beam.angle+i*beam.spread));
-        ctx.save();ctx.beginPath();
-        for(const p of [[-166,-70],[-26,-70],[-26,100],[-166,100]])ctx.lineTo(...point(...p));
-        ctx.clip();ctx.beginPath();ctx.moveTo(...point(beam.x,beam.z));
-        ctx.lineTo(...line(-1));ctx.lineTo(...line(1));ctx.closePath();
-        ctx.fillStyle='#ffe28761';ctx.fill();ctx.strokeStyle=hudGold;ctx.lineWidth=1.5;ctx.stroke();ctx.restore();
+      // Intersect the searchlight with the same parcel yard as inLight().
+      // Project both edges at ground height. A screen-space wedge would
+      // drift off the steps on the tilted camera, especially after zoom.
+      const tick=g.s.tick+30*lampAhead;
+      const beam=engine.wedge(lowMotion.matches&&!lampAhead?Math.floor(tick/30)*30:tick);
+      const left=[],right=[];
+      for(let z=-70;z<=100;z+=5){
+        const x=i=>beam.x-(z-beam.z)*Math.tan(beam.angle+i*beam.spread);
+        if(x(-1)<-166||x(1)>-26)continue;
+        left.push(point(Math.max(-166,x(1)),z));right.push(point(Math.min(-26,x(-1)),z));
       }
+      ctx.beginPath();
+      for(const [x,y] of left.concat(right.reverse()))ctx.lineTo(x,y);
+      ctx.closePath();ctx.fillStyle='#ffe28761';ctx.fill();
+      ctx.strokeStyle=hudGold;ctx.lineWidth=1.5;ctx.stroke();
+      const [stopX,stopY]=point(-56,133);
+      for(let n=0;n<6;n++)dot(ctx,stopX+(n-2.5)*7,stopY,2.6,g.atStop[n]?'#fff3b0':'#061a2d','#c2d5df',.9);
       hudLine(g.latch?[[-115,56],[-115,95],[-56,118]]:[[-193,-98],[-189,102],[-56,118]],'#b8f6d0bc');
     }
   }
@@ -133,7 +141,11 @@ function drawBattleHud(){
   // and mission bars, then resolve nearby text before exposing hit boxes.
   const claimed=[[85,17,85],[width-88,height-24,88],...truckMarkers.map(p=>[p.x,p.y,13])];
   if(id==='estate')claimed.push([75,height-30,80]);
-  if(game.night)claimed.push([width-85,17,85]);
+  if(game.night)claimed.push([width-85,17,85],[...point(-56,133),22]);
+  if(game.fuel&&!game.call&&!game.intercepted&&game.bearing.x<172){
+    const [x,y]=point(game.bearing.x,game.bearing.z);
+    claimed.push([x,y-16,32]);
+  }
   const font=width<500?12:13;
   const face='600 '+font+'px "IBM Plex Sans",system-ui,sans-serif';
   function position(x,y,text,d,under=false){
@@ -162,7 +174,20 @@ function drawBattleHud(){
     !(id==='orchard'&&!game.markers.includes(v.id)));
   const primary=v=>game.markers.includes(v.id);
   entries.sort((a,b)=>Number(primary(b))-Number(primary(a)));
+  // Reserve the selected formation before secondary destinations crowd
+  // it out at campaign scale. Give primary objective names first choice.
+  let focusTag;
+  const reserveFocus=()=>{
+    if(frontage||!chosen.size||focusTag)return;
+    const lead=[...chosen].find(u=>visible(...point(u.x,u.z)));
+    if(!lead)return;
+    const [x,y]=point(lead.x,lead.z);
+    const text=team?'Detail':game.wings[selection].name;
+    const box=position(x,y,text,Math.max(28,Math.min(44,scale*7+15)),true)||position(x,y,text,72,true);
+    if(box)focusTag={lead,box};
+  };
   for(const v of entries){
+    if(!primary(v))reserveFocus();
     const [x,y]=point(v.x,v.z),r=Math.max(7,scale*v.radius);
     if(x< -r||x>width+r||y< -r||y>height+r)continue;
     const color=v.contested?hudRed:game.held(v.id)?hudBlue:primary(v)?hudGold:'#fff5da';
@@ -177,16 +202,17 @@ function drawBattleHud(){
       stroke(ctx,[[x,y],[box.x,box.y]],color,1.2);
     siteLabels.push({...box,v,color});
   }
+  reserveFocus();
   for(const u of alive){
     const [x,y]=point(u.x,u.z);
     if(!visible(x,y))continue;
     const focus=chosen.has(u);
-    const color=u.faction==='orelia'?hudBlue:hudRed;
+    const color=focus?hudGold:u.faction==='orelia'?hudBlue:hudRed;
     // A pair of ground brackets leaves the model and gun silhouette visible.
     const r=Math.min(22,Math.max(7,scale*(u.isVehicle?5:6)));
-    if(focus)for(const side of [-1,1]){
+    if(focus&&scale<3&&(chosen.size===1||scale>1.1))for(const side of [-1,1]){
       const path=[[x+side*r*.6,y-r*.6],[x+side*r,y-r*.6],[x+side*r,y+r*.6],[x+side*r*.6,y+r*.6]];
-      stroke(ctx,path,hudInk,4);stroke(ctx,path,hudBlue,2);
+      stroke(ctx,path,hudInk,4);stroke(ctx,path,color,2);
     }else if(scale<1.4||u.faction!=='orelia'){
       const p=[[x-4,y-r-3],[x,y-r],[x+4,y-r-3]];
       stroke(ctx,p,hudInk,4.5);stroke(ctx,p,color,2.5);
@@ -195,18 +221,20 @@ function drawBattleHud(){
   }
   for(const a of siteLabels)paint(a,a.color);
   if(game.longPlain&&game.card)farmTeams(claimed);
-  function wingTag(u,text,selected,enemy=false){
+  function wingTag(u,text,selected,enemy=false,reserved=null){
     const [x,y]=point(u.x,u.z);
     if(!visible(x,y))return;
-    const box=position(x,y,text,Math.max(26,Math.min(40,scale*6+15)),!enemy);
+    const box=reserved||position(x,y,text,Math.max(26,Math.min(40,scale*6+15)),!enemy);
     if(!box)return;
     const color=enemy?hudRed:chosen.has(u)?hudGold:hudBlue;
-    stroke(ctx,[[x,y],[box.x,box.y]],'#061a2dcc',2.5);
-    stroke(ctx,[[x,y],[box.x,box.y]],color,1);
+    const padding=Math.min(.55,Math.max(6,scale*3)/Math.hypot(box.x-x,box.y-y));
+    const leader=[[x+(box.x-x)*padding,y+(box.y-y)*padding],[box.x,box.y]];
+    stroke(ctx,leader,'#061a2dcc',2.5);
+    stroke(ctx,leader,color,1);
     paint(box,color,selected);
     if(!enemy)hudPlates.push({...box,unit:u});
   }
-  if(!frontage&&chosen.size)wingTag([...chosen][0],team?'Detail':game.wings[selection].name,true);
+  if(focusTag)wingTag(focusTag.lead,focusTag.box.title,true,false,focusTag.box);
   for(const [i,w] of game.wings.entries()){
     if(!w.friendly||!frontage&&i===selection)continue;
     const unit=game.inPlay(i).find(u=>visible(...point(u.x,u.z)));
@@ -215,6 +243,8 @@ function drawBattleHud(){
   if(show?.both)labelPursuit(claimed);
   else for(const w of game.wings){
     if(w.friendly)continue;
+    // Anne's patrol is already identified by its live bearing report.
+    if(game.fuel&&w.name==='Patrol'&&!game.call&&!game.intercepted&&game.bearing.x<172)continue;
     const spotted=alive.find(u=>w.ids.includes(u.id)&&u.spottedByOrelia&&visible(...point(u.x,u.z)));
     if(spotted)wingTag(spotted,'EN  '+w.name,false,true);
   }
