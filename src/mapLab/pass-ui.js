@@ -42,7 +42,7 @@ function passHud(){
 }
 function passBrief(body){
   if(game.tractors)serials(body,game);
-  addLine(body,'17.25    /    RANGER STATION\nARCH CLEAR BY FIRST LIGHT\nKEEP THE MASONRY','pumpSlip');
+  addLine(body,'5:25 PM    /    RANGER STATION\nARCH CLEAR BY FIRST LIGHT\nKEEP THE MASONRY','pumpSlip');
   addLine(body,'Vesk needs the road tonight. Tomorrow you need it in reverse. Use View from dawn to see the westbound run. A is the arch. C is the Citadel. The long roof inside C belongs to the Visitor Lodge. At 180 points or better, the drivers get a warm room. All thirty passengers are sheltered below the platform either way.');
   addLine(body,'Plot main road concentrates the Gate and Highline forces at A. Plot two flanks sends one column over Y bridge and the other down the Mynatt trail. Both plans spend a strike on the road gun and smoke at the arch. Edit them before starting or issue your own orders.');
   addLine(body,'Keep one team inside each flag for 45 seconds together. A renewed contest at either resets the clock. Use smoke to mask the crossing or strike an occupied building at the cost of tomorrow’s cover. Pull back the armor if the gate stalls. Send foot teams around by Highline.');
@@ -117,7 +117,7 @@ function dawnPlate(parent,reverse){
 function dawnPreview(){
   const body=openLedger(game.dawn?'Orr’s correction':'The return road');
   if(game.dawn){
-    addLine(body,'17.25   /   THE ROAD OPEN\n'+(game.dawn.lodge?'AID STATION OPEN':'PLATFORM LOADING')+'\n'+game.dawn.roll.filter(u=>u.alive).length+' OF 18 TRUNK TEAMS PRESENT','pumpSlip');
+    addLine(body,'5:25 PM   /   THE ROAD OPEN\n'+(game.dawn.lodge?'AID STATION OPEN':'PLATFORM LOADING')+'\n'+game.dawn.roll.filter(u=>u.alive).length+' OF 18 TRUNK TEAMS PRESENT','pumpSlip');
     addLine(body,game.dawn.lodge?'Ada turns around the flagpole. In the warm room a nurse lays thirty tickets in a row on the table.':
       game.lodge.hp?'The roof has gone. A driver walks beside the bus, guiding Ada backward onto the platform.':'Ada finds Orr sitting on the bent trolley outside. The whole platform is white with plaster.');
     addLine(body,'“Where’s the night shift?”\nThe nurse shows her the receipt.\n“These six are patients. Where’s the shift that sent them?”');

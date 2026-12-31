@@ -202,7 +202,7 @@ function printValley(plate,t,scene){
     for(let i=0;i<2;i++)cable(0,38+i*10,580,-51+i*10,78,ink,1.6);
     telegraph(93,225,183);
     box(117,189,116,34,oak);box(114,186,114,36,ink);
-    print(128,210,'14.05',cream,23);
+    print(125,210,'2:05 PM',cream,19);
   }
   if(plate==='keep'){
     // The keep collapsed into its cellars. Cut daylight through the few

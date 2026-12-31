@@ -96,7 +96,7 @@ function readLamp(){
   else addLine(body,'The gate is shut. The yellow times still show when the lamp passes the steps. Take the drain to the west.');
   addLine(body,'Drain walk sends everyone to W, T and S. You can change the route or undo each order before starting.');
   if(entry.rehearsal){
-    addLine(body,'Practice copy · Bell Yard, 14.05','plate');
+    addLine(body,'Practice copy · Bell Yard, 2:05 PM','plate');
     addLine(body,'Line went to the cabinet. '+(game.latch?'Watch wedged P. ':'The crew left the gate closed. ')+'Brake sent the six patients down at '+time(entry.rehearsal.day/30)+'. This run uses the roll that came back from those orders. It does not file a campaign report.');
   }
 }

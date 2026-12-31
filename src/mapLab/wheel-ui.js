@@ -112,7 +112,7 @@ function wheelHud(){
   if(result==='Withdrawal'&&regrouped)$('#again').textContent='Retry stables';
 }
 function wheelBrief(body){
-  addLine(body,'15.10   /   VEYRA\nTwo carriers left of the horse. One right. Another one coming under the arch.','pumpSlip');
+  addLine(body,'3:10 PM   /   VEYRA\nTwo carriers left of the horse. One right. Another one coming under the arch.','pumpSlip');
   addLine(body,'Open Survey beside Fit to see the ground without troops. Pick a quarter to preview the first tank’s path. Stables gives the direct route. Gardens sends it round by the fountain.');
   addLine(body,'The bronze hoof in A is all the shelling left. The outer wall has collapsed into the ditch. Nobody can cross it or the ruin at the center. Give the enemy the court if you want them to chase you south.');
   addLine(body,'When the escort returns, draw a front across the North Court. At 18 send Reserve with Line up the arcade. At 24 try calling Mobile from the arsenal instead. Leave troops at both B and D. You can reverse the arrows to keep guns facing the pursuit as you fall back.');

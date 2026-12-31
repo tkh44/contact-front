@@ -1,7 +1,7 @@
 // One route, including three returns to ground the player already knows.
 const towns=[
-  [90,337,[0,9]],[141,195,[1]],[256,299,[2]],[309,128,[3]],
-  [471,174,[4,7]],[568,301,[5]],[626,78,[6,8]]
+  [182,835,[0,9]],[261,482,[1]],[507,726,[2]],[613,326,[3]],
+  [1057,435,[4,7]],[1194,731,[5]],[1313,192,[6,8]]
 ];
 let lookingAt=0;
 function routeHeader(){
@@ -40,6 +40,7 @@ function openLamp(number){
   openMap('dusk');
 }
 function startBook(){
+  bindDistrict();
   const fromHome=tacticalEdition&&!location.hash&&!window.trialMap;
   let long=window.trialMap==='long'||location.hash==='#long';
   if(fromHome){
@@ -154,11 +155,19 @@ function againFrom(i){
   keepBook(journey.rows);
   $('#atlas').close();
 }
+function launchChapter(){
+  if(journey.rows.length===10){againFrom(0);return}
+  if(!journey.on&&!checkDeparture())return;
+  $('#atlas').close();
+  if(!journey.on)openLeg();
+  else if(game.result==='Victory')$('#next').click();
+  else if(game.result==='Withdrawal')$('#again').click();
+}
 function showAtlas(i=Math.min(9,journey.rows.length)){
   playing=false;hud();
   const d=$('#atlas'),list=$('#legList'),pins=$('#towns');
   list.replaceChildren();pins.replaceChildren();
-  for(const [j,[key,hour,name,town]] of chapters.entries()){
+  for(const [j,[key,,name,town]] of chapters.entries()){
     const b=button(list,'',()=>selectLeg(j,true));
     b.dataset.key=key;
     const number=document.createElement('span');
@@ -167,13 +176,13 @@ function showAtlas(i=Math.min(9,journey.rows.length)){
     number.textContent=numberOf(j);
     title.textContent=journey.long&&key==='light'?'First Light · Two Roads':
       journey.long&&key==='plain'?'Open Country · District Ride':name;
-    place.textContent=hour+'   /   '+town;
+    place.textContent=town;
     b.append(number,title,place);
     if(j<journey.rows.length)b.dataset.filed='true';
     if(j===journey.rows.length)b.setAttribute('aria-current','step');
   }
   for(const [x,y,legs] of towns){
-    const pin=button(pins,legs.map(numberOf).join('·'),()=>{
+    const pin=button(pins,'',()=>{
       const pos=legs.indexOf(lookingAt);
       const next=legs.includes(journey.rows.length)?journey.rows.length:legs[0];
       selectLeg(pos<0?next:legs[(pos+1)%legs.length],true);
@@ -181,31 +190,26 @@ function showAtlas(i=Math.min(9,journey.rows.length)){
     const tag=document.createElement('span');
     tag.textContent=chapters[legs[0]][3];pin.append(tag);
     pin.setAttribute('aria-label',chapters[legs[0]][3]+' · '+legs.map(j=>chapters[j][2]).join(' and '));
-    pin.style.setProperty('--east',(x/720*100)+'%');pin.style.setProperty('--south',(y/416*100)+'%');
+    pin.style.setProperty('--east',(x/1536*100)+'%');pin.style.setProperty('--south',(y/1024*100)+'%');
   }
   const n=journey.rows.length;
   $('#usualRoute').setAttribute('aria-pressed',!journey.long);
   $('#longRoute').setAttribute('aria-pressed',journey.long);
-  $('#routeSummary').textContent=journey.long?
-    'Guard the hill in 01. Lead 18 teams on the plain and 24 at the fort. Each route keeps its own log.':
-    'Start with one section. Command 12 teams on the plain and 18 at the fort. Each route keeps its own log.';
-  const follow=$('#followRoute');
-  follow.textContent=n===10?'Begin a new run':journey.on?
-    (game.result==='Withdrawal'?'Retry ':game.s.tick||game.orders.length||game.confirmed?'Return to ':'Play ')+numberOf(n)+' · '+chapters[n][2]:
-    n?'Resume '+numberOf(n)+' · '+chapters[n][2]:'Start at Orchard';
-  follow.onclick=()=>{
-    if(n===10){againFrom(0);return}
-    if(!journey.on&&!checkDeparture())return;
-    d.close();
-    if(!journey.on)openLeg();
-    else if(game.result==='Withdrawal')$('#again').click();
-  };
+  $('#routeSummary').textContent='Standard starts with one section and builds to 18 teams at the fort. Long route adds a hill defense and expands the force to 24. Each route saves separately.';
+  $('#completion').textContent=n+' / 10 complete';
+  $('#routeSummary').hidden=true;
+  $('#routeHelp').setAttribute('aria-expanded','false');
+  $('#zoomAll').click();
+  $('#followRoute').textContent='Begin a new run';
+  $('#followRoute').onclick=launchChapter;
   $('#atlasClose').textContent=journey.on?'Back to field':'Back to practice';
+  $('#atlasClose').hidden=journey.on&&!game.result&&!game.s.tick&&!game.orders.length&&!game.confirmed;
   $('#filing').textContent=journey.broken?'Could not read the old log. Start a fresh run.':
     n+' of 10 complete. '+progressNote();
   if(!d.open)d.showModal();
   selectLeg(i);
   $('#itinerary').scrollTop=0;
+  d.scrollTop=0;
 }
 // Briefings read only the selected route's earlier, filed orders. Comparing
 // alternatives here never issues orders or changes the player's deployment.
@@ -382,8 +386,13 @@ function selectLeg(i,scroll=false){
   $$('#towns button').forEach((b,j)=>b.setAttribute('aria-pressed',towns[j][2].includes(i)));
   drawRoute(i,n);
   const box=$('#chosenLeg');box.replaceChildren();
-  addLine(box,dateStamp(i)+'   /   '+place,'routeEyebrow');
-  const title=document.createElement('h3');title.textContent=numberOf(i)+'   '+name;box.append(title);
+  const cover=document.createElement('div');
+  cover.className='chapterCover';
+  if(tacticalEdition)cover.style.backgroundImage='url(/two-bells/plates/'+key+'.webp)';
+  box.append(cover);
+  addLine(cover,(row?'Completed':i===n?'Current mission':'Mission preview')+'  /  '+place,'routeEyebrow');
+  const title=document.createElement('h3');title.textContent=numberOf(i)+'   '+name;cover.append(title);
+  addLine(box,dateStamp(i),'startTime');
   const revised=journey.long&&({
     light:['One team to six · Two Roads','Get Ada past the hedge. After the survey wagon, guard the Junction and signal from either road on the hill.'],
     plain:['18 teams · District Ride','Control two assembly areas. When the bicycle bell rings, clear the farm track for Finch and Wick.'],
@@ -409,16 +418,20 @@ function selectLeg(i,scroll=false){
     const needDay=key==='dusk'&&!journey.rows[4];
     button(actions,needDay?'Play the day shift first':'Practice '+numberOf(i),()=>inspectField(i));
   }else{
-    if(game.result==='Victory')button(actions,'Read orders',()=>{$('#atlas').close();$('#next').click()});
-    else if(game.s.tick||game.orders.length)button(actions,'Restart mission',()=>{if(checkDeparture()){$('#atlas').close();openLeg()}});
+    if(!game.result&&(game.s.tick||game.orders.length))button(actions,'Restart mission',()=>{if(checkDeparture()){$('#atlas').close();openLeg()}});
   }
   appendDossier(box,key);
+  const foot=$('#atlasFoot'),follow=$('#followRoute');
+  foot.classList.toggle('preview',i!==n&&n<10);
+  if(n<10){
+    const action=!journey.on?'Resume':game.result==='Withdrawal'?'Retry':
+      game.s.tick||game.orders.length||game.confirmed?'Resume':'Start';
+    follow.textContent=i!==n?'Back to '+chapters[n][2]:active&&game.result==='Victory'?'Read orders':action+' mission';
+    follow.onclick=i!==n?()=>selectLeg(n,true):launchChapter;
+  }
   if(scroll){
-    const panel=$('#itinerary');
-    const content=box.getBoundingClientRect(),visible=panel.getBoundingClientRect();
-    if(content.top<visible.top||content.bottom>visible.bottom){
-      panel.scrollTop+=content.height>=visible.height?content.top-visible.top:
-        content.bottom>visible.bottom?content.bottom-visible.bottom+9:-panel.scrollTop;
-    }
+    if($('#mapWindow').dataset.zoomed==='true')$('#zoomAll').click();
+    $('#itinerary').scrollTop=0;
+    $('#atlas').scrollTop=0;
   }
 }

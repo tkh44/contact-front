@@ -69,7 +69,7 @@ function pauseDawn(){
   return true;
 }
 function rightBrief(body){
-  addLine(body,'05.20   /   THE BICYCLE REPORT\nA rider has used the west toll telephone. He is already ahead of us.','pumpSlip');
+  addLine(body,'5:20 AM   /   THE BICYCLE REPORT\nA rider has used the west toll telephone. He is already ahead of us.','pumpSlip');
   addLine(body,'The board faces west. The lodge is on the left. Traffic moves right through A and turns at the white stripe T. Only district vehicles and the foot escorts can use the mail cut. The trunk road continues toward X.');
   addLine(body,'Choose two escorts and send either or both ahead. Those who stay fight until the ward vehicles clear and can be lost. Then release the late escort before signalling the bus. Drivers wait at the shelter if the road is contested. A 25-second enemy hold at the arch cuts the road.');
   addLine(body,'Plot defense moves Bridge to A and Town to T. Watch the grade from H. The second column moves when the first ambulance crosses T. The district passengers are protected between stops.');
@@ -77,7 +77,7 @@ function rightBrief(body){
 }
 function escortRoll(){
   const body=openLedger('Which two go to Orchard?');
-  addLine(body,'05.20   /   WEST TOLL TELEPHONE\nThe cyclists are ahead of us.','pumpSlip');
+  addLine(body,'5:20 AM   /   WEST TOLL TELEPHONE\nThe cyclists are ahead of us.','pumpSlip');
   addLine(body,'Early escorts take the mail cut to Orchard. Late escorts fight until both ambulances pass. Everyone else takes the trunk road.');
   if(!game.possible){
     addLine(body,'No guard would remain on the trunk road. Return to 07 or use the practice defense.');

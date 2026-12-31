@@ -45,7 +45,7 @@ function showFare(book,source){
     const next=(label,n)=>button(page,label,()=>leaf(n)).className='turnFare';
     if(index===0){
       scene('gate','A green district bus drawn up outside the red gate at Orchard Vale');
-      small('Orchard Vale   /   08.05   /   District Six');
+      small('Orchard Vale   /   8:05 AM   /   District Six');
       line('Ada can see her tea on the counter. The inspector gets off first. He waits by the step and offers each passenger an elbow.');
       line('Three times the photographer asks Ada to stand in front of the bus. In the end he takes a picture of the back of her head.');
       small('30 patients'+(tickets?'   +   '+count+' from Bell Yard':'   /   No shift report'));

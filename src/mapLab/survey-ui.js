@@ -2,7 +2,7 @@
 // already drawn on the field go into the print. No contacts or orders.
 function plainStops(){
   return {
-    title:'Harvest Plain',folio:'03    /    10.20',map:'The highway runs north to grain bins. A mud road goes up the west terraces. A white rail marks the eastern racecourse. Wheel tracks lead south.',
+    title:'Harvest Plain',folio:'03    /    10:20 AM',map:'The highway runs north to grain bins. A mud road goes up the west terraces. A white rail marks the eastern racecourse. Wheel tracks lead south.',
     question:'“Can I take them the whole way round?”',
     opening:'The tank commander has found a way up the hill. Pick a place on the map to look closer. Which way would you send the scouts?',
     start:[292,-73,201],detail:'The striped roof of the grandstand and a bicycle under the white rail.',
@@ -101,7 +101,7 @@ function walkField(){
 function fortStops(){
   const company=size>=18;
   return {
-    title:'Fort Veyra',folio:'06    /    15.10',map:'The northern court stands west of the rubble. Below it the stables lead east to the lime gardens. Both garden paths run north to the arsenal.',
+    title:'Fort Veyra',folio:'06    /    3:10 PM',map:'The northern court stands west of the rubble. Below it the stables lead east to the lime gardens. Both garden paths run north to the arsenal.',
     question:'“How many are coming after us?”',
     opening:'“I’ll tell you when I see the end.” Pick a quarter of the estate. The keep fell through five floors. The dry ditch and fallen outer walls close every edge.',
     start:[-412,-409,200],detail:'The bronze hoof at the center of the North Court.',

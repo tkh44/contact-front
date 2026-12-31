@@ -202,26 +202,55 @@
  </div>
 </dialog>
 <dialog id="atlas" aria-labelledby="atlasTitle">
-  <div id="atlasBar"><div><small><a id="atlasExit" href="/" aria-label="Exit to home">CONTACT FRONT</a><span> / CAMPAIGN</span></small>
-      <h2 id="atlasTitle" tabindex="-1" autofocus>Two Bells</h2></div>
-    <button id="readStory">Read story</button><button id="atlasClose">Back to field</button>
+  <div id="atlasBar">
+    <a id="atlasExit" href="/" aria-label="Exit to home">
+      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10H3m6-6-6 6 6 6"/></svg>
+      Contact Front
+    </a>
+    <span>Campaign</span>
+    <button id="readStory">
+      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5Q6 2 1 4v12q5-2 9 1 4-3 9-1V4q-5-2-9 1v12"/></svg>
+      Read story
+    </button>
+    <button id="atlasClose">Back to field</button>
   </div>
-  <div id="itinerary">
-    <div id="district">
+  <div id="district">
+    <div id="mapWindow">
+      <div id="surveySheet">
+        <canvas id="routeArt" width="1536" height="1024" role="img" aria-label="District Six from Orchard Vale across the Siversk bridge into the mountains"></canvas>
+        <div id="towns"></div>
+        <span id="fieldNote" aria-hidden="true"></span>
+      </div>
+    </div>
+    <div id="districtTitle">
+      <small>District Six</small>
+      <h2 id="atlasTitle" tabindex="-1" autofocus>Two Bells</h2>
+      <p>Open the hospital road through the mountains. Bring the ambulances and your teams home.</p>
+    </div>
+    <div id="northMark" aria-hidden="true">N<svg width="26" height="37" viewBox="0 0 26 37"><path fill="currentColor" d="M13 1 2 34l11-9z"/><path stroke="currentColor" fill="none" d="M13 2l11 32-11-9z"/></svg></div>
+    <div id="mapTools">
       <div id="routings" role="group" aria-label="Campaign route">
         <button id="usualRoute" aria-pressed="true">Standard</button>
         <button id="longRoute" aria-pressed="false">Long route</button>
-        <div id="routeSummary"></div>
+        <button id="routeHelp" aria-controls="routeSummary" aria-expanded="false" aria-label="Compare routes">i</button>
+        <div id="routeSummary" hidden></div>
       </div>
-      <div id="surveySheet">
-        <canvas id="routeArt" width="1440" height="832" role="img" aria-label="The route from Orchard Vale through Siversk to Laurel Gate and home again"></canvas>
-        <div id="towns"></div>
+      <div id="mapZoom" role="group" aria-label="Map zoom">
+        <button id="zoomLess" aria-label="Zoom out">−</button>
+        <button id="zoomAll" aria-label="Fit district">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg>
+        </button>
+        <button id="zoomMore" aria-label="Zoom in">+</button>
       </div>
-      <div id="chosenLeg" aria-live="polite"></div>
     </div>
-    <div id="legList" aria-label="All ten missions"></div>
   </div>
-  <div id="atlasFoot"><div id="filing"></div><button id="followRoute">Start at Orchard</button></div>
+  <div id="itinerary">
+    <div id="chosenLeg" aria-live="polite"></div>
+    <div id="atlasFoot"><button id="followRoute">Start at Orchard</button></div>
+    <div id="rosterTitle">Missions <span id="completion"></span></div>
+    <div id="legList" aria-label="All ten missions"></div>
+    <div id="filing"></div>
+  </div>
 </dialog>
 <dialog id="folio" aria-labelledby="storyTitle">
  <div id="mast"><strong>Two Bells</strong><span>CONTACT FRONT   /   DISTRICT SIX</span>

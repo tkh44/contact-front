@@ -25,6 +25,11 @@ async function check(browser){
   }
   let p=await open();
   assert.equal(new URL(p.url()).hash,'#campaign');
+  assert.equal(await p.textContent('.startTime'),'Day 1 · Starts at 5:35 AM');
+  await p.click('#zoomMore');
+  assert.equal(await p.getAttribute('#mapWindow','data-zoomed'),'true');
+  await p.click('#zoomAll');
+  assert.equal(await p.getAttribute('#mapWindow','data-zoomed'),'false');
   // Exercise actual dossier artwork, both plans and the annotation toggle.
   for(const leg of await p.locator('#legList button').all()){
     await leg.click();
@@ -38,7 +43,14 @@ async function check(browser){
     assert.equal(await p.locator('#reconViewer img:visible').count(),1);
     await p.keyboard.press('Escape');
   }
+  // Looking ahead never deploys a different mission under a preview.
+  assert.equal(await p.textContent('.startTime'),'Day 2 · Starts at 7:25 AM');
+  assert.equal(await p.textContent('#followRoute'),'Back to First Light');
   await p.click('#followRoute');
+  assert(await p.isVisible('#atlas'));
+  assert.equal(await p.textContent('#followRoute'),'Start mission');
+  await p.click('#followRoute');
+  await p.locator('#atlas').waitFor({state:'hidden'});
   const error=await p.evaluate(()=>{
     const {x,z}=game.sites.W,[sx,sy]=point(x,z),[wx,wz]=world(sx,sy);
     return Math.hypot(x-wx,z-wz);

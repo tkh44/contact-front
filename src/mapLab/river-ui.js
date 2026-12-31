@@ -68,7 +68,7 @@ function firstCall(){
 }
 function riverBrief(body){
   const {required,sites,allocation}=game;
-  addLine(body,'12.40   /   '+manifestName[allocation].toUpperCase()+'\n'+sites[required].name+' → Town Square Flats','pumpSlip');
+  addLine(body,'12:40 PM   /   '+manifestName[allocation].toUpperCase()+'\n'+sites[required].name+' → Town Square Flats','pumpSlip');
   addLine(body,'The order is for two places. You may take either first. The moment both places are yours and clear, Sava can reconnect the wire. Your flag stays up when you leave. One enemy on the site can cut the line. Watch for troops in trenches and houses overlooking it.');
   addLine(body,'S is the Steel Span. T marks the shallow strip beside the broken trestle. Tanks and carriers take a bridge. P is the eastern pontoon. It can get armor behind the north ramp. Only your assigned crossing counts.');
   addLine(body,'The market has three reserve teams. When the first call comes in, the game pauses. Watch for dust at Bakery Row. Intercept there, screen the first site or keep the enemy busy long enough to take the other one. Tap either wire to order the selected unit there.');

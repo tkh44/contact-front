@@ -90,7 +90,7 @@ function plansAtDawn(){
   }
 }
 function countryBrief(body){
-  addLine(body,'10.20   /   HARVEST PLAIN\nHeavy engines behind the elevator. The grandstand is still standing.','pumpSlip');
+  addLine(body,'10:20 AM   /   HARVEST PLAIN\nHeavy engines behind the elevator. The grandstand is still standing.','pumpSlip');
   addLine(body,'Survey shows the ground without troops. Tap a place to inspect it. Before your first order you can plot its opening and edit the routes while paused.');
   addLine(body,'Only W, N and E count. Put a living team inside any two circles at once and keep enemies out. Ground you leave empty is up for grabs.');
   if(game.longPlain)farmBrief(body);

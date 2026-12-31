@@ -6,16 +6,16 @@ function districtReport(list){
 // Review itinerary. A receipt belongs to a completed mission. Replaying from
 // an earlier start discards only the selected receipt and the ones after it.
 const chapters=[
-  ['light','05.35','First Light','Orchard Vale','One team at the wall','Get Ada a sightline past the hedge. Take command of the rest of the street as they arrive.'],
-  ['anne','08.10','The Fuel Run','Saint Anne','Five teams and three tankers','Bring a load to either pump. A second load buys a carrier at the river or a generator at the mountain railway.'],
-  ['plain','10.20','Open Country','Harvest Plain','12 to 24 teams','Split across the wheat, threaten one flank or take the armor around the racecourse. Hold two assembly areas together.'],
-  ['siversk','12.40','Across the River','Siversk','Three formations','Find the telephone exchange in a block of bridal shops. Keep the Flats and your assigned crossing open.'],
-  ['shift','14.05','Two Bells','Bell Yard','Six people, one car','Wire the brake house. Send six patients down the mountain. Decide what to leave open for the shift.'],
-  ['estate','15.10','The Wheel','Fort Veyra','18 teams on the estate','Let them follow you into the stables. Turn through the gardens. Take the arsenal and come back for the court.'],
-  ['gate','17.25','Break the Line','Laurel Gate','20 teams at the pass','Seize the arch and the Citadel. Remember the roof the drivers are counting on.'],
-  ['dusk','22.15','The Walking Shift','Bell Yard','Your afternoon shift','The car is at the bottom. Your people are still at the top. Read the beam and take the footpath down.'],
-  ['right','05.20','Right of Way','Laurel Gate','The surviving column','Choose who walks to Orchard. Get both ambulances and District Six through the arch, then give it up.'],
-  ['last','07.25','Last Post','Orchard Vale','Up to 24 teams','The enemy got home first. Get eyes back on the wall, wave the bus through and bring the last guard inside.']
+  ['light','5:35 AM','First Light','Orchard Vale','One team at the wall','Move Lark to the low wall so Ada can see past the hedge. Take command of the other teams as they arrive.'],
+  ['anne','8:10 AM','The Fuel Run','Saint Anne','Five teams and three tankers','Bring a load to either pump. A second load buys a carrier at the river or a generator at the mountain railway.'],
+  ['plain','10:20 AM','Open Country','Harvest Plain','12 to 24 teams','Split across the wheat, threaten one flank or take the armor around the racecourse. Hold two assembly areas together.'],
+  ['siversk','12:40 PM','Across the River','Siversk','Three formations','Find the telephone exchange in a block of bridal shops. Keep the Flats and your assigned crossing open.'],
+  ['shift','2:05 PM','Two Bells','Bell Yard','Six people, one car','Wire the brake house. Send six patients down the mountain. Decide what to leave open for the shift.'],
+  ['estate','3:10 PM','The Wheel','Fort Veyra','18 teams on the estate','Let them follow you into the stables. Turn through the gardens. Take the arsenal and come back for the court.'],
+  ['gate','5:25 PM','Break the Line','Laurel Gate','20 teams at the pass','Seize the arch and the Citadel. Remember the roof the drivers are counting on.'],
+  ['dusk','10:15 PM','The Walking Shift','Bell Yard','Your afternoon shift','The car is at the bottom. Your people are still at the top. Read the beam and take the footpath down.'],
+  ['right','5:20 AM','Right of Way','Laurel Gate','The surviving column','Choose who walks to Orchard. Get both ambulances and District Six through the arch, then give it up.'],
+  ['last','7:25 AM','Last Post','Orchard Vale','Up to 24 teams','The enemy got home first. Get eyes back on the wall, wave the bus through and bring the last guard inside.']
 ];
 const numberOf=i=>String(i+1).padStart(2,'0');
 const tacticalEdition=typeof document!=='undefined' && document.documentElement.dataset.edition==='tactical';
@@ -257,5 +257,5 @@ function closeBook(){
   $('#dialog').close();showAtlas(9);
 }
 function dateStamp(i){
-  return (i<8?'Day one':'Day two')+' · '+chapters[i][1];
+  return (i<8?'Day 1':'Day 2')+' · Starts at '+chapters[i][1];
 }

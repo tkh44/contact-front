@@ -44,6 +44,13 @@ if (!process.argv.includes('--sim')){
   }
   let html=(await read('index.html')).replace('/*style*/',()=>styles+'\n'+atlasStyles)
     .replace('/*sim*/',()=>source).replace('/*interface*/',()=>client);
+  // Hosted builds cache these assets separately. A review can open from a single file.
+  for(const [path,mime] of [['docs/images/field/district.webp','image/webp'],['assets/type/atlas/caveat-latin-700.woff2','font/woff2']]){
+    if(!process.argv.includes('--release')){
+      const bytes=await readFile(resolve(here,'../..',path));
+      html=html.replace('/'+path,()=> 'data:'+mime+';base64,'+bytes.toString('base64'));
+    }
+  }
   if(process.argv.includes('--release')){
     html=html.replace('<html lang="en">','<html lang="en" data-edition="tactical">')
       .replace('<head>','<head><base href="/">')
