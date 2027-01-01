@@ -3,7 +3,9 @@
 // a tree or wall just outside the viewport can still cast into the scene.
 import * as THREE from 'three';
 
-const CELL = 24;
+import { compileView } from './renderView.js';
+
+const CELL = 16;
 const margin = 2; // foliage sway and camera jitter, in metres
 
 function pack(attribute, source, cells, count, cameraOnly) {
@@ -80,7 +82,7 @@ function combineSectors(root) {
   }
 }
 
-function partition(mesh) {
+function partition(mesh, bounds) {
   const { geometry, instanceMatrix, instanceColor, count } = mesh;
   if (count < 2 || !canReorder(mesh)) return;
   const indices = geometry.index?.count ?? geometry.attributes.position?.count;
@@ -104,16 +106,19 @@ function partition(mesh) {
     cells.push(cell);
   }
   if (partitions.size <= 1) return;
-  for (const c of partitions.values()) c.bounds.expandByScalar(margin);
+  for (const c of partitions.values()) {
+    c.slot = bounds.length;
+    bounds.push(c.bounds.expandByScalar(margin));
+  }
 
   const matrices = instanceMatrix.array.slice(), colors = instanceColor?.array.slice();
   let visibleCount = count;
   mesh.onBeforeRender = () => { mesh.count = visibleCount; };
   mesh.onAfterRender = () => { mesh.count = count; };
-  return frustum => {
+  return flags => {
     let n = 0, changed = false;
     for (const cell of partitions.values()) {
-      const visible = frustum.intersectsBox(cell.bounds);
+      const visible = flags[cell.slot] === 1;
       if (visible) n += cell.count;
       if (visible !== cell.visible) changed = true;
       cell.visible = visible;
@@ -131,22 +136,18 @@ function partition(mesh) {
 // Register only immutable world dressing and static prop batches. Dynamic
 // pools, tree impostors, fading canopies and movable models are separate.
 export function worldVisibility(root) {
-  const update = [];
+  const update = [], bounds = [];
   root.updateMatrixWorld(true);
   combineSectors(root);
   root.traverse(mesh=>{
     if (!mesh.isInstancedMesh || /^(Canopy_|Trunk_)/.test(mesh.name)) return;
-    const apply = partition(mesh);
+    const apply = partition(mesh, bounds);
     if (apply) update.push(apply);
   });
-  const view = new THREE.Matrix4(), previous = new THREE.Matrix4(), frustum = new THREE.Frustum();
-  let first = true;
+  const view = compileView(bounds);
   return camera => {
-    view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    if (!first && previous.equals(view)) return;
-    first = false;
-    previous.copy(view);
-    frustum.setFromProjectionMatrix(view, camera.coordinateSystem, camera.reversedDepth);
-    for (const apply of update) apply(frustum);
+    if (view.update(camera)) {
+      for (const apply of update) apply(view.flags);
+    }
   };
 }

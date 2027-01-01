@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 require('./runSimCli.js');
 const { BattleRenderer } = require('./battleRenderer.js');
 
-test('terrain keeps every potentially visible triangle in one contiguous draw', async () => {
+test('terrain keeps every potentially visible triangle in one ordered indexed draw', async () => {
   const { Box3, Frustum, Group, Matrix4, OrthographicCamera, PerspectiveCamera, Texture, Vector3 } = await import('three');
   const view = Object.assign(Object.create(BattleRenderer.prototype), {
     worldGroup: new Group(), _fowTexture: new Texture(), _sunDir: new Vector3(0, 1, 0)
@@ -28,18 +28,30 @@ test('terrain keeps every potentially visible triangle in one contiguous draw', 
     assert.equal(start % 3, 0);
     assert.equal(count % 3, 0);
     assert.ok(start >= 0 && start + count <= indices.length);
+    const submitted = geo.index.array;
+    const version = geo.index.version;
+    mesh.onAfterRender();
+    assert.equal(geo.index.array, indices);
+    mesh.onBeforeRender(null, null, camera);
+    assert.equal(geo.index.version, version, 'stable camera reuses its element buffer');
+    let cursor = 0;
     // Independent world-space check of each rejected triangle's bounds.
     const frustum = new Frustum().setFromProjectionMatrix(
       new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const box = new Box3(), point = new Vector3();
     for (let i = 0; i < indices.length; i += 3) {
-      if (i >= start && i < start + count) continue;
+      if (cursor < count && submitted[cursor] === indices[i] &&
+          submitted[cursor+1] === indices[i+1] && submitted[cursor+2] === indices[i+2]) {
+        cursor += 3;
+        continue;
+      }
       box.makeEmpty();
       for (let j = i; j < i + 3; j++) {
         box.expandByPoint(point.fromBufferAttribute(position, indices[j]).applyMatrix4(mesh.matrixWorld));
       }
       assert.equal(frustum.intersectsBox(box), false);
     }
+    assert.equal(cursor, count, 'submitted triangles preserve authored order');
     mesh.onAfterRender();
     assert.deepEqual(geo.drawRange, {start:0, count:Infinity});
     assert.equal(geo.index.array, indices);

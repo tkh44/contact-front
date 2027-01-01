@@ -64,6 +64,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { bindTerrainView } from './terrainVisibility.js';
 import { worldVisibility } from './worldVisibility.js';
 import { StaticShadowCache } from './shadowCache.js';
 import { AssetPriorityLoader, classifyAssetTier, createPriorityGltfFetcher } from './assetPriority.js';
@@ -166,43 +167,6 @@ function getTerrainKind(x, z) {
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
-}
-
-// earthworkGrid emits triangles in map-row order. Trim invisible runs
-// from either end of the existing index buffer, keeping a single draw and
-// the original triangle order, including the fans at subdivision seams.
-function trimTerrainDraw(mesh) {
-  const geo = mesh.geometry;
-  const indices = geo.index.array;
-  const positions = geo.attributes.position.array;
-  const boxes = [], offsets = [];
-  const point = new THREE.Vector3();
-  let box, originX;
-  for (let i = 0; i < indices.length; i += 3) {
-    // Keep each run local even when the next row wraps back across the map.
-    const x = positions[indices[i] * 3];
-    if (!box || Math.abs(x - originX) > 64) {
-      box = new THREE.Box3();
-      boxes.push(box);
-      offsets.push(i);
-      originX = x;
-    }
-    for (let j = i; j < i + 3; j++) box.expandByPoint(point.fromArray(positions, indices[j] * 3));
-  }
-  offsets.push(indices.length);
-  for (const bounds of boxes) bounds.expandByScalar(.01);
-  const clip = new THREE.Matrix4();
-  const frustum = new THREE.Frustum();
-  mesh.onBeforeRender = (_renderer, _scene, camera) => {
-    // Use the final view, including shake and the offset briefing camera.
-    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
-    frustum.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth);
-    let first = 0, end = boxes.length;
-    while (first < end && !frustum.intersectsBox(boxes[first])) first++;
-    while (end > first && !frustum.intersectsBox(boxes[end - 1])) end--;
-    geo.setDrawRange(offsets[first], offsets[end] - offsets[first]);
-  };
-  mesh.onAfterRender = () => geo.setDrawRange(0, Infinity);
 }
 
 // Three caches instance bounds. Refresh them only on matrix edits so the
@@ -2142,7 +2106,7 @@ export class BattleRenderer {
     };
 
     this.terrainMesh = new THREE.Mesh(geo, terrainMat);
-    trimTerrainDraw(this.terrainMesh);
+    this._restoreTerrain = bindTerrainView(this.terrainMesh);
     if (this.isWebGL) this._groundCache = createTerrainCache(this.terrainMesh, this._terrainUniforms);
     this._impactGround = bedSampler(geo,bounds);
     this.terrainMesh.receiveShadow = true;
@@ -9309,6 +9273,7 @@ export class BattleRenderer {
         }
       }
     } finally {
+      this._restoreTerrain?.();
       this._groundCache?.restore();
       this._village?.restore();
       this._bases?.restore();
