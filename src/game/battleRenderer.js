@@ -3,7 +3,7 @@ import { crossingSites, crossingStatus } from './campaignHud.js';
 import { hudPath } from './hudClip.js';
 import { trenchAtPointer, trenchPositions, trenchSpots, trenchTeam } from './trenchOrders.js';
 import { shelterCorner } from './infantryShelter.js';
-import { serviceYards, townPaving, towpath } from './siverskTown.js';
+import { serviceYards, townPaving } from './siverskTown.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import { concreteSpill, isConcreteRuin } from './rubbleSurface.js';
 import { mapSurround } from './mapSurround.js';
@@ -14,7 +14,7 @@ import { riverShore } from './riverShore.js';
 import { buildRoadSpan, buildFootbridge } from './laurelBridges.js';
 import { buildAppleRows } from './laurelOrchard.js';
 import { buildLaurelCheckpoint } from './laurelCheckpoint.js';
-import { buildLaurelTown, wornTracks } from './laurelTown.js';
+import { buildLaurelTown } from './laurelTown.js';
 import { buildLaurelUnderstory, clearLaurelTree } from './laurelUnderstory.js';
 import { buildLaurelMotorCourt } from './laurelMotorCourt.js';
 import { movementPreview, assaultRoutePreview } from './movementPreview.js';
@@ -76,7 +76,8 @@ import { earthworkGrid, dressEarthworks } from './earthworkModels.js';
 import { buildGristmill } from './laurelGristmill.js';
 import { buildWindmill } from './windmill.js';
 import { addRiparianDetails } from './riparian.js';
-import { bakeHousePlots } from './housePlots.js';
+import { battlefieldSource } from './battlefieldSource.js';
+import { compileBattlefield, paintBattlefield } from './battlefieldRuntime.js';
 import { clearPlantingSite } from './hedges.js';
 import { fieldMap, harvestShader, clearTreeMargins } from './farmland.js';
 import { addFarmProps } from './farmProps.js';
@@ -113,8 +114,10 @@ import { attachModelDecoders } from './modelDecoders.js';
 
 // Campaign chapters may revisit a known landscape or supply their own landmarks.
 const { landscapeId = mapId, landscapeScreens, houseStyle } = MapData;
-const hasRiver = !isOrchard && !isAxle;
-const hasSiverskRiver = hasRiver && !isLaurelGate;
+const battlefield = compileBattlefield(battlefieldSource(mapId, MapData));
+const { lighting, tacticalLight } = battlefield;
+const hasRiver = battlefield.water !== 'inland';
+const hasSiverskRiver = battlefield.water === 'river';
 const DEFAULT_BOUNDS = { minX: -480, maxX: 480, minZ: -320, maxZ: 320, width: 960, depth: 640 };
 
 function getMapBounds() {
@@ -462,8 +465,8 @@ export class BattleRenderer {
 
     // Scene & atmospheric autumn mist
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(isLaurelGate ? 0x222c36 : 0x181e24);
-    this.scene.fog = new THREE.FogExp2(isLaurelGate ? 0x7b8fa1 : 0xb7b4a6, isLaurelGate ? 0.00084 : hasSiverskRiver ? 0.00033 : 0.00041);
+    this.scene.background = new THREE.Color(lighting.background);
+    this.scene.fog = new THREE.FogExp2(lighting.fog.color, lighting.fog.density);
 
     // RoomEnvironment PBR IBL
     this._pmrem = null;
@@ -899,27 +902,12 @@ export class BattleRenderer {
   }
 
   _setupLighting() {
-    this.hemiLight = new THREE.HemisphereLight(
-      isLaurelGate ? 0xabbfd1 : 0xc4d8ec,
-      isLaurelGate ? 0x7d6951 : 0x3b3529,
-      isLaurelGate ? 0.66 : 0.56
-    );
+    const { hemisphere, sun, rim } = lighting;
+    this.hemiLight = new THREE.HemisphereLight(hemisphere.sky, hemisphere.ground, hemisphere.intensity);
     this.scene.add(this.hemiLight);
 
-    // Laurel Gate: ESE 112 deg, 19 deg elevation low-warm Appalachian autumn dawn sun.
-    // First light on Orchard catches the south-facing sails and the orchard rows.
-    this._sunDir = (isLaurelGate
-      ? new THREE.Vector3(0.877, 0.326, 0.354)
-      : isAxle
-        ? new THREE.Vector3(.71,.81,-.4)
-        : isOrchard
-          ? new THREE.Vector3(.72, .68, .54)
-          : new THREE.Vector3(.79, .73, -.52)
-    ).normalize();
-    this.sun = new THREE.DirectionalLight(
-      isLaurelGate ? 0xf0cca0 : isAxle ? 0xffe4c1 : isOrchard ? 0xffe5be : 0xffefd5,
-      isLaurelGate ? 2.7 : 2.6
-    );
+    this._sunDir = new THREE.Vector3(...sun.direction).normalize();
+    this.sun = new THREE.DirectionalLight(sun.color, sun.intensity);
     this.sun.position.copy(this._sunDir).multiplyScalar(240);
     this.sun.castShadow = true;
 
@@ -935,8 +923,8 @@ export class BattleRenderer {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    this.rimLight = new THREE.DirectionalLight(isLaurelGate ? 0xbacde2 : 0x7a9ec4, isLaurelGate ? 0.58 : 0.52);
-    this.rimLight.position.set(isLaurelGate ? -160 : -140, isLaurelGate ? 110 : 95, isLaurelGate ? -140 : -120);
+    this.rimLight = new THREE.DirectionalLight(rim.color, rim.intensity);
+    this.rimLight.position.fromArray(rim.position);
     this.scene.add(this.rimLight);
 
     this._shadowCache = this.isWebGL
@@ -1431,110 +1419,9 @@ export class BattleRenderer {
 
   // Bake normalized distances to each road network once. Filtering at the fragment
   // position keeps street edges aligned with the simulation even on a 4 m mesh.
-  _buildRoadMask(bounds) {
-    const { width, depth, minX, minZ } = bounds;
-    const data = new Uint8Array(width * depth * 4).fill(255);
-    const channels = { asphalt: 0, cobblestone: 1, mud_road: 2, trail: 2 };
-    const segments = [...MapData.ROAD_SEGMENTS];
-    if (isLaurelGate) segments.push(...MapData.RIDGE_TRAILS, ...wornTracks);
-    // Paving gives way to compacted soil at the farm entrances. These
-    // ruts are surface wear only, with no speed bonus beyond the hardtop.
-    if (hasSiverskRiver || landscapeId === 'orchard') {
-      const track = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
-      if (hasSiverskRiver) {
-        // The lateral highways meet the ford tracks in worn turning aprons.
-        for (const side of [-1,1]) {
-          track(-316,235*side,-298,235*side,6.6);
-          track(-310,232*side,-302,235*side,4.5);
-          track(-312,224*side,-310,232*side,4.3);
-        }
-        track(214,235,220,234,6.4);
-        // North spur follows the grassy gap under the field boundary.
-        track(253,-235,272,-235,6.6);
-        track(272,-235,289,-237,4.4);
-        track(289,-237,300,-242,3.6);
-        track(300,-242,305,-250,3.1);
-        track(305,-250,306,-258,2.4);
-        // Walk from the pump house steps to the eastern ford road.
-        track(246,80,246,84,1.95);
-        track(246,84,252,85,2.4);
-        track(252,85,264,82,2.1);
-        track(264,82,278,82,2.8);
-        track(438,165,454,166,6.4);
-        track(453,166,465,169,4.6);
-        track(465,169,482,170,3.7);
-        track(453,165,456,153,3.3);
-        track(456,153,452,148,2.7);
-      } else {
-        // The other two ends already join mud roads. The hedge openings
-        // here are offset, so follow each gate instead of mirroring a rut.
-        track(231,205,246,205,6.5);
-        track(246,205,254,202,4.9);
-        track(254,202,258,196,3.9);
-        track(258,196,262,187,3.3);
-        track(262,187,266,177,2.65);
-        track(266,177,267,170,2.2);
-        track(-231,-205,-247,-205,6.5);
-        track(-247,-205,-264,-204,4.9);
-        track(-264,-204,-277,-200,3.9);
-        track(-277,-200,-283,-194,3.4);
-        track(-283,-194,-284,-187,2.8);
-        track(-284,-187,-283,-180,2.25);
-      }
-    }
-    if (hasSiverskRiver) {
-      // Worn entrances in the gaps left by settlement paving. These are
-      // visual tracks only and never change the simulation's road network.
-      const lane = (x1,z1,x2,z2,halfWidth) => segments.push({kind:'trail',x1,z1,x2,z2,halfWidth});
-      // Riverside towpath, worn through the grass between the upper bank
-      // and the market. Approaches widen into gravel near the abutments.
-      for (const segment of towpath) lane(...segment);
-      lane(-143,158,-143,199,2.6);
-      lane(-143,199,-153,235,2.6);
-      lane(-152,163,-137,163,7.3);
-      lane(-137,164,-120,164,2.4);
-      lane(-152,163,-158,161,2.3);
-      lane(165,137,165,113,3.4);
-      for (const x of [-136,-66,48,96]) lane(x,-165,x,-131,3.45);
-      for (const x of [-144,-65,63,108]) lane(x,-78,x,-97,3.45);
-    }
-    for (const { kind, x1, z1, x2, z2, halfWidth } of segments) {
-      // The movement graph also uses road-shaped barriers for impassable masonry.
-      if (!Object.hasOwn(channels, kind)) continue;
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const invLenSq = 1 / Math.max(0.001, dx * dx + dz * dz);
-      const extent = Math.ceil(2 * halfWidth);
-      const left = Math.max(minX, Math.floor(Math.min(x1, x2)) - extent);
-      const right = Math.min(minX + width, Math.ceil(Math.max(x1, x2)) + extent);
-      const top = Math.max(minZ, Math.floor(Math.min(z1, z2)) - extent);
-      const bottom = Math.min(minZ + depth, Math.ceil(Math.max(z1, z2)) + extent);
-      for (let z = top; z < bottom; z++) {
-        for (let x = left; x < right; x++) {
-          const px = x + 0.5 - x1;
-          const pz = z + 0.5 - z1;
-          const t = clamp((px * dx + pz * dz) * invLenSq, 0, 1);
-          const distance = Math.sqrt((px - dx * t) ** 2 + (pz - dz * t) ** 2);
-          const i = ((z - minZ) * width + x - minX) * 4 + channels[kind];
-          // Smooth union of the distance bands gives trucks a rounded turning
-          // apron at intersections while keeping centerlines crisp at polyline joints.
-          const d = distance / halfWidth;
-          const old = data[i] / 127.5;
-          // Unpainted texels are a sentinel, not a second road. Blending with
-          // them makes a visible seam along the outer edge of every shoulder.
-          if (d >= 2 || data[i] === 255) {
-            if (d < 2) data[i] = Math.round(d * 127.5);
-            continue;
-          }
-          const minD = Math.min(d, old);
-          const smoothWeight = clamp((minD - 0.55) / 0.30, 0, 1);
-          const blend = Math.max(0, 0.78 - Math.abs(d - old)) * smoothWeight;
-          const rounded = minD - blend * blend / (4 * 0.78);
-          data[i] = Math.max(0, Math.round(rounded * 127.5));
-        }
-      }
-    }
-    bakeHousePlots(data, bounds, MapData.INITIAL_BUILDINGS, MapData.ROAD_SEGMENTS);
+  _buildRoadMask() {
+    const { width, depth } = battlefield.bounds;
+    const data = paintBattlefield(battlefield);
     const mask = new THREE.DataTexture(data, width, depth, THREE.RGBAFormat);
     mask.minFilter = mask.magFilter = THREE.LinearFilter;
     mask.needsUpdate = true;
@@ -1763,7 +1650,7 @@ export class BattleRenderer {
     this._terrainUniforms = {
       uCraterCut: { value: cuts },
       uFieldMap: { value: parcels },
-      uRoadMask: { value: this._buildRoadMask(bounds) },
+      uRoadMask: { value: this._buildRoadMask() },
       uFowMap: { value: this._fowTexture },
       uAsphaltMap: { value: this._terrainPbr.asphalt.albedo },
       uAsphaltNR: { value: this._terrainPbr.asphalt.normRough },
@@ -8744,13 +8631,13 @@ export class BattleRenderer {
     if (this.sun?.shadow) {
       this.sun.shadow.radius = isCC2 ? 1.0 : 1.8;
     }
-    this.sun.intensity = isLaurelGate ? (isCC2 ? 2.48 : 2.7) : (isCC2 ? 2.42 : 2.6);
-    this.hemiLight.intensity = isLaurelGate ? (isCC2 ? 0.52 : 0.66) : (isCC2 ? 0.44 : 0.56);
+    this.sun.intensity = isCC2 ? tacticalLight.sun : lighting.sun.intensity;
+    this.hemiLight.intensity = isCC2 ? tacticalLight.hemisphere : lighting.hemisphere.intensity;
     if (this.bloomPass) {
       this.bloomPass.strength = isCC2 ? 0.16 : 0.22;
     }
-    this.scene.background.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x222c36 : 0x181e24);
-    if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : isLaurelGate ? 0x7b8fa1 : 0xb7b4a6);
+    this.scene.background.setHex(isCC2 ? 0x1b211d : lighting.background);
+    if (this.scene.fog) this.scene.fog.color.setHex(isCC2 ? 0x1b211d : lighting.fog.color);
 
     this.environment?.styleChanged();
     this._updateCameraTransform();

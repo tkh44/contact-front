@@ -14,7 +14,7 @@
 
    | Module | Contract |
    | --- | --- |
-   | `battlefieldCatalog.js` | `BATTLEFIELDS` lists `{id,name}` in order `siversk`, `orchard`, `axle`, `laurelgate`. `findBattlefield(id)` returns the entry or `undefined`. |
+   | `battlefieldCatalog.mjs` | `BATTLEFIELDS` lists `{id,name}` in order `siversk`, `orchard`, `axle`, `laurelgate`. `findBattlefield(id)` returns the entry or `undefined`. |
    | `battlefieldSource.js` | `battlefieldSource(mapId, MapData)` returns `{id,bounds,roads,tracks,buildings}` from the selected map's `MAP_BOUNDS`, `ROAD_SEGMENTS`, `INITIAL_BUILDINGS` and extra visual tracks. |
    | `roadSurface.js` | `rasterizeRoads({bounds,roads,tracks,buildings})` returns the original RGBA `Uint8Array`. The renderer retains texture creation, filtering and disposal. |
 

@@ -7,7 +7,7 @@ const { registerHooks } = require('node:module');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 require('./runSimCli.js');
-const { BATTLEFIELDS, findBattlefield } = require('./battlefieldCatalog.js');
+const { BATTLEFIELDS, findBattlefield } = require('./battlefieldCatalog.mjs');
 
 const SCENARIO_PATH = path.join(__dirname, 'scenario.js');
 const SCENARIO_URL = pathToFileURL(SCENARIO_PATH).href;

@@ -4,9 +4,10 @@ const assert=require('node:assert/strict');
 const {registeredMaps,checkPlans,checkZone,audit}=require('../../scripts/qa/deployment-audit.cjs');
 
 test('deployment discovery includes new maps and flags dropped scenarios',()=>{
-  const source=registeredMaps().map(id=>"requested === '"+id+"'").join(' || ');
-  assert.ok(registeredMaps(source+" || requested === 'extra'").includes('extra'));
-  assert.throws(()=>registeredMaps(source.replace('orchard','typo')),/Missing scenario orchard/);
+  const source=registeredMaps().map(id=>({id}));
+  assert.ok(registeredMaps([...source,{id:'extra'}]).includes('extra'));
+  assert.throws(()=>registeredMaps(source.filter(m=>m.id!=='orchard')),/Missing scenario orchard/);
+  assert.throws(()=>registeredMaps([...source,source[0]]),/Duplicate scenario/);
 });
 
 test('missing, duplicate and invalid deployment choices fail before the player sees them',()=>{

@@ -1,6 +1,7 @@
 // Pure Zero-DOM Map & Terrain Data for IRON CROSSING
 // Runs identically in Browser ES Modules, Web Workers, and Node.js CLI.
 
+export { mapId as MAP_ID } from './scenario.js';
 import { createFieldPosts } from './laurelFieldworks.js';
 import { excavation } from './earthworks.js';
 import { isOrchard, isAxle, isLaurelGate } from './scenario.js';

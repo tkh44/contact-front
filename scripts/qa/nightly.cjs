@@ -7,8 +7,7 @@ const assert = require('node:assert/strict');
 const {spawn,execFileSync} = require('node:child_process');
 const {parseArgs} = require('node:util');
 const root = path.resolve(__dirname,'../..');
-const maps = [...new Set(Array.from(fs.readFileSync(path.join(root,'src/game/scenario.js'),'utf8')
-  .matchAll(/requested === '([\w-]+)'/g),m=>m[1]))].sort();
+const maps = require('../../src/game/battlefieldCatalog.mjs').BATTLEFIELDS.map(entry=>entry.id).sort();
 
 function battle(map,seed) {
   process.env.CONTACT_FRONT_MAP=map;

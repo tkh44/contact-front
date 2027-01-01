@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Bundle the shipping game and preserve the editable ES modules and GLBs in the checkout.
 // All image and mesh payloads are copied byte-for-byte for the current asset set.
+import { execFileSync } from 'node:child_process';
 import { buildSync } from 'esbuild';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -118,6 +119,10 @@ export function buildHeadersContent(soloBuild = false) {
 async function main() {
   const t0 = Date.now();
   console.log(`[build_dist] Assembling Cloudflare Static Assets in ${DIST_DIR}...`);
+
+  // Validate every bundled landscape before replacing the last good output.
+  // The scene builds only the selected surface from the same bundled sources.
+  execFileSync(process.execPath, [path.join(__dirname,'compileBattlefields.mjs')], {stdio:'inherit'});
 
   // Clean and recreate dist/
   fs.rmSync(DIST_DIR, { recursive: true, force: true });

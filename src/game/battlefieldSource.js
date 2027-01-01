@@ -2,17 +2,9 @@
 // purely visual wear tracks and provides per-map authored trail data without
 // mutating MapData or renderer inputs.
 
+import { battlefieldLighting } from './battlefieldLighting.js';
 import { towpath } from './siverskTown.js';
 import { wornTracks } from './laurelTown.js';
-
-const DEFAULT_BOUNDS = Object.freeze({
-  minX: -480,
-  maxX: 480,
-  minZ: -320,
-  maxZ: 320,
-  width: 960,
-  depth: 640
-});
 
 const EMPTY_TRACKS = Object.freeze([]);
 
@@ -76,29 +68,30 @@ const ORCHARD_TRACKS = Object.freeze([
   trail(-284, -187, -283, -180, 2.25)
 ]);
 
-const TRACK_PROVIDERS = Object.freeze({
-  siversk: () => SIVERSK_TRACKS,
-  orchard: () => ORCHARD_TRACKS,
-  axle: () => EMPTY_TRACKS,
-  laurelgate: (MapData) => Object.freeze([...(MapData?.RIDGE_TRAILS ?? []), ...wornTracks])
-});
+// These profiles describe landscapes, not game modes or chapter keys.
+const landscapes = {
+  siversk: { water:'river', tracks:() => SIVERSK_TRACKS },
+  orchard: { water:'inland', tracks:() => ORCHARD_TRACKS },
+  axle: { water:'inland', tracks:() => EMPTY_TRACKS },
+  laurelgate: { water:'gorge', tracks:data => [...data.RIDGE_TRAILS, ...wornTracks] }
+};
 
-export function battlefieldSource(mapId, MapData) {
-  const { landscapeId = mapId } = MapData ?? {};
-  const bounds = MapData?.MAP_BOUNDS
-    ? Object.freeze({ ...MapData.MAP_BOUNDS })
-    : DEFAULT_BOUNDS;
-  const roads = Object.freeze([...(MapData?.ROAD_SEGMENTS ?? [])]);
-  const buildings = Object.freeze([...(MapData?.INITIAL_BUILDINGS ?? [])]);
-  const tracks = typeof landscapeId === 'string' && Object.hasOwn(TRACK_PROVIDERS, landscapeId)
-    ? TRACK_PROVIDERS[landscapeId](MapData)
-    : EMPTY_TRACKS;
-
-  return Object.freeze({
-    id: mapId,
-    bounds,
-    roads,
-    tracks,
-    buildings
-  });
+export function battlefieldSource(mapId, data) {
+  if (mapId !== data.MAP_ID) throw new Error('Wrong battlefield source for '+mapId);
+  // Explicit null means a custom campaign landscape with inland lighting
+  // and its own roads. Never stamp the Orchard entrance tracks on it.
+  const { landscapeId = mapId } = data;
+  const key = landscapeId === null ? 'orchard' : landscapeId;
+  if (!Object.hasOwn(landscapes, key)) throw new Error('Unknown landscape '+key);
+  const profile = landscapes[key];
+  return {
+    id:mapId,
+    bounds:data.MAP_BOUNDS,
+    roads:data.ROAD_SEGMENTS,
+    buildings:data.INITIAL_BUILDINGS,
+    tracks:landscapeId === null ? EMPTY_TRACKS : profile.tracks(data),
+    water:profile.water,
+    lighting:battlefieldLighting(key),
+    tacticalLight:key === 'laurelgate' ? {sun:2.48,hemisphere:0.52} : {sun:2.42,hemisphere:0.44}
+  };
 }

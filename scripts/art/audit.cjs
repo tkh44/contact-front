@@ -10,8 +10,7 @@ const { writeGallery } = require('./gallery.cjs');
 const out = path.resolve(process.argv[2] || 'playtest/art-watch');
 const url = new URL(process.env.ART_URL || 'http://127.0.0.1:4173');
 if (!['127.0.0.1','localhost'].includes(url.hostname)) throw Error('Use the local source server');
-const maps = [...new Set(Array.from(fs.readFileSync('src/game/scenario.js','utf8')
-  .matchAll(/requested === '([\w-]+)'/g), m => m[1]))].sort();
+const maps = require('../../src/game/battlefieldCatalog.mjs').BATTLEFIELDS.map(entry=>entry.id).sort();
 const models = fs.readdirSync('assets/models', {recursive:true}).filter(n => /\.glb$/i.test(n)).sort();
 if (maps.length < 4 || !models.length) throw Error('Check map or model discovery before reviewing');
 const revision = execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim();

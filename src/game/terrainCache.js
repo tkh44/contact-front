@@ -117,6 +117,8 @@ export function createTerrainCache(mesh, uniforms) {
       }
     }
     stats.groundHits++;
+    // Weather and night tint remain live even with a stationary camera.
+    cached.color.copy(source.color);
     mesh.material = cached;
   }
   function restore() { mesh.material = source; }

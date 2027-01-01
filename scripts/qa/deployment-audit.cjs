@@ -1,16 +1,15 @@
 'use strict';
 // Every scenario owns a separate module graph, including its path cache.
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
+const {BATTLEFIELDS}=require('../../src/game/battlefieldCatalog.mjs');
 const {execFileSync}=require('node:child_process');
 const {parseArgs}=require('node:util');
-const game=path.resolve(__dirname,'../../src/game');
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const sides=['orelia','severia'];
 
-function registeredMaps(source=fs.readFileSync(path.join(game,'scenario.js'),'utf8')) {
-  const maps=[...new Set([...source.matchAll(/requested\s*===\s*['"]([\w-]+)['"]/g)].map(m=>m[1]))];
+function registeredMaps(entries=BATTLEFIELDS) {
+  const maps=entries.map(({id})=>id);
+  assert.equal(new Set(maps).size,maps.length,'Duplicate scenario');
   for (const id of ['orchard','axle','siversk','laurelgate']) assert.ok(maps.includes(id),'Missing scenario '+id);
   return maps;
 }

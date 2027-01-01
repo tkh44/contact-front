@@ -1,4 +1,4 @@
-import { findBattlefield } from './battlefieldCatalog.js';
+import { findBattlefield } from './battlefieldCatalog.mjs';
 
 // Each document owns one immutable map, including offline builds. The CLI
 // keeps its original Siversk default so older audit and replay fixtures work.

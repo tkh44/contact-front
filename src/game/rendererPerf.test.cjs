@@ -97,6 +97,7 @@ test('ground cache follows the exact camera and loaded textures, leaving LOS and
   function frame() {
     cache.prepare(renderer, camera, buffer);
     const hit = mesh.material !== source;
+    if (hit) assert.ok(mesh.material.color.equals(source.color));
     cache.restore();
     assert.equal(mesh.material, source);
     assert.equal(current, previous);
@@ -107,6 +108,7 @@ test('ground cache follows the exact camera and loaded textures, leaving LOS and
     assert.equal(frame(), true);
   }
   settle();
+  source.color.setHex(0xacc5ea);
   uniforms.uFowMap.value.needsUpdate = true;
   uniforms.uCraterCut.value.needsUpdate = true;
   assert.equal(frame(), true);
