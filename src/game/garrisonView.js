@@ -64,7 +64,7 @@ export function drawGarrison(ctx,state,controls,project,tag) {
     const turning = drag?.buildingId===b.id;
     const p=project(b.x,b.z,1.5);
     if (p.visible===false) continue;
-    if (b.kind==='fob' && state.phase==='deploy' && !isInSetupZone(side,b.x,b.z)) {
+    if (b.kind==='fob' && state.phase==='deploy' && !isInSetupZone(side,b.x,b.z,state.campaign)) {
       if (hover) tag(p,b.name+' · Outside deployment zone',amber,false,28);
       continue;
     }

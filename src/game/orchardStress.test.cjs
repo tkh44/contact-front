@@ -6,11 +6,12 @@ require('./runSimCli.js');
 const {orchardStress,stressOrders,STRESS_TICKS}=require('./orchardStress.js');
 const {stepGameState,computeStateHash}=require('./simCore.js');
 
-for (const archived of [true,false]) for (const recovery of [false,true])
-test('Orchard ranks and checkpoints · '+(archived?'v4':'current field')+' · '+(recovery?'current crews':'legacy crews'),()=>{
+for (const version of [4,7,8]) for (const recovery of [false,true])
+test('Orchard ranks and checkpoints · '+'v'+version+' · '+(recovery?'current crews':'legacy crews'),()=>{
   const s=orchardStress(), shots=new Set(), counts={}, hashes=[];
   assert.equal(s.recoveryVersion,1);
-  if (archived) s.battlefieldVersion=4;
+  assert.equal(s.battlefieldVersion,8);
+  s.battlefieldVersion=version;
   if (!recovery) delete s.recoveryVersion;
   const exits=[];
   assert.equal(s.units.length,34);
@@ -34,9 +35,17 @@ test('Orchard ranks and checkpoints · '+(archived?'v4':'current field')+' · '+
   assert.equal(counts.OFFMAP_CALLED,3);
   assert.deepEqual(shots,new Set(['orelia','severia']));
   assert.ok(counts.TRACER>=1000 && counts.EXPLOSION>=60);
+  // v8 infantry stay put between bursts. The exchange changes which
+  // vehicles are knocked out. Keep the earlier two recordings pinned too.
+  if (version===8) {
+    assert.deepEqual(exits,recovery ? [[329,'severia_9'],[546,'orelia_2']] : []);
+    assert.deepEqual(hashes,recovery ? ['0x5538F689','0xF0B7CC55','0x02E15D19']
+      : ['0x5538F689','0xAFC14102','0xB6385C9C']);
+    return;
+  }
   assert.deepEqual(exits,recovery?[[457,'severia_2']]:[]);
   // First difference is the windmill taking jet splash at tick 202.
-  const baseline = archived
+  const baseline = version===4
     ? (recovery ? ['0xC05C54BE','0x94EEEA71','0x6479CB20'] : ['0xC05C54BE','0x4A7BD521','0x73CB6390'])
     : (recovery ? ['0xF8C9A18D','0xF46F9E76','0x799AF72E'] : ['0xF8C9A18D','0x7D28EB6A','0xA7AB5D5E']);
   assert.deepEqual(hashes,baseline);

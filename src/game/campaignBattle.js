@@ -16,6 +16,19 @@ const reliefRail = {map:'siversk', sites:['vl6','vl3'], route:'Rail Trestle'};
 const pass = { map:'laurelgate', sites:['vl3','vl5'], title:'Laurel Gate + Citadel', seconds:45 };
 const defense = { map:'laurelgate', sites:['vl3'], title:'Laurel Gate', seconds:90 };
 const lossSeconds = 25;
+const breachSeconds = 30;
+const loadingSeconds = 90;
+const departureSeconds = 15;
+
+export function canDispatch(state) {
+  const op = state.campaign;
+  return state.phase === 'battle' && op?.bridgeDefense && !op.dispatched &&
+    op.holdTicks >= loadingSeconds*op.tickRate && held(state.vls.find(v=>v.id==='vl3'));
+}
+
+export function dispatchEvacuation(state, faction) {
+  if (faction === 'orelia' && canDispatch(state)) state.campaign = {...state.campaign, dispatched:true};
+}
 
 function mission(chapter, fuel, relief) {
   if (chapter === 2 && relief) return fuel >= 2 ? reliefSpan : reliefRail;
@@ -28,10 +41,11 @@ export function campaignSites(chapter, fuel, relief) {
   return mission(chapter, fuel, relief)?.sites.slice() || [];
 }
 
-export function campaignObjective(chapter, fuel, relief) {
+export function campaignObjective(chapter, fuel, relief, bridgeDefense = true) {
   const goal = mission(chapter, fuel, relief);
   if (goal?.route) return 'Take the '+goal.route+' and Town Square Flats. Win as soon as both are yours and clear of enemies.';
   if (goal === convoy) return 'Unload 2 trucks. If 2 are lost, deliver the last one.';
+  if (goal === defense && bridgeDefense) return 'Hold the east exit for '+loadingSeconds+'s, send the last truck, then guard it for '+departureSeconds+'s. A contest pauses progress. Lose if the enemy controls the exit alone for '+breachSeconds+'s.';
   if (goal === defense) return 'Defend Laurel Gate for 90s from contact. Enemy wins after 25s in control.';
   return goal ? 'Hold ' + goal.title + ' uncontested for ' + goal.seconds + 's.' : '';
 }
@@ -47,6 +61,18 @@ export function campaignProgress(state) {
   if (goal === convoy) {
     const { delivered, lost } = state.convoy;
     return delivered + '/' + (lost >= 2 ? 1 : 2) + ' delivered · ' + lost + ' lost';
+  }
+  if (state.campaign.bridgeDefense) {
+    if (state.done) return state.winner==='orelia' ? 'Column safe' : 'Defense ended';
+    const exit = state.vls.find(v=>v.id==='vl3');
+    if (lostTicks) return 'Retake east exit · defeat in '+Math.ceil(breachSeconds-lostTicks/tickRate)+'s';
+    if (exit.contested) return 'Clear east exit · evac paused';
+    if (exit.enemyPresent) return 'Enemy at east exit · counterattack';
+    if (!held(exit)) return 'Guard east exit · evac paused';
+    if (!contact) return 'Hold east exit · attack from west';
+    if (state.campaign.dispatched) return 'Last truck · '+Math.ceil(loadingSeconds+departureSeconds-holdTicks/tickRate)+'s to safety';
+    if (canDispatch(state)) return 'East exit clear · send last truck';
+    return 'East exit · loading '+Math.floor(holdTicks/tickRate)+'/'+loadingSeconds+'s';
   }
   if (lostTicks) return 'Retake Gate · ' + Math.ceil(lossSeconds - lostTicks/tickRate) + 's left';
   if (goal === defense && !contact) return 'Gate · Attack from west';
@@ -87,6 +113,12 @@ export function prepareCampaign(state, campaign, mapId, tickRate) {
   if (campaign.relief) state.campaign.relief = true;
   if (campaign.slowOrders) state.campaign.slowOrders=true;
   if (chapter !== 4) return;
+  if (state.battlefieldVersion >= 8) {
+    state.campaign.bridgeDefense = true;
+    // The bridge runs from x=27 to 61. Include the eastern ramp, road
+    // and B2 bunker, leaving the western arch as expendable ground.
+    Object.assign(state.vls.find(v=>v.id==='vl3'),{x:94,z:6,radius:41,name:'East exit'});
+  }
   if (!validHoles(campaign)) throw new Error('Invalid return battlefield.');
   for (const {x,z,radius} of campaign.craters || []) {
     state.craters.push({id:'overnight_'+state.craters.length,x,z,radius,cover:.42});
@@ -204,6 +236,10 @@ export function stepCampaign(state) {
     }
     return;
   }
+  if (op.bridgeDefense && !active.some(u=>u.variant!=='supply' && !u.immobilized) &&
+      !state.vls.find(v=>v.id==='vl3').guarded) {
+    return finish(state,'severia','No fighting team can reach the east exit. The column withdrew.');
+  }
   if (!active.length || (active.some(u=>u.variant==='engineer') ? force : active).length < goal.sites.length) {
     return finish(state,'severia',force.length ? 'Too few teams remain to guard both objectives.' : 'The column was destroyed.');
   }
@@ -212,6 +248,32 @@ export function stepCampaign(state) {
   if (goal === defense) {
     const gate = state.vls.find(v => v.id === 'vl3');
     op.lostTicks = gate.owner === 'severia' && gate.enemyPresent && !gate.contested ? op.lostTicks+1 : 0;
+    if (op.bridgeDefense) {
+      if (op.lostTicks === 1 || op.lostTicks === (breachSeconds-10)*op.tickRate) {
+        state.events.push({type:'EVAC_AT_RISK',x:gate.x,z:gate.z,seconds:Math.ceil(breachSeconds-op.lostTicks/op.tickRate)});
+      }
+      if (op.lostTicks >= breachSeconds*op.tickRate)
+        return finish(state,'severia','Severia held the east exit uncontested for '+breachSeconds+' seconds. The evacuation road was cut.');
+      const attackers=state.units.filter(u=>u.alive && !u.crewOut && u.faction==='severia');
+      if (!op.contact) op.contact = !attackers.length || attackers.some(u=>u.inContact || u.recentAttackerId ||
+        Math.hypot(u.x-gate.x,u.z-gate.z)<=150);
+      if (!op.contact || !held(gate)) return;
+      // The column waits for the player's signal. Contested seconds never
+      // advance the evacuation or erase work already done on the near bank.
+      if (!op.dispatched) {
+        const ready = loadingSeconds*op.tickRate;
+        if (op.holdTicks < ready) {
+          op.holdTicks = attackers.length ? op.holdTicks+1 : ready;
+          if (op.holdTicks === ready) state.events.push({type:'EVAC_READY',x:gate.x,z:gate.z});
+        }
+        return;
+      }
+      if (op.holdTicks === loadingSeconds*op.tickRate && attackers.length)
+        state.events.push({type:'EVAC_DEPARTED',x:gate.x,z:gate.z,seconds:departureSeconds});
+      if (!attackers.length || ++op.holdTicks >= (loadingSeconds+departureSeconds)*op.tickRate)
+        finish(state,'orelia','You sent the last truck through the east exit. The wounded are safe.');
+      return;
+    }
     if (op.lostTicks >= lossSeconds*op.tickRate) return finish(state,'severia','The counterattack secured Laurel Gate.');
     // A clock alone cannot beat the counterattack. It must actually arrive,
     // engage the defenders, or be destroyed on the approaches.
@@ -224,6 +286,8 @@ export function stepCampaign(state) {
   }
   const secured = goal.sites.every(id => held(state.vls.find(v => v.id === id)));
   op.holdTicks = secured ? op.holdTicks+1 : 0;
+  if (state.battlefieldVersion>=8 && op.holdTicks === (goal.seconds-10)*op.tickRate)
+    state.events.push({type:'CAMPAIGN_HOLD',title:goal.title});
   if (op.holdTicks >= opSeconds(state, goal) * op.tickRate) {
     finish(state,'orelia',goal === defense ? 'The counterattack failed. Laurel Gate is secure.'
       : goal.title + ' held for ' + goal.seconds + ' seconds.');
@@ -240,8 +304,8 @@ export const returnForce = [
 
 export function returnSlot(faction, index) {
   const attacker = faction === 'severia';
-  // The rear guard starts east of the capture ring. The player has to
-  // occupy the position rather than winning a hands-off deployment.
+  // Base slots for legacy replays and the initial roster. The current
+  // mission then records the chosen formation across the bridge.
   const x = attacker ? -149 - 18*(index%5) - 50*Math.floor(index/5) : 72 + 16*Math.floor(index/3);
   const z = attacker ? [0,-6,29,-29,16][index%5] : [5,-16,26][index%3];
   return {x,z,facingYaw:(attacker ? 1 : -1)*Math.PI/2};
@@ -270,13 +334,21 @@ export function gateCounterattack(state, allies, busy, contacts = []) {
     if (Math.hypot(u.x-gate.x,u.z-gate.z) <= 28) continue;
     // Commit the second pair to the less defended gate trench. Give
     // each its own entry, then let the original orders stand on contact.
-    if (reinforce) {
+    if (reinforce && !state.campaign.bridgeDefense) {
       const offset = u.typeId === 'sga_rifle' ? -5 : 5;
       const berm = strongSide > 0 ? {x:5+offset,z:-20} : {x:4+offset,z:31+Math.round(offset*.21)};
       const order = {cmd:'ORDER_UNITS', faction:'severia', unitIds:[u.id], orderType:'MOVE'};
       const wide = u.x < -55;
       if (wide) orders.push({...order,orderType:'FAST_MOVE',x:-42,z:gate.z-strongSide*38+offset});
       orders.push({...order,...berm,...(wide ? {queue:true} : {})});
+      continue;
+    }
+    if (state.campaign.bridgeDefense) {
+      // Assault troops cross while the covering elements and guns engage.
+      const offset=(index%3-1)*flank;
+      const push=!u.isVehicle && !u.crewWeapon && u.variant!=='support' && u.modelKey!=='atgm';
+      orders.push({cmd:'ORDER_UNITS',faction:'severia',unitIds:[u.id],
+        orderType:push ? 'FAST_MOVE' : 'ATTACK_MOVE',x:gate.x+(index%4)*3,z:gate.z+offset*14});
       continue;
     }
     const lane = (index%3-1)*flank;
@@ -286,7 +358,7 @@ export function gateCounterattack(state, allies, busy, contacts = []) {
   }
   if (state.timeSec >= 22 && state.timeSec < 25 && state.factions.severia.offmap.smoke &&
       !state.factions.severia.offmap.smokeCooldown) {
-    const screen = strongSide ? {x:-14,z:gate.z+strongSide*21} : {x:-42,z:-9*flank};
+    const screen = state.campaign.bridgeDefense ? {x:56,z:6+(strongSide || flank)*4} : strongSide ? {x:-14,z:gate.z+strongSide*21} : {x:-42,z:-9*flank};
     const near = s => Math.hypot(s.x-screen.x,s.z-screen.z)<30;
     if (!state.smokes.some(s=>s.ttl>3*state.campaign.tickRate && near(s)) &&
         !state.pendingStrikes.some(s=>s.strikeKind==='smoke' && near(s))) {

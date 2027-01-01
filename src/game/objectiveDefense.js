@@ -75,6 +75,8 @@ export function objectiveControlRange(state,vl) {
 }
 
 export function controlsObjective(state,vl,unit) {
+  // The west-bank trenches can cover the bridge, but cannot cut the road.
+  if (state.campaign?.bridgeDefense && vl.id==='vl3' && unit.x<vl.x-vl.radius) return false;
   const d2=(unit.x-vl.x)**2+(unit.z-vl.z)**2;
   if (d2<=vl.radius**2) return true;
   if (unit.isVehicle || d2>objectiveControlRange(state,vl)**2) return false;

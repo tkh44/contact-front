@@ -31,7 +31,7 @@ import { drawGarrison } from './garrisonView.js';
 import { interior, masonryDebris } from './buildingInterior.js';
 import { bunkerInterior, syncBunkerDamage, BUNKER_FLOOR } from './bunkerInterior.js';
 import { eastBastion } from './eastBastion.js';
-import { drawSmokedDeck, tacticalPreview, plannedRoutes, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
+import { drawSelectionArc, drawSmokedDeck, tacticalPreview, plannedRoutes, drawSetupZoneOverlay, drawDeployPreview, drawTransportHoverOverlay } from './tacticalPreview.js';
 import { loadModel, textureSource } from '../assetSource.js';
 // CONTACT FRONT: THE LAST SPAN — Three.js WebGL2 Battlefield Renderer, Custom GLSL Shaders & Tactical RTT Controls
 // Owns 960m × 640m Siversk Steel Bridge 3D terrain, animated river water, async 1K PBR .glb pool,
@@ -4022,6 +4022,7 @@ export class BattleRenderer {
 
     this._vlRecords.set(vl.id, {
       id: vl.id,
+      radius: vl.radius,
       index,
       name: vl.name,
       points: vl.points || vl.value || 20,
@@ -4049,7 +4050,7 @@ export class BattleRenderer {
       const deploying = state.phase === 'deploy';
       this._terrainUniforms.uDeployPhase.value = deploying ? (state.campaign?.chapter === 4 ? 2 : 1) : 0;
       if (deploying) {
-        const zone = MapData.setupZoneFor(this.playerFaction, state.campaign?.chapter);
+        const zone = MapData.setupZoneFor(this.playerFaction, state.campaign);
         if (zone) this._terrainUniforms.uSetupRect.value.set(zone.minX,zone.minZ,zone.maxX,zone.maxZ);
       }
       this._terrainUniforms.uPlayerIsOrelia.value = this.playerFaction === 'orelia' ? 1.0 : 0.0;
@@ -4476,8 +4477,15 @@ export class BattleRenderer {
     const route = crossingSites(state.campaign);
     const vls = state.vls || [];
     for (const vl of vls) {
-      const rec = this._vlRecords.get(vl.id);
+      let rec = this._vlRecords.get(vl.id);
       if (!rec) continue;
+      // A prewarmed map can switch from the arch to the east exit.
+      if (rec.x !== vl.x || rec.z !== vl.z || rec.radius !== vl.radius) {
+        this.vlsGroup.remove(rec.group);
+        this._disposeTree(rec.group);
+        this._createVlRecord(vl,rec.index);
+        rec = this._vlRecords.get(vl.id);
+      }
       rec.group.visible = !route || route.includes(vl.id);
       rec.owner = vl.owner || null;
       rec.contested = Boolean(vl.contested);
@@ -7628,6 +7636,9 @@ export class BattleRenderer {
     const planned=state ? previewOrders(state,this.plannedOrders) : [];
     const blocked = [...(this.hudObstacles || [])];
     const deploy = state?.phase === 'deploy';
+    if (state?.phase === 'battle' && this.selectedUnitIds.size === 1) {
+      drawSelectionArc(ctx,state,this,(x,z)=>this.worldToScreen(x,this._surfaceY(x,z)+.35,z,true));
+    }
     if (deploy || (state?.phase === 'battle' && this._transportHover)) {
       // Tactical UI must keep pulsing while the simulation clock is stopped.
       const elapsed = performance.now()*.001;

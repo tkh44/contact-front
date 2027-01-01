@@ -21,7 +21,7 @@ node scripts/qa/lighting-lab.cjs --720p --modes=stock,skip,skip,stock --runs=1
 node scripts/qa/lighting-lab.cjs --capture=/tmp/orchard-lighting
 ```
 
-The default is full-resolution 1080p, uncapped Chrome with Vulkan, two runs per mode. Add `--capped` to keep normal browser pacing. The JSON contains the adapter string under `gl.renderer`. Confirm it before comparing GPUs. Each run requires the scene worker, 900 simulation ticks, hash `0x799AF72E`, 1,257 tracers, 76 explosions and no interruptions. The test checks WebGL errors and all three camera views.
+The default is full-resolution 1080p, uncapped Chrome with Vulkan, two runs per mode. Add `--capped` to keep normal browser pacing. The JSON contains the adapter string under `gl.renderer`. Confirm it before comparing GPUs. Each run requires the scene worker, 900 simulation ticks, hash `0x02E15D19`, 1,198 tracers, 72 explosions and no interruptions. The test checks WebGL errors and all three camera views.
 
 ## Measurements
 

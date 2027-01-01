@@ -182,8 +182,8 @@ async function check(mode,flash=false){
       await p.waitForSelector('.stress-result:visible',{timeout:120000});
       const result=await p.evaluate(()=>window.__ironCrossingGame.getBenchmark());
       const gl=await inspect();
-      for(const [key,value] of Object.entries({ticks:900,workerTicks:900,hash:'0x799AF72E',
-        tracers:1257,explosions:76,interruptions:0,renderWorker:true}))assert.equal(result[key],value,key);
+      for(const [key,value] of Object.entries({ticks:900,workerTicks:900,hash:'0x02E15D19',
+        tracers:1198,explosions:72,interruptions:0,renderWorker:true}))assert.equal(result[key],value,key);
       assert.equal(gl.tick,900);
       assert.equal(result.views.length,3);
       assert(result.views.every(v=>v.frames&&v.calls&&v.p95ms&&v.triangles));

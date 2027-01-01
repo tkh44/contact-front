@@ -58,7 +58,7 @@ try {
   }
 } finally { client.dispose(); }
 const hash = computeStateHash(state);
-assert.equal(hash,'0x799AF72E');
+assert.equal(hash,'0x02E15D19');
 function summary(values) {
   values.sort((a,b)=>a-b);
   return {

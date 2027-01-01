@@ -26,6 +26,10 @@ The road into the Junction looks empty. Your scouts can see a hedge, your machin
 
 ## Reading the fight
 
+**Read the role first.** The smaller name is the radio callsign. A solid square means fit, a half-filled square means wounded, an × means dead and an empty outline means captured. Wounded soldiers count as survivors. Vehicles show remaining hull integrity. Hover a row for exact numbers.
+
+Select one team to see a faint arc along its facing or turret. The green area shows clear ground. A dotted edge shows how far the weapon could reach without obstructions. Mortars show the minimum and maximum ranges instead. Aim at a specific target to check the shot.
+
 Click a roster entry to find a unit. The inspector shows its ammunition, orders and condition. **L** returns to the last alert. **Shift+L** reduces friendly labels when several squads overlap. Open **O** for the command map to review routes, objectives and supply crates.
 
 | What you see | What it means | What to do |
@@ -200,6 +204,14 @@ Use **West** or **East** to dispatch each truck. **Hold** and **Go** stagger dep
 - **Arch.** Look for the gun covering the road and the defenders above it. Use Highline Overlook for observation or work through Mynatt Ravine. Fire HE at the defenders, then put smoke across the sight line that still covers the crossing.
 - **East Knob.** The bunker starts damaged. Its occupants can still pin an exposed team. Observe it from a second angle and keep a weapon covering the exit. If it costs too much time, check whether another set of objectives can satisfy the timer.
 - **Citadel.** Expect a counterattack. Leave a team watching the approach you just used. A last-minute loss of the Gate can undo a nearly complete hold.
+
+### Campaign chapter 5 · The road home
+
+**Hold the east exit of the stone bridge.** You can deploy forward at the gatehouse and across both banks. Keep a team at the east exit or in the south bunker. The west arch can fall while the road stays open.
+
+After contact, protect the exit for 90 seconds of loading. Select **Send last truck** at the top left when you are ready. Guard the road for another 15 seconds. A contested exit pauses your progress. If Severia controls it alone for 30 consecutive seconds, the evacuation fails. Get a team back into the exit to interrupt the countdown.
+
+Earlier saves and replays keep their original objective at the arch. Start a new attempt from headquarters for the east exit defense.
 
 ## Replays
 

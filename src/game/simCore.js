@@ -39,7 +39,7 @@ import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, ha
 import { perimeter, bookings } from './garrisonOverflow.js';
 import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
-import { applyReserveLosses, applyVeteran, prepareCampaign, returnForce, returnSlot } from './campaignBattle.js';
+import { dispatchEvacuation, applyReserveLosses, applyVeteran, prepareCampaign, returnForce, returnSlot } from './campaignBattle.js';
 import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder } from './convoy.js';
 import {
   LAUREL_GATE_BUDGET,
@@ -1388,7 +1388,7 @@ function combatRules(opts) {
   return {
     ...(opts.recoveryVersion===1 ? {recoveryVersion:1} : {}),
     ...(mapId === 'siversk' && !opts.campaign && opts.siverskScoring === 2 ? {siverskScoring:2} : {}),
-    ...([1,2,3,4,5,6,7].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
+    ...([1,2,3,4,5,6,7,8].includes(opts.battlefieldVersion) ? {battlefieldVersion:opts.battlefieldVersion} : {}),
     ...(opts.coordinationVersion===1 ? {coordinationVersion:1} : {}),
     // Legacy fixtures may specify an earlier combat generation directly.
     wreckVersion: opts.wreckVersion ?? (opts.ruleset===RULESET_VERSION || opts.pairVersion===1 ||
@@ -2264,7 +2264,7 @@ export function inspectTransport(state, teamOrUnits, vehicle) {
     if (team.boardTargetId !== veh.id && team.aliveCount>manifest.freeSeats)
       return deny('OCCUPIED', `Need ${team.aliveCount} seats · ${manifest.freeSeats} free (${occupied+reserved}/${seats})`);
     if (state.phase === 'deploy') {
-      if (!isInSetupZone(veh.faction, veh.x, veh.z, state.campaign?.chapter) || !isInSetupZone(team.faction, team.x, team.z, state.campaign?.chapter))
+      if (!isInSetupZone(veh.faction, veh.x, veh.z, state.campaign) || !isInSetupZone(team.faction, team.x, team.z, state.campaign))
         return deny('OUTSIDE_SETUP_ZONE', 'Both units must be inside the setup zone');
     } else if (team.moraleState !== 'Stable' || team.assaultTicks) {
       return deny('BOARD_UNDER_FIRE', 'Squad is under fire or pinned');
@@ -2313,7 +2313,7 @@ function unloadTeams(state,vehicle,emergency,teamId=null) {
   for (const range of [6,4.75]) for (const turn of [6,4,-4,3,-3,5,-5,2,-2,1,-1,0]) {
     const yaw=vehicle.hullYaw+turn*Math.PI/6;
     const x=vehicle.x+Math.sin(yaw)*range, z=vehicle.z+Math.cos(yaw)*range;
-    if (deploy && !isInSetupZone(vehicle.faction,x,z, state.campaign?.chapter)) continue;
+    if (deploy && !isInSetupZone(vehicle.faction,x,z, state.campaign)) continue;
     if (x<MAP_BOUNDS.minX+5 || x>MAP_BOUNDS.maxX-5 || z<MAP_BOUNDS.minZ+5 || z>MAP_BOUNDS.maxZ-5 ||
         isWaterAt(x,z) || !clearRamp(state,{x,z},vehicle) ||
         state.buildings.some(b=>!b.passable && b.state!=='rubbled' && isInsideBuilding(b,x,z,2)) ||
@@ -2635,7 +2635,7 @@ function deployTarget(state, unit, x, z, opts) {
   let reason = null;
   if (opts.buildingId && (!building || !canEnter(unit))) {
     reason = 'GARRISON_UNAVAILABLE';
-  } else if (!isInSetupZone(unit.faction, building?.x ?? x, building?.z ?? z, state.campaign?.chapter)) {
+  } else if (!isInSetupZone(unit.faction, building?.x ?? x, building?.z ?? z, state.campaign)) {
     reason = 'OUTSIDE_SETUP_ZONE';
   } else if (building) {
     if (unit.garrisonBuildingId !== building.id) {
@@ -2723,8 +2723,8 @@ function resolveUnit(state, value) {
 export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
   const unit = resolveUnit(state, unitOrId);
   if (!unit) return null;
-  const inSetupZone = isInSetupZone(unit.faction, x, z, state.campaign?.chapter);
-  const clamped = clampToSetupZone(unit.faction, x, z, state.campaign?.chapter);
+  const inSetupZone = isInSetupZone(unit.faction, x, z, state.campaign);
+  const clamped = clampToSetupZone(unit.faction, x, z, state.campaign);
   // Run the real placement on isolated mutable records. This also previews
   // second-row window slots, crew stations and the exact survivor cover bonus.
   const copy = { ...unit, passengerId: null, boundState: { ...unit.boundState },
@@ -2868,6 +2868,11 @@ function processCommands(state, commands, onlyUnitId = null) {
       if (state.phase === 'deploy') {
         state.phase = 'battle';
       }
+      continue;
+    }
+
+    if (kind==='DISPATCH_EVACUATION') {
+      dispatchEvacuation(state,cmdObj.faction);
       continue;
     }
 
@@ -4344,7 +4349,14 @@ function updateUnitMovement(state, unit) {
 
   // Pinning stops an advance. An explicit withdrawal can still get a
   // squad out of the beaten zone, slowly, while the rest cover it.
-  if (unit.moraleState === 'Pinned' && !unit.waypoints[0]?.breakContact) {
+  // A split second below the pin threshold isn't a safe opening. Keep
+  // the delay on this leg so new orders and withdrawals never inherit it.
+  const leg = unit.waypoints[0];
+  const steady = state.battlefieldVersion >= 8 && !unit.isVehicle && leg && !leg.breakContact;
+  const pinned = unit.moraleState === 'Pinned';
+  if (steady && pinned) leg.recoverUntil = state.tick + SIM_TICK_RATE / 2;
+  if ((pinned && !leg?.breakContact) ||
+      (steady && state.tick < leg.recoverUntil && unit.moraleState === 'Cowering')) {
     unit.vx = 0;
     unit.vz = 0;
     unit.speed = 0;
@@ -4423,14 +4435,21 @@ function updateUnitMovement(state, unit) {
     }
   } else if (
     activeOrder === 'ATTACK_MOVE' && !unit.holdFire && !unit.autoDeploy &&
-    unit.autoTargetId && !unit.coveredAdvance &&
-    unit.weaponCooldown <= 0.35 &&
+    !unit.coveredAdvance &&
+    ((unit.autoTargetId && unit.weaponCooldown <= 0.35) || (steady && state.tick < wp.firePauseUntil)) &&
     !isOnBridge(unit.x, unit.z) &&
     !isOnFord(unit.x, unit.z)
   ) {
-    const foe = state.units.find((u) => u.id === unit.autoTargetId && u.alive);
+    // A burst resets weaponCooldown. Don't switch an entire formation
+    // between marching and cover for the few frames between bursts.
+    const readyIn = steady && state.tick < wp.firePauseUntil ? 1.6 : .35;
+    const foe = unit.autoTargetId && unit.weaponCooldown <= readyIn &&
+      state.units.find(u => u.id === unit.autoTargetId && u.alive);
     const d = foe ? dist2D(unit.x, unit.z, foe.x, foe.z) : Infinity;
-    if (foe && canEngage(state, unit, foe, d) && d <= (hasSniper(unit) && !foe.isVehicle ? def.rifleRange : engagementRange(unit, foe, d)) * 0.86) {
+    const engage = foe && canEngage(state, unit, foe, d) &&
+      d <= (hasSniper(unit) && !foe.isVehicle ? def.rifleRange : engagementRange(unit, foe, d)) * 0.86;
+    if (steady && engage) wp.firePauseUntil = state.tick + SIM_TICK_RATE / 2;
+    if (engage || (steady && state.tick < wp.firePauseUntil)) {
       if (!unit.isVehicle && unit.speed < 0.5) unit.pose = def.modelKey === 'atgm' ? 'atgm' : 'crouched';
       brakeUnit(state, unit);
       return;
@@ -6875,6 +6894,7 @@ export function computeStateHash(state) {
     if (op.relief) mixInt(1);
     mixInt(op.holdTicks);
     mixInt(op.lostTicks);
+    if (op.bridgeDefense) mixInt(op.dispatched ? 2 : 1);
     mixInt(op.contact ? 1 : 0);
   }
   if (state.factions.orelia.rallyReadyTick || state.factions.severia.rallyReadyTick) {
@@ -6915,6 +6935,10 @@ export function computeStateHash(state) {
     if (Number.isFinite(u.windowYaw)) mixInt(Math.round(u.windowYaw*1000));
     if (u.breach) mixInt(Math.round(u.breach.progress * 100000));
     if (u.garrisonPanicTicks) mixInt(u.garrisonPanicTicks);
+    if (state.battlefieldVersion >= 8) {
+      mixInt(u.waypoints[0]?.recoverUntil || 0);
+      mixInt(u.waypoints[0]?.firePauseUntil || 0);
+    }
     mixInt(Math.round(u.hp * 10));
     mixInt(u.aliveCount);
     mixInt(Math.round(u.morale * 10));

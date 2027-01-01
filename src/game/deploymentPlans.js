@@ -47,6 +47,10 @@ const routes = {
       lane('Laurel Gate','vl3',[5,-15],[51,6],[38,-14]),
       lane('Highline','vl2',[17,-177],[54,-188],[49,-163]),
       lane('East Knob','vl4',[87,83],[113,10],[120,76])],
+    bridge:[
+      lane('East exit','vl3',[73,-11],[103,6],[110,-18]),
+      lane('Gate trench','vl3',[6,-19],[86,6],[75,-41]),
+      lane('South Bridge','vl3',[73,32],[116,6],[108,42])],
     return:[
       lane('Laurel Gate','vl3',[68,-12],[99,8],[95,-17]),
       lane('North shoulder','vl3',[69,-62],[107,8],[104,-56]),
@@ -139,7 +143,9 @@ export function deploymentAssignment(unit,presetId='plan_main',chapter,state) {
   const ford=mapId==='siversk' && unit.mobility==='amphibious' && presetId!=='plan_east';
   const group=ford ? 1 : laneFor(roleKey,Math.max(0,ids.indexOf(presetId)),unit.faction,ordinal);
   const side=mapId==='laurelgate' && chapter===4 && unit.faction==='orelia' ? 'return' : unit.faction;
-  const route=routes[mapId][side][group];
+  const bridge = side==='return' && state?.campaign?.bridgeDefense;
+  // Send the forward screen to the arch. Keep heavy weapons behind it.
+  const route=bridge ? routes.laurelgate.bridge[group] : routes[mapId][side][group];
   if(unit.isConvoy) return {lane:'Fork',role:'Fuel truck',reason:'Wait for a safe delivery route.',objectiveId:'vl1'};
   if(unit.carrierId) {
     const carrier=state?.units.find(u=>u.id===unit.carrierId && u.isVehicle && !u.carrierId);

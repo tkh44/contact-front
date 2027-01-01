@@ -20,7 +20,7 @@ export const missionDefs = [
   { mapId:'laurelgate', title:'Break the line', seed:2030,
     brief:'The garrison has fallen back to the lodge. Break through and reopen the pass. Save what shelter you can. Your people will need it on the way home.' },
   { mapId:'laurelgate', title:'The road home', seed:2031,
-    brief:'The wounded are on the road. A Severian column is closing from the west. Press P to position the rear guard in surviving bunkers and trenches. Hold until the last vehicle clears the pass.' }
+    brief:'The wounded are leaving by road. Deploy a screen at the arch and hold the east end of the stone bridge. You can give up the west bank. The south bunker covers the exit.' }
 ];
 
 export function missionBrief(chapter, fuel, relief) {

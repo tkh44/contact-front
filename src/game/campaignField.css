@@ -49,3 +49,14 @@
 .campaign-outcome .pw-roll span { text-align:end; }
 .pw-roll time { font:500 .84em/1.65 var(--mono); color:var(--brass); white-space:nowrap; }
 .pw-roll li b { margin-inline-end:auto; }
+
+.campaign-field #dispatch-evacuation:not([hidden]) {
+  grid-column: 1/-1;
+  padding: .16rem .5rem;
+  background: var(--brass);
+  color: var(--ink);
+  font: 700 .85rem/1.2 var(--body-face);
+  cursor: pointer;
+}
+.campaign-field #dispatch-evacuation:hover { background: var(--paper); }
+.campaign-field #territory.road-cut { color: var(--signal-danger); font-weight: 700; }

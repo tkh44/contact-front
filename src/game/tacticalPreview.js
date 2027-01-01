@@ -241,7 +241,7 @@ function haloStroke(ctx, color, width) {
 }
 
 export function drawSetupZoneOverlay(ctx, state, playerFaction, project, W, H, blocked = []) {
-  const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
+  const zone = setupZoneFor(playerFaction,state.campaign);
   if (!zone || state.phase !== 'deploy') return;
   const { minX, maxX, minZ, maxZ } = zone;
   const vertical = mapId === 'laurelgate';
@@ -401,6 +401,63 @@ export function drawTransportHoverOverlay(ctx, state, view, project, tag, elapse
     cross(ctx,{x:center.x-Math.hypot(edge.x-center.x,edge.y-center.y)-8,y:center.y},5,color);
   }
   groundRing(ctx,project,vehicle,radius,color,pulse);
+  ctx.restore();
+}
+
+// Selection is a terrain read, not a target lock. Use the deployment
+// sampler, with no contact queries, and leave occupied rooms to drawWatch.
+const selectionSamples = new WeakMap();
+export function drawSelectionArc(ctx, state, view, project) {
+  if (state.phase !== 'battle' || state.done || view.selectedUnitIds?.size !== 1 ||
+      view.targetingMode || view._rightDrag || view._leftDrag || view._transportHover) return;
+  const unit = friendly(state, view, view.selectedUnitIds.values().next().value);
+  if (!unit || unit.isConvoy || unit.garrisonBuildingId || unit.crewOut || unit.abandoned) return;
+  const def = SimCore.getUnitDefinition(unit.typeId);
+  if (!def) return;
+  if (unit.crewWeapon === 'mortar') {
+    if (!unit.ammo && !unit.crewSmoke) return;
+    ctx.save();
+    ctx.globalAlpha *= .43;
+    view._drawMortarEnvelope(ctx,unit);
+    ctx.restore();
+    return;
+  }
+
+  const missile = unit.modelKey === 'atgm' && unit.atgmAmmo > 0;
+  const sniper = unit.sniperAimTicks != null && unit.soldiers[0]?.alive;
+  const range = missile ? def.atgmRange : unit.ammo > 0
+    ? (sniper && def.sniperRange) || def.mainRange || def.rifleRange : unit.coaxAmmo ? 170 : 0;
+  if (!range) return;
+  const yaw = unit.isVehicle ? unit.turretYaw ?? unit.hullYaw : unit.hullYaw;
+  // Cache only world coordinates. Reproject every frame for smooth camera
+  // motion, and invalidate on a seek, new unit or change in weapon reach.
+  let arc = selectionSamples.get(view);
+  if (!arc || arc.unit !== unit || arc.range !== range || state.tick < arc.tick ||
+      state.tick - arc.tick >= 5 || Math.abs(arc.yaw-yaw) > .035 ||
+      Math.abs(unit.x-arc.x) + Math.abs(unit.z-arc.z) > .75) {
+    const {rays} = SimCore.sampleDeployLosArc(state,unit.x,unit.z,yaw,range,Math.PI*.35,37);
+    arc = {unit,range,tick:state.tick,yaw,x:unit.x,z:unit.z,rays};
+    selectionSamples.set(view,arc);
+  }
+
+  const minimum = missile ? 32 : def.minRange || 0;
+  const hits = arc.rays.map(r=>project(r.hitX,r.hitZ));
+  const inner = minimum ? arc.rays.map(r=>{
+    const d=Math.min(minimum,r.clearDist);
+    return project(arc.x+Math.sin(r.yaw)*d,arc.z+Math.cos(r.yaw)*d);
+  }).reverse() : [project(unit.x,unit.z)];
+  ctx.save();
+  ctx.lineJoin='round';
+  path(ctx,[...hits,...inner],true);
+  ctx.fillStyle='rgba(95,245,173,.052)';
+  ctx.fill();
+  stroke(ctx,'rgba(149,255,204,.32)',1);
+  // Leave blocked terrain untinted. The dotted edge shows nominal reach.
+  if (arc.rays.some(r=>r.blocked)) {
+    path(ctx,arc.rays.map(r=>project(r.endX,r.endZ)));
+    ctx.setLineDash([4,6]);
+    stroke(ctx,'rgba(210,255,230,.32)',1);
+  }
   ctx.restore();
 }
 

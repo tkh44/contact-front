@@ -7,7 +7,7 @@ import { ROUT_RALLY_RANGE } from './rally.js';
 import { missionDefs, missionBrief } from './campaign.js';
 import { optionalOrder, optionalResult, optionalSite, optionalStatus } from './campaignGoals.js';
 import { crossingSites, crossingStatus } from './campaignHud.js';
-import { campaignObjective, campaignProgress, campaignSites, reliefSecured } from './campaignBattle.js';
+import { canDispatch, campaignObjective, campaignProgress, campaignSites, reliefSecured } from './campaignBattle.js';
 import { serviceDebrief } from './serviceRecord.js';
 import { mountCampaignHQ } from './campaignHQ.js';
 import { fieldSave, openMission, transferMission, takeTransfer } from './campaignSession.js';
@@ -94,6 +94,7 @@ import { missileThreat, missileSmokeHint } from './missileAlerts.js';
 import { componentInfo } from './vehicleDamage.js';
 import { scoutSniper, scoutAction, scoutDetail } from './scoutView.js';
 import { createHudPreferences } from './hudPreferences.js';
+import { updateStrength } from './rosterStrength.js';
 import { unitLabel } from './unitPlates.js';
 import { equipCommands, unitInsignia } from './insignia.js';
 
@@ -307,6 +308,7 @@ export function initPlayableGame(rootEl) {
               <span class="muted">|</span>
               <strong id="hud-clock">${formatClock(MATCH_DURATION_SEC)}</strong>
             </div>
+            <button type="button" id="dispatch-evacuation" hidden>Send last truck</button>
             <span id="territory" aria-label="${isAxle ? 'Convoy objective' : isLaurelGate ? 'Breakthrough phase and objective hold times' : 'Your objective points and ticket trend'}"></span>
           </div>
 
@@ -443,6 +445,10 @@ export function initPlayableGame(rootEl) {
   const errorTitleEl = rootEl.querySelector('#game-error-title');
   const errorDetailEl = rootEl.querySelector('#game-error-detail');
   const phaseBadgeEl = rootEl.querySelector('#hud-phase-badge');
+  const dispatch = rootEl.querySelector('#dispatch-evacuation');
+  dispatch.onclick = () => {
+    if (mode !== 'replay' && canDispatch(state)) enqueueCommand({cmd:'DISPATCH_EVACUATION',faction:playerFaction});
+  };
   const scoreOreliaEl = rootEl.querySelector('#hud-score-orelia');
   const scoreSeveriaEl = rootEl.querySelector('#hud-score-severia');
   const tugOreliaEl = rootEl.querySelector('#hud-tug-orelia');
@@ -932,9 +938,8 @@ export function initPlayableGame(rootEl) {
       const button = document.createElement('button');
       button.className = 'squad';
       button.dataset.unit = u.id;
-      button.innerHTML = `<b>${u.id.split('_').pop().padStart(2, '0')}</b>${unitInsignia(u)}<span data-callsign>${unitLabel(u)}</span><small></small><i></i>`;
-      if (u.campaignName) button.querySelector('[data-callsign]').textContent = u.campaignName;
-      button.title = `${u.campaignName ? u.campaignName + ' · ' : ''}${u.name} · Click to select and locate · Shift adds to selection`;
+      button.innerHTML = `<b>${u.id.split('_').pop().padStart(2, '0')}</b>${unitInsignia(u)}<span class="unit-role"></span><span class="unit-count"></span>
+        <span data-callsign></span><small></small><span class="unit-at"></span><span class="unit-strength" aria-hidden="true"></span>`;
       button.onpointerenter = () => { if (renderer) renderer.rosterHoverId = u.id; };
       button.onpointerleave = () => { if (renderer) renderer.rosterHoverId = null; };
       button.onclick = e => {
@@ -1001,8 +1006,6 @@ export function initPlayableGame(rootEl) {
       const u = state.units.find(v => v.id === btn.dataset.unit);
       if (!u) continue;
       btn.disabled = !u.alive;
-      if (u.maxRockets) btn.querySelector('[data-callsign]').textContent =
-        (u.campaignName || unitLabel(u)) + (u.alive ? ' · AT ' + u.rockets : '');
       btn.setAttribute('aria-pressed', String(selectedUnitIds.has(u.id) && u.alive));
       btn.classList.toggle('critical', (!u.ammo && !u.atgmAmmo && !u.rockets && !u.breachCharges && !u.coaxAmmo && !u.roofAmmo && !u.crewSmoke && !u.stock) || u.suppression > 55 || u.moraleState === 'Routed');
       const future = plan.project(u);
@@ -1033,8 +1036,8 @@ export function initPlayableGame(rootEl) {
         : weaponStatus(u) || (u.firingRevealTicks > 0 ? 'Engaging'
         : u.garrisonBuildingId ? 'In cover' : orderName(u.order));
       btn.dataset.firing = String(u.alive && u.firingRevealTicks > 0 && !future.hold);
-      btn.querySelector('small').textContent = u.campaignName && status === 'Ready' ? unitLabel(u) : u.seats > 0 && status === 'Ready' ? `0/${u.seats} seats` : status;
-      btn.querySelector('i').style.inlineSize = (100 * (u.isVehicle ? u.hp / u.maxHp : u.aliveCount / u.maxCount)) + '%';
+      const role = unitLabel(u.campaignName && u.faction === 'severia' ? {...u, campaignName:null} : u);
+      updateStrength(btn, u, role, u.seats > 0 && status === 'Ready' ? `0/${u.seats} seats` : status);
     }
   }
 
@@ -1431,7 +1434,7 @@ export function initPlayableGame(rootEl) {
     const infantry = ownUnits.filter(canEnter);
     const vehicle = infantry.length && findFriendlyTransportAt({ friendlyUnitId, x, z });
     if (vehicle) return tryBoardTransport(infantry, vehicle);
-    if (!isInSetupZone(playerFaction, x, z, state.campaign?.chapter)) {
+    if (!isInSetupZone(playerFaction, x, z, state.campaign)) {
       pushRadio('Choose a position inside your deployment zone.', 'danger');
       return;
     }
@@ -1447,7 +1450,7 @@ export function initPlayableGame(rootEl) {
     if (ground.length === 1 && !house) {
       place(ground[0], x, z);
     } else if (ground.length) {
-      const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
+      const zone = setupZoneFor(playerFaction,state.campaign);
       const cols = ground.length <= 4 ? ground.length : Math.ceil(Math.sqrt(ground.length));
       const rows = Math.ceil(ground.length / cols);
       const halfWidth = (cols - 1) * 7;
@@ -2091,7 +2094,7 @@ export function initPlayableGame(rootEl) {
       else renderer?.framePosition(cx, cz, height, (south ? 0 : Math.PI) + Math.PI / 9);
     }
     if (state.campaign?.chapter === 4 && !checkpoint && state.phase === 'battle') {
-      renderer?.framePosition(12, 6, 215, 0);
+      renderer?.framePosition(state.vls[2].x, state.vls[2].z, 215, 0);
       if (operation) pushRadio('P · Preview defenses around the Gate before you resume.', 'good');
     }
     if (highlight) {
@@ -2314,7 +2317,8 @@ export function initPlayableGame(rootEl) {
     if (wasDeploying && state.phase === 'battle' && mode !== 'replay') {
       if (guide) paused = true;
       else if (isAxle) pushRadio(playerFaction==='severia' ? 'Stop two fuel trucks before they unload.' : 'Escort ready · Choose a truck and a delivery road.', 'good');
-      pushRadio(state.campaign?.chapter === 2
+      pushRadio(state.campaign?.bridgeDefense ? 'Hold the east exit. Give the signal when the last truck is loaded.'
+        : state.campaign?.chapter === 2
         ? campaignObjective(2,state.campaign.fuel,state.campaign.relief)
         : mapName + ' · Battle started.', 'good');
     }
@@ -2387,7 +2391,17 @@ export function initPlayableGame(rootEl) {
     }
     for (const ev of events) {
       const t = ev.type || ev.kind;
-      if (t==='CROSS_ROAD') {
+      if (t==='EVAC_AT_RISK') {
+        pushRadio('Retake the east exit or lose in '+ev.seconds+'s.', 'danger',ev);
+        audio.playRadioClick('alert');
+      } else if (t==='EVAC_READY') {
+        pushRadio('Last truck loaded. Send it from the top left when the road is clear.', 'good',ev);
+        audio.playRadioClick('alert');
+      } else if (t==='EVAC_DEPARTED') {
+        pushRadio('Last truck rolling. Keep the east exit clear for '+ev.seconds+'s.', 'good',ev);
+      } else if (t==='CAMPAIGN_HOLD') {
+        pushRadio(ev.title+' secure. Hold for 10 more seconds to win.', 'good');
+      } else if (t==='CROSS_ROAD') {
         pushRadio('Reinforcements crossing from the '+(ev.route==='west'?'east':'west')+' to '+(ev.route==='west'?'Mill Bend':'Cottage')+'.', 'danger', ev);
         audio.playRadioClick('alert');
       } else if (t==='CONVOY_STAGED') {
@@ -2891,6 +2905,11 @@ export function initPlayableGame(rootEl) {
       btn.style.setProperty('--controlling',vl.capture >= 0 ? 'var(--faction-orelia)' : 'var(--faction-severia)');
     }
     const territory = rootEl.querySelector('#territory');
+    const ready = mode !== 'replay' && canDispatch(state);
+    const queued = ready && pendingLocalCmds.some(c=>c.cmd==='DISPATCH_EVACUATION');
+    dispatch.hidden = !ready || queued;
+    territory.hidden = !dispatch.hidden;
+    territory.classList.toggle('road-cut',!!state.campaign?.lostTicks);
     if (isAxle && state.convoy) {
       const {delivered,lost} = state.convoy;
       scoreOreliaEl.textContent = delivered + '/2 SAFE';
@@ -2945,8 +2964,8 @@ export function initPlayableGame(rootEl) {
       scoreSeveriaEl.textContent = 'OTF';
       scoreOreliaEl.title = missionDefs[chapter].title;
       scoreSeveriaEl.title = isAxle ? 'Two deliveries restore the carrier. One allows a fallback.' : 'Orelia';
-      territory.textContent = campaignProgress(state);
-      territory.title = campaignObjective(chapter,fuel,state.campaign.relief)+'\n'+taskInfo;
+      territory.textContent = queued ? 'Truck queued · resume to send' : campaignProgress(state);
+      territory.title = campaignObjective(chapter,fuel,state.campaign.relief,!!state.campaign.bridgeDefense)+'\n'+taskInfo;
       delete territory.dataset.trend;
     }
     territory.setAttribute('aria-label',state.campaign ? territory.title : 'Battle progress');
@@ -3929,7 +3948,7 @@ export function initPlayableGame(rootEl) {
 
     // Setup zone overlay during deploy phase (West Orelia / East Severia)
     if (st.phase === 'deploy') {
-      const zone = setupZoneFor(faction,st.campaign?.chapter);
+      const zone = setupZoneFor(faction,st.campaign);
       if (zone) {
         const tint = faction === 'orelia' ? '#ffd568' : '#ff7966';
         const zx = sx(zone.minX), zy = sy(zone.minZ);
@@ -4523,7 +4542,7 @@ export function initPlayableGame(rootEl) {
       if (state.campaign) {
         const {chapter,fuel} = state.campaign;
         const brief = briefingModalEl.querySelector('.muted');
-        brief.textContent = missionBrief(chapter,fuel,state.campaign.relief) + ' ' + campaignObjective(chapter,fuel,state.campaign.relief)
+        brief.textContent = missionBrief(chapter,fuel,state.campaign.relief) + ' ' + campaignObjective(chapter,fuel,state.campaign.relief,!!state.campaign.bridgeDefense)
           + ' Optional · '+optionalOrder(chapter)+' · '+optionalStatus(state).label;
         return;
       }

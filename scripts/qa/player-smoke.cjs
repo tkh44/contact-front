@@ -21,6 +21,10 @@ async function smoke(){
     await campaign.run('click #btn-start-battle-now');
     await campaign.page.locator('#btn-hud-pause').waitFor();
     await checkBattleViewport(campaign.page);
+    const scout=campaign.page.locator('#platoon .squad').filter({hasText:'Finch'});
+    assert.equal(await scout.locator('.unit-role').innerText(),'Scouts');
+    assert.equal(await scout.locator('.unit-count').innerText(),'3/3');
+    assert.equal(await scout.locator('[data-state="F"]').count(),3);
     await campaign.run('shot');
     assert.deepEqual(campaign.errors,[]);
   } finally {await campaign.close();}
@@ -58,13 +62,19 @@ async function smoke(){
         }
       }
       for(const line of ['right '+dest,'expect 1 planned','shot',
-        'key Space','wait 400']) await run(line);
+        'key Space']) await run(line);
+      // Check the issued move immediately. A subsequent hit can replace
+      // the status with Return fire while a screenshot is being encoded.
+      const first=sessions[i].page.locator('#platoon .squad').first();
+      await sessions[i].page.waitForFunction(()=>document.querySelector('#platoon .squad small')?.innerText==='MOVE');
+      await run('wait 400');
       await checkBattleViewport(sessions[i].page);
       const {text}=await run('look');
       const image=await run('shot');
       console.log(map,i,image,text.slice(0,280));
       assert.doesNotMatch(text,/PAUSED|1 planned/i);
-      assert.match(text,/01 \| [^|]+ \| MOVE\b/i);
+      assert.equal(await first.locator('b').innerText(),'01');
+      assert.match(await first.locator('.unit-count').innerText(),/^\d+(?:%|\/\d+)$/);
       assert.deepEqual(errors,[]);
     });
   } finally {

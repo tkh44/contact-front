@@ -578,10 +578,13 @@ export function clampToMap(x, z, margin = 8) {
   };
 }
 
-// The final chapter returns to the Gate from its eastern rear area.
-// Start outside the capture ring, with both shoulders reachable.
+// Archived return missions deployed behind the bridge. New defenders
+// can man the gatehouse, both abutments and the reserve line.
 const gateRear = Object.freeze({minX:62, maxX:186, minZ:-112, maxZ:112});
+const bridgeFront = Object.freeze({...gateRear,minX:-36});
 export function setupZoneFor(faction, chapter) {
+  if (isLaurelGate && faction === 'orelia' && chapter?.bridgeDefense) return bridgeFront;
+  chapter = chapter?.chapter ?? chapter;
   return isLaurelGate && chapter === 4 && faction === 'orelia' ? gateRear : SETUP_ZONES[faction];
 }
 

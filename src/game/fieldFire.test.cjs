@@ -22,7 +22,7 @@ if (process.argv[2] !== '--map') {
   const start=(version=rules.battlefieldVersion)=>createGameState({...rules,battlefieldVersion:version,
     campaign:map==='axle'?{chapter:1}:undefined,seed:2030,autoStartBattle:true,oreliaLoadout:['otf_ifv','otf_breach','otf_tank'],severiaLoadout:['sga_rifle']});
   const initial=start();
-  assert.equal(initial.battlefieldVersion,7);
+  assert.equal(initial.battlefieldVersion,8);
   const sites=initial.buildings.filter(b=>b.garrisonable && !b.passable && b.hp>0);
   const house=sites.find(b=>b.kind==='house' && b.hp===b.maxHp && b.hp>148 && b.hp<=240);
   function fixture(id,role='ifv',version) {

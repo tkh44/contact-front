@@ -65,7 +65,6 @@ function planPoint(state,u,origin,taken,zone,objective) {
   // Prefer actual road surfaces for vehicles. Foot teams get the road
   // shoulder and nearby woods, without spending setup time on a long walk.
   const vehicle=u.isVehicle;
-  const chapter=state.campaign?.chapter;
   const margin=vehicle ? 5 : 6;
   const ax=Math.round(Math.max(zone.minX+margin,Math.min(zone.maxX-margin,origin.x)));
   const az=Math.round(Math.max(zone.minZ+margin,Math.min(zone.maxZ-margin,origin.z)));
@@ -78,7 +77,7 @@ function planPoint(state,u,origin,taken,zone,objective) {
       // Keep the lane directly ahead of all three Axle trucks clear.
       if(isAxle && u.faction==='orelia' && Math.abs(x-(240-z)*10/85)<6) continue;
       if(taken.some(p=>Math.hypot(x-p.x,z-p.z)<(p.isConvoy?16:vehicle||p.isVehicle?12:14))) continue;
-      if(!isInSetupZone(u.faction,x,z,chapter) || isWaterAt(x,z) || getSpeedMultiplierAt(x,z,u)<=0) continue;
+      if(!isInSetupZone(u.faction,x,z,state.campaign) || isWaterAt(x,z) || getSpeedMultiplierAt(x,z,u)<=0) continue;
       const terrain=getTerrainTypeAt(x,z);
       if(terrain==='cliff') continue;
       const road=roads.has(terrain);
@@ -105,7 +104,7 @@ function planPoint(state,u,origin,taken,zone,objective) {
 
 function authoredLayout(state,faction,presetId) {
   const chapter=state.campaign?.chapter;
-  const zone=setupZoneFor(faction,chapter);
+  const zone=setupZoneFor(faction,state.campaign);
   if(!zone) return {presetId,placements:[]};
   const forward=(faction==='orelia' && chapter!==4) ? 1 : -1;
   const fx=isLaurelGate ? forward : 0, fz=isLaurelGate ? 0 : -forward;
@@ -126,7 +125,7 @@ function authoredLayout(state,faction,presetId) {
       : {x:x+fx*ahead-fz*right,z:z+fz*ahead+fx*right};
     const p=planPoint(state,u,origin,taken,zone,objective);
     if(!p) continue;
-    const dx=objective.x-p.x,dz=objective.z-p.z;
+    const dx=(state.campaign?.bridgeDefense ? -70 : objective.x)-p.x,dz=objective.z-p.z;
     const facingYaw=dx*fx+dz*fz>0 ? Math.atan2(dx,dz) : Math.atan2(fx,fz);
     taken.push({...p,isVehicle:u.isVehicle});
     planned.set(u.id,{unitId:u.id,...p,facingYaw,garrisonBuildingId:null,holdFire:false,

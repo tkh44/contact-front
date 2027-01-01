@@ -192,8 +192,7 @@
 .game-hud-top #btn-hud-briefing { color: var(--paper); padding-inline: .6rem; background-color: var(--rule); }
 .game-hud-top :is(#btn-hud-style,#btn-hud-mute) { border-inline-start: 1px solid var(--rule); }
 
-/* Keep the roster light on the field. The narrow gauge below each designator
-   is proportional to surviving soldiers or hull integrity. */
+/* Keep the role and surviving strength on one scan line. */
 #platoon {
   --row: clamp(2.125rem, (100cqb - var(--header-end) - var(--details) - var(--foot) - var(--gutter) - 1.25rem) / 10, 2.94rem);
   inset-block-start: var(--header-end);
@@ -206,59 +205,73 @@
 }
 #platoon .squad {
   display: grid;
-  grid-template-columns: 1.22rem 1.8rem 1fr;
-  grid-template-rows: auto auto;
+  grid-template-columns: 1.12rem 1.48rem minmax(0,1fr) auto;
+  grid-template-rows: auto auto .38rem;
   align-content: center;
-  min-block-size: var(--row);
-  gap: .12rem .48rem;
-  padding-block: .14rem;
-  padding-inline: .61rem .35rem;
-  background: linear-gradient(100deg, var(--panel), color-mix(in oklch, var(--ink) 81%, transparent));
+  min-block-size: max(var(--row),2.52rem);
+  gap: .12rem .38rem;
+  padding: .15rem .4rem .2rem .5rem;
+  background: linear-gradient(100deg, var(--panel), color-mix(in oklch, var(--ink) 88%, transparent));
   color: var(--paper);
   font: 600 calc(var(--label) + .08rem)/1.06 var(--body-face);
   box-shadow: inset 2px 0 var(--rule);
 }
 #platoon .squad b {
+  grid-row: 1;
   color: var(--fg-muted);
   background: transparent;
-  font: 500 .77rem/1 var(--readout);
-  align-self: center;
-  padding-block-end: .28rem;
+  font: 500 .75rem/1 var(--readout);
 }
 .unit-mark { color: var(--team-color, var(--brass)); inline-size: 100%; grid-row: span 2; }
-#platoon .squad span {
+#platoon .unit-mark { grid-row: 1; grid-column: 2; max-block-size: .94rem; }
+#platoon .squad :is(span,small) {
   white-space: nowrap;
-  overflow: clip;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
-#platoon .squad small {
+#platoon .unit-count { font: 600 .73rem/1 var(--readout); text-align: end; }
+#platoon .squad :is(small,[data-callsign],.unit-at) {
   color: var(--fg-muted);
-  font: 500 var(--micro)/1.16 var(--readout);
-  letter-spacing: .04em;
-  white-space: nowrap;
-  overflow: clip;
-  text-overflow: ellipsis;
+  font: 500 var(--micro)/1.08 var(--readout);
 }
-#platoon .squad i {
-  inset-inline-start: .61rem;
-  inset-block-end: calc(50% - .62rem);
-  block-size: 2px;
-  transform-origin: 0;
-  transform: scaleX(.11);
-  background: var(--signal-good);
+#platoon [data-callsign] { grid-column: 1 / 3; grid-row: 2; }
+#platoon .squad small { grid-column: 3 / -1; grid-row: 2; }
+#platoon .squad:has(.unit-at:not(:empty)) small { grid-column-end: 4; }
+#platoon .squad .unit-at { grid-column: 4; grid-row: 2; color: var(--brass); text-align: end; }
+#platoon .unit-strength {
+  grid-column: 3 / -1;
+  grid-row: 3;
+  display: flex;
+  gap: .14rem;
+  block-size: 100%;
+}
+#platoon .unit-strength span { inline-size: .41rem; background: var(--signal-good); }
+#platoon .unit-strength [data-state="W"] {
+  background: linear-gradient(135deg, var(--brass) 46%, transparent 50%);
+  border: 1px solid var(--brass);
+}
+#platoon .unit-strength [data-state="D"] {
+  background: linear-gradient(45deg, transparent 40%, currentColor 41% 59%, transparent 60%),
+              linear-gradient(-45deg, transparent 40%, currentColor 41% 59%, transparent 60%);
+  color: var(--signal-danger);
+}
+#platoon .squad:disabled .unit-strength [data-state="D"] { color: var(--fg-muted); opacity: .68; }
+#platoon .unit-strength [data-state="C"] { background: transparent; border: 1px solid var(--fg-muted); }
+#platoon .unit-strength.hull {
+  block-size: .22rem;
+  background: linear-gradient(90deg, var(--signal-good) var(--hull), var(--rule) var(--hull));
 }
 #platoon .squad[data-firing="true"] small { color: var(--brass); }
 #platoon .squad[data-carrying="true"] small,
 #platoon .squad[data-boarding="true"] small { color: var(--signal-good); }
 #platoon .squad[data-aboard="true"] small { color: var(--brass); }
 #platoon .squad.critical :is(small,.unit-mark) { color: var(--signal-danger); }
-#platoon .squad.critical i { background: var(--signal-danger); }
 #platoon .squad[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--team-color);
   background: linear-gradient(100deg, color-mix(in oklch, var(--team-color) 23%, var(--ink)), var(--panel));
 }
-#platoon .squad[aria-pressed="true"] :is(b,span) { color: var(--team-color); }
-#platoon .squad:disabled { opacity: .66; text-decoration: line-through; }
+#platoon .squad[aria-pressed="true"] :is(b,.unit-role,.unit-count) { color: var(--team-color); }
+#platoon .squad:disabled { opacity: .78; text-decoration: none; }
 
 /* Keep all commands in one row when the space between instruments allows. */
 .game-hud-cmdwrap {
@@ -1069,7 +1082,7 @@
   scrollbar-width: thin;
   scrollbar-color: var(--fg-muted) var(--ink);
 }
-#platoon[data-map="laurelgate"] .squad { padding-block: .06rem; gap: .04rem .48rem; }
+#platoon[data-map="laurelgate"] .squad { padding-block: .06rem; row-gap: .06rem; min-block-size: max(var(--row),2.3rem); }
 
 /* In the stacked briefing, the tactical survey lives below the launch panel.
    Keep a view of the actual crossing above the fold on compact displays. */
@@ -1321,8 +1334,19 @@
 @container (inline-size >= 60rem) {
   .game-hud-layer[data-roster-width="narrow"] #platoon { inline-size: 8.3rem; }
   .game-hud-layer[data-roster-width="narrow"] #platoon .squad {
-    grid-template-columns: 1.22rem minmax(0,1fr);
-    column-gap: .38rem;
+    grid-template-columns: 1.1rem 0 minmax(0,1fr) auto;
+    column-gap: .18rem;
+  }
+  .game-hud-layer[data-roster-width="narrow"] #platoon [data-callsign] { grid-column: 1 / 4; grid-row: 2; max-width: 3rem; }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .squad small { grid-column: 1 / -1; text-align: end; }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .squad:has([data-callsign]:not(:empty)) small { margin-inline-start: 3rem; }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .unit-strength { grid-column: 1 / -1; }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .squad:has(.unit-at:not(:empty)) .unit-strength {
+    grid-column-end: 4;
+  }
+  .game-hud-layer[data-roster-width="narrow"] #platoon .squad .unit-at {
+    grid-row: 3;
+    font-size: .58rem;
   }
   .game-hud-layer[data-roster-width="narrow"] #platoon .unit-mark { display: none; }
 }

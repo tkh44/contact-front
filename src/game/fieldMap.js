@@ -390,7 +390,7 @@ function drawTerrain(ctx, owner, project, W, H) {
   ctx.fillStyle = shade;
   ctx.fillRect(0,0,W,H);
   if (state?.phase === 'deploy') {
-    const zone = setupZoneFor(owner.playerFaction,state.campaign?.chapter);
+    const zone = setupZoneFor(owner.playerFaction,state.campaign);
     if (zone) {
       const tint = colorOf(owner.playerFaction);
       const forward = owner.playerFaction === 'orelia' && state.campaign?.chapter !== 4;
@@ -513,7 +513,7 @@ export function drawOrderTerrain(ctx, state, playerFaction) {
   if (mapId === 'siversk') drawSiverskCrossings(dst);
   else if (isLaurelGate) drawLaurelCrossings(dst);
   if (state?.phase === 'deploy') {
-    const zone = setupZoneFor(playerFaction,state.campaign?.chapter);
+    const zone = setupZoneFor(playerFaction,state.campaign);
     if (zone) {
       const tint = colorOf(playerFaction);
       const zx = zone.minX - minX, zy = zone.minZ - minZ;
