@@ -68,11 +68,16 @@ function workControls(state,vl,work) {
   return work && workAvailable(work,state) && distance(work,vl)<=vl.radius+margin && overlooks(state,vl,work);
 }
 
+// This bound also drives the broad phase. Include the full extent of a
+// staggered trench beyond its centre, especially at the rail crossing.
+export function objectiveControlRange(state,vl) {
+  return vl.radius+(railFord(state,vl) ? 49 : 38);
+}
+
 export function controlsObjective(state,vl,unit) {
   const d2=(unit.x-vl.x)**2+(unit.z-vl.z)**2;
   if (d2<=vl.radius**2) return true;
-  // A staggered trench can project past its centre by a further 11 m.
-  if (unit.isVehicle || d2>(vl.radius+(railFord(state,vl) ? 49 : 38))**2) return false;
+  if (unit.isVehicle || d2>objectiveControlRange(state,vl)**2) return false;
   if (unit.garrisonBuildingId) {
     return buildingControlsObjective(state,vl,garrisonSite(state,unit.garrisonBuildingId));
   }
