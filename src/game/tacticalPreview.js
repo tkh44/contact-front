@@ -579,7 +579,10 @@ export function drawDeployPreview(ctx, state, view, preview, project, tag, elaps
   ctx.lineJoin = 'round';
   if (preview.valid!==false && !boardVehicleId) {
     const rays = preview.losArc?.rays ?? preview.losArc ?? sampleRays(state,x,z,yaw,range,half,buildingId);
+    ctx.save();
+    ctx.globalAlpha *= .8;
     sightlines(ctx,project,preview,rays,yaw,half===Math.PI);
+    ctx.restore();
     if (unit?.isOfficer && !unit.carrierId) perimeter(ctx,project,preview,unit.commandRadius,'#85f8ca');
   }
   if (placing && preview.valid===false) {
