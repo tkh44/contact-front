@@ -22,6 +22,7 @@ import { createPanelRectCache } from './layoutCache.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
+import { findBattlefield } from './battlefieldCatalog.js';
 import { soloRules } from './soloRules.js';
 import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
@@ -167,6 +168,14 @@ function formatCatalogSummary(u) {
 function getUnitCatalogEntry(faction, typeId) {
   const list = UNIT_CATALOG?.[faction] || [];
   return list.find((u) => u.id === typeId || u.typeId === typeId) || null;
+}
+
+// Use the document's resolved scenario, including a remembered map with no URL parameter.
+export function roomRequest(action, roomCode, faction) {
+  if (!multiplayerEnabled) return null;
+  return action === 'create'
+    ? { type: 'CREATE_ROOM', roomCode, mapId, faction, seed: Math.floor(1000 + Math.random() * 90000) }
+    : { type: 'JOIN_ROOM', roomCode, mapId };
 }
 
 export function initPlayableGame(rootEl) {
@@ -694,7 +703,7 @@ export function initPlayableGame(rootEl) {
   }
 
   function openPlanner(choice, pauseMenu = false) {
-    if ((!multiplayerEnabled || isOrchard || isAxle || isLaurelGate) && choice === 'mp') return;
+    if (!multiplayerEnabled && choice === 'mp') return;
     if (mode === 'mp' && mp.ws && hasMatch && !state.done && !briefingOpen) return;
     setTargetingMode(null);
     setMapOpen(false);
@@ -1937,7 +1946,7 @@ export function initPlayableGame(rootEl) {
     lastFrameMs = accumulator = 0;
     aarShown = false;
     aarModalEl.hidden = true;
-    paused = reviewAt !== null || Boolean(checkpoint) || (isAxle && autoStartBattle && !replayData);
+    paused = reviewAt !== null || Boolean(checkpoint) || (isAxle && mode !== 'mp' && autoStartBattle && !replayData);
     drivers?.expand();
     if (operation && autoStartBattle) paused = true;
     if (guided) simSpeed = .5;
@@ -4256,7 +4265,7 @@ export function initPlayableGame(rootEl) {
   function connectMp(action) {
     // Keep the socket client out of the static release, even if a mode is forced.
     if (typeof __SOLO_BUILD__ !== 'undefined' && __SOLO_BUILD__) return;
-    if (!multiplayerEnabled || isOrchard || isAxle) return;
+    if (!multiplayerEnabled) return;
     disconnectMp();
     // Pin both the URL and the first message to the same room, even if
     // the player edits the input while the socket is opening.
@@ -4271,18 +4280,7 @@ export function initPlayableGame(rootEl) {
     ws.addEventListener('open', () => {
       if (ws !== mp.ws) return;
       mp.status = 'Connected';
-      if (action === 'create') {
-        ws.send(
-          JSON.stringify({
-            type: 'CREATE_ROOM',
-            roomCode,
-            faction: playerFaction,
-            seed: Math.floor(1000 + Math.random() * 90000)
-          })
-        );
-      } else {
-        ws.send(JSON.stringify({ type: 'JOIN_ROOM', roomCode }));
-      }
+      ws.send(JSON.stringify(roomRequest(action, roomCode, playerFaction)));
     });
 
     ws.addEventListener('message', (ev) => {
@@ -4295,9 +4293,15 @@ export function initPlayableGame(rootEl) {
       }
 
       if (msg.type === 'ERROR') {
-        mp.status = `Error: ${msg.message}`;
-        renderBriefingModal();
-      } else if (msg.type === 'ROOM_JOINED') {
+        return abandonRoom(`Error: ${msg.message}`);
+      }
+      if (msg.type === 'ROOM_JOINED' || msg.type === 'MATCH_START') {
+        // Legacy relays only supported Siversk.
+        const battlefield = findBattlefield(msg.mapId === undefined ? 'siversk' : msg.mapId);
+        if (!battlefield) return abandonRoom('Unknown room map. Check the server version.');
+        if (battlefield.id !== mapId) return abandonRoom(`Select ${battlefield.name} and join again.`);
+      }
+      if (msg.type === 'ROOM_JOINED') {
         mp.roomCode = msg.roomCode;
         playerFaction = msg.faction;
         mp.isHost = Boolean(msg.isHost);
@@ -4575,7 +4579,7 @@ export function initPlayableGame(rootEl) {
               <output for="mix-volume">${Math.round(audio.masterVolume * 100)}%</output>
             </label>
             ${mode!=='ai' && !isAxle ? '<button type="button" class="btn" data-set-mode="ai">Solo battle</button>':''}
-            ${multiplayerEnabled && !isOrchard && !isAxle && mode!=='mp' ? '<button type="button" class="btn" data-set-mode="mp">Multiplayer</button>':''}
+            ${multiplayerEnabled && mode!=='mp' ? '<button type="button" class="btn" data-set-mode="mp">Multiplayer</button>':''}
             ${mode!=='replay' ? '<button type="button" class="btn" data-set-mode="replay">Replays</button>':''}
             <button class="btn" data-jump-tab="overview">Field manual</button>
             ${savedSession?.mode === 'ai' && state.phase === 'battle' ? `<button type="button" class="btn" id="save-battle" title="One local save in this browser">${savedBattle() ? 'Replace save' : 'Save'} &amp; exit</button>` : ''}
@@ -4585,7 +4589,7 @@ export function initPlayableGame(rootEl) {
         </header>
 
         ${
-          multiplayerEnabled && !isOrchard && !isAxle && mode === 'mp'
+          multiplayerEnabled && mode === 'mp'
             ? `
           <div class="panel-card" style="padding: 0.75rem;">
             <div class="card-meta">
@@ -4661,7 +4665,7 @@ export function initPlayableGame(rootEl) {
 
     briefingModalEl.querySelectorAll('[data-set-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if ((!multiplayerEnabled || isOrchard || isAxle) && btn.dataset.setMode === 'mp') return;
+        if (!multiplayerEnabled && btn.dataset.setMode === 'mp') return;
         if (mp.ws && btn.dataset.setMode !== 'mp') disconnectMp();
         mode = btn.dataset.setMode;
         renderBriefingModal();
