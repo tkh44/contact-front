@@ -5,6 +5,22 @@ const {execFileSync} = require('node:child_process');
 // Each document owns its map for the lifetime of the module graph.
 if (process.argv[2] !== '--mission') {
   const test = require('node:test');
+  test('deployment shows the active route and distinguishes the two bridge defense rules', () => {
+    require('./runSimCli.js');
+    const {campaignDeployment} = require('./campaignBattle.js');
+    const goal = (chapter,opts={}) => campaignDeployment({chapter,...opts});
+    assert.match(goal(0).intent,/20s/);
+    assert.match(goal(1).intent,/2 trucks/);
+    assert.match(goal(2,{fuel:2}).heading,/North Bridgehead/);
+    assert.match(goal(2,{fuel:1}).heading,/Grain Silo/);
+    assert.match(goal(2,{fuel:2,relief:true}).heading,/Steel Span and Town Square Flats/);
+    assert.match(goal(2,{fuel:1,relief:true}).heading,/Rail Trestle and Town Square Flats/);
+    assert.match(goal(3).intent,/45s/);
+    assert.match(goal(4).intent,/25s/);
+    const defense = goal(4,{bridgeDefense:true});
+    assert.match(defense.heading,/east exit/);
+    assert.match(defense.intent,/90s.*last truck.*15s.*30s/);
+  });
   for (const [mapId, scope] of [
     ['orchard','physical guards, interruption, elimination and no ticket or clock end'],
     ['axle','custom convoy roster, full delivery, final truck and stranded fallback'],

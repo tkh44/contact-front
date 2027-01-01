@@ -7,7 +7,7 @@ import { ROUT_RALLY_RANGE } from './rally.js';
 import { missionDefs, missionBrief } from './campaign.js';
 import { optionalOrder, optionalResult, optionalSite, optionalStatus } from './campaignGoals.js';
 import { crossingSites, crossingStatus } from './campaignHud.js';
-import { canDispatch, campaignObjective, campaignProgress, campaignSites, reliefSecured } from './campaignBattle.js';
+import { canDispatch, campaignDeployment, campaignObjective, campaignProgress, campaignSites, reliefSecured } from './campaignBattle.js';
 import { serviceDebrief } from './serviceRecord.js';
 import { mountCampaignHQ } from './campaignHQ.js';
 import { fieldSave, openMission, transferMission, takeTransfer } from './campaignSession.js';
@@ -330,16 +330,19 @@ export function initPlayableGame(rootEl) {
             <button type="button" id="deploy-back"></button>
             <strong class="badge">Tactical Deployment</strong>
           </div>
-          <div class="deploy-formation">
-            <div id="deploy-presets" role="group" aria-label="Starting positions">
-              <span>Formation</span>
-              ${deploymentPlans('orelia').map(()=>'<button type="button" class="deploy-preset-chip"></button>').join('')}
-            </div>
-            <span id="deploy-description"></span>
+          <div class="deploy-objective" role="group" aria-label="Mission objective">
+            <strong id="deploy-goal"></strong>
+            <span id="deploy-condition"></span>
           </div>
           <div class="deploy-actions">
             <button type="button" class="btn" id="btn-open-req-shop">Choose force</button>
-            <span id="deploy-fixed"></span>
+            <details id="deploy-formations">
+              <summary>Formations</summary>
+              <div id="deploy-presets" role="group" aria-label="Starting positions">
+                <span id="deploy-description"></span>
+                ${deploymentPlans('orelia').map(()=>'<button type="button" class="deploy-preset-chip" aria-describedby="deploy-description"></button>').join('')}
+              </div>
+            </details>
             <button type="button" class="btn btn-primary" id="btn-start-battle-now">Start battle ▶</button>
           </div>
         </section>
@@ -458,6 +461,7 @@ export function initPlayableGame(rootEl) {
   const deployBarEl = rootEl.querySelector('#game-deploy-bar');
   const deployStatus = rootEl.querySelector('#deploy-status-pill');
   const presetButtons = deployBarEl.querySelectorAll('.deploy-preset-chip');
+  const formations = deployBarEl.querySelector('#deploy-formations');
   const transportTip = rootEl.querySelector('#transport-hover-tip');
   const radioFeedEl = rootEl.querySelector('#game-radio-feed');
   const inspectorEl = rootEl.querySelector('#game-hud-inspector');
@@ -2054,7 +2058,10 @@ export function initPlayableGame(rootEl) {
     rootEl.querySelector('#deploy-notice').hidden = true;
     if (!deployBarEl.hidden) {
       deployBarEl.querySelector('#deploy-back').textContent = operation ? '‹ Headquarters' : '‹ Briefing';
-      deployBarEl.querySelector('#deploy-fixed').textContent = operation ? 'Campaign force' : isAxle ? 'Convoy escort' : '';
+      formations.open = false;
+      const objective = deploymentOrders();
+      deployBarEl.querySelector('#deploy-goal').textContent = objective.heading;
+      deployBarEl.querySelector('#deploy-condition').textContent = objective.intent;
       setActiveDeployPreset(formation);
     } else activeDeployPreset = null;
 
@@ -5040,6 +5047,22 @@ export function initPlayableGame(rootEl) {
     else openPlanner(mode, Boolean(operation || viewer) || state.phase === 'battle');
   }, uiSignal);
   deployBarEl.querySelector('#deploy-back').onclick = () => operation ? leaveCampaign() : returnToBoard();
+  function deploymentOrders() {
+    if (state.campaign) return campaignDeployment(state.campaign);
+    if (isAxle && playerFaction === 'severia') return {
+      heading:'Stop the fuel convoy',
+      intent:'Destroy two trucks before they unload at West Depot or East Silos.'
+    };
+    if (isLaurelGate) {
+      const attack = playerFaction === 'orelia';
+      const win = `Hold Laurel Gate and the Citadel for ${GATE_CITADEL_HOLD_SEC}s or four flags for ${FOUR_VL_HOLD_SEC}s.`;
+      return {
+        heading:attack ? 'Break through to Sugarlands Citadel' : 'Defend Laurel Gate and Sugarlands Citadel',
+        intent:attack ? win : `Stop Orelia holding both for ${GATE_CITADEL_HOLD_SEC}s or four flags for ${FOUR_VL_HOLD_SEC}s. Keep the Citadel until time runs out.`
+      };
+    }
+    return missionFor(playerFaction);
+  }
   function setActiveDeployPreset(presetId) {
     activeDeployPreset = presetId;
     if (presetId) lastFormation = presetId;
@@ -5048,16 +5071,25 @@ export function initPlayableGame(rootEl) {
       const p = choices[i];
       button.dataset.deployPreset = p.id;
       button.textContent = p.label;
-      button.title = p.description + ' Repositions your force without issuing orders.';
+      button.dataset.description = p.description;
       button.setAttribute('aria-pressed',String(p.id === presetId));
     });
     const current = choices.find(p=>p.id === presetId);
     deployBarEl.querySelector('#deploy-description').textContent = current
-      ? current.description : 'Custom positions · Choose a formation to regroup the whole force.';
+      ? 'Choosing a formation moves your whole force.' : 'Choosing a formation replaces your custom positions.';
   }
+  function dismissFormations(e) {
+    if (formations.open && !formations.contains(e.target)) formations.open = false;
+  }
+  document.addEventListener('pointerdown', dismissFormations);
+  formations.addEventListener('focusout', e => {
+    if (e.relatedTarget && !formations.contains(e.relatedTarget)) formations.open = false;
+  }, uiSignal);
   for (const button of presetButtons) {
     button.addEventListener('click', () => {
       if (state?.phase !== 'deploy' || mode === 'replay' || briefingOpen) return;
+      formations.open = false;
+      formations.querySelector('summary').focus({preventScroll:true});
       const presetId = button.dataset.deployPreset;
       setActiveDeployPreset(presetId);
       enqueueCommand({ cmd: 'APPLY_DEPLOY_PRESET', faction: playerFaction, presetId });
@@ -5096,6 +5128,12 @@ export function initPlayableGame(rootEl) {
     }
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (!deployBarEl.hidden && formations.open && e.key === 'Escape') {
+      formations.open = false;
+      formations.querySelector('summary').focus({preventScroll:true});
+      return;
+    }
+    if (e.target?.closest?.('#deploy-formations') && (e.key === 'Enter' || e.key === ' ')) return;
 
     const k = e.key.toLowerCase();
     if (k === 'p' && !e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -5389,6 +5427,7 @@ export function initPlayableGame(rootEl) {
         clearTimeout(resizeTimerId);
         resizeTimerId = null;
       }
+      document.removeEventListener('pointerdown', dismissFormations);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pagehide', autoSave);

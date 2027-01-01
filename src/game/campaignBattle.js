@@ -50,6 +50,33 @@ export function campaignObjective(chapter, fuel, relief, bridgeDefense = true) {
   return goal ? 'Hold ' + goal.title + ' uncontested for ' + goal.seconds + 's.' : '';
 }
 
+// Describe the actual rules for this save, including earlier campaign versions.
+export function campaignDeployment({chapter, fuel, relief, bridgeDefense}) {
+  const goal = mission(chapter, fuel, relief);
+  if (goal === defense && bridgeDefense) return {
+    heading:'Defend the bridge’s east exit',
+    intent:`Hold for ${loadingSeconds}s after contact. Send the last truck and cover it for ${departureSeconds}s. You lose if the enemy holds the exit uncontested for ${breachSeconds}s.`
+  };
+  if (goal === convoy) return {
+    heading:'Secure the Fork and open a route to either depot',
+    intent:campaignObjective(chapter, fuel, relief)
+  };
+  if (goal?.route) return {
+    heading:'Take the '+goal.route+' and Town Square Flats',
+    intent:'Clear both of enemy troops to open the road for the column.'
+  };
+  if (goal === defense) return {
+    heading:'Defend Laurel Gate',
+    intent:campaignObjective(chapter, fuel, relief, false)
+  };
+  return {
+    heading:goal === pass ? 'Take Laurel Gate and Sugarlands Citadel' : 'Take the '+goal.title.replace(' + ', ' and '),
+    intent:goal.sites.length === 1
+      ? `Keep a team at the Junction and hold it uncontested for ${goal.seconds}s.`
+      : `Guard both objectives at the same time for ${goal.seconds}s. Keep enemy troops out of both.`
+  };
+}
+
 export function reliefSecured(v) {
   return v.owner === 'orelia' && !v.contested && !v.enemyPresent;
 }

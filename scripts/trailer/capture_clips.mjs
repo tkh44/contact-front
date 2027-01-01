@@ -714,6 +714,7 @@ function createPointer(cdp) {
   }
   return async (id, f) => {
     if (id === 2) {
+      if (f === 25) await click(await center('#deploy-formations summary'));
       if (f === 40) await click(await center('[data-deploy-preset="plan_west"]'));
       if (f === 70) await click(await center('rifle'));
       if (f === 85) {

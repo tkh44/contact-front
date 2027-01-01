@@ -41,6 +41,19 @@ async function smoke(){
       // A usable HUD can precede the first fully revealed battlefield.
       // Wait at deployment so the five games still start together.
       const {page}=s;
+      const goal = page.locator('.deploy-objective');
+      const orders = await goal.innerText();
+      assert.ok(orders.trim() && await goal.isVisible());
+      const summary = page.locator('#deploy-formations summary');
+      const preset = page.locator('[data-deploy-preset="plan_main"]');
+      assert.equal(await preset.isVisible(),false);
+      await summary.click();
+      await page.keyboard.press('Escape');
+      assert.equal(await preset.isVisible(),false);
+      await summary.click();
+      await preset.click();
+      assert.equal(await preset.isVisible(),false);
+      assert.equal(await goal.innerText(),orders);
       await page.locator('#recon-reveal-veil[data-state="ready"]').waitFor({
         state:'attached',timeout:40000
       });

@@ -580,28 +580,73 @@
   white-space: nowrap;
   color: var(--paper);
 }
-.deploy-formation { padding-inline-start: clamp(.7rem,2cqi,2rem); border-inline-start: 1px solid var(--rule); }
-#deploy-presets { display: flex; align-items: center; gap: .38rem; }
-#deploy-presets > span { font: 600 .75rem/1.2 var(--readout); text-transform: uppercase; color: var(--fg-muted); margin-inline-end: .4rem; }
+#game-deploy-bar:has(details[open]) { z-index: 12; }
+.deploy-objective {
+  padding-inline-start: clamp(.7rem,1.4cqi,1.5rem);
+  border-inline-start: 1px solid var(--rule);
+  display: grid;
+  gap: .22rem;
+  align-content: center;
+}
+#deploy-goal { color: var(--brass); font: 700 clamp(1.02rem,1.25cqi,1.32rem)/1.15 var(--body-face); }
+#deploy-condition { color: var(--paper); font: 500 .86rem/1.3 var(--body-face); text-wrap: pretty; }
+#deploy-formations { position: relative; }
+#deploy-formations summary {
+  display: flex;
+  gap: .6rem;
+  align-items: center;
+  cursor: pointer;
+  color: var(--fg-muted);
+  font: 600 .9rem/1.2 var(--body-face);
+  padding: .65rem .45rem;
+}
+#deploy-formations summary::after {
+  content: "";
+  inline-size: .38rem;
+  block-size: .38rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-.12rem) rotate(45deg);
+}
+#deploy-formations[open] summary::after { transform: translateY(.1rem) rotate(225deg); }
+#deploy-formations summary:hover, #deploy-formations[open] summary { color: var(--brass); }
+#deploy-presets {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  display: grid;
+  gap: .4rem;
+  inline-size: min(22rem,90cqi);
+  padding: .75rem;
+  background: var(--ink);
+  border: 1px solid var(--rule);
+  box-shadow: 0 .5rem 1.5rem #0006;
+}
 #deploy-notice { color: var(--signal-danger); font-weight: 600; }
 #deploy-notice:not([hidden]) + #deploy-hint-text { display: none; }
 .deploy-preset-chip {
-  padding: .4rem .9rem;
+  text-align: start;
+  padding: .5rem .65rem;
   border: 1px solid var(--rule);
   background: color-mix(in oklch, var(--paper) 4%, transparent);
   color: var(--fg-muted);
   font: 600 .86rem/1.2 var(--body-face);
   cursor: pointer;
 }
+.deploy-preset-chip::after {
+  display: block;
+  content: attr(data-description);
+  font: 400 .8rem/1.3 var(--body-face);
+  color: var(--paper);
+  margin-block-start: .2rem;
+}
 .deploy-preset-chip[aria-pressed="true"] {
   background: color-mix(in oklch, var(--brass) 14%, transparent);
   border-color: var(--brass);
   color: var(--brass);
 }
-#deploy-description { display: block; margin-block-start: .42rem; font: 500 .84rem/1.25 var(--body-face); }
+#deploy-description { color: var(--fg-muted); padding-block-end: .25rem; font: 500 .84rem/1.25 var(--body-face); }
 .deploy-actions { display: flex; align-items: center; gap: .65rem; }
-#deploy-fixed { color: var(--fg-muted); font: 600 .88rem/1.35 var(--body-face); }
-#deploy-fixed:empty { display: none; }
 #game-deploy-bar .btn { min-block-size: 2.9rem; padding: .5rem 1rem; white-space: nowrap; }
 #btn-start-battle-now {
   font: 700 1.15rem/1.2 var(--display-face);
@@ -636,16 +681,17 @@
   .game-shell .game-hud-layer:has(#game-deploy-bar:not([hidden])) { --header-end: calc(var(--edge) + 8.8rem); }
   .game-hud-layer #game-deploy-bar { grid-template-columns: 1fr auto; gap: .42rem; padding: .5rem .75rem; }
   .deploy-heading { display: flex; align-items: center; gap: .8rem; }
-  .deploy-formation { grid-area: 2 / 1 / auto / -1; padding: 0; border: 0; }
+  .deploy-objective { grid-area: 2 / 1 / auto / -1; padding: 0; border: 0; }
   #game-deploy-bar .btn { min-block-size: 2.15rem; }
   #deploy-detail { font-size: .8rem; }
 }
 @container (inline-size < 42rem) {
   .game-shell .game-hud-layer:has(#game-deploy-bar:not([hidden])) { --header-end: calc(var(--edge) + 12.6rem); }
   .game-hud-layer #game-deploy-bar { grid-template-columns: 1fr; padding: .45rem; }
-  .deploy-actions { justify-content: space-between; }
-  #deploy-presets > span { display: none; }
-  #game-deploy-bar .btn, .deploy-preset-chip { flex: 1; padding: .4rem .2rem; }
+  .deploy-actions { position: relative; gap: .3rem; }
+  #deploy-formations { position: static; }
+  #deploy-presets { inset-inline-start: 0; inline-size: 100%; }
+  #game-deploy-bar .btn { flex: 1; padding: .4rem .2rem; }
   .game-hud-layer:not(:has(.expanded)) #game-deploy-bar:not([hidden]) + #deploy-detail { display: none; }
 }
 

@@ -60,7 +60,10 @@ async function capture(browser,spec,results,errors) {
     await page.waitForSelector('#btn-start-battle-now');
     for(const plan of plans) {
       const selector='[data-deploy-preset="'+plan+'"]';
-      if(plan!=='plan_main') await page.click(selector);
+      if(plan!=='plan_main') {
+        await page.click('#deploy-formations summary');
+        await page.click(selector);
+      }
       await page.mouse.move(width/2,100);
       await page.waitForSelector(selector+'[aria-pressed=true]');
       await page.waitForFunction(()=>window.__ironCrossingGame?.getRenderer()?._plateHits?.length);

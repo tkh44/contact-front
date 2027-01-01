@@ -97,6 +97,7 @@ function el(selector) {
 function check() { if (errors.length) throw errors.shift(); }
 function click(selector) {
   const button = el(selector);
+  if (button.matches('.deploy-preset-chip')) click('#deploy-formations summary');
   assert.ok(!button.closest('[hidden]') && !button.disabled, 'Unavailable ' + selector);
   button.click();
   check();
@@ -178,6 +179,8 @@ async function run(game) {
     assert.equal(state().tick, 0);
     assert.ok(!el('#game-deploy-bar').hidden);
     assert.equal(el('#btn-open-req-shop').hidden, axle);
+    assert.ok(el('#deploy-goal').textContent && el('#deploy-condition').textContent);
+    assert.equal(el('#deploy-formations').open, false);
     assert.ok(el('#field-coach').hidden, 'Coaching waits until the battle starts');
   }
   function startBattle(guided=false) {
