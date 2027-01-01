@@ -59,9 +59,10 @@ function bound(state, teams, building, defenders, canEngage, previous) {
   mark(cover, building, true);
 }
 
-function help(state, team, building, defenders, canEngage) {
+function help(state, team, building, defenders, canEngage, entities) {
   let best, bestDistance = Infinity;
-  for (const u of state.units) {
+  const nearby = entities ? entities.nearby(team,HELPER_REACH) : state.units;
+  for (const u of nearby) {
     if (u.faction !== team.faction || !u.alive || !canEnter(u) || u.carrierId ||
         u.boardTargetId || u.abandoned || u.repairingId || u.order !== 'IDLE' ||
         u.waypoints.length || u.speed > .05 || u.assaultSupport) continue;
@@ -78,7 +79,7 @@ function help(state, team, building, defenders, canEngage) {
 
 // Run once before movement. The only output is an automatic fire preference
 // and, for the covering assaulter, a request to brake on its existing route.
-export function planAssaultSupport(state, canEngage) {
+export function planAssaultSupport(state, canEngage, entities) {
   let groups;
   for (const u of state.units) {
     const id = assaultGoal(u);
@@ -98,7 +99,7 @@ export function planAssaultSupport(state, canEngage) {
     const defenders = building && state.units.filter(d =>
       hasContact(teams[0].faction, d) && d.garrisonBuildingId === id);
     if (!defenders?.length) continue;
-    if (teams.length === 1) help(state, teams[0], building, defenders, canEngage);
+    if (teams.length === 1) help(state, teams[0], building, defenders, canEngage, entities);
     else bound(state, teams, building, defenders, canEngage, previous);
   }
 }

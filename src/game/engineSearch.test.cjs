@@ -106,3 +106,36 @@ test('a large frontier grows without losing deferred expensive nodes', () => {
   for (let i = 0; i < 138; i++) expected += Math.SQRT2;
   assert.equal(search.dist[last], expected + 500.5);
 });
+
+test('grid links remember dead ends and invalidate when a wall falls or replay restores it',()=>{
+  const {GridLinks} = require('./engine/search.js');
+  const search = grid(5,3), profile = new GridLinks(15);
+  let probes=0;
+  function cross(wall) {
+    return route(search,5,9,{
+      links:profile.forRevision(wall),
+      passable(i){ probes++; return !wall || i%5!==2; }
+    });
+  }
+  assert.equal(cross(true),null);
+  const initial=probes;
+  assert.equal(cross(true),null);
+  assert.equal(probes,initial);
+  assert.deepEqual(cross(false),[5,6,7,8,9]);
+  assert.equal(cross(true),null);
+  assert.ok(probes>initial);
+});
+
+test('a shared grid retains source order across changing goals and movement costs',()=>{
+  const {GridLinks} = require('./engine/search.js');
+  const graph = new GridLinks(120);
+  const common = grid(12,10);
+  const costs = Float32Array.from({length:120},(_,i)=>1+(i%7)/4);
+  for (let k=0;k<100;k++) {
+    const terrain = {passable:i=>i%11!==2, edgeClear:(a,b)=>(a+b)%13!==4,
+      costs:k%2 ? costs : null, link:{a:1,b:90,cost:3+k%4}};
+    const start = k%12, end = 119-k;
+    assert.deepEqual(route(common,start,end,{...terrain,links:graph.forRevision(0)}),
+      route(grid(12,10),start,end,terrain));
+  }
+});

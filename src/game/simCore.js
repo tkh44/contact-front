@@ -1,29 +1,31 @@
+import { nextRand } from './engine/runtime.js';
+import { createBattleRuntime } from './battleSystems.js';
+import { refreshOfficerAuras, refreshSpotting as observe } from './battleContacts.js';
 import { checkBailout, hashRecovery } from './vehicleRecovery.js';
-import { orderTow, pullHull, detach } from './vehicleTow.js';
-import { supplyTruck, STOCK, stepLogistics } from './logistics.js';
+import { orderTow, detach } from './vehicleTow.js';
+import { supplyTruck, STOCK } from './logistics.js';
 import { issueBursts, redistribute, spendBurst } from './individualAmmo.js';
+import { GridSearch, GridLinks } from './engine/search.js';
 import { trenchAtPointer, trenchPositions, trenchTeam, trenchTraverse } from './trenchOrders.js';
 import { rememberWreck, wreckAt } from './wreckCover.js';
 import { blastDistanceToBuilding, friendlyBlastRisk, unitInBlast } from './blastRisk.js';
 import { followingLimit, vehicleFile } from './fieldCommand.js';
 import { assignEscort, columnSpeed, endEscort, escortCrew, escortVehicle, screenPoint } from './armorEscort.js';
 import { stepMissile } from './missileGuidance.js';
-import { ROOF_LOAD, updateRoofStation, fireIfvRound, preferIfvMissile } from './weaponStations.js';
+import { ROOF_LOAD, fireIfvRound, preferIfvMissile } from './weaponStations.js';
 import { componentInfo, componentSteps, damageComponent, serviceComponent, hashFaults } from './vehicleDamage.js';
 import { organizeRifles } from './fireteams.js';
 import { recognitionDelay, RECOVERY_BONUS, RALLY_RELIEF, RALLY_MORALE } from './commandSupport.js';
-import { updateFences } from './paddocks.js';
 import { hedgeConcealment } from './hedges.js';
 import { rifleRoles, rifleBurst } from './rifleSection.js';
-import { planSquadCover } from './squadSupport.js';
-import { assaultGoal, planAssaultSupport } from './assaultSupport.js';
+import { assaultGoal } from './assaultSupport.js';
 import { isDeploymentPlan } from './deploymentPlans.js';
 import { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout } from './deploymentPresets.js';
 export { DEPLOY_PRESETS, DEPLOY_PRESET_IDS, computeDeployPresetLayout };
 import { earthworkAt } from './earthworks.js';
-import { assignMedic, stepMedics } from './combatMedic.js';
-import { stepAid, aidHash } from './casualtyAid.js';
-import { canRecoverRout, recoverRout, stepSurrender } from './rally.js';
+import { assignMedic } from './combatMedic.js';
+import { aidHash } from './casualtyAid.js';
+import { canRecoverRout, recoverRout } from './rally.js';
 import { incomingFire } from './incomingFire.js';
 import { updateIndividualReactions, reactionHash } from './individualReaction.js';
 import { computeMicroCoverSpots, coverGrade, markSoldierDead, updateSquadMicroCover } from './microCover.js';
@@ -36,10 +38,9 @@ export { buildingCondition, buildingDamageStage, buildingProtection };
 import { armorArc as impactedArc, armorImpact, vehicleCondition, blastEffect, hasContact, canAssaultVehicle, assaultSeconds } from './armor.js';
 import { perimeter, bookings } from './garrisonOverflow.js';
 import { garrisonSites, garrisonSite, isPostId, canEnter, watching, canWatch, firingPort, flankSight, GARRISON_CAPACITY } from './garrison.js';
-import { ticketPressure, observeFlag } from './battleHistory.js';
 import { isAxle, isOrchard, isLaurelGate, mapId, mapName, RULESET_VERSION } from './scenario.js';
-import { applyReserveLosses, applyVeteran, prepareCampaign, returnForce, returnSlot, stepCampaign } from './campaignBattle.js';
-import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder, driverCanRoll, afterTruckMove, checkConvoy } from './convoy.js';
+import { applyReserveLosses, applyVeteran, prepareCampaign, returnForce, returnSlot } from './campaignBattle.js';
+import { escortLoadouts, escortSlot, fuelTruck, initTruck, convoyOrder } from './convoy.js';
 import {
   LAUREL_GATE_BUDGET,
   LAUREL_GATE_TICKETS,
@@ -47,8 +48,7 @@ import {
   severiaLoadoutForSeed,
   laurelGateSlot,
   createBreakthroughState,
-  initLaurelGateDefenders,
-  stepLaurelGateMission
+  initLaurelGateDefenders
 } from './laurelGateMission.js';
 // 100% Pure Zero-DOM Deterministic Headless State-Machine Core for CONTACT FRONT: THE LAST SPAN
 // Runs identically in browser modules, workers and the Node CLI.
@@ -80,7 +80,7 @@ import {
   normalizeMobilityType,
   createInitialMapObjects
 } from './mapData.js';
-import { terrainObstruction, buildingCandidates, packObservers } from './terrainSight.js';
+import { terrainObstruction, buildingCandidates } from './terrainSight.js';
 import { crewTeams, isOrdnance, initCrew, updateOperator, abandonWeapon, positionCrew,
   crewSolution, crewRole, GUARD_AMMO, stepRound } from './crewWeapons.js';
 import { recordShellCrater } from './shellCraters.js';
@@ -664,15 +664,6 @@ if (isAxle) UNIT_DEF_MAP[fuelTruck.id] = fuelTruck;
 
 export function getUnitDefinition(typeId) {
   return UNIT_DEF_MAP[typeId] || null;
-}
-
-// Deterministic in-place 32-bit PRNG (Mulberry32 state) stored directly on state.rngState
-function nextRand(state) {
-  let a = (state.rngState + 0x6d2b79f5) | 0;
-  state.rngState = a >>> 0;
-  let t = Math.imul(a ^ (a >>> 15), 1 | a);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
 function normalizeAngle(rad) {
@@ -1422,7 +1413,7 @@ function combatRules(opts) {
   };
 }
 
-export function createGameState(opts = {}) {
+function initializeBattle(opts, clock) {
   const {
     seed = 2026,
     playerFaction = 'orelia',
@@ -1442,16 +1433,7 @@ export function createGameState(opts = {}) {
     mapId: isOrchard || isAxle || isLaurelGate ? mapId : 'map01',
     mapName,
     ...(isLaurelGate ? { breakthrough: createBreakthroughState(seed) } : {}),
-    seed: seed >>> 0,
-    rngState: (seed >>> 0) || 2026,
-    tick: 0,
-    timeSec: 0,
-    timeRemainingSec: MAX_BATTLE_TICKS / SIM_TICK_RATE,
-    maxTicks: MAX_BATTLE_TICKS,
-    phase: 'deploy',
-    done: false,
-    winner: null,
-    winReason: null,
+    ...clock,
     playerFaction,
     budget,
     nextEntityId: 1,
@@ -1574,14 +1556,8 @@ const gridZ = i => nodeZ[i];
 const terrainGrid = new Array(NODE_COUNT);
 const buildingMasks = new Map();
 const wheelClearance = new Uint8Array(COLS * ROWS * 4);
-// Reusable zero-allocation A* scratch buffers & primitive parallel-array binary heap
-const astarDist = new Float64Array(NODE_COUNT);
-const astarPrev = new Int32Array(NODE_COUNT);
-const astarStamp = new Uint32Array(NODE_COUNT);
-const astarClosed = new Uint32Array(NODE_COUNT);
-let astarRunId = 0;
-let heapNodes = new Int32Array(4096);
-let heapPrios = new Float64Array(4096);
+const navigationLayers = new Map();
+const pathSearch = new GridSearch(COLS, CELL, nodeX, nodeZ);
 const footbridgeCache = new Map();
 const LG_MOB_SHIFT = { infantry: 0, wheeled: 2, tracked: 4, amphibious: 6 };
 const lgTraversableFns = new Map();
@@ -1889,130 +1865,23 @@ function routeAroundObstacles(state, unit, start, goal, buildingId, directOnly=f
   const first = nearest(from || start), last = nearest(to || goal);
   if (first < 0 || last < 0) return gradeRoute && clear(start, goal) ? [goal] : [];
 
-  astarRunId = (astarRunId + 1) >>> 0;
-  if (astarRunId === 0) {
-    astarStamp.fill(0);
-    astarClosed.fill(0);
-    astarRunId = 1;
+  const edgeClear = lgGrid
+    ? (i, next) => lgEdgeClear(lgGrid.edges, i, next, traversable)
+    : wheeled
+      ? (i, next) => wheelCanPass((nodeX[i] + nodeX[next]) * 0.5, (nodeZ[i] + nodeZ[next]) * 0.5)
+      : null;
+  const profile = mobility + '/' + pad;
+  let graph = navigationLayers.get(profile);
+  if (!graph) {
+    graph = new GridLinks(NODE_COUNT);
+    navigationLayers.set(profile,graph);
   }
-  const runId = astarRunId;
-  let heapLen = 0;
-  const endX = gridX(last), endZ = gridZ(last);
-
-  function enqueue(i, cost, parent) {
-    if (astarStamp[i] === runId && cost >= astarDist[i]) return;
-    astarStamp[i] = runId;
-    astarDist[i] = cost;
-    astarPrev[i] = parent;
-    const priority = cost + Math.hypot(nodeX[i] - endX, nodeZ[i] - endZ);
-    if (heapLen === heapNodes.length) {
-      const nextN = new Int32Array(heapNodes.length * 2);
-      const nextP = new Float64Array(heapPrios.length * 2);
-      nextN.set(heapNodes);
-      nextP.set(heapPrios);
-      heapNodes = nextN;
-      heapPrios = nextP;
-    }
-    let k = heapLen++;
-    while (k > 0) {
-      const p = (k - 1) >> 1;
-      if (heapPrios[p] <= priority) break;
-      heapNodes[k] = heapNodes[p];
-      heapPrios[k] = heapPrios[p];
-      k = p;
-    }
-    heapNodes[k] = i;
-    heapPrios[k] = priority;
-  }
-
-  function dequeue() {
-    const i = heapNodes[0];
-    heapLen--;
-    if (heapLen > 0) {
-      const tailNode = heapNodes[heapLen];
-      const tailPrio = heapPrios[heapLen];
-      let k = 0;
-      while (true) {
-        let child = k * 2 + 1;
-        if (child >= heapLen) break;
-        if (child + 1 < heapLen && heapPrios[child + 1] < heapPrios[child]) child++;
-        if (tailPrio <= heapPrios[child]) break;
-        heapNodes[k] = heapNodes[child];
-        heapPrios[k] = heapPrios[child];
-        k = child;
-      }
-      heapNodes[k] = tailNode;
-      heapPrios[k] = tailPrio;
-    }
-    return i;
-  }
-
-  const lgNodes = lgGrid ? lgGrid.nodes : null;
-  const lgCosts = lgGrid ? lgGrid.costs : null;
-  const lgEdges = lgGrid ? lgGrid.edges : null;
-  enqueue(first, 0, -1);
-  while (heapLen > 0) {
-    const i = dequeue();
-    if (astarClosed[i] === runId) continue;
-    astarClosed[i] = runId;
-    if (i === last) break;
-    const curDist = astarDist[i];
-    if (span && (i === a || i === b)) {
-      enqueue(i === a ? b : a, curDist + crossingCost, i);
-    }
-    const iCol = i % COLS;
-    if (lgNodes) {
-      const pN = i >= COLS && (mask[i - COLS] & blocked) === 0 && lgNodes[i - COLS] === 1;
-      const pS = i + COLS < NODE_COUNT && (mask[i + COLS] & blocked) === 0 && lgNodes[i + COLS] === 1;
-      const pW = iCol > 0 && (mask[i - 1] & blocked) === 0 && lgNodes[i - 1] === 1;
-      const pE = iCol + 1 < COLS && (mask[i + 1] & blocked) === 0 && lgNodes[i + 1] === 1;
-      const curCost = gradeRoute ? lgCosts[i] : 0;
-      for (let dz = -1; dz <= 1; dz++) {
-        const rowBase = i + dz * COLS;
-        if (dz === -1 && i < COLS) continue;
-        if (dz === 1 && rowBase >= NODE_COUNT) continue;
-        const pVert = dz === -1 ? pN : dz === 1 ? pS : true;
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dz === 0) continue;
-          if (dx === -1 && iCol === 0) continue;
-          if (dx === 1 && iCol + 1 >= COLS) continue;
-          const next = rowBase + dx;
-          if (astarClosed[next] === runId) continue;
-          if (dx && dz) {
-            if (!pVert || !(dx === -1 ? pW : pE)) continue;
-            if ((mask[next] & blocked) !== 0 || lgNodes[next] !== 1) continue;
-          } else if (dx === 0) {
-            if (!pVert) continue;
-          } else {
-            if (!(dx === -1 ? pW : pE)) continue;
-          }
-          const aId = i < next ? i : next;
-          const delta = i < next ? next - i : i - next;
-          const eKey = aId * 4 + (delta === 1 ? 0 : delta - COLS + 2);
-          const eState = lgEdges[eKey];
-          if (eState === 2 || (eState === 0 && !lgEdgeClear(lgEdges, i, next, traversable))) continue;
-          const weight = gradeRoute ? (curCost + lgCosts[next]) * 0.5 : 1;
-          enqueue(next, curDist + CELL * (dx && dz ? Math.SQRT2 : 1) * weight, i);
-        }
-      }
-    } else {
-      for (let dz = -1; dz <= 1; dz++) {
-        const rowBase = i + dz * COLS;
-        for (let dx = -1; dx <= 1; dx++) {
-          const nextCol = iCol + dx;
-          if (nextCol < 0 || nextCol >= COLS) continue;
-          const next = rowBase + dx;
-          if (next < 0 || next >= NODE_COUNT) continue;
-          if (astarClosed[next] === runId || !passable(next)) continue;
-          // Do not squeeze diagonally through a blocked corner.
-          if (dx && dz && (!passable(i + dx) || !passable(rowBase))) continue;
-          if (wheeled && !wheelCanPass((nodeX[i] + nodeX[next]) * 0.5, (nodeZ[i] + nodeZ[next]) * 0.5)) continue;
-          enqueue(next, curDist + CELL * (dx && dz ? Math.SQRT2 : 1), i);
-        }
-      }
-    }
-  }
-  if (astarClosed[last] !== runId) return gradeRoute && clear(start, goal) ? [goal] : [];
+  const astarPrev = pathSearch.find(first, last, {
+    passable, edgeClear, links:graph.forRevision(blocked),
+    costs: gradeRoute ? lgGrid.costs : null,
+    link: span ? { a, b, cost: crossingCost } : null,
+  });
+  if (!astarPrev) return gradeRoute && clear(start, goal) ? [goal] : [];
   const path = [];
   if (to) path.push(to);
   for (let i = last; i !== -1; i = astarPrev[i]) {
@@ -2848,7 +2717,7 @@ function placeUnitInDeploy(state, unit, x, z, facingYaw, opts = {}) {
 }
 
 function resolveUnit(state, value) {
-  return typeof value === 'string' ? state.units.find(u => u.id === value) : value;
+  return typeof value === 'string' ? runtime.lookup(state,value) : value;
 }
 
 export function previewDeploySpot(state, unitOrId, x, z, facingYaw, opts = {}) {
@@ -3751,30 +3620,16 @@ function spawnSmokeCloud(state, faction, x, z, radius = 18, durationSec = 26) {
   });
 }
 
-function refreshOfficerAuras(state) {
-  const officers = state.units.filter((u) => u.alive && !u.carrierId && u.isOfficer);
-  for (const u of state.units) {
-    if (!u.alive) {
-      u.inOfficerAura = false;
-      continue;
-    }
-    let linked = false;
-    for (const off of officers) {
-      if (off.faction === u.faction && dist2D(u.x, u.z, off.x, off.z) <= off.commandRadius) {
-        linked = true;
-        break;
-      }
-    }
-    u.inOfficerAura = linked;
-  }
+function maximumSight(viewer) {
+  return opticalRange(viewer) + (viewer.garrisonBuildingId ? 35 : 0);
+}
+
+function refreshSpotting(state) {
+  observe(state,hasLineOfSight,maximumSight);
 }
 
 function opticalRange(viewer) {
   return (viewer.sightRange || 190) * (componentInfo(viewer)?.sight ?? 1);
-}
-
-function maximumSight(viewer) {
-  return opticalRange(viewer) + (viewer.garrisonBuildingId ? 35 : 0);
 }
 
 function hasLineOfSight(state, viewer, target, targetCache = null) {
@@ -3966,99 +3821,6 @@ function rayObstruction(state, viewer, target, hit, screen) {
     return terrain;
   }
   return Number.isFinite(hit.t) ? 'BLOCKED' : null;
-}
-
-// A team wrestling for an entrance knows who is on the other side even
-// when smoke obscures the actual sightline. This is presentation only. It
-// must never grant shared spotting, a target lock or a last-known position.
-function refreshEntranceContacts(state) {
-  for (const u of state.units) u.entranceContact = false;
-  for (const u of state.units) {
-    const exit = u.entranceExit;
-    if (!u.breach && !exit) continue;
-    if (!u.alive || u.carrierId || u.garrisonBuildingId) {
-      if (exit) delete u.entranceExit;
-      continue;
-    }
-    if (exit) {
-      // Stay with the specific pair only while the original assault team
-      // still holds this site and the retreat is at its immediate perimeter.
-      const site = garrisonSite(state,exit.buildingId);
-      const victor = state.units.find(t=>t.id===exit.clearedBy);
-      if (state.tick >= exit.untilTick || !victor?.alive || victor.carrierId ||
-          victor.garrisonBuildingId !== exit.buildingId || !site || site.state === 'rubbled' ||
-          !isInsideBuilding(site,u.x,u.z,5)) {
-        delete u.entranceExit;
-      } else {
-        u.entranceContact = victor.entranceContact = true;
-      }
-    }
-    if (!u.breach) continue;
-    const site = garrisonSite(state,u.breach.buildingId);
-    if (!site || site.state === 'rubbled' || !isInsideBuilding(site,u.x,u.z,1.8)) continue;
-    for (const defender of state.units) {
-      if (defender.alive && !defender.carrierId && defender.faction!==u.faction &&
-          defender.garrisonBuildingId===site.id) u.entranceContact = defender.entranceContact = true;
-    }
-  }
-}
-
-function refreshSpotting(state) {
-  refreshEntranceContacts(state);
-  const oreliaUnits = [];
-  const severiaUnits = [];
-  for (const u of state.units) {
-    if (!u.alive || u.carrierId) continue;
-    if (u.faction === 'orelia') {
-      u.spottedByOrelia = true;
-      u.spottedBySeveria = false;
-      oreliaUnits.push(u);
-    } else {
-      u.spottedBySeveria = true;
-      u.spottedByOrelia = false;
-      severiaUnits.push(u);
-    }
-  }
-
-  // The renderer persists a spotted wreck. A previously unseen loss can
-  // still be discovered later, with the same sight rules as a live hull.
-  if (state.wrecks) for (const hull of state.units) {
-    if (hull.alive || !hull.isVehicle || hull.convoyStatus==='delivered') continue;
-    const north = hull.faction === 'severia';
-    const flag = north ? 'spottedByOrelia' : 'spottedBySeveria';
-    if (hull[flag]) continue;
-    const viewers = north ? oreliaUnits : severiaUnits;
-    if (viewers.some(v => hasLineOfSight(state,v,hull))) {
-      hull[flag] = true;
-      rememberWreck(state,hull,north ? 'orelia' : 'severia');
-    }
-  }
-
-  spotTargets(state, oreliaUnits, severiaUnits, 'orelia', 'spottedByOrelia');
-  spotTargets(state, severiaUnits, oreliaUnits, 'severia', 'spottedBySeveria');
-}
-
-function spotTargets(state, viewers, targets, faction, flag) {
-  const spotCache = { creeping: false, hasConceal: false, baseConceal: 0 };
-  const inRange = targets.length >= 4 ? packObservers?.(viewers, maximumSight) : null;
-  for (const target of targets) {
-    let mask = inRange?.(target.x, target.z);
-    if (mask === 0) continue;
-    spotCache.creeping = target.order === 'SNEAK' && canEnter(target);
-    spotCache.hasConceal = false;
-    // Preserve observer order and the full JS rules for every possible hit.
-    for (let vi = 0; mask == null ? vi < viewers.length : mask; vi++) {
-      if (mask) {
-        vi = 31 - Math.clz32(mask & -mask);
-        mask &= mask - 1;
-      }
-      if (hasLineOfSight(state, viewers[vi], target, spotCache)) {
-        target[flag] = true;
-        target.lastKnownPos[faction] = { x: target.x, z: target.z, tick: state.tick };
-        break;
-      }
-    }
-  }
 }
 
 function updateMoraleAndStamina(state, unit) {
@@ -6910,161 +6672,6 @@ function stepOffmapStrikesAndSmokes(state) {
   }
 }
 
-function stepVictoryLocationsAndWinConditions(state) {
-  let oreliaScore = 0;
-  let severiaScore = 0;
-  let oreliaVls = 0;
-  let severiaVls = 0;
-
-  for (const vl of state.vls) {
-    let oPresence = 0;
-    let sPresence = 0;
-
-    for (const u of state.units) {
-      if (!u.alive || u.crewOut || u.isConvoy || u.variant==='supply' || u.carrierId || u.moraleState === 'Routed') continue;
-      if (controlsObjective(state,vl,u)) {
-        // A settled team covering the approach can edge out equal numbers
-        // in the road. Pinning it or forcing it to turn removes that edge.
-        const defending = !u.isVehicle && u.speed<=.35 && !u.waypoints.length &&
-          u.moraleState==='Stable' && (u.garrisonBuildingId || earthworkAt(u.x,u.z,state)) && watching(u,vl);
-        const weight = u.isVehicle ? 1.4 : 1.0 + u.aliveCount * .18 + (defending ? .45 : 0);
-        if (u.faction === 'orelia') oPresence += weight;
-        else sPresence += weight;
-      }
-    }
-
-    if (state.convoy || state.campaign) vl.guarded = oPresence > 0;
-    if (state.campaign) vl.enemyPresent = sPresence > 0;
-    vl.contested = oPresence > 0 && sPresence > 0;
-    const prevOwner = vl.owner;
-    const before = vl.capture;
-
-    if (oPresence > 0 && sPresence === 0) {
-      vl.capture = Math.min(100, vl.capture + (7.5 + oPresence * 3.2) * SIM_DT);
-    } else if (sPresence > 0 && oPresence === 0) {
-      vl.capture = Math.max(-100, vl.capture - (7.5 + sPresence * 3.2) * SIM_DT);
-    } else if (vl.contested) {
-      const net = (oPresence - sPresence) * 2.0 * SIM_DT;
-      vl.capture = Math.max(-100, Math.min(100, vl.capture + net));
-    }
-
-    if (vl.capture >= 65) vl.owner = 'orelia';
-    else if (vl.capture <= -65) vl.owner = 'severia';
-    else if (Math.abs(vl.capture) < 20) vl.owner = null;
-
-    vl.progress = Math.round(Math.abs(vl.capture));
-    observeFlag(state,vl,prevOwner,before,SIM_TICK_RATE);
-
-    if (vl.owner !== prevOwner && vl.owner) {
-      state.events.push({
-        type: 'VL_CAPTURED',
-        vlId: vl.id,
-        name: vl.name,
-        vlName: vl.name,
-        owner: vl.owner,
-        faction: vl.owner,
-        prevOwner,
-        x: vl.x,
-        z: vl.z
-      });
-    }
-
-    if (vl.owner === 'orelia') {
-      oreliaScore += vl.points;
-      oreliaVls += 1;
-    } else if (vl.owner === 'severia') {
-      severiaScore += vl.points;
-      severiaVls += 1;
-    }
-  }
-
-  state.factions.orelia.score = oreliaScore;
-  state.factions.severia.score = severiaScore;
-  state.scores.orelia = oreliaScore;
-  state.scores.severia = severiaScore;
-  state.factions.orelia.vlsHeld = oreliaVls;
-  state.factions.severia.vlsHeld = severiaVls;
-
-  state.stats.oreliaCasualties = state.factions.orelia.stats.soldiersLost;
-  state.stats.severiaCasualties = state.factions.severia.stats.soldiersLost;
-  state.stats.oreliaArmorLost = state.factions.orelia.stats.vehiclesLost;
-  state.stats.severiaArmorLost = state.factions.severia.stats.vehiclesLost;
-  state.stats.explosions =
-    state.factions.orelia.stats.explosionsCaused + state.factions.severia.stats.explosionsCaused;
-
-  // Keep the convoy pumps and staged Laurel Gate ambushes, but only
-  // mission objectives can end a campaign battle.
-  if (state.campaign) {
-    if (state.convoy) checkConvoy(state,SIM_TICK_RATE);
-    if (state.campaign.chapter === 3) stepLaurelGateMission(state,SIM_TICK_RATE);
-    return stepCampaign(state);
-  }
-
-  // The depots are destinations. Clearing the map alone cannot deliver fuel.
-  if (state.convoy) return checkConvoy(state,SIM_TICK_RATE);
-  if (isLaurelGate) return stepLaurelGateMission(state, SIM_TICK_RATE);
-
-  const pressure = ticketPressure(state);
-  if (pressure) {
-    const trailing = state.factions[pressure.side];
-    trailing.tickets = Math.max(0, trailing.tickets - pressure.rate * SIM_DT);
-  }
-
-  // Update average faction morale & check elimination / army-wide rout
-  for (const fac of ['orelia', 'severia']) {
-    const live = state.units.filter((u) => u.faction === fac && u.alive && !u.crewOut && u.variant!=='supply');
-    if (live.length === 0) {
-      state.factions[fac].avgMorale = 0;
-      state.factions[fac].routed = true;
-      continue;
-    }
-    const avgM = live.reduce((acc, u) => acc + u.morale, 0) / live.length;
-    state.factions[fac].avgMorale = Number(avgM.toFixed(1));
-    const allBroken = live.every((u) => u.moraleState === 'Routed');
-    if (allBroken || avgM <= 15) {
-      state.factions[fac].routed = true;
-    }
-  }
-
-  const oAlive = state.units.some((u) => u.faction === 'orelia' && u.alive && !u.crewOut && u.variant!=='supply');
-  const sAlive = state.units.some((u) => u.faction === 'severia' && u.alive && !u.crewOut && u.variant!=='supply');
-
-  if (!oAlive || state.factions.orelia.routed) {
-    state.done = true;
-    state.phase = 'ended';
-    state.winner = 'severia';
-    state.winReason = !oAlive ? 'enemy_eliminated' : 'enemy_routed';
-  } else if (!sAlive || state.factions.severia.routed) {
-    state.done = true;
-    state.phase = 'ended';
-    state.winner = 'orelia';
-    state.winReason = !sAlive ? 'enemy_eliminated' : 'enemy_routed';
-  } else if (state.factions.severia.tickets <= 0 || (oreliaVls === state.vls.length && state.tick > SIM_TICK_RATE * 60)) {
-    state.done = true;
-    state.phase = 'ended';
-    state.winner = 'orelia';
-    state.winReason = 'vl_dominance';
-  } else if (state.factions.orelia.tickets <= 0 || (severiaVls === state.vls.length && state.tick > SIM_TICK_RATE * 60)) {
-    state.done = true;
-    state.phase = 'ended';
-    state.winner = 'severia';
-    state.winReason = 'vl_dominance';
-  } else if (state.tick >= state.maxTicks) {
-    state.done = true;
-    state.phase = 'ended';
-    state.winReason = 'time_limit';
-    if (oreliaScore !== severiaScore) {
-      state.winner = oreliaScore > severiaScore ? 'orelia' : 'severia';
-    } else if (Math.abs(state.factions.orelia.tickets - state.factions.severia.tickets) > 1) {
-      state.winner =
-        state.factions.orelia.tickets > state.factions.severia.tickets ? 'orelia' : 'severia';
-    } else {
-      const oBridge = state.vls[0].capture;
-      state.winner = oBridge >= 0 ? 'orelia' : 'severia';
-    }
-  }
-}
-
 const SERVICE_INTERVAL = SIM_TICK_RATE / 3;
 const HULL_PER_SERVICE = 6;
 const HANDS_ON_RANGE = 6;
@@ -7212,122 +6819,26 @@ function serviceArmor(state, crew) {
   }
 }
 
-export function stepGameState(state, commands = []) {
-  state.events = [];
-  if (state.done) return state;
+// Composition root. Every caller, including old replays and the headless
+// relay, goes through this same ruleset. No runtime objects enter the save.
+const runtime = createBattleRuntime({
+  maxTicks:MAX_BATTLE_TICKS, initialize:initializeBattle, commands:processCommands, auras:refreshOfficerAuras,
+  spot:refreshSpotting, strikes:stepOffmapStrikesAndSmokes, engage:canEngage,
+  move:updateUnitMovement, brake:brakeUnit, morale:updateMoraleAndStamina,
+  escort:updateEscort, supplies:updateSupplies,
+  service(state,u) { if (serviceDue(state,SERVICE_INTERVAL)) serviceArmor(state,u); },
+  clearShot:hasClearShot, definition:getUnitDefinition, coax:COAX_LOAD,
+  clearTow, elevation:getElevationAt, board:updateBoardApproach, sync:syncPassenger,
+  deploy:updateDeployment, windows:assignWindowFire,
+  prepareCover(state) { stateCoverMeta.set(state,computeCoverMeta(state)); },
+  cover:evaluateUnitCover, recordShots, directFire:applyDirectFire,
+  combat:updateUnitCombat, contact:updateContact, projectiles:stepProjectiles,
+  traversable:() => isLaurelGate ? getLgTraversable('infantry') : canTraverseRiver,
+  tactics:stepFactionTactics
+});
 
-  // The final recorded frame advances the clock, but never executes orders,
-  // resolves an incoming round or awards another objective after confirmation.
-  const end=commands.length===1 && commands[0];
-  if (state.phase==='battle' && end?.cmd==='RESIGN' && end.faction===state.playerFaction) {
-    state.tick++;
-    state.timeSec=state.tick*SIM_DT;
-    state.timeRemainingSec=Math.max(0,(state.maxTicks-state.tick)*SIM_DT);
-    state.done=true;
-    state.phase='ended';
-    state.winner=end.faction==='orelia'?'severia':'orelia';
-    state.winReason='resigned';
-    return state;
-  }
-  processCommands(state, commands);
-
-  // While still in pre-battle 'deploy' phase, do not advance combat clock until START_BATTLE
-  if (state.phase === 'deploy') {
-    refreshOfficerAuras(state);
-    refreshSpotting(state);
-    return state;
-  }
-
-  state.tick += 1;
-  state.timeSec = state.tick * SIM_DT;
-  state.timeRemainingSec = Math.max(0, (state.maxTicks - state.tick) * SIM_DT);
-
-  refreshOfficerAuras(state);
-  stepOffmapStrikesAndSmokes(state);
-  planAssaultSupport(state, canEngage);
-  if (state.supportVersion>=2) planSquadCover(state,canEngage,getUnitDefinition);
-
-  for (let i = 0; i < state.units.length; i++) {
-    const u = state.units[i];
-    if (!u.alive || u.carrierId) continue;
-    if (u.crewOut) { if (u.stunnedTicks>0) u.stunnedTicks--; continue; }
-    if (u.guardReadyTick && state.tick>=u.guardReadyTick) u.guardYaw=null;
-    if (u.recentAttackerId && state.tick>=u.returnUntilTick) u.recentAttackerId=null;
-    if (u.isConvoy) {
-      // Drivers always follow dispatch. They brake for a hold order, never
-      // flee into a field or use the gunner/automatic supply routines.
-      if (u.stunnedTicks) u.stunnedTicks--;
-      if (driverCanRoll(state,u)) {
-        updateUnitMovement(state,u);
-        u.turretYaw=u.hullYaw;
-        afterTruckMove(state,u);
-      } else if (u.speed>0) brakeUnit(state,u);
-      continue;
-    }
-    updateMoraleAndStamina(state, u);
-    if (u.escortId) updateEscort(state,u);
-    updateUnitMovement(state, u);
-    if (u.deployProne && u.speed > 0) u.deployProne = false;
-    updateSupplies(state, u);
-    if (u.variant === 'engineer' && serviceDue(state,SERVICE_INTERVAL)) serviceArmor(state, u);
-  }
-
-  if (state.battlefieldVersion>=2) stepLogistics(state,SIM_TICK_RATE,hasClearShot,getUnitDefinition,COAX_LOAD);
-  if (state.recoveryVersion) for (const u of state.units) if (u.towingId) pullHull(state,u,clearTow,getElevationAt);
-  // Check ramps after every vehicle has moved, independent of roster order.
-  for (const u of state.units) if (u.alive && !u.carrierId && u.boardTargetId) updateBoardApproach(state, u);
-  for (const u of state.units) if (u.carrierId) syncPassenger(state, u, resolveUnit(state, u.carrierId));
-  refreshSpotting(state);
-  for (const u of state.units) if (u.alive && u.autoDeploy) updateDeployment(state,u);
-
-  if (state.garrisonVersion>=2) for (const u of state.units)
-    if (u.alive && u.garrisonBuildingId) assignWindowFire(state,u);
-
-  // Resolve all formations against the same fresh spotting picture before
-  // anyone fires. Even a halted or pinned team gets one update per tick.
-  stateCoverMeta.set(state, computeCoverMeta(state));
-  for (const u of state.units) if (u.alive && !u.carrierId) evaluateUnitCover(state, u);
-
-  for (let i = 0; i < state.units.length; i++) {
-    const u = state.units[i];
-    if (u.sniperCooldownTicks>0) u.sniperCooldownTicks--;
-    const active=u.alive && !u.crewOut && !u.isConvoy && !u.carrierId;
-    if (active && u.variant==='supply') u.turretYaw=u.hullYaw;
-    else if (active) {
-      if (u.roofAmmo!=null) updateRoofStation(state,u,SIM_TICK_RATE,hasClearShot,nextRand,recordShots,applyDirectFire);
-      updateUnitCombat(state, u);
-    }
-    if (u.sniperTargetId && u.sniperAimTick!==state.tick) {
-      u.sniperTargetId=null;
-      u.sniperAimTicks=0;
-      u.sniperCorrection=false;
-    }
-    if (active) updateContact(state, u);
-  }
-
-  stepProjectiles(state);
-  if (state.battlefieldVersion>=3) stepMedics(state,SIM_TICK_RATE,isLaurelGate ? getLgTraversable('infantry') : canTraverseRiver);
-  if (state.battlefieldVersion>=2) for (const u of state.units) {
-    if (!u.alive || u.isVehicle || u.isConvoy) continue;
-    if (state.battlefieldVersion===2) stepAid(state,u,SIM_TICK_RATE);
-    if (u.moraleState==='Routed' || u.isolatedTicks) stepSurrender(state,u,SIM_TICK_RATE,hasClearShot);
-  }
-  updateFences(state);
-  if (state.tick % SIM_TICK_RATE === 0) stepFactionTactics(state);
-  stepVictoryLocationsAndWinConditions(state);
-
-  // Sync UI convenience aliases on units
-  for (let i = 0; i < state.units.length; i++) {
-    const u = state.units[i];
-    u.orderType = u.order === 'IDLE' ? 'HOLD' : u.order;
-    u.garrisonedBuildingId = u.garrisonBuildingId;
-    if (!u.isVehicle) {
-      u.turretYaw = u.hullYaw;
-    }
-  }
-
-  return state;
-}
+export const createGameState = runtime.create;
+export const stepGameState = runtime.step;
 
 // Deterministic 32-bit FNV-1a hex hash '0x...' for lockstep verification & replay integrity
 export function computeStateHash(state) {

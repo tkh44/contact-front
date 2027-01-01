@@ -9,7 +9,7 @@ const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 // Reserve one helper per attacker so a single contact never draws the
 // entire platoon off its own frontage. The normal combat pass owns the
 // actual aim, LOS, ammunition and fire rate.
-export function planSquadCover(state, canEngage, definition) {
+export function planSquadCover(state, canEngage, definition, entities) {
   for (const u of state.units) {
     if (u.coveringBurstId && (!u.firingRevealTicks || u.weaponCooldown<=0)) u.coveringBurstId=null;
     u.coveringTargetId = null;
@@ -26,7 +26,8 @@ export function planSquadCover(state, canEngage, definition) {
         state.units.some(u=>u.coveringTargetId===foe.id)) continue;
 
     let helper, best=-Infinity;
-    for (const u of state.units) {
+    const nearby = entities ? entities.nearby(mover,reach) : state.units;
+    for (const u of nearby) {
       if (u.faction!==mover.faction || !u.alive || u.carrierId || u.boardTargetId ||
           !(u.crewWeapon==='mg' || definition(u.typeId)?.fireteams) || u.abandoned || u.holdFire ||
           u.fireOrder || u.targetUnitId || u.assaultSupport || u.coveringTargetId ||
