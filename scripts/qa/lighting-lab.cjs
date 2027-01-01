@@ -75,11 +75,26 @@ async function checkGround(visibility=false) {
               restore.push(()=>{object[name]=original});
               object[name]=value;
             };
+            // Restoring a CPU array alone leaves its compacted prefix on
+            // the GPU. Upload the entire reference, then invalidate the
+            // index again so the next normal draw rebinds its own stream.
+            const upload=attribute=>{
+              if(!attribute)return;
+              attribute.clearUpdateRanges();
+              attribute.needsUpdate=true;
+            };
+            const index=r.terrainMesh.geometry.index;
+            upload(index);
+            restore.push(()=>upload(index));
             bypass(r.terrainMesh,'onBeforeRender',()=>{});
             for(const root of [r.worldGroup,r.forestsGroup,r.propsGroup]){
               root.traverse(mesh=>{
                 if(!mesh.isInstancedMesh)return;
-                if(mesh.userData.battlefieldCells)bypass(mesh,'onBeforeRender',()=>{});
+                if(mesh.userData.battlefieldCells){
+                  upload(mesh.instanceMatrix);
+                  upload(mesh.instanceColor);
+                  bypass(mesh,'onBeforeRender',()=>{});
+                }
                 if(/^(Trunk_|Canopy_|orchard-)/.test(mesh.name))
                   bypass(mesh,'intersectsFrustum',()=>true);
               });

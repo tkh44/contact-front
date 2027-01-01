@@ -42,7 +42,7 @@ assert.ok(Number.isSafeInteger(runs) && runs>0);
           gl:await g.getRenderer().getDiagnostics()};
       });
       const {data}=result;
-      console.log(JSON.stringify({...data,uncapped,cpu}));
+      console.log(JSON.stringify({...data,uncapped,cpu,gl:result.gl}));
       assert.equal(result.map,'axle');
       assert.equal(result.gl.error,0);
       assert.equal(result.gl.tick,data.ticks);
