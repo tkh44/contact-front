@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
+const { createHash } = require('node:crypto');
 const { parseArgs } = require('node:util');
 
 function trace(map, seed, limit) {
@@ -23,7 +24,16 @@ function trace(map, seed, limit) {
   const snapshot = s => ({ hash: sim.computeStateHash(s), events: structuredClone(s.events) });
   const terminal = ({ tick, done, phase, winner, winReason, scores, stats }) =>
     ({ tick, done, phase, winner, winReason, scores, stats });
+  // The lockstep hash intentionally rounds positions and omits presentation
+  // fields. Compare the complete serialized live state at fixed checkpoints
+  // between builds as well. Playback may have different save metadata.
+  const checkpoints = [];
+  function checkpoint() {
+    const bytes = JSON.stringify(state);
+    checkpoints.push([state.tick, createHash('sha256').update(bytes).digest('hex')]);
+  }
   const ticks = [snapshot(state)];
+  checkpoint();
   assert.equal(state.phase, 'deploy');
   for (let tick = 1; !state.done && tick <= state.maxTicks && tick <= limit; tick++) {
     let commands;
@@ -44,6 +54,7 @@ function trace(map, seed, limit) {
     sim.stepGameState(state, commands);
     assert.equal(state.tick, tick);
     ticks.push(snapshot(state));
+    if (tick % 120 === 0 || state.done) checkpoint();
   }
   assert.ok(state.done, 'Battle did not terminate');
 
@@ -59,7 +70,7 @@ function trace(map, seed, limit) {
   }
   assert.deepEqual(terminal(playback), terminal(state));
   for (const [tick, commands] of tape.frames) ticks[tick].commands = commands;
-  return { ticks, end: terminal(state) };
+  return { ticks, checkpoints, end: terminal(state) };
 }
 
 function main() {
@@ -90,9 +101,10 @@ function main() {
       for (const [tick, expected] of baseline.ticks.entries()) {
         assert.deepEqual(candidate.ticks[tick], expected, `${label} diverged at tick ${tick}`);
       }
+      assert.deepEqual(candidate.checkpoints, baseline.checkpoints, `${label} serialized state mismatch`);
       assert.deepEqual(candidate.end, baseline.end, `${label} terminal mismatch`);
       const { tick, winner, winReason } = candidate.end;
-      console.log(`PASS ${label} tick=${tick} hash=${candidate.ticks[tick].hash} winner=${winner} reason=${winReason}`);
+      console.log(`PASS ${label} tick=${tick} checkpoints=${candidate.checkpoints.length} hash=${candidate.ticks[tick].hash} winner=${winner} reason=${winReason}`);
     }
   }
 }
