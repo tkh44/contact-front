@@ -4,6 +4,35 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 import { unitPixels, unitTier } from './unitDetail.js';
 
 const identity=new THREE.Matrix4();
+const clip=new THREE.Matrix4(), frustum=new THREE.Frustum();
+const rootPosition=new THREE.Vector3(), transpose=new THREE.Matrix4();
+const localPlane=new THREE.Vector4(), bonePlane=new THREE.Vector4();
+
+// Nonnegative normalized skin weights keep blended vertices inside the
+// convex hull of the bone-transformed bind boxes. Reject only if *one*
+// plane excludes every box. Only check planes that exclude the root.
+function outsideView(rig,bindBox) {
+  const pose=rig.batchPose, world=rig.root.matrixWorld;
+  if (!pose || !pose.data.length || !bindBox || bindBox.isEmpty()) return false;
+  rootPosition.setFromMatrixPosition(world);
+  const {min,max}=bindBox;
+  for (const plane of frustum.planes) {
+    if (plane.distanceToPoint(rootPosition)>=0) continue;
+    // Pull the plane back through the instance and bone transforms.
+    // This preserves world distances under scale without moving 8 corners.
+    const n=plane.normal;
+    localPlane.set(n.x,n.y,n.z,plane.constant).applyMatrix4(transpose.copy(world).transpose());
+    let outside=true;
+    for (let i=0;i<pose.data.length;i+=16) {
+      const {x,y,z,w}=bonePlane.copy(localPlane).applyMatrix4(transpose.fromArray(pose.data,i).transpose());
+      const farthest=w+x*(x>0?max.x:min.x)+y*(y>0?max.y:min.y)+z*(z>0?max.z:min.z);
+      if (!(farthest < -.02)) { outside=false; break; } // float32 margin in metres
+    }
+    if (outside) return true;
+  }
+  return false;
+}
+
 function compatible(a,b) {
   return Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>
     b[k] && b[k].itemSize===a[k].itemSize && b[k].normalized===a[k].normalized &&
@@ -69,6 +98,8 @@ class SquadBatch {
   constructor(group, rig, tier, capacity) {
     const source = rig.mesh;
     this.source = source.geometry;
+    this.bindBox=this.source.boundingBox?.clone().applyMatrix4(source.bindMatrix);
+    this.shadowOnly=[];
     this.stride = rig.skeleton.bones.length * 16;
     this.data = new Float32Array(this.stride*capacity);
     this.rows=[];
@@ -86,6 +117,11 @@ class SquadBatch {
     mesh.receiveShadow=true;
     if (mesh.castShadow) mesh.customDepthMaterial=skinMaterial(
       new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}), this.palette,source.bindMatrix);
+    // The shadow cache can move the light after scene.onBeforeRender.
+    // Append off-camera casters after the color rows and draw both ranges
+    // in every shadow pass, including the uncached fallback.
+    mesh.onBeforeShadow=()=>{ mesh.count=this.shadowCount; };
+    mesh.onAfterShadow=()=>{ mesh.count=this.colorCount; };
     mesh.frustumCulled=false;
     mesh.count=0;
     mesh.raycast=()=>{};
@@ -194,7 +230,16 @@ export class UnitLod {
   update(view,camera) {
     if (!ready) return;
     this.rebuild(view._unitRecords.values());
-    for (const batch of this.batches.values()) batch.mesh.count=0;
+    const cull=!camera.isArrayCamera && this.group.matrixWorld.equals(identity) &&
+      view.renderer?.shadowMap?.type!==THREE.VSMShadowMap;
+    if (cull) {
+      clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth);
+    }
+    for (const batch of this.batches.values()) {
+      batch.mesh.count=0;
+      batch.shadowOnly.length=0;
+    }
     let reduced=false;
     for (const rec of view._unitRecords.values()) {
       if (!rec.root.visible) continue;
@@ -239,14 +284,21 @@ export class UnitLod {
             batch=new SquadBatch(this.group,rig,tier,this.capacity);
             this.batches.set(key,batch);
           }
-          batch.add(rig);
+          if (cull && outsideView(rig,batch.bindBox)) {
+            if (batch.mesh.castShadow) batch.shadowOnly.push(rig);
+          } else batch.add(rig);
         }
       }
       rec.detailTier=tier;
     }
     for (const batch of this.batches.values()) {
+      batch.colorCount=batch.mesh.count;
+      for (const rig of batch.shadowOnly) batch.add(rig);
+      batch.shadowOnly.length=0;
+      batch.shadowCount=batch.mesh.count;
       batch.mesh.visible=batch.mesh.count>0;
       if (batch.mesh.visible) batch.mesh.instanceMatrix.needsUpdate=true;
+      batch.mesh.count=batch.colorCount;
       if (batch.dirty) batch.palette.needsUpdate=true;
       batch.dirty=false;
     }
