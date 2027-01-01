@@ -4,6 +4,19 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { registerHooks } = require('node:module');
+const { pathToFileURL } = require('node:url');
+
+// Only the browser catalog needs ESM semantics in this CommonJS server.
+const catalogPath = require.resolve('./src/game/battlefieldCatalog.js');
+const catalogUrl = pathToFileURL(catalogPath).href;
+const catalogHook = registerHooks({
+  load(url, context, nextLoad) {
+    return nextLoad(url, url === catalogUrl ? { ...context, format: 'module' } : context);
+  }
+});
+const { BATTLEFIELDS, findBattlefield } = require(catalogPath);
+catalogHook.deregister();
 
 const ROOT_DIR = path.resolve(__dirname);
 const HOST = '127.0.0.1';
@@ -94,6 +107,15 @@ function normalizeRoomCode(raw) {
   return cleaned || `BRIDGE-${Math.floor(100 + Math.random() * 900)}`;
 }
 
+function roomIdentity(room) {
+  return { roomCode: room.code, mapId: room.battlefield.id, mapName: room.battlefield.name };
+}
+
+// Before map selection, room clients could only play Siversk.
+function requestedBattlefield(mapId = BATTLEFIELDS[0].id) {
+  return findBattlefield(mapId);
+}
+
 function roomPlayersSummary(room) {
   return {
     orelia: Boolean(room.players.orelia),
@@ -126,7 +148,7 @@ function detachClientFromRoom(client) {
 
   broadcastRoom(room, {
     type: 'PEER_LEFT',
-    roomCode: code,
+    ...roomIdentity(room),
     faction,
     players: roomPlayersSummary(room)
   });
@@ -162,7 +184,7 @@ function handleWsMessage(client, rawText) {
       const list = [];
       for (const room of rooms.values()) {
         list.push({
-          roomCode: room.code,
+          ...roomIdentity(room),
           players: roomPlayersSummary(room),
           started: room.started
         });
@@ -172,16 +194,22 @@ function handleWsMessage(client, rawText) {
     }
 
     case 'CREATE_ROOM': {
-      detachClientFromRoom(client);
+      const battlefield = requestedBattlefield(msg.mapId);
+      if (!battlefield) {
+        wsSend(client, { type: 'ERROR', message: 'Unknown battlefield. Select a valid map and try again.' });
+        return;
+      }
       const code = normalizeRoomCode(msg.roomCode);
       if (rooms.has(code)) {
         wsSend(client, { type: 'ERROR', message: `Room ${code} already exists. Join it or pick another code.` });
         return;
       }
+      detachClientFromRoom(client);
       const faction = msg.faction === 'severia' ? 'severia' : 'orelia';
       const seed = Number.isInteger(msg.seed) ? msg.seed : (Date.now() & 0x7fffffff) || 2026;
       const room = {
         code,
+        battlefield,
         seed,
         started: false,
         players: { orelia: null, severia: null },
@@ -195,7 +223,7 @@ function handleWsMessage(client, rawText) {
 
       wsSend(client, {
         type: 'ROOM_JOINED',
-        roomCode: code,
+        ...roomIdentity(room),
         faction,
         isHost: true,
         seed: room.seed,
@@ -207,11 +235,22 @@ function handleWsMessage(client, rawText) {
     }
 
     case 'JOIN_ROOM': {
-      detachClientFromRoom(client);
       const code = normalizeRoomCode(msg.roomCode);
       const room = rooms.get(code);
       if (!room) {
         wsSend(client, { type: 'ERROR', message: `Room ${code} not found.` });
+        return;
+      }
+      if (requestedBattlefield(msg.mapId)?.id !== room.battlefield.id) {
+        wsSend(client, {
+          type: 'ERROR',
+          ...roomIdentity(room),
+          message: `Room ${code} uses ${room.battlefield.name}. Open ?map=${room.battlefield.id} and join again.`
+        });
+        return;
+      }
+      if (client.roomCode === code) {
+        wsSend(client, { type: 'ERROR', message: `Already in room ${code}.` });
         return;
       }
       const openFaction = !room.players.orelia ? 'orelia' : !room.players.severia ? 'severia' : null;
@@ -219,13 +258,14 @@ function handleWsMessage(client, rawText) {
         wsSend(client, { type: 'ERROR', message: `Room ${code} is already full (2/2 players).` });
         return;
       }
+      detachClientFromRoom(client);
       room.players[openFaction] = client;
       client.roomCode = code;
       client.faction = openFaction;
 
       wsSend(client, {
         type: 'ROOM_JOINED',
-        roomCode: code,
+        ...roomIdentity(room),
         faction: openFaction,
         isHost: false,
         seed: room.seed,
@@ -238,7 +278,7 @@ function handleWsMessage(client, rawText) {
         room,
         {
           type: 'PEER_JOINED',
-          roomCode: code,
+          ...roomIdentity(room),
           faction: openFaction,
           seed: room.seed,
           players: roomPlayersSummary(room),
@@ -262,7 +302,7 @@ function handleWsMessage(client, rawText) {
       }
       broadcastRoom(room, {
         type: 'LOBBY_STATE',
-        roomCode: room.code,
+        ...roomIdentity(room),
         seed: room.seed,
         players: roomPlayersSummary(room),
         loadouts: room.loadouts,
@@ -273,7 +313,7 @@ function handleWsMessage(client, rawText) {
         room.started = true;
         broadcastRoom(room, {
           type: 'MATCH_START',
-          roomCode: room.code,
+          ...roomIdentity(room),
           seed: room.seed,
           loadouts: room.loadouts
         });
@@ -292,7 +332,7 @@ function handleWsMessage(client, rawText) {
       }
       broadcastRoom(room, {
         type: 'MATCH_START',
-        roomCode: room.code,
+        ...roomIdentity(room),
         seed: room.seed,
         loadouts: room.loadouts
       });
@@ -321,8 +361,9 @@ function handleWsMessage(client, rawText) {
     }
 
     case 'LEAVE_ROOM': {
+      const room = rooms.get(client.roomCode);
       detachClientFromRoom(client);
-      wsSend(client, { type: 'LEFT_ROOM' });
+      wsSend(client, { type: 'LEFT_ROOM', ...(room && roomIdentity(room)) });
       break;
     }
 
