@@ -86,3 +86,24 @@ The local source server, offline build, Map Explorer and browsers without transf
 Chrome's CPU emulation can leave dedicated workers at normal speed. On Linux, run the same command under `taskset -c 0,1` on two distinct physical cores to test contention across all Chrome processes. This limits parallelism and still uses the host's actual single-core speed. Report the two tests separately.
 
 For the live HUD, run `node scripts/qa/field-cadence.cjs http://127.0.0.1:4173/play/ --cpu=3`. This keeps a commander selected while the camera moves between open ground and three occupied views, checks the simulation and graphics context, and issues a planned move. The spectator benchmark omits these overlays. Projected circles and lines must be clipped before Canvas expands their dashes, especially when a radius crosses behind the camera.
+
+### Stationary terrain
+
+The renderer evaluates the ground material once after five consecutive frames with the same view and projection. It reuses color, roughness, normal perturbation and pavement coverage at the exact composer resolution. The camera, field texture, road mask, material textures and render size must still match. The regular pass continues to apply crater holes, deployment markings, fog of war, lighting and shadows. Panning, zooming and explosion shake immediately use direct shading.
+
+Two RGBA16F targets and depth cost roughly 18 MiB at 720p or 40 MiB at 1080p. The cache skips multisampling, targets above 2,073,600 pixels, missing float attachment support and incomplete framebuffers. The renderer releases the extra GPU targets with its post-processing resources.
+
+Check the two render paths in the same frame on all four maps with Chrome and Playwright. The test uses 12 fixed poses and reports per-channel peak and RMS differences in 8-bit display values. It fails if the cache never activates, the graphics context reports an error, a channel differs by more than two steps, or RMS reaches 0.2.
+
+```sh
+node scripts/qa/lighting-lab.cjs --url=http://127.0.0.1:4173/play/ --check-ground
+```
+
+For timings, build the [local lab](lighting-lab.md) and run the same 900-tick Orchard battle twice with the shipping light guard. Run each command separately on an idle GPU. Compare the junction with the quieter views, since frequent shake shortens reuse. The lab reports groundBuilds and groundHits in the graphics diagnostics.
+
+```sh
+node scripts/qa/lighting-lab.cjs --url=http://127.0.0.1:4763/ --modes=skip --720p --direct-ground
+node scripts/qa/lighting-lab.cjs --url=http://127.0.0.1:4763/ --modes=skip --720p
+```
+
+To isolate a cost in that lab, append one of `--omit=terrain`, `--omit=foliage` or `--omit=shadows` to a direct run. The foliage switch hides the forest group only. Each omission also affects occlusion, so the differences do not add up to a frame budget. Production builds omit these diagnostic switches.

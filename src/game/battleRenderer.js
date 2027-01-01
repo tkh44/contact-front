@@ -39,6 +39,7 @@ import { loadModel, textureSource } from '../assetSource.js';
 // and volumetric FBM HDR bloom combat VFX.
 
 import * as THREE from 'three';
+import { createTerrainCache } from './terrainCache.js';
 import { installLightingLab } from './lightingLab.js';
 import { buildWestProng, bedSampler } from './westProng.js';
 import { craterGround, fitRing, installRingHeights, ringHeightShader } from './craterGround.js';
@@ -848,6 +849,7 @@ export class BattleRenderer {
       this._composerRT = null;
     }
     this.renderPass = null;
+    this._groundCache?.release();
     this._bloomIdleSec = 0;
   }
 
@@ -1842,7 +1844,18 @@ export class BattleRenderer {
           '#include <map_fragment>',
           `
           vec2 wp = vWorldPos.xz;
-          if(texture2D(uCraterCut, (wp - uMapMin) / uMapSize).r > .5) discard;
+          #ifndef WRITE_GROUND
+            if(texture2D(uCraterCut, (wp - uMapMin) / uMapSize).r > .5) discard;
+          #endif
+          vec3 lum = vec3(0.299, 0.587, 0.114);
+          #ifdef READ_GROUND
+            vec4 baseSample = texelFetch(groundBase, ivec2(gl_FragCoord.xy), 0);
+            vec4 detailSample = texelFetch(groundDetail, ivec2(gl_FragCoord.xy), 0);
+            vec3 blended = baseSample.rgb;
+            float pbrRoughness = baseSample.a;
+            vec2 pbrNormalXZ = detailSample.xy;
+            float pavement = detailSample.z;
+          #else
           vec4 network = texture2D(uRoadMask, (wp - uMapMin) / uMapSize);
           vec3 roadDist = network.rgb * 2.0;
           float macroN = fbm(wp * 0.027);
@@ -1880,7 +1893,6 @@ export class BattleRenderer {
           float mosaic = smoothstep(0.28, 0.72, midN);
           vec3 texForest = mix(texture2D(uForestMap, uvNatA).rgb, texture2D(uForestMap, uvNatB).rgb, mosaic);
           vec3 nrForest = mix(texture2D(uForestNR, uvNatA).xyz, texture2D(uForestNR, uvNatB).xyz, mosaic);
-          vec3 lum = vec3(0.299, 0.587, 0.114);
           float litter = dot(texForest, lum);
           float grain = clamp(0.64 + 3.6 * litter + 0.24 * microN, 0.63, 1.52);
 
@@ -2177,6 +2189,12 @@ export class BattleRenderer {
             pbrRoughness = mix(pbrRoughness,.52+.36*rim,soil);
           }
 
+          #endif
+
+          #ifdef WRITE_GROUND
+            outBase = vec4(blended, pbrRoughness);
+            outDetail = vec4(pbrNormalXZ, max(road, cobble), 1.);
+          #else
           // Signed distances to the four setup boundaries, in world metres.
           if (uDeployPhase > 0.5) {
             bool south = uPlayerIsOrelia > 0.5;
@@ -2208,6 +2226,7 @@ export class BattleRenderer {
           blended = mix(foggedCol, blended, smoothstep(0.32, 0.88, losVis));
 
           diffuseColor.rgb *= blended;
+          #endif
           `
         )
         .replace(
@@ -2237,6 +2256,7 @@ export class BattleRenderer {
 
     this.terrainMesh = new THREE.Mesh(geo, terrainMat);
     trimTerrainDraw(this.terrainMesh);
+    if (this.isWebGL) this._groundCache = createTerrainCache(this.terrainMesh, this._terrainUniforms);
     this._impactGround = bedSampler(geo,bounds);
     this.terrainMesh.receiveShadow = true;
     this.terrainMesh.name = 'battlefield-terrain';
@@ -9390,6 +9410,7 @@ export class BattleRenderer {
         this._bloomIdleSec = 0;
         this.renderPass.camera = this.activeCamera;
         if (this.bloomPass) this.bloomPass.enabled = Boolean(needsBloom);
+        this._groundCache?.prepare(this.renderer, this.activeCamera, this.composer.readBuffer);
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.activeCamera);
@@ -9401,6 +9422,7 @@ export class BattleRenderer {
         }
       }
     } finally {
+      this._groundCache?.restore();
       this._village?.restore();
       this._bases?.restore();
       this._equipment?.restore();
@@ -9436,7 +9458,7 @@ export class BattleRenderer {
       error:gl.getError(), pixelRatio:this.renderer.getPixelRatio(), calls, triangles,
       width:this.canvas.width, height:this.canvas.height, tick:this._latestState?.tick };
     if (typeof __LIGHTING_LAB__ !== 'undefined' && __LIGHTING_LAB__ && this._lightingLab) {
-      Object.assign(diagnostics, this._lightingLab.stats);
+      Object.assign(diagnostics, this._lightingLab.stats, this._groundCache?.stats);
     }
     return diagnostics;
   }
@@ -9744,6 +9766,8 @@ export class BattleRenderer {
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
+    this._groundCache?.dispose();
+    this._groundCache = null;
     disposeAircraft(this);
     this._village?.dispose();
     this._bases?.dispose();

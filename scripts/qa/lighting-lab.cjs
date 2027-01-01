@@ -1,4 +1,5 @@
-// Run only against a local --lighting-lab build. Capture is separate from
+// Lighting runs need a local --lighting-lab build. --check-ground also works
+// against the packaged game. Capture is separate from
 // timing because screenshot readback and camera overrides perturb both tails.
 'use strict';
 const assert=require('node:assert/strict');
@@ -10,6 +11,9 @@ const option=(name,def)=>args.find(s=>s.startsWith('--'+name+'='))?.slice(name.l
 const base=new URL(option('url','http://127.0.0.1:4763/'));
 const capture=option('capture','');
 const modes=option('modes','stock,skip,field,cascade').split(',');
+const directGround=args.includes('--direct-ground');
+const omit=option('omit','none');
+assert(['none','terrain','foliage','shadows'].includes(omit));
 const runs=Number(option('runs','2'));
 const viewport=args.includes('--720p')?{width:1280,height:720}:{width:1920,height:1080};
 const uncapped=!capture&&!args.includes('--capped');
@@ -17,11 +21,81 @@ assert(Number.isSafeInteger(runs)&&runs>=1);
 assert(modes.every(m=>['stock','skip','field','cascade'].includes(m)));
 if(capture)fs.mkdirSync(capture,{recursive:true});
 
-async function check(mode,flash=false){
-  const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/opt/google/chrome/chrome',
+function launch(uncapped){
+  return chromium.launch({executablePath:process.env.CHROME_BIN||'/opt/google/chrome/chrome',
     args:['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan',
       '--enable-features=Vulkan','--disable-vulkan-surface','--mute-audio',
       ...(uncapped?['--disable-frame-rate-limit','--disable-gpu-vsync']:[])]});
+}
+
+// Run both paths in the same animation frame. This avoids comparing different
+// positions of wind, smoke, rotating props and the river at two wall times.
+async function checkGround() {
+  const poses={
+    siversk:[[75,-202,52],[250,71,50],[-290,0,220],[0,0,470]],
+    laurelgate:[[0,0,100],[-100,80,50],[0,0,480]],
+    axle:[[0,0,80],[0,0,480]],
+    orchard:[[0,0,50],[-284,-187,68],[0,0,460]]
+  };
+  const browser=await launch(false);
+  try {
+    for(const [map,views] of Object.entries(poses)) {
+      const page=await browser.newPage({viewport});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,1000))});
+      page.on('response',r=>{if(r.status()>=400)errors.push(r.url())});
+      const url=new URL(base);
+      url.search=new URLSearchParams({map,explore:'1',quality:'full'});
+      await page.goto(url.href);
+      await page.waitForSelector('canvas[data-explorer="ready"]');
+      await page.evaluate(()=>window.__ironCrossingGame.getRenderer().whenReady());
+      for(const pose of views) {
+        await page.evaluate(pos=>window.__ironCrossingGame.getRenderer().framePosition(...pos,0),pose);
+        await page.waitForTimeout(250);
+        const result=await page.evaluate(()=>{
+          const r=window.__ironCrossingGame.getRenderer(), gl=r.renderer.getContext();
+          const cache=r._groundCache, direct=r.terrainMesh.material;
+          r._ensurePostProcessing();
+          r.renderPass.camera=r.activeCamera;
+          function draw() {
+            r.composer.render();
+            const pixels=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+            gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+            return pixels;
+          }
+          r.composer.render();
+          const before=draw();
+          let after;
+          try {
+            for(let i=0;i<7;i++)cache.prepare(r.renderer,r.activeCamera,r.composer.readBuffer);
+            if(r.terrainMesh.material===direct)throw Error('Cache was never used');
+            after=draw();
+          } finally {
+            cache.restore();
+          }
+          let peak=0, sum=0;
+          for(let i=0;i<before.length;i++) {
+            const delta=Math.abs(before[i]-after[i]);
+            peak=Math.max(peak,delta);
+            sum+=delta*delta;
+          }
+          return {error:gl.getError(),peak,rms:Math.sqrt(sum/before.length),bytes:before.length};
+        });
+        console.log(JSON.stringify({map,pose,...result}));
+        assert.deepEqual(errors,[]);
+        assert.equal(result.bytes,viewport.width*viewport.height*4);
+        assert.equal(result.error,0);
+        assert(result.peak<=2 && result.rms<0.2,'Terrain material mismatch');
+        if(capture)await page.screenshot({path:path.join(capture,map+'-'+pose.join('_')+'.png')});
+      }
+      await page.close();
+    }
+  } finally {await browser.close()}
+}
+
+async function check(mode,flash=false){
+  const b=await launch(uncapped);
   try{
     const p=await b.newPage({viewport});
     const errors=[];
@@ -29,7 +103,8 @@ async function check(mode,flash=false){
     p.on('console',e=>{if(e.type()==='error')errors.push(e.text().slice(0,1000))});
     p.on('response',r=>{if(r.status()>=400)errors.push(r.url())});
     const url=new URL(base);
-    url.search=new URLSearchParams({map:'orchard',stress:'1',quality:'full',lighting:mode});
+    url.search=new URLSearchParams({map:'orchard',stress:'1',quality:'full',lighting:mode,omit});
+    if(directGround)url.searchParams.set('directGround','1');
     if(flash)url.searchParams.set('lightFixture','1');
     if(capture)await p.addInitScript(()=>{
       // Pause at the first playable instant, before the first orders.
@@ -44,6 +119,8 @@ async function check(mode,flash=false){
       const diag=await p.evaluate(()=>window.__ironCrossingGame.getRenderer().getDiagnostics());
       assert.deepEqual(errors,[]);
       assert.equal(diag.lighting,mode,'Use a lab build with a working scene worker');
+      assert.equal(diag.omit,omit);
+      assert.equal(diag.directGround,directGround);
       assert.equal(diag.error,0);
       assert.equal(diag.width,viewport.width);
       assert.equal(diag.height,viewport.height);
@@ -79,6 +156,7 @@ async function check(mode,flash=false){
   }finally{await b.close()}
 }
 (async()=>{
+  if(args.includes('--check-ground'))return checkGround();
   for(const mode of modes){
     await check(mode);
     if(capture)await check(mode,true);

@@ -70,3 +70,66 @@ test('unit marker bounds follow individual soldiers into view and shrink again',
     }
   }
 });
+
+test('ground cache follows the exact camera and loaded textures, leaving LOS and craters live', async () => {
+  const { Mesh, MeshStandardMaterial, PlaneGeometry, PerspectiveCamera, Texture } = await import('three');
+  const { createTerrainCache } = require('./terrainCache.js');
+  const mesh = new Mesh(new PlaneGeometry(2,2), new MeshStandardMaterial());
+  const camera = new PerspectiveCamera();
+  const source = mesh.material;
+  const uniforms = { uFieldMap: {value:new Texture()}, uFowMap: {value:new Texture()}, uCraterCut: {value:new Texture()} };
+  const cache = createTerrainCache(mesh, uniforms);
+  const buffer = { width:1280, height:720 };
+  const previous = {};
+  let current = previous, passes = 0, supported = true;
+  const renderer = {
+    extensions: { has:() => supported },
+    getContext:() => ({ FRAMEBUFFER_COMPLETE:1, checkFramebufferStatus:() => 1 }),
+    getRenderTarget:() => current,
+    setRenderTarget:target => { current = target; },
+    render(pass) {
+      assert.equal(current.textures.length, 2);
+      assert.equal(current.width, buffer.width);
+      assert.equal(pass.geometry, mesh.geometry);
+      passes++;
+    }
+  };
+  function frame() {
+    cache.prepare(renderer, camera, buffer);
+    const hit = mesh.material !== source;
+    cache.restore();
+    assert.equal(mesh.material, source);
+    assert.equal(current, previous);
+    return hit;
+  }
+  function settle() {
+    for (let i=0; i<5; i++) assert.equal(frame(), false);
+    assert.equal(frame(), true);
+  }
+  settle();
+  uniforms.uFowMap.value.needsUpdate = true;
+  uniforms.uCraterCut.value.needsUpdate = true;
+  assert.equal(frame(), true);
+  assert.equal(passes, 1);
+  camera.position.x += 0.00001;
+  settle();
+  camera.zoom = 2;
+  camera.updateProjectionMatrix();
+  settle();
+  buffer.width = 1240;
+  settle();
+  uniforms.uFieldMap.value = new Texture();
+  settle();
+  uniforms.uFieldMap.value.needsUpdate = true;
+  settle();
+  assert.equal(passes, 6);
+  supported = false;
+  assert.equal(frame(), false);
+  supported = true;
+  settle();
+  buffer.width = 3840;
+  buffer.height = 2160;
+  for (let i=0; i<10; i++) assert.equal(frame(), false);
+  assert.equal(passes, 7);
+  cache.dispose();
+});

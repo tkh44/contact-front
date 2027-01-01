@@ -6,14 +6,28 @@ import { pointLoop, guardPointLights } from './pointLightGuard.js';
 
 export function installLightingLab(view) {
   const params=new URLSearchParams(window.location.search);
+  // Isolation runs only. Removing a draw also changes how much it occludes.
+  const omit=params.get('omit')||'none';
+  if(!['none','terrain','foliage','shadows'].includes(omit))throw Error('Unknown pass to omit');
   const mode=params.get('lighting')||'stock';
   if(!['stock','skip','field','cascade'].includes(mode))throw Error('Unknown lighting experiment');
-  const stats={lighting:mode,updates:0};
+  const directGround=params.has('directGround');
+  if(directGround){
+    view._groundCache?.dispose();
+    view._groundCache=null;
+  }
+  const stats={lighting:mode,updates:0,omit,directGround};
   const chunks=THREE.ShaderChunk;
   const original=chunks.lights_fragment_begin;
   if(mode!=='stock'&&!guardPointLights(chunks))throw Error('Unexpected Three.js point-light chunk');
   const field=mode==='field'||mode==='cascade'?projection(view,mode==='cascade',stats):null;
   const fixture=params.has('lightFixture');
+  if(omit==='shadows'){
+    view.sun.castShadow=false;
+    view.renderer.shadowMap.enabled=false;
+  }
+  if(omit==='terrain')view.terrainMesh.visible=false;
+  if(omit==='foliage')view.forestsGroup.visible=false;
   return {
     stats,
     update(){
