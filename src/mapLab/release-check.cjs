@@ -51,6 +51,20 @@ async function check(browser){
   assert.equal(await p.textContent('#followRoute'),'Start mission');
   await p.click('#followRoute');
   await p.locator('#atlas').waitFor({state:'hidden'});
+  // The visible terrain and the order hit surface must stay registered
+  // when orders open and close. A sidebar would shrink one or both.
+  for(const expanded of [true,false,true]){
+    const toggle=p.locator('#orderPanel');
+    if(await toggle.getAttribute('aria-expanded')!==String(expanded)) await toggle.click();
+    assert.equal(await p.isVisible('#desk'),expanded);
+    for(const layer of ['canvas.landscape','#field']){
+      assert.deepEqual(await p.locator(layer).boundingBox(),{x:0,y:0,...p.viewportSize()},layer);
+    }
+    assert(await p.evaluate(()=>{
+      const [x,y]=point(game.sites.W.x,game.sites.W.z);
+      return document.elementFromPoint(x,y)===document.querySelector('#field');
+    }),'First objective must be clickable through the HUD');
+  }
   const error=await p.evaluate(()=>{
     const {x,z}=game.sites.W,[sx,sy]=point(x,z),[wx,wz]=world(sx,sy);
     return Math.hypot(x-wx,z-wz);
