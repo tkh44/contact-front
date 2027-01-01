@@ -1,3 +1,5 @@
+import { findBattlefield } from './battlefieldCatalog.js';
+
 // Each document owns one immutable map, including offline builds. The CLI
 // keeps its original Siversk default so older audit and replay fixtures work.
 // Replays contain orders. A different order interpreter or starting roster
@@ -10,20 +12,20 @@ function initialMap() {
     const map = typeof self !== 'undefined' && self.location
       ? new URLSearchParams(self.location.search).get('map')
       : typeof process !== 'undefined' && process.env.CONTACT_FRONT_MAP;
-    return map === 'orchard' || map === 'axle' || map === 'laurelgate' ? map : 'siversk';
+    return findBattlefield(map)?.id ?? 'siversk';
   }
   const params = new URLSearchParams(window.location.search);
   if (params.get('stress') === '1') return 'orchard';
-  const requested = params.get('map');
+  const requested = findBattlefield(params.get('map'))?.id;
   const key = 'contact-front.last-map';
-  if (requested === 'axle' || requested === 'orchard' || requested === 'siversk' || requested === 'laurelgate') {
+  if (requested) {
     if (params.get('explore') === '1') return requested;
-    try { window.localStorage.setItem(key,requested); } catch { /* Storage is optional. */ }
+    try { window.localStorage.setItem(key, requested); } catch { /* Storage is optional. */ }
     return requested;
   }
   try {
-    const previous = window.localStorage.getItem(key);
-    if (previous === 'axle' || previous === 'orchard' || previous === 'siversk' || previous === 'laurelgate') return previous;
+    const previous = findBattlefield(window.localStorage.getItem(key))?.id;
+    if (previous) return previous;
     if (window.localStorage.getItem('contact-front.siversk.solo.' + RULESET_VERSION) ||
         window.localStorage.getItem('contact-front.siversk.solo.1')) return 'siversk';
   } catch { /* Private browsing and local files may deny storage. */ }
@@ -34,4 +36,4 @@ export const mapId = initialMap();
 export const isOrchard = mapId === 'orchard';
 export const isAxle = mapId === 'axle';
 export const isLaurelGate = mapId === 'laurelgate';
-export const mapName = isLaurelGate ? 'Laurel Gate' : isAxle ? 'Broken Axle' : isOrchard ? 'Orchard Vale' : 'Siversk Steel Bridge';
+export const mapName = findBattlefield(mapId).name;
