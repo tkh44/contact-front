@@ -25,16 +25,19 @@ async function check(b,size){
       const r=s=>$(s).getBoundingClientRect();
       const field=r('#field'),book=r('aside');
       const page=document.documentElement;
+      const overlay=document.body.hasAttribute('data-run');
+      const misplaced=overlay&&(field.x!==0||field.y!==0||field.width!==innerWidth||field.height!==innerHeight||
+        document.elementFromPoint(innerWidth/2,innerHeight/2)?.id!=='field');
       const clips=[...document.querySelectorAll('header button,main button:not(#debrief button),#goal,#title,#act,#trip,#feedback,#tally,select')]
         .filter(b=>b.clientWidth>0&&(b.scrollWidth>b.clientWidth+2||b.scrollHeight>b.clientHeight+2))
         .map(b=>b.id||b.textContent.slice(0,22));
       const overflow=['header','header nav','aside','#board','#quick'].filter(s=>$(s).clientWidth&&$(s).scrollWidth>$(s).clientWidth+2);
-      return {field:[field.left,field.top,field.width,field.height].map(v=>Math.round(v)),book:Math.floor(book.height),clips,overflow,
+      return {overlay,misplaced,field:[field.left,field.top,field.width,field.height].map(v=>Math.round(v)),book:Math.floor(book.height),clips,overflow,
         delta:[page.scrollWidth-innerWidth,page.scrollHeight-innerHeight],scroll:[scrollX,scrollY],
         visible:['#clock','#go','#field'].every(s=>r(s).top>=0&&r(s).bottom<=innerHeight+1),
         cover:Math.max(0,Math.min(field.right,book.right)-Math.max(field.left,book.left))*Math.max(0,Math.min(field.bottom,book.bottom)-Math.max(field.top,book.top))};
     });
-    if(data.delta.some(v=>v>1)||data.scroll.some(Boolean)||data.cover||!data.visible||data.field[3]<135||data.book<90||data.clips.length||data.overflow.length){
+    if(data.delta.some(v=>v>1)||data.scroll.some(Boolean)||data.misplaced||(!data.overlay&&data.cover)||!data.visible||data.field[3]<135||data.book<90||data.clips.length||data.overflow.length){
       warnings.push(name+' '+JSON.stringify(data));
       if(warnings.length<3)await shot(name+'-check');
     }

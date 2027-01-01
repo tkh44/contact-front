@@ -5,7 +5,8 @@ const towns=[
 ];
 let lookingAt=0;
 function routeHeader(){
-  document.body.toggleAttribute('data-run',journey.on);
+  // The release uses the same floating HUD when practicing a future mission.
+  document.body.toggleAttribute('data-run',journey.on||tacticalEdition);
   const title=fields[id][1]+(game.through?' · Two Roads':game.longPlain?' · District Ride':'');
   $('#routeName').textContent=journey.on?fields[id][0]+'   /   '+title:'PRACTICE';
   $('#routeBook').textContent=journey.on?'Campaign map':'Two Bells';
