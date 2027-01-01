@@ -86,3 +86,115 @@ body main #board #camera{border:0;margin:0}
 @media(max-width:850px){
   #board .bar #speed{min-width:38px}
 }
+
+/* The campaign field is the viewport. Floating controls never resize it, so
+   opening the orders or changing mission phase cannot alter a map pick. */
+body[data-run]{
+  --edge:clamp(6px,1vw,14px);
+  --hud:rgb(15 23 20 / .94);
+  --top:calc(env(safe-area-inset-top) + var(--edge));
+  --base:calc(env(safe-area-inset-bottom) + var(--edge));
+  --left:calc(env(safe-area-inset-left) + var(--edge));
+  --right:calc(env(safe-area-inset-right) + var(--edge));
+  --tools:calc(var(--top) + 58px);
+  --lift:clamp(244px,39dvh,420px);
+  --desk:min(360px,34vw);
+  display:block;overflow:hidden
+}
+body[data-run] main,body[data-run] main #board,body[data-run] main #board #camera{
+  display:block;position:absolute;inset:0;width:100%;height:100dvh!important;
+  min-height:0!important;max-height:none;padding:0;margin:0;border:0
+}
+body[data-run] header{
+  display:flex;position:fixed;inset:var(--top) var(--right) auto var(--left);
+  z-index:4;padding:0;gap:0;pointer-events:none;
+  border:0;background:none;flex-wrap:nowrap;min-height:0
+}
+body[data-run] header>*,body[data-run] #board .bar{
+  background:var(--hud);pointer-events:auto;box-shadow:0 2px 7px #0003;
+  flex:none;border:0;min-height:46px;border-radius:0
+}
+body[data-run] header #routeBook{padding:0 .8rem;margin:0;color:var(--gold)}
+body[data-run] header #routeName{
+  padding:.82rem .8rem .6rem;border-left:1px solid var(--line);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  flex:0 1 auto;margin-right:auto;max-width:30vw
+}
+body[data-run] header #orderPanel{display:flex;align-items:center;gap:.35rem;padding-inline:.8rem}
+body[data-run] header #orderPanel[aria-expanded=true]{box-shadow:inset 0 -2px var(--gold);color:var(--gold)}
+body[data-run] header #strength{padding-inline:.45rem}
+body[data-run] .bar{padding:4px;gap:.5rem;margin:0 .45rem 0 0}
+body[data-run] .bar>div{gap:3px}
+body[data-run] .bar>div:first-child{padding-inline:.5rem;gap:.6rem}
+body[data-run] .bar button{min-height:38px}
+body[data-run] .bar #go{background:var(--gold);color:var(--ink);min-width:5rem}
+body[data-run] #board #key{display:none}
+body[data-run] #board :is(#act,#beam,#trip,#tally){top:var(--tools)}
+body[data-run] #board #zoom{top:auto;bottom:var(--base);right:var(--right)}
+body[data-run] #board #sector:not([hidden]){left:auto;right:var(--right);bottom:calc(var(--base) + 50px)}
+body[data-run] main #desk{
+  position:fixed;left:var(--left);bottom:var(--base);width:var(--desk);
+  height:var(--lift);padding:0;z-index:3;display:grid;
+  grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);
+  border:none;border-top:2px solid var(--gold);background:var(--hud);
+  box-shadow:0 3px 14px #0005
+}
+body[data-run] #desk aside{overflow:auto;grid-row:2;min-height:0;padding:0 .8rem .8rem}
+body[data-run] #desk .brief{padding:.7rem 0}
+body[data-run] #desk .brief h1{font-size:1.24rem;margin:0 0 .4rem}
+body[data-run] #desk #goal{font-size:1rem}
+body[data-run] #desk #report{font-size:.91rem;line-height:1.32}
+body[data-run] #desk #quick button{min-height:36px}
+body[data-run] #desk #groups button{min-height:41px}
+body[data-run] #desk #modes{flex-wrap:wrap}
+body[data-run] #desk #modes button{padding:.32rem}
+body[data-run][data-map-only] main #desk,
+body[data-run] main:has(#debrief:not([hidden]),#seeking:not([hidden])) #desk{display:none}
+body[data-run] #fieldCue:not([hidden]){
+  left:calc(var(--left) + var(--desk) + 12px);
+  max-width:calc(100% - var(--desk) - 184px);transform:none;bottom:var(--base)
+}
+body[data-run][data-map-only] #fieldCue:not([hidden]){left:var(--left);max-width:calc(100% - 180px)}
+@media(max-width:999px){
+  body[data-run]{--desk:min(330px,42vw)}
+  body[data-run] #board .bar{
+    position:absolute;top:calc(var(--top) + 49px);right:var(--right);z-index:2;
+    margin:0;padding:.16rem;min-height:0
+  }
+  body[data-run] .bar button{padding:.25rem .45rem;min-height:35px}
+  body[data-run] .bar #clock{font-size:.9rem}
+  body[data-run] .bar #status{font-size:.68rem}
+  body[data-run] #board #beam{top:calc(var(--tools) + 41px)}
+  body[data-run] #fieldCue:not([hidden]){max-width:calc(100% - var(--desk) - 44px);bottom:calc(var(--base) + 48px)}
+}
+@media(max-width:700px){
+  body[data-run]{--desk:calc(100% - var(--left) - var(--right));--lift:min(31dvh,245px);--tools:calc(var(--top) + 94px)}
+  body[data-run] header #routeName{display:none}
+  body[data-run] header #routeBook{margin-right:auto;font-size:.8rem;padding-inline:.42rem}
+  body[data-run] header #guide,body[data-run] header #orderPanel{font-size:.8rem;padding-inline:.5rem}
+  body[data-run] header #strength{padding-inline:.1rem}
+  body[data-run] header #strength span,body[data-run] header #orderPanel svg{display:none}
+  body[data-run] header #strength select{max-width:4.8rem;font-size:.74rem}
+  body[data-run] #board .bar{left:var(--left);right:var(--right)}
+  body[data-run] #board #zoom{top:var(--tools);bottom:auto}
+  body[data-run] #board #sector:not([hidden]){bottom:auto;top:calc(var(--tools) + 46px)}
+  body[data-run] #board :is(#act,#trip,#tally){max-width:calc(100% - 148px);left:var(--left);font-size:.67rem}
+  body[data-run] #fieldCue:not([hidden]),body[data-run][data-map-only] #fieldCue:not([hidden]){
+    left:var(--left);max-width:var(--desk);bottom:calc(var(--base) + var(--lift) + 6px)
+  }
+  body[data-run][data-map-only] #fieldCue:not([hidden]){bottom:var(--base)}
+}
+@media(max-height:555px) and (min-width:550px){
+  body[data-run]{--desk:min(312px,41vw);--lift:50dvh}
+  body[data-run] #desk .brief{padding:.35rem 0}
+  body[data-run] #fieldCue:not([hidden]){left:calc(var(--left) + var(--desk) + 6px);max-width:calc(100% - var(--desk) - 30px);bottom:calc(var(--base) + 48px)}
+}
+body[data-run] header :is(#routeBook,#guide){background:var(--hud)}
+body[data-run] main{max-width:none}
+body[data-run][data-lesson="0"]:has(#fieldCue:not([hidden])) #desk #targets{display:none}
+body[data-run][data-lesson="0"]:has(#fieldCue:not([hidden])){--lift:min(205px,30dvh)}
+/* The guided action already names the task. Leave the explanation and
+   right-click hint in the orders without repeating the same destination. */
+body[data-run][data-lesson="0"]:has(#fieldCue:not([hidden])) #desk #goal{display:none}
+body[data-run][data-lesson="0"] #desk .control{padding-top:.12rem}
+body[data-run][data-lesson="0"] #desk #feedback{min-height:0}
