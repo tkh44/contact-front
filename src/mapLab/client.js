@@ -16,6 +16,7 @@ const fields={
 };
 const field=$('#field'), ctx=field.getContext('2d');
 let size=0,append=false,practice=false;
+let openFrame=true;
 let id,engine,game,base,playing=false,rate=1,selection,mode,zoom=1,cx=0,cz=0,scale=1,width=0,height=0;
 let truckMarkers=[],siteLabels=[],ghost=new Map(),effects=[],mark=null,press=null,debt=0,shown='',lastTick=0,team=null;
 const time=t=>[Math.floor(t/60),Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');
@@ -41,7 +42,7 @@ function openMap(key,count=key===id?size:0,road=false){
   $('#size').options[0].textContent=fort?'14 vs 13':'12 vs 12';
   game=engine.battle(2026,size,key==='light'?{through:road}:key==='plain'?{longPlain:road}:id==='siversk'?riverOrder:id==='right'?dawnRecord:id==='gate'?gateOrder:id==='last'?{...dispatchOrder,district:districtRoll}:entry);
   practice=false;playing=false;debt=0;effects=[];ghost.clear();mark=null;rate=1;mode='MOVE';selection=0;team=null;shown='';
-  zoom=1;cx=0;cz=0;
+  zoom=1;cx=0;cz=0;openFrame=true;
   $('#feedback').textContent='Choose an order. Press Start when ready.';
   $('#individual').open=false;
   $('#mission').textContent='MISSION '+fields[id][0]+'   /   '+fields[id][1].toUpperCase();
@@ -250,7 +251,12 @@ function draw(){
     field.width=Math.round(width*dpr);field.height=Math.round(height*dpr)
   }
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
-  scale=Math.min(width/(2*w),height/(2*h))*zoom;
+  const fitScale=Math.min(width/(2*w),height/(2*h));
+  // Fill the screen on entry. Keep Fit available to inspect every map edge.
+  if(tacticalEdition&&openFrame){
+    const fillScale=Math.max(width/(2*w),height/(2*h)) * 1.02;
+    scale=Math.max(fitScale*zoom,fillScale);
+  }else scale=fitScale*zoom;
   const clamp=(v,lim)=>Math.max(-lim,Math.min(lim,v));
   cx=clamp(cx,Math.max(0,w-width/(2*scale)));cz=clamp(cz,Math.max(0,h-height/(2*scale)));
   if(tacticalEdition){
@@ -414,7 +420,15 @@ function draw(){
   if(!frontage&&mark&&mark.mode!=='STOP'&&s.tick-mark.t<95)dot(ctx,...point(mark.x,mark.z),10,'#ffffff20','#ffffff',2);
   ctx.restore();
 }
+function takeCamera(){
+  if(tacticalEdition&&openFrame){
+    const [w,h]=engine.land.frame;
+    zoom=scale/Math.min(width/(2*w),height/(2*h));
+    openFrame=false;
+  }
+}
 function focusScale(f,x=width/2,y=height/2){
+  takeCamera();
   following=false;morningHud();
   const [wx,wz]=world(x,y),n=Math.max(1,Math.min(tacticalEdition?28:id==='estate'?6:4,zoom*f));
   cx=wx-(wx-cx)*zoom/n;cz=wz-(wz-cz)*zoom/n;zoom=n;draw();
@@ -447,7 +461,7 @@ field.onpointermove=e=>{
     }
     return;
   }
-  if(press.drag){following=false;morningHud();cx=press.cx-dx/scale*facing();cz=press.cz-dy/scale*facing();draw()}
+  if(press.drag){takeCamera();following=false;morningHud();cx=press.cx-dx/scale*facing();cz=press.cz-dy/scale*facing();draw()}
 };
 field.onlostpointercapture=field.onpointercancel=e=>{
   if(!press||press.id!==e.pointerId)return;
@@ -486,7 +500,7 @@ function issueFieldOrder(e){
 }
 $('#closer').onclick=()=>focusScale(1.4);
 $('#farther').onclick=()=>focusScale(1/1.4);
-$('#fit').onclick=()=>focusScale(.1);
+$('#fit').onclick=()=>focusScale(0);
 $('#compact').onclick=()=>{if(id!=='veyra')switchMap('veyra',size)};
 $('#estate').onclick=()=>{if(id!=='estate')switchMap('estate',size)};
 for(const b of $$('[data-sector]'))b.onclick=()=>{
