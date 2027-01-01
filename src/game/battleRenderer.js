@@ -64,8 +64,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as MapData from './mapData.js';
+import { bindTreeVisibility } from './treeVisibility.js';
 import { bindTerrainView } from './terrainVisibility.js';
-import { worldVisibility } from './worldVisibility.js';
+import { SceneVisibility } from './sceneVisibility.js';
 import { StaticShadowCache } from './shadowCache.js';
 import { AssetPriorityLoader, classifyAssetTier, createPriorityGltfFetcher } from './assetPriority.js';
 import { convoyLocation } from './convoyPanel.js';
@@ -91,10 +92,7 @@ import { burnAge } from './fieldFires.js';
 import { occupiedSeats, isInsideBuilding, getUnitDefinition, shotBlockPoint, fireSolution, RELAY_FIRE_SECONDS, SIM_TICK_RATE } from './simCore.js';
 import { placeTrees, buildWoodland, buildHedgerows, buildWorldDressing, createWoodlandKit, prepareMarch, prepareCrawl, setStride, watchSector, tacticalModelScale, fitSpecialistKit, fitVehicleStores } from './worldModels.js';
 import { createFrameUbo } from './frameUbo.js';
-import { VillageBatches } from './villageBatches.js';
-import { BaseBatches } from './baseBatches.js';
-import { UnitLod } from './unitLod.js';
-import { EquipmentBatches, UnitLayer } from './liveQuality.js';
+import { UnitLayer } from './liveQuality.js';
 import { trackRigMatrices } from './rigMatrices.js';
 import { worldScale } from './resolution.js';
 import { ModelQuality, liveScenery, sceneryHeight } from './modelQuality.js';
@@ -493,23 +491,7 @@ export class BattleRenderer {
     for (const fixed of [this.scene, this.worldGroup, this.forestsGroup, this.propsGroup]) {
       fixed.matrixAutoUpdate = false;
     }
-    if (this.isWebGL && !this.exploring) {
-      this._equipment = new EquipmentBatches(this.unitsGroup);
-      if (this.renderer.extensions.has('WEBGL_multi_draw')) this._village=new VillageBatches(this.buildingsGroup);
-      this._bases = new BaseBatches(this.unitsGroup);
-      this._unitLod = new UnitLod(this.unitsGroup);
-      this.scene.onBeforeRender = (_,scene,camera) => {
-        this._unitLod.update(this,camera);
-        this._equipment.update(camera);
-        this._bases.update(this);
-        this._village?.update(this);
-      };
-      this.scene.onAfterRender = () => {
-        this._village?.restore();
-        this._bases.restore();
-        this._equipment.restore();
-      };
-    }
+    if (this.isWebGL) this._visibility = new SceneVisibility(this);
     this.previewGroup = new THREE.Group();
     this.smokeScreenGroup = new THREE.Group();
     this.vfxGroup = new THREE.Group();
@@ -643,15 +625,7 @@ export class BattleRenderer {
       props: MapData.INITIAL_PROPS || []
     });
 
-    if (this.isWebGL) {
-      const cullDressing = worldVisibility(this.worldGroup);
-      const beforeRender = this.scene.onBeforeRender;
-      this.scene.onBeforeRender = (renderer, scene, camera, target) => {
-        beforeRender.call(scene, renderer, scene, camera, target);
-        cullDressing(camera);
-        this._cullProps?.(camera);
-      };
-    }
+    this._visibility?.compileWorld(this.worldGroup);
 
     // Pre-warm core unit & apartment cutaway GLBs in background
     if (this.exploring) {
@@ -3143,7 +3117,7 @@ export class BattleRenderer {
             }
             this._preparePbrTree(rec.variants.intact);
             this._finishScenery(rec.variants.intact);
-            if (this._village) this._village.dirty=true;
+            if (this._visibility?.village) this._visibility.village.dirty=true;
             this._redraw = true;
             return;
           }
@@ -3856,6 +3830,7 @@ export class BattleRenderer {
       else buildWoodland(this._woodlandKit, group, f, rec.canopyMeshes);
     }
     prepareCanopyMeshes(rec.canopyMeshes);
+    if (this.isWebGL) bindTreeVisibility(group);
     freezeStaticMatrices(group, { freezeRoot: true });
     this._forestRecords.set(f.id, rec);
   }
@@ -3882,7 +3857,7 @@ export class BattleRenderer {
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
-      this._cullProps = null;
+      this._visibility?.replaceProps(null);
     }
     if (!this._propRecords.size) return;
     this._propBatchHandle = batchStaticProps(this.propsGroup, {
@@ -3891,7 +3866,7 @@ export class BattleRenderer {
       camHeight: sceneryHeight(this)
     });
     freezeStaticMatrices(this.propsGroup);
-    this._cullProps = worldVisibility(this._propBatchHandle.container);
+    this._visibility?.replaceProps(this._propBatchHandle.container);
     this._shadowCache?.invalidate?.();
     this._redraw = true;
   }
@@ -4684,7 +4659,7 @@ export class BattleRenderer {
       }
     }
     if (this._equipmentDirty) {
-      this._equipment?.rebuild(this._unitRecords.values());
+      this._visibility?.equipment?.rebuild(this._unitRecords.values());
       this._equipmentDirty = false;
     }
   }
@@ -9275,9 +9250,7 @@ export class BattleRenderer {
     } finally {
       this._restoreTerrain?.();
       this._groundCache?.restore();
-      this._village?.restore();
-      this._bases?.restore();
-      this._equipment?.restore();
+      this._visibility?.restore();
       if (timing) monitor.end();
       if (this.spectator) this.callbacks.onFrame?.(now, this.renderer.info.render);
     }
@@ -9621,10 +9594,8 @@ export class BattleRenderer {
     this._groundCache?.dispose();
     this._groundCache = null;
     disposeAircraft(this);
-    this._village?.dispose();
-    this._bases?.dispose();
-    this._equipment?.dispose();
-    this._unitLod?.dispose();
+    this._visibility?.dispose();
+    this._visibility = null;
     this._modelQuality?.dispose();
 
     if (this._raf) {
@@ -9670,7 +9641,7 @@ export class BattleRenderer {
     if (this._propBatchHandle) {
       this._propBatchHandle.dispose();
       this._propBatchHandle = null;
-      this._cullProps = null;
+      this._visibility?.replaceProps(null);
     }
     if (this._treeImpostors) {
       this._treeImpostors.dispose();

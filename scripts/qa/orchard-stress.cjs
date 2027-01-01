@@ -6,7 +6,8 @@ const {chromium}=require('playwright');
 const url=new URL(process.argv[2]||'http://127.0.0.1:4173/play/');
 url.searchParams.set('map','orchard');
 url.searchParams.set('stress','1');
-const viewport=process.argv.includes('--1080p') ? {width:1920,height:1080} : {width:1440,height:900};
+const viewport=process.argv.includes('--1080p') ? {width:1920,height:1080} :
+  process.argv.includes('--720p') ? {width:1280,height:720} : {width:1440,height:900};
 const uncapped=process.argv.includes('--uncapped');
 const cpu=Number(process.argv.find(arg=>arg.startsWith('--cpu='))?.slice(6)??1);
 assert.ok(Number.isFinite(cpu) && cpu>=1 && cpu<=20,'Use --cpu=3 for a 3× Chrome CPU slowdown');

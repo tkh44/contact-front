@@ -3,7 +3,7 @@ import { Box3, Matrix4 } from 'three';
 const bound = new WeakSet();
 const padding = 0.001; // metres, for float rounding at frustum edges
 
-function isTreeBatch(mesh) {
+export function isTreeBatch(mesh) {
   if (!mesh.isInstancedMesh) return false;
   if (/^(Trunk_|Canopy_|orchard-canopy-)/.test(mesh.name)) return true;
   // A settlement trunk batch can serve several independently faded plots.

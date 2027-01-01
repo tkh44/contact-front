@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 
 import { compileView } from './renderView.js';
+import { isTreeBatch } from './treeVisibility.js';
 
 const CELL = 16;
 const margin = 2; // foliage sway and camera jitter, in metres
@@ -112,6 +113,7 @@ function partition(mesh, bounds) {
   }
 
   const matrices = instanceMatrix.array.slice(), colors = instanceColor?.array.slice();
+  mesh.userData.battlefieldCells = true;
   let visibleCount = count;
   mesh.onBeforeRender = () => { mesh.count = visibleCount; };
   mesh.onAfterRender = () => { mesh.count = count; };
@@ -140,7 +142,7 @@ export function worldVisibility(root) {
   root.updateMatrixWorld(true);
   combineSectors(root);
   root.traverse(mesh=>{
-    if (!mesh.isInstancedMesh || /^(Canopy_|Trunk_)/.test(mesh.name)) return;
+    if (!mesh.isInstancedMesh || isTreeBatch(mesh)) return;
     const apply = partition(mesh, bounds);
     if (apply) update.push(apply);
   });

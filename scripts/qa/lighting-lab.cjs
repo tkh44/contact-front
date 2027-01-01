@@ -30,7 +30,7 @@ function launch(uncapped){
 
 // Run both paths in the same animation frame. This avoids comparing different
 // positions of wind, smoke, rotating props and the river at two wall times.
-async function checkGround() {
+async function checkGround(visibility=false) {
   const poses={
     siversk:[[75,-202,52],[250,71,50],[-290,0,220],[0,0,470]],
     laurelgate:[[0,0,100],[-100,80,50],[0,0,480]],
@@ -53,7 +53,7 @@ async function checkGround() {
       for(const pose of views) {
         await page.evaluate(pos=>window.__ironCrossingGame.getRenderer().framePosition(...pos,0),pose);
         await page.waitForTimeout(250);
-        const result=await page.evaluate(()=>{
+        const result=await page.evaluate(visibility=>{
           const r=window.__ironCrossingGame.getRenderer(), gl=r.renderer.getContext();
           const cache=r._groundCache, direct=r.terrainMesh.material;
           r._ensurePostProcessing();
@@ -66,13 +66,33 @@ async function checkGround() {
           }
           r.composer.render();
           const before=draw();
+          // With the clock frozen, re-submit all terrain, static cells and
+          // real trees. Keep the original shaders, ordering and shadow cache.
+          const restore=[];
+          if(visibility){
+            const bypass=(object,name,value)=>{
+              const original=object[name];
+              restore.push(()=>{object[name]=original});
+              object[name]=value;
+            };
+            bypass(r.terrainMesh,'onBeforeRender',()=>{});
+            for(const root of [r.worldGroup,r.forestsGroup,r.propsGroup]){
+              root.traverse(mesh=>{
+                if(!mesh.isInstancedMesh)return;
+                if(mesh.userData.battlefieldCells)bypass(mesh,'onBeforeRender',()=>{});
+                if(/^(Trunk_|Canopy_|orchard-)/.test(mesh.name))
+                  bypass(mesh,'intersectsFrustum',()=>true);
+              });
+            }
+          }
           let after;
           try {
-            for(let i=0;i<7;i++)cache.prepare(r.renderer,r.activeCamera,r.composer.readBuffer);
-            if(r.terrainMesh.material===direct)throw Error('Cache was never used');
+            if(!visibility) for(let i=0;i<7;i++)cache.prepare(r.renderer,r.activeCamera,r.composer.readBuffer);
+            if(!visibility && r.terrainMesh.material===direct)throw Error('Cache was never used');
             after=draw();
           } finally {
             cache.restore();
+            for(const undo of restore)undo();
           }
           let peak=0, sum=0;
           for(let i=0;i<before.length;i++) {
@@ -81,12 +101,13 @@ async function checkGround() {
             sum+=delta*delta;
           }
           return {error:gl.getError(),peak,rms:Math.sqrt(sum/before.length),bytes:before.length};
-        });
+        },visibility);
         console.log(JSON.stringify({map,pose,...result}));
         assert.deepEqual(errors,[]);
         assert.equal(result.bytes,viewport.width*viewport.height*4);
         assert.equal(result.error,0);
-        assert(result.peak<=2 && result.rms<0.2,'Terrain material mismatch');
+        if(visibility)assert.equal(result.peak,0,'Visibility changed a pixel');
+        else assert(result.peak<=2 && result.rms<0.2,'Terrain material mismatch');
         if(capture)await page.screenshot({path:path.join(capture,map+'-'+pose.join('_')+'.png')});
       }
       await page.close();
@@ -156,6 +177,7 @@ async function check(mode,flash=false){
   }finally{await b.close()}
 }
 (async()=>{
+  if(args.includes('--check-visibility'))return checkGround(true);
   if(args.includes('--check-ground'))return checkGround();
   for(const mode of modes){
     await check(mode);

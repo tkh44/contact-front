@@ -24,7 +24,7 @@ export function bindTerrainView(mesh) {
   }
   offsets.push(source.length);
   for (const bounds of boxes) bounds.expandByScalar(.01);
-  const view = compileView(boxes);
+  const view = compileView(boxes, 1.5);
   const visible = new source.constructor(source.length);
   index.setUsage(THREE.DynamicDrawUsage);
   let count = 0;
@@ -51,8 +51,9 @@ export function bindTerrainView(mesh) {
     index.array = visible;
     geo.setDrawRange(0,count);
   };
-  return mesh.onAfterRender = () => {
+  mesh.onAfterRender = () => {
     index.array = source;
     geo.setDrawRange(0,Infinity);
   };
+  return mesh.onAfterRender;
 }
