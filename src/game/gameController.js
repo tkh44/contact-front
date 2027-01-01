@@ -22,7 +22,7 @@ import { createPanelRectCache } from './layoutCache.js';
 import { controlsObjective } from './objectiveDefense.js';
 import { bindConvoyPanel, convoyLocation } from './convoyPanel.js';
 import { mapId, mapName, isOrchard, isAxle, isLaurelGate } from './scenario.js';
-import { findBattlefield } from './battlefieldCatalog.js';
+import { findBattlefield } from './battlefieldCatalog.mjs';
 import { soloRules } from './soloRules.js';
 import { GATE_CITADEL_HOLD_SEC, FOUR_VL_HOLD_SEC } from './laurelGateMission.js';
 import { ticketForecast, flagStatus } from './battleHistory.js';
@@ -505,7 +505,8 @@ export function initPlayableGame(rootEl) {
   };
 
   const drivers = isAxle ? bindConvoyPanel(rootEl.querySelector('#convoy-panel'), cmd => {
-    if (mode !== 'ai' || state.phase !== 'battle' || state.done || briefingOpen) return;
+    if ((mode !== 'ai' && mode !== 'mp') || playerFaction !== 'orelia' ||
+        state.phase !== 'battle' || state.done || briefingOpen) return;
     audio.playRadioClick('order');
     enqueueCommand(cmd);
   }, id => {
@@ -650,6 +651,8 @@ export function initPlayableGame(rootEl) {
   }
 
   function showTitle() {
+    // The single-player convoy always starts with the escort side.
+    if (isAxle) playerFaction = 'orelia';
     rootEl.dataset.gameScreen = 'briefing';
     const checkpoint = savedBattle();
     briefingOpen = true;
@@ -1981,15 +1984,21 @@ export function initPlayableGame(rootEl) {
       // Edits in the force builder belong to the player, never to the opposing AI.
       function matchLoadout(faction) {
         const remote = mp.remoteLoadouts[faction];
-        if (mode === 'mp' && Array.isArray(remote) && remote.length) return remote;
+        if (mode === 'mp') {
+          const preset = PRESET_LOADOUTS[faction];
+          // Both peers resolve the authored reserve from the same seed.
+          if (isAxle || !Array.isArray(remote) || !remote.length ||
+              (remote.length === preset.length && remote.every((id,i)=>id === preset[i]))) return preset;
+          return remote;
+        }
         if (mode === 'ai' && faction !== playerFaction) return PRESET_LOADOUTS[faction];
         return loadouts[faction];
       }
 
-      // Only new solo starts opt in. A saved battle keeps all of its recorded rules.
+      // All new matches share current map and movement rules. A saved battle keeps all of its recorded rules.
       const initOpts = checkpoint?.history.initialOpts || (operation ?
         {...operation.options,battlefieldVersion:soloRules(mapId).battlefieldVersion,coordinationVersion:1,recoveryVersion:1} : {
-        ...(mode === 'ai' ? soloRules(mapId) : {}),
+        ...soloRules(mapId),
         seed,
         playerFaction,
         budget: BUDGET_CAP,
@@ -2072,7 +2081,7 @@ export function initPlayableGame(rootEl) {
       } else if (isLaurelGate) {
         frameGateLead(lead);
       } else if (isAxle && !checkpoint) {
-        renderer?.framePosition(-30, 166, 515, -.13);
+        renderer?.framePosition(-30, south ? 166 : -166, 515, south ? -.13 : Math.PI-.13);
       } else if (isOrchard && lead.variant === 'scout' && autoStartBattle && !checkpoint) {
         // Put the first flag above the patrol and the rest of the platoon on
         // the right, clear of the roster and order bar on desktop.
@@ -2304,7 +2313,7 @@ export function initPlayableGame(rootEl) {
     }
     if (wasDeploying && state.phase === 'battle' && mode !== 'replay') {
       if (guide) paused = true;
-      else if (isAxle) pushRadio('Escort ready · Choose a truck and a delivery road.', 'good');
+      else if (isAxle) pushRadio(playerFaction==='severia' ? 'Stop two fuel trucks before they unload.' : 'Escort ready · Choose a truck and a delivery road.', 'good');
       pushRadio(state.campaign?.chapter === 2
         ? campaignObjective(2,state.campaign.fuel,state.campaign.relief)
         : mapName + ' · Battle started.', 'good');
@@ -2886,10 +2895,12 @@ export function initPlayableGame(rootEl) {
       const {delivered,lost} = state.convoy;
       scoreOreliaEl.textContent = delivered + '/2 SAFE';
       scoreSeveriaEl.textContent = lost + ' LOST';
-      territory.textContent = state.units.some(t=>t.convoyStatus==='blocked') ? 'Secure the yard' : 'Unload 2 trucks';
+      const defending = mode==='mp' && playerFaction==='severia';
+      rootEl.querySelector('#convoy-panel').hidden = defending;
+      territory.textContent = defending ? 'Stop the fuel convoy' : state.units.some(t=>t.convoyStatus==='blocked') ? 'Secure the yard' : 'Unload 2 trucks';
       scoreOreliaEl.title = 'Deliver two trucks to either depot';
       scoreSeveriaEl.title = 'Two losses end the mission';
-      drivers.render(state,pendingLocalCmds,mode==='replay'||state.done,paused);
+      if (!defending) drivers.render(state,supportOrders(),mode==='replay'||state.done,paused);
     } else {
       const trend = situation(state,playerFaction);
       if (isLaurelGate && state.breakthrough) {
@@ -4551,7 +4562,7 @@ export function initPlayableGame(rootEl) {
       if (solo) forceDraft = ids;
       else loadouts[playerFaction] = ids;
     };
-    const canDeploy = curLoadout.some(id => !id.endsWith('_supply') && getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
+    const canDeploy = isAxle || curLoadout.some(id => !id.endsWith('_supply') && getUnitCatalogEntry(playerFaction, id)?.category !== 'support');
     const spent = calcLoadoutCost(playerFaction, curLoadout);
     const changed = solo && (curLoadout.length !== loadouts[playerFaction].length ||
       curLoadout.some((id,i)=>id !== loadouts[playerFaction][i]));
@@ -4638,7 +4649,7 @@ export function initPlayableGame(rootEl) {
             : ''
         }
 
-        ${mode==='replay' ? '' : forcePlanner({
+        ${mode==='replay' ? '' : isAxle ? '<p>Fixed forces · Orelia must deliver two fuel trucks. Severia must stop them.</p>' : forcePlanner({
           faction:playerFaction, catalog, loadout:curLoadout, spent, section,
           summary:formatCatalogSummary, solo:false
         })}
@@ -4755,7 +4766,7 @@ export function initPlayableGame(rootEl) {
     briefingModalEl.querySelector('#btn-mp-join')?.addEventListener('click', () => connectMp('join'));
     briefingModalEl.querySelector('#btn-mp-ready')?.addEventListener('click', () => {
       if (mp.ws && mp.ws.readyState === WebSocket.OPEN) {
-        mp.ws.send(JSON.stringify({ type: 'SET_LOADOUT', loadout: loadouts[playerFaction], ready: true }));
+        mp.ws.send(JSON.stringify({ type: 'SET_LOADOUT', loadout: (isAxle ? PRESET_LOADOUTS : loadouts)[playerFaction], ready: true }));
       }
     });
     if (mode === 'replay') {

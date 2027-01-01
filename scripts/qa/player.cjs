@@ -28,7 +28,7 @@ function settings(args) {
   }});
   if (v.help) return;
   const [map='orchard']=positionals;
-  if (positionals.length>1 || !['orchard','axle','siversk','laurelgate'].includes(map)) throw Error('Unknown map');
+  if (positionals.length>1 || !require('../../src/game/battlefieldCatalog.mjs').findBattlefield(map)) throw Error('Unknown map');
   if (!['briefing','campaign','explore'].includes(v.mode)) throw Error('Unknown mode');
   v.size ??= v.phone ? '390x844' : '1280x720';
   const [width,height]=v.size.split('x').map(Number);
@@ -70,7 +70,14 @@ async function gesture(cdp,frames) {
   }
 }
 
-async function session(cfg) {
+function launchBrowser(cfg={}) {
+  const executablePath=process.env.CHROME_BIN || ['/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(p=>fs.existsSync(p));
+  return chromium.launch({headless:!cfg.show,executablePath,
+    args:['--mute-audio',...(process.platform==='linux' && !process.env.CF_DEFAULT_GPU ?
+      ['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface']:[])]});
+}
+
+async function session(cfg,sharedBrowser) {
   const {out,viewport}=cfg;
   const file=name=>path.join(out,name);
   const log=(name,row)=>fs.appendFileSync(file(name),JSON.stringify(row)+'\n');
@@ -82,13 +89,12 @@ async function session(cfg) {
     log('errors.jsonl',item);
     console.error(JSON.stringify(item));
   }
-  const executablePath=process.env.CHROME_BIN || ['/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(p=>fs.existsSync(p));
-  const browser=await chromium.launch({headless:!cfg.show,executablePath,
-    args:['--mute-audio',...(process.platform==='linux' && !process.env.CF_DEFAULT_GPU ?
-      ['--ignore-gpu-blocklist','--enable-gpu','--use-gl=angle','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface']:[])]});
+  const browser=sharedBrowser || await launchBrowser(cfg);
+  let context;
+  const dispose=()=>sharedBrowser ? context?.close() : browser.close();
   try {
     const phone=Boolean(cfg.phone);
-    const context=await browser.newContext({viewport,deviceScaleFactor:phone?2:1,isMobile:phone,hasTouch:phone});
+    context=await browser.newContext({viewport,deviceScaleFactor:phone?2:1,isMobile:phone,hasTouch:phone});
     if (cfg.trace) await context.tracing.start({screenshots:true,snapshots:true});
     const page=await context.newPage();
     const touch=phone ? await context.newCDPSession(page) : null;
@@ -228,7 +234,7 @@ async function session(cfg) {
     }
     async function close() {
       try {if(cfg.trace) await context.tracing.stop({path:file('trace.zip')});}
-      finally {await browser.close();}
+      finally {await dispose();}
     }
     log('events.jsonl',{url:cfg.url,viewport,phone,version:browser.version()});
     console.log(JSON.stringify({out,url:cfg.url,viewport,phone}));
@@ -250,8 +256,8 @@ async function session(cfg) {
       await close();
       throw e;
     }
-    return {run,close,errors,browser};
-  } catch(e) {await browser.close();throw e;}
+    return {run,close,errors,browser,page};
+  } catch(e) {await dispose();throw e;}
 }
 
 async function main(){
@@ -275,5 +281,14 @@ async function main(){
     if(s.errors.length) process.exitCode=1;
   } finally {await s.close();}
 }
-module.exports={settings,session};
+// A playtest must catch any layout that pushes the map into a page column.
+async function checkBattleViewport(page) {
+  const assert=require('node:assert/strict');
+  const {width,height}=page.viewportSize();
+  const bounds=await page.locator('#game-battle-canvas').boundingBox();
+  assert.deepEqual(bounds,{x:0,y:0,width,height},'Battlefield should fill the viewport');
+  assert.ok(await page.locator('#btn-hud-pause').isVisible(),'Battle controls should overlay the map');
+}
+
+module.exports={settings,session,launchBrowser,checkBattleViewport};
 if(require.main===module) main().catch(e=>{console.error(e.message);process.exitCode=1;});

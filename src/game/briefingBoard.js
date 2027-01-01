@@ -138,7 +138,7 @@ export function boardMarkup(side, saveLabel, locations = null) {
             <button id="open-campaign">Campaign</button>
             <a class="mobile-explore" href="${exploreHref}">Explore</a>
             ${saveLabel ? `<button id="continue-battle" title="Load local solo save">${icon('load')}Load save <small>${saveLabel}</small></button>` : ''}
-            ${multiplayerEnabled && !isAxle && !isOrchard && !isLaurelGate ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
+            ${multiplayerEnabled ? `<button data-choice="mp">${icon('players')}Multiplayer</button>` : ''}
             <button data-choice="replay">${icon('replay')}Replays</button>
             ${hosted ? '' : `<button data-jump-tab="overview">${icon('book')}Field manual</button>`}`}
         </nav>

@@ -56,7 +56,7 @@ if (process.argv[2] !== '--field') {
   // A lobby serializes each side's roster. Do not retain PRESET_LOADOUTS
   // object identity, which can affect reserve selection in solo games.
   const peers = ['orelia', 'severia'].map(playerFaction => createGameState({
-    ...options, playerFaction,
+    ...options, ...soloRules(mapId), playerFaction,
     oreliaLoadout: [...PRESET_LOADOUTS.orelia],
     severiaLoadout: [...PRESET_LOADOUTS.severia]
   }));

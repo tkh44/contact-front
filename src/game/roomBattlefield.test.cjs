@@ -17,7 +17,7 @@ test.before(async () => {
       contents: `
         export { roomRequest } from './gameController.js';
         export { roomSocketUrl } from './roomRoute.js';
-        export { BATTLEFIELDS } from './battlefieldCatalog.js';
+        export { BATTLEFIELDS } from './battlefieldCatalog.mjs';
       `
     },
     // Drop unrelated renderer and simulation initializers from each test document.

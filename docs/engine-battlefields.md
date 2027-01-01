@@ -1,32 +1,43 @@
-# ADR B1 — One battlefield format for every map
+# B1 — One battlefield for several game modes
 
-**Proposed decision.** Give every existing and future map the same bundled plug-in format, including Siversk. Start with the registry and road surface compiler. The renderer already produces a deterministic byte array that we can compare before touching any battle rules.
+Orchard Vale, Broken Axle, Siversk Steel Bridge and Laurel Gate each have one source of geometry. A skirmish, a campaign chapter and a local two-player room can all use that geometry. A crater, a captured flag or an occupied building belongs to the match that created it.
 
-## Shipped boundaries before B1
+## Where to put a change
 
-- [scenario.js](../src/game/scenario.js) selects one map at module load. In the browser, stress mode forces Orchard. Otherwise a valid `?map=` wins, then the remembered map, a legacy Siversk save, then Orchard. Explore skips writing the preference. Workers read their own URL and Node reads `CONTACT_FRONT_MAP`. Both default to Siversk. The guide, briefing and explorer maintain separate links.
-- [mapData.js](../src/game/mapData.js) combines inline Siversk defaults with Orchard, Axle and Laurel Gate modules. It exposes geometry and terrain queries. [simCore.js](../src/game/simCore.js) and [aiCommander.js](../src/game/aiCommander.js) still branch by map for deployment, battle rules and tactics.
-- [battleRenderer.js](../src/game/battleRenderer.js) mixes map-specific scenery, road rasterization and Three.js texture ownership. Moving a painted rut into the simulation's road list could silently change movement and replay outcomes.
+| Change | Owner |
+| --- | --- |
+| Battlefield identity and public name | [Catalog](../src/game/battlefieldCatalog.mjs) shared by the selector, build, local relay and audits |
+| Roads, crossings, building footprints, elevations and cover | [Map data](../src/game/mapData.js) and the selected map's authored data |
+| Visual tracks, water profile, sunlight, fog and tactical lighting | [Source adapter](../src/game/battlefieldSource.js) and [lighting](../src/game/battlefieldLighting.js) |
+| Portable surface plan and validation | [Battlefield runtime](../src/game/battlefieldRuntime.js) |
+| Texture bytes | [Road rasterizer](../src/game/roadSurface.js) and [house plots](../src/game/housePlots.js) |
+| GPU resource creation and disposal | [Battle renderer](../src/game/battleRenderer.js) |
+| Forces, ownership, damage, scoring, missions and AI | [Simulation](../src/game/simCore.js), campaign and commander |
 
-## Proposed transition
+A document selects one map at module load. The scene worker receives the same ID in its URL. The CLI uses `CONTACT_FRONT_MAP` and isolates each map in a new process. A browser without a saved preference starts on Orchard. Older replays and clients without a map ID retain their Siversk default.
 
-1. **B1 — Extract the visual path.** Under `src/game/`, use these interfaces for all four maps.
+## Surface contract
 
-   | Module | Contract |
-   | --- | --- |
-   | `battlefieldCatalog.mjs` | `BATTLEFIELDS` lists `{id,name}` in order `siversk`, `orchard`, `axle`, `laurelgate`. `findBattlefield(id)` returns the entry or `undefined`. |
-   | `battlefieldSource.js` | `battlefieldSource(mapId, MapData)` returns `{id,bounds,roads,tracks,buildings}` from the selected map's `MAP_BOUNDS`, `ROAD_SEGMENTS`, `INITIAL_BUILDINGS` and extra visual tracks. |
-   | `roadSurface.js` | `rasterizeRoads({bounds,roads,tracks,buildings})` returns the original RGBA `Uint8Array`. The renderer retains texture creation, filtering and disposal. |
+`battlefieldSource(mapId, data)` checks the selected module's identity. Map Lab can use a separate landscape ID to reuse the right tracks and lighting. An explicit null landscape keeps custom inland geometry free of borrowed trails.
 
-   Keep the compiler independent of DOM, Three.js and global map selection. Preserve segment order, asphalt/red, cobblestone/green, mud and trail/blue, and [house plots](../src/game/housePlots.js) in alpha. Only original roads guide doorsteps. Never append visual tracks to simulation data.
+`compileBattlefield(source)` projects a detached, deeply frozen plan with a schema version, ID, bounds, ordered roads, decorative tracks, building footprints, water and lighting. `readBattlefield(plan, expectedId)` checks identity, schema, dimensions, finite fields, footprint uniqueness and the 32-building limit before use. The schema version is independent of gameplay rules and replay versions.
 
-2. **Unify selection.** Derive selector IDs from the lightweight catalog. Preserve each menu's labels and order, URL and storage behavior, campaign links and worker map queries. Lookup failure stays explicit so each caller retains its fallback.
-3. **Migrate content by layer.** Give each entry a versioned descriptor with terrain and structures, deployment and mission rules, AI objectives and separate presentation data. Adapt existing exports first. Move each layer across all maps before retiring its branches. Keep simulation and rendering algorithms shared.
+`paintBattlefield(plan)` produces RGBA bytes. Asphalt, cobbles and dirt occupy RGB. House plots occupy alpha. Keep the authored order because each intersection blends against an earlier byte. Only simulation roads guide doorsteps. Adding a decorative trail must leave movement, sight and replay outcomes unchanged.
 
-## Acceptance gates for each change
+The build checks each catalog entry and its JSON round trip before replacing the previous build. The game compiles the selected plan locally, including offline and in the scene worker. This avoids another request for a 2,457,600-byte uncompressed mask per 960 × 640 map. B1 makes no frame-rate claim.
 
-- **Visual parity.** Compare every B1 mask byte with the previous renderer on all four maps. Inspect matching views of junctions, tracks and doorsteps in worker and inline rendering.
-- **Simulation and replay.** Preserve 30 Hz ticks, RNG consumption, geometry, passability, sight, scoring and command order. Compare seeded live and replay runs against baseline checkpoints, terminal tick, winner and hash. Exercise save, seek and takeover. Keep `contact-front-replay-v1`, ruleset 3, recorded feature versions and Axle's `axleVersion: 2`. Missing replay map means Siversk (`map01` in simulation state). B1 needs no version bump. Future rule changes must version behavior and reconstruct supported recordings or explicitly reject incompatible ones. Keep descriptor schema versions separate from gameplay's `battlefieldVersion`.
-- **Delivery.** Check every selector and map in hosted and [offline](../scripts/build_offline.mjs) builds. Open `playtest/index.html` via `file://` without network, workers or Wasm. Compile locally where rendering runs. One 960 × 640 RGBA mask costs 2,457,600 raw bytes. Compare compressed download, worker message sizes, offline folder size and startup time against baseline before trading computation for transfer.
+## Local multiplayer
 
-**Deferred.** Prebaked downloads, remote plug-ins and switching maps within a running document are outside B1.
+Run `npm start` and open the same `?map=` in two browser profiles. Create a room in one and join it in the other. The relay checks the resolved map before assigning a seat. The joining player receives the required map on mismatch. New matches use the same current movement and battlefield rules. Saved battles keep their recorded rules.
+
+Broken Axle keeps its fixed forces. Orelia dispatches trucks and Severia stops deliveries. Laurel Gate resolves the default reserve from the shared seed. These are functional checks. Competitive balance needs separate playtesting. The public single-player and offline builds have no room controls. The local relay assumes trusted clients running the same revision.
+
+## Adding a battlefield
+
+1. Register the ID once and connect its authored data and landscape profile. Add its briefing and selector links. Reuse an existing landscape when only the mission changes.
+2. Define objectives, deployments, allowed forces and victory rules for each supported mode. Keep campaign progress and mutable garrisons out of the source. A bespoke campaign terrain needs its own playable match setup before joining the room catalog.
+3. Run `npm run compile:maps`. Inspect `node scripts/compileBattlefields.mjs --json` for the plans and full SHA-256 digests.
+4. Check the masks against reviewed fixtures with `npm run test:maps`. Extend the mode isolation and replay tests. Run `npm test` and `npm run test:controller`.
+5. Run `npm run test:rooms` with Chrome or Playwright Chromium installed. The test creates a loopback relay, opens opposing clients on each catalog entry, compares hashes and tick order, and exercises the convoy. Check the solo site with `node scripts/qa/player-smoke.cjs <play-url>` and the offline build via `file://`.
+
+**Remaining work.** Scene decoration, shaders, deployment and AI still have map-specific branches. Hot switching maps, remote map packages, public matchmaking and a general mission compiler remain outside this milestone.

@@ -4,19 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { registerHooks } = require('node:module');
-const { pathToFileURL } = require('node:url');
-
-// Only the browser catalog needs ESM semantics in this CommonJS server.
-const catalogPath = require.resolve('./src/game/battlefieldCatalog.js');
-const catalogUrl = pathToFileURL(catalogPath).href;
-const catalogHook = registerHooks({
-  load(url, context, nextLoad) {
-    return nextLoad(url, url === catalogUrl ? { ...context, format: 'module' } : context);
-  }
-});
-const { BATTLEFIELDS, findBattlefield } = require(catalogPath);
-catalogHook.deregister();
+const { findBattlefield } = require('./src/game/battlefieldCatalog.mjs');
 
 const ROOT_DIR = path.resolve(__dirname);
 const HOST = '127.0.0.1';
@@ -112,7 +100,7 @@ function roomIdentity(room) {
 }
 
 // Before map selection, room clients could only play Siversk.
-function requestedBattlefield(mapId = BATTLEFIELDS[0].id) {
+function requestedBattlefield(mapId = 'siversk') {
   return findBattlefield(mapId);
 }
 
