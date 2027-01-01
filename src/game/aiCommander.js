@@ -1,3 +1,4 @@
+import { SpatialIndex } from './engine/spatial.js';
 import { friendlyBlastRisk } from './blastRisk.js';
 import { strikeProfile } from './strikeProfile.js';
 import { PONTOON_BOUNDS, FORD_BOUNDS, clampToMap, getElevationAt, getSpeedMultiplierAt, getTerrainTypeAt, isOnFord, isWaterAt, TERRAIN_COVER } from './mapData.js';
@@ -111,7 +112,42 @@ function legalGround(state, u, {x, z}) {
     !state.buildings.some(b => !b.passable && b.state !== 'rubbled' && isInsideBuilding(b, x, z, 3.5));
 }
 
-function rallyPoint({state, allies, enemies, home}, u, threat) {
+// Scope this to one planning pass over known contacts. Neither hidden unit
+// positions nor the previous tick's sightings belong in the commander's index.
+function contactSearch(enemies) {
+  // Sparse sightings are quicker to scan than to index.
+  const index = enemies.length >= 8 ? new SpatialIndex() : null;
+  const rows = index ? [] : enemies.map((_,i) => i);
+  index?.rebuild(enemies);
+  function candidates(p, radius) {
+    index?.query(p.x, p.z, radius, rows);
+    return rows;
+  }
+  return {
+    // The broad phase returns roster order. Stable distance sorting preserves
+    // the chosen threat on ties, including across different grid cells.
+    nearest(p, radius) {
+      const result = [];
+      for (const i of candidates(p, radius)) {
+        if (distance(p, enemies[i]) <= radius) result.push(enemies[i]);
+      }
+      return result.sort((a,b) => distance(p,a) - distance(p,b));
+    },
+    exposed(p) {
+      for (const i of candidates(p, 65)) if (distance(p, enemies[i]) < 65) return true;
+      return false;
+    },
+    cluster(foe, row) {
+      let count = 0;
+      for (const i of candidates(foe, 28)) {
+        if (i !== row && distance(foe, enemies[i]) <= 28) count++;
+      }
+      return count;
+    }
+  };
+}
+
+function rallyPoint({state, allies, contacts, home}, u, threat) {
   const rear = {x:u.x, z:u.z + home * 55};
   // Only the implicit, straight fallback can break a pin immediately.
   if (u.moraleState === 'Pinned' && legalGround(state, u, rear) &&
@@ -127,7 +163,7 @@ function rallyPoint({state, allies, enemies, home}, u, threat) {
       const cover = TERRAIN_COVER[getTerrainTypeAt(p.x, p.z)] || 0;
       const aura = officers.some(a => distance(a, p) < a.commandRadius);
       const shelter = state.props.some(a => a.cover >= .4 && distance(a, p) < a.radius + 5);
-      const exposed = enemies.some(e => distance(e, p) < 65);
+      const exposed = contacts.exposed(p);
       const score = 34 * Math.cos(angle) + .65 * separation + 36 * cover +
         (aura ? 18 : 0) + (shelter ? 16 : 0) - (exposed ? 36 : 0) - Math.abs(radius - 55);
       if (score > high) { high = score; best = p; }
@@ -167,7 +203,7 @@ function supportSmoke(ctx, point) {
 }
 
 function breakContact(ctx) {
-  const {state, faction, allies, troops, busy, enemies, t, cmds, home} = ctx;
+  const {state, faction, allies, troops, busy, contacts, t, cmds, home} = ctx;
   for (const officer of allies.filter(u => u.isOfficer)) {
     const {targets, reason} = rallyInfo(state, officer);
     if (!reason && targets.some(u => u !== officer && (u.suppression >= 38 || ['Pinned','Cowering'].includes(u.moraleState)))) {
@@ -179,7 +215,7 @@ function breakContact(ctx) {
     if (busy.has(u.id) || u.isOfficer || t.withdrawCooldown[u.id] > state.tick ||
         (state.convoy && u.typeId === 'sga_breach') ||
         (u.waypoints.length && ['REVERSE','FALLBACK'].includes(u.order))) continue;
-    const nearby = enemies.filter(e => distance(u,e) <= 220).sort((a,b) => distance(u,a) - distance(u,b));
+    const nearby = contacts.nearest(u, 220);
     const reason = withdrawalReason(u, nearby);
     if (!reason) continue;
     // Pinned infantry automatically halt. An intact team that has reached
@@ -613,6 +649,7 @@ function laurelReserveThreats(state, enemies, fallback) {
 }
 
 function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyIds) {
+  const contacts = contactSearch(enemies);
   const faction = 'severia';
   const cmds = [];
   const flags = { mortarUsed: false, offmapSmokeUsed: false, offmapHeUsed: false };
@@ -634,7 +671,7 @@ function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyI
     if (busyIds.has(u.id) || u.lgRole !== 'screen') continue;
     if (u.x > (u.isVehicle ? -85 : -115) || t.withdrawCooldown[u.id] > state.tick ||
         (u.waypoints.length && ['FALLBACK', 'REVERSE'].includes(u.order))) continue;
-    const nearby = enemies.filter((e) => distance(u, e) <= 185).sort((a, b) => distance(u, a) - distance(u, b));
+    const nearby = contacts.nearest(u, 185);
     const pressured = u.hp < u.maxHp * 0.86 || u.suppression >= 30 || u.moraleState !== 'Stable' ||
       vl1.contested || vl1.owner === 'orelia' ||
       (state.timeSec >= 6 && nearby.some(e => distance(u, e) <= (u.isVehicle ? 185 : 120))) ||
@@ -677,7 +714,7 @@ function planLaurelGateSeveria(state, allies, enemies, myUnits, t, offmap, busyI
     if (u.x > 295) continue;
 
     const threat = enemies.find((e) => e.id === u.recentAttackerId) ||
-      enemies.filter((e) => distance(u, e) <= 210).sort((a, b) => distance(u, a) - distance(u, b))[0];
+      contacts.nearest(u, 210)[0];
     const smokePt = threat
       ? { x: Math.round(u.x + (threat.x - u.x) * 0.25), z: Math.round(u.z + (threat.z - u.z) * 0.25) }
       : { x: Math.round(u.x - 16), z: Math.round(u.z) };
@@ -1379,6 +1416,7 @@ function planCommands(state, faction, opts = null) {
     return cmds.concat(strategic);
   }
   const ctx = {state, faction, allies, troops:myUnits, enemies:spottedEnemies, t, cmds, offmap, commander, reports,
+    contacts:contactSearch(spottedEnemies),
     busy:busyIds, home:isSouth ? 1 : -1, retreating:new Set()};
   if (myUnits.length && (!isOrchard || state.timeSec >= 20)) breakContact(ctx);
   for (const u of myUnits) {
@@ -1556,11 +1594,7 @@ function planCommands(state, faction, opts = null) {
 
       let val = foe.garrisonBuildingId ? 95 : foe.modelKey === 'atgm' ? 85 : foe.isVehicle ? 40 : 62;
       // Bonus for clustered enemy troops
-      for (let j = 0; j < spottedEnemies.length; j++) {
-        if (i !== j && dist2D(foe.x, foe.z, spottedEnemies[j].x, spottedEnemies[j].z) <= 28) {
-          val += 32;
-        }
-      }
+      val += 32 * ctx.contacts.cluster(foe, i);
 
       if (val > bestVal) {
         bestVal = val;
